@@ -17,8 +17,10 @@ Site statique (GitHub Pages). Aucune étape de compilation obligatoire : `index.
 - Seuls tiers contactés : images.unsplash.com (photos des aperçus) et les registres de domaines (.ca : rdap.ca.fury.ca, .com/.net : rdap.verisign.com) pour la vérification de disponibilité.
 - Les données du configurateur restent dans le navigateur du visiteur (localStorage) et sont validées à la relecture.
 
-## Courriel de contact
-Une seule source : `data/catalogue.json` → `contact.courriel`, puis `python3 tools/build.py`.
+## Coordonnées et pages légales
+Une seule source : `data/catalogue.json` → `contact` (courriel, téléphone) et `entreprise` (raison sociale, NEQ, adresse, responsable des renseignements personnels, date de mise à jour des textes légaux), puis `python3 tools/build.py`.
+
+Les textes légaux sont dans `src/legal/` (`confidentialite.html`, `conditions.html`) avec le gabarit `_gabarit.html`. Le build génère `confidentialite.html` et `conditions.html` à la racine. Après un changement de texte, mettre à jour `entreprise.legal_maj` et `entreprise.legal_maj_texte`.
 
 ## Avant le lancement
 - Retirer `<meta name="robots" content="noindex">` dans `src/index.html`.

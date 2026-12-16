@@ -157,6 +157,12 @@ R = {
     "COURRIEL": E(cat["contact"]["courriel"]),
     "BUILD": time.strftime("%y%m%d%H%M"),
 }
+# Entreprise : coordonnées légales (pied de page, pages légales, données structurées)
+ENT, CON = cat["entreprise"], cat["contact"]
+ADRESSE = f'{ENT["adresse"]}, {ENT["ville"]} ({ENT["province"]}) {ENT["code_postal"]}'
+R.update({"NOM": E(ENT["nom_commercial"]), "RAISON": E(ENT["raison_sociale"]), "NEQ": E(ENT["neq"]), "ADRESSE_COMPLETE": E(ADRESSE),
+          "RUE": E(ENT["adresse"]), "VILLE": E(ENT["ville"]), "PROV": E(ENT["province_code"]), "CP": E(ENT["code_postal"]),
+          "TEL": E(CON["telephone"]), "TEL_LIEN": E(CON["telephone_lien"]), "RESPONSABLE": E(ENT["responsable_rp"])})
 # Politique de sécurité du contenu : seuls nos scripts, et le petit script en ligne par son empreinte
 inline = [m for m in re.findall(r"<script>(.*?)</script>", src, re.S)]
 hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(x.encode("utf-8")).digest()).decode() + "'" for x in inline)
@@ -169,4 +175,25 @@ for k, v in R.items():
 left = re.findall(r"\{\{[A-Z_0-9]+\}\}", out)
 assert not left, left
 (ROOT / "index.html").write_text(out, encoding="utf-8")
+
+# Pages légales : src/legal/<page>.html dans le gabarit commun
+gab = (ROOT / "src/legal/_gabarit.html").read_text(encoding="utf-8")
+delais = "<ul>" + "".join(f'<li><b>{E(g["nom"])}</b> : {E(g["delai"])}, {g["corrections"]} ronde{"s" if g["corrections"] > 1 else ""} de corrections incluse{"s" if g["corrections"] > 1 else ""}.</li>' for g in cat["gammes"]) + "</ul>"
+PAGES = {
+    "confidentialite": ("Politique de confidentialité", "Renseignements personnels",
+                        "Quels renseignements LMS Digital recueille, pourquoi, avec qui ils sont partagés et comment exercer vos droits (Loi 25)."),
+    "conditions": ("Conditions de service et de vente", "Conditions",
+                   "Prix, dépôt, délais, corrections, abonnements, propriété des fichiers, annulation et garantie des services de LMS Digital."),
+}
+for nom, (titre, sur, desc) in PAGES.items():
+    page = gab.replace("{{CONTENU}}", (ROOT / f"src/legal/{nom}.html").read_text(encoding="utf-8"))
+    L = {**R, "TITRE": E(titre), "SURTITRE": E(sur), "DESCRIPTION": E(desc), "FICHIER": f"{nom}.html", "MAJ": E(ENT["legal_maj_texte"]),
+         "GAMMES_DELAIS": delais, "ACTIF_CONFIDENTIALITE": ' aria-current="page"' if nom == "confidentialite" else "",
+         "ACTIF_CONDITIONS": ' aria-current="page"' if nom == "conditions" else ""}
+    for k, v in L.items():
+        page = page.replace("{{" + k + "}}", v)
+    reste = re.findall(r"\{\{[A-Z_0-9]+\}\}", page)
+    assert not reste, (nom, reste)
+    (ROOT / f"{nom}.html").write_text(page, encoding="utf-8")
+    print(f"{nom}.html :", len(page), "octets")
 print("index.html :", len(out), "octets ·", len(show), "templates métier ·", len(shops), "boutiques · rabais max", MAX_OFF, "%")

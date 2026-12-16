@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16c",
+  "version": "2026-12-16d",
   "devise": "CAD",
   "taxes": {
     "QC": [
@@ -21,7 +21,22 @@
   },
   "contact": {
     "courriel": "info@lmsdigital.ca",
+    "telephone": "819 921-2085",
+    "telephone_lien": "+18199212085",
     "ville": "Gatineau, Québec"
+  },
+  "entreprise": {
+    "nom_commercial": "LMS Digital",
+    "raison_sociale": "13952983 Canada inc.",
+    "neq": "1177624757",
+    "adresse": "1 Lanctot",
+    "ville": "Gatineau",
+    "province": "Québec",
+    "province_code": "QC",
+    "code_postal": "J8Y 1B5",
+    "responsable_rp": "Simon Martel",
+    "legal_maj": "2026-12-16",
+    "legal_maj_texte": "16 décembre 2026"
   },
   "gammes": [
     {

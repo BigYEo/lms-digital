@@ -1,0 +1,43 @@
+/* LMS Digital — pages légales : lecture d'abord. */
+:root{--paper:#F4F1EA;--card:#FBFAF6;--ink:#121417;--mut:#5A5F67;--line:#DAD4C8;--sig:#FF5B23;--sigd:#B03A0B;
+  --fd:"Bricolage Grotesque",system-ui,sans-serif;--fs:"Instrument Sans",system-ui,sans-serif;--fm:"JetBrains Mono",ui-monospace,monospace}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.65 var(--fs);-webkit-font-smoothing:antialiased;overflow-x:clip}
+a{color:var(--sigd);text-underline-offset:3px}
+a:hover{color:var(--ink)}
+:focus-visible{outline:2px solid var(--sig);outline-offset:3px}
+::selection{background:var(--sig);color:#fff}
+.lg-skip{position:fixed;left:12px;top:-60px;z-index:10;background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px}
+.lg-skip:focus{top:12px;color:#fff}
+.lg-hd{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px clamp(20px,4vw,48px);background:color-mix(in srgb,var(--paper) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.lg-logo{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font:700 19px var(--fd);letter-spacing:-.02em}
+.lg-logo svg{width:34px;height:34px}
+.lg-logo b{font-weight:500}
+.lg-hd nav{display:flex;flex-wrap:wrap;gap:6px}
+.lg-hd nav a{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:99px;color:var(--ink);text-decoration:none;font-size:15px;font-weight:500}
+.lg-hd nav a:hover{background:#EBE6DB}
+.lg-hd nav a[aria-current=page]{background:var(--ink);color:#fff}
+.lg-hd nav .lg-back{border:1px solid var(--line)}
+.lg{max-width:760px;margin:0 auto;padding:clamp(40px,7vw,88px) clamp(20px,4vw,32px) 64px}
+.lg-k{display:inline-flex;align-items:center;gap:10px;margin:0;font:500 12px/1 var(--fm);letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
+.lg-k::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--sig)}
+.lg h1{margin:18px 0 8px;font:700 clamp(36px,6vw,60px)/1 var(--fd);letter-spacing:-.04em;text-wrap:balance}
+.lg-maj{margin:0 0 28px;color:var(--mut);font-size:15px}
+.lg-intro{font-size:19px;line-height:1.6;margin:0 0 28px}
+.lg-toc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 22px;margin:0 0 40px}
+.lg-toc ol{margin:0;padding-left:22px;columns:2;column-gap:32px}
+.lg-toc li{break-inside:avoid;padding:3px 0;font-size:15px}
+.lg-toc a{color:var(--ink);text-decoration:none}
+.lg-toc a:hover{color:var(--sigd);text-decoration:underline}
+.lg h2{margin:48px 0 12px;font:700 26px/1.15 var(--fd);letter-spacing:-.025em;scroll-margin-top:90px}
+.lg p{margin:0 0 14px}
+.lg ul,.lg ol{margin:0 0 16px;padding-left:22px}
+.lg li{margin:0 0 8px}
+.lg li::marker{color:var(--sigd)}
+.lg-ft{border-top:1px solid var(--line);padding:28px clamp(20px,4vw,48px) 40px;text-align:center;color:var(--mut);font-size:14px}
+.lg-ft p{margin:4px 0}
+.lg-ft b{color:var(--ink)}
+@media (max-width:640px){.lg-toc ol{columns:1}.lg-hd nav a{padding:0 10px;font-size:14px}}
+@media print{.lg-hd,.lg-skip,.lg-toc{display:none}body{background:#fff}a{color:inherit}}

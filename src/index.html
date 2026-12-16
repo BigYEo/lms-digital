@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="assets/css/site.css?v={{BUILD}}">
 <link rel="stylesheet" href="assets/css/apercus.css?v={{BUILD}}">
 <script>document.documentElement.classList.add("js");if(matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("rm")</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"ProfessionalService","name":"LMS Digital","description":"Agence web : sites par métier, boutiques en ligne, SEO local et image de marque.","email":"{{COURRIEL}}","address":{"@type":"PostalAddress","addressLocality":"Gatineau","addressRegion":"QC","addressCountry":"CA"},"areaServed":["Gatineau","Ottawa","Collines-de-l'Outaouais"],"priceRange":"$$"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"ProfessionalService","name":"LMS Digital","description":"Agence web : sites par métier, boutiques en ligne, SEO local et image de marque.","email":"{{COURRIEL}}","telephone":"{{TEL_LIEN}}","legalName":"{{RAISON}}","address":{"@type":"PostalAddress","streetAddress":"{{RUE}}","addressLocality":"{{VILLE}}","addressRegion":"{{PROV}}","postalCode":"{{CP}}","addressCountry":"CA"},"areaServed":["Gatineau","Ottawa","Collines-de-l'Outaouais"],"priceRange":"$$"}</script>
 </head>
 <body>
 <a class="skip" href="#main">Aller au contenu</a>
@@ -266,7 +266,7 @@
           <label class="cfg-f"><span>Région</span><select name="region"><option value="QC">Québec (TPS + TVQ)</option><option value="ON">Ontario (TVH)</option></select></label>
         </div>
         <label class="cfg-f"><span>Votre projet en quelques mots</span><textarea name="message" rows="3" maxlength="2000"></textarea></label>
-        <p class="legal">Vos renseignements servent seulement à préparer votre maquette et votre soumission. Ils ne sont jamais vendus ni partagés.</p>
+        <p class="legal">Vos renseignements servent seulement à préparer votre maquette et votre soumission. Ils ne sont jamais vendus. Détails dans notre <a href="confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a> ; responsable : {{RESPONSABLE}}. Si vous acceptez la soumission, nos <a href="conditions.html" target="_blank" rel="noopener">conditions de service</a> s'appliquent.</p>
       </div>
       <div class="cfg-nav"><button type="button" class="btn btn-o" id="cfgPrev">Retour</button><span class="cfg-err" id="cfgErr" role="alert"></span><button type="button" class="btn" id="cfgNext">Continuer</button></div>
       <div class="cfg-done" id="cfgDone" hidden></div>
@@ -335,8 +335,9 @@
   <div class="wrap ft-in">
     <div class="ft-b"><svg viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" rx="22" fill="#F4F1EA"/><g transform="translate(12 12) scale(0.75)"><path d="M19 10h16a9 9 0 0 1 9 9v33h33a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19a9 9 0 0 1-9-9V19a9 9 0 0 1 9-9z" fill="#14161A"/><rect x="54" y="8" width="34" height="34" rx="9" fill="#FF5B23"/></g></svg><span>LMS <b>Digital</b></span><p>Le web à la carte, de Gatineau.</p></div>
     <nav class="ft-n" aria-label="Pied de page"><a href="#templates">Templates</a><a href="#boutiques">Boutiques</a><a href="#marque">Créateur de marque</a><a href="#mise-en-ligne">Mise en ligne</a><a href="#prix">Prix</a><a href="#faq">FAQ</a></nav>
-    <div class="ft-c"><a href="mailto:{{COURRIEL}}">{{COURRIEL}}</a><span>Gatineau, Québec</span></div>
-    <small>© 2026 LMS Digital · Photos des templates : Unsplash</small>
+    <div class="ft-c"><a href="mailto:{{COURRIEL}}">{{COURRIEL}}</a><a href="tel:{{TEL_LIEN}}">{{TEL}}</a><span>{{ADRESSE_COMPLETE}}</span></div>
+    <div class="ft-l"><a href="confidentialite.html">Politique de confidentialité</a><a href="conditions.html">Conditions de service et de vente</a></div>
+    <small>© 2026 {{NOM}}, nom utilisé par {{RAISON}} (NEQ {{NEQ}}) · Photos des templates : Unsplash</small>
   </div>
 </footer>
 
