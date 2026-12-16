@@ -267,6 +267,9 @@ assert.equal(factures.find(f => f.id === "in_mensuel_1").type, "mensuel");
 r = await hook({ id: "evt_3b", type: "invoice.paid", data: { object: { id: "in_mensuel_2", total: 3449, parent: { type: "subscription_details", subscription_details: { metadata: { demande: "LMS-261216-FAC1" } } }, metadata: {} } } });
 assert.equal(factures.find(f => f.id === "in_mensuel_2").type, "mensuel", "format des versions récentes (parent.subscription_details)");
 r = await hook({ id: "evt_4", type: "charge.refunded", data: { object: {} } }); assert.equal(r.status, 200, "événement ignoré sans erreur");
+{ const corps = JSON.stringify({ id: "evt_5", type: "charge.refunded", data: { object: {} } });
+  r = await W.fetch(new Request("https://api.lmsdigital.ca/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), { ...envS, STRIPE_WEBHOOK_SECRET: " whsec_test\n" }, ctx);
+  assert.equal(r.status, 200, "secret copié avec un espace et un saut de ligne : accepté"); }
 
 /* ------------------------------------------------------------------ synchronisation automatique (tâche planifiée) */
 const purges = [];

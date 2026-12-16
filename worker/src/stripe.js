@@ -36,7 +36,7 @@ export const formulaire = params => new URLSearchParams(aplatir(params, "", []))
 export async function appel(env, methode, chemin, params, { idem } = {}) {
   if (!env.STRIPE_KEY) throw new ErreurStripe("La clé Stripe (STRIPE_KEY) n'est pas configurée.", 503, "sans_cle");
   const corps = params ? formulaire(params) : "";
-  const h = { Authorization: "Bearer " + env.STRIPE_KEY, "Stripe-Version": STRIPE_VERSION };
+  const h = { Authorization: "Bearer " + String(env.STRIPE_KEY).trim(), "Stripe-Version": STRIPE_VERSION };
   if (methode !== "GET") { h["Content-Type"] = "application/x-www-form-urlencoded"; if (idem) h["Idempotency-Key"] = idem; }
   const r = await fetch(API + chemin + (methode === "GET" && corps ? "?" + corps : ""), { method: methode, headers: h, body: methode === "GET" ? undefined : corps });
   const j = await r.json().catch(() => ({}));
@@ -274,6 +274,7 @@ function egal(a, b) {
 }
 /** Vérifie l'en-tête Stripe-Signature (HMAC SHA-256, tolérance de 5 minutes). */
 export async function verifierSignature(secret, entete, corps, maintenant = Date.now()) {
+  secret = String(secret || "").trim();          // un espace ou un saut de ligne copié avec le secret ne doit pas tout bloquer
   if (!secret || !entete) return false;
   const morceaux = String(entete).split(",").map(s => s.trim().split("="));
   const t = Number((morceaux.find(([k]) => k === "t") || [])[1]);
