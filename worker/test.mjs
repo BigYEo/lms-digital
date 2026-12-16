@@ -399,4 +399,24 @@ assert.equal(st.appels, appelsAvant, "à jour : aucun appel à Stripe");
 assert.equal(S.enSolde(CAT, "2027-04-01T03:59:00Z"), true, "31 mars, 23 h 59 au Québec : encore les prix de lancement");
 assert.equal(S.enSolde(CAT, "2027-04-01T04:01:00Z"), false, "1er avril, 0 h 01 au Québec : prix réguliers");
 
-console.log(`Tous les tests passent : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);
+/* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
+let nbE2E = 0;
+if (process.env.E2E_DIR) {
+  const { readdirSync } = await import("node:fs");
+  for (const f of readdirSync(process.env.E2E_DIR).filter(n => /^charge-\d+\.json$/.test(n))) {
+    const d = JSON.parse(readFileSync(process.env.E2E_DIR + "/" + f, "utf8")), ip = "5.5.5." + (++nbE2E);
+    const r = await W.fetch(req(d, { h: { "CF-Connecting-IP": ip } }), envS, ctx); const jj = await r.json();
+    assert.equal(r.status, 201, f + " : demande refusée par le serveur : " + JSON.stringify(jj));
+    const kitSeulE = d.projet.depart === "marque" && d.projet.marque && d.projet.marque.forfait === "kit";
+    assert.equal(!!jj.soumission, kitSeulE, f + " : soumission automatique seulement pour le kit seul");
+    const dd = (await (await admin("/admin/demandes", null, envS)).json()).demandes.find(x => x.id === d.projet.ref);
+    assert.ok(dd && dd.calcul && !dd.calcul.erreur, f + " : calcul serveur impossible : " + JSON.stringify(dd && dd.calcul));
+    assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
+    if (jj.soumission) {
+      const page = await (await W.fetch(new Request(jj.soumission), envS, ctx)).text();
+      assert.match(page, /Kit autonome/, f + " : la soumission ne montre pas le kit");
+    }
+  }
+}
+
+console.log(`Tous les tests passent${nbE2E ? ` (dont ${nbE2E} vraies demandes du navigateur)` : ""} : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);

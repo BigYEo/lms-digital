@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16e",
+  "version": "2026-12-16f",
   "devise": "CAD",
   "taxes": {
     "QC": [
@@ -267,7 +267,7 @@
           "nom": "Logo express",
           "prix": 79,
           "regulier": 199,
-          "desc": "Un designer peaufine votre logo : 3 propositions, 2 rondes de corrections."
+          "desc": "Nous peaufinons votre logo : 3 propositions, 2 rondes de corrections."
         },
         {
           "id": "marque",
@@ -345,7 +345,7 @@
         "nom": "Logo express",
         "prix": 79,
         "delai": "5 jours ouvrables",
-        "texte": "Un designer part de votre création et la peaufine.",
+        "texte": "Nous partons de votre création et la peaufinons.",
         "inclus": [
           "3 propositions à partir de votre création",
           "2 rondes de corrections",
