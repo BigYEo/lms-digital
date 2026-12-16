@@ -14,6 +14,12 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
   - bouton « Démarrer les forfaits mensuels » : abonnement Stripe, facture envoyée chaque mois ;
   - `/stripe/webhook` : une facture payée met à jour la page /admin, la demande passe à « client » après le dépôt, et un avis part vers info@ (si ZeptoMail est configuré).
 
+## Soumission en ligne
+Sur /admin, « Créer la soumission en ligne » donne un lien privé (valide 30 jours) à envoyer au client.
+La page montre les lignes recalculées, les taxes, le dépôt, les forfaits mensuels et les conditions.
+Le client coche « J'accepte » : l'acceptation est enregistrée (date, empreinte d'IP), la facture du dépôt
+(ou du paiement complet pour une marque seule) est créée dans Stripe et il arrive sur la page de paiement.
+
 ## État
 Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur `main` : dossier `/worker`, commande `npx wrangler deploy`. Base D1 `lms-demandes` reliée.
 

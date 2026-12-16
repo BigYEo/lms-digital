@@ -10,6 +10,8 @@
  * POST /admin/stripe/sync    synchronise le catalogue (data/catalogue.json) vers Stripe, par lots.
  * POST /admin/facturer       crée et envoie la facture Stripe d'une demande (depot, solde ou complet).
  * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
+ * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours.
+ * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
@@ -371,6 +373,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 .p.paid,.p.active{background:var(--oks);color:var(--ok)}.p.open,.p.draft{background:var(--acs);color:var(--acd)}.p.echec,.p.void,.p.uncollectible,.p.past_due,.p.canceled{background:light-dark(#FDECEC,#2A1517);color:var(--p1)}
 .a{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}.a select{height:38px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:0 8px;font-size:15px}
 .w{color:var(--p1);font-size:13.5px;margin:6px 0}details{margin-top:10px;font-size:13.5px}summary{cursor:pointer;color:var(--mut)}pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:10px;border-radius:8px;max-height:260px;overflow:auto}
+.lien{background:none;border:0;color:var(--acd);text-decoration:underline;cursor:pointer;padding:0;font:inherit}.btn.so{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .vide{text-align:center;color:var(--mut);padding:40px 10px;background:var(--card);border:1px dashed var(--line);border-radius:14px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(560px,92vw);box-shadow:var(--sh);visibility:hidden}#toast.on{visibility:visible}
 </style>
@@ -408,13 +411,15 @@ function filtre(d){if(F==="actives"&&d.statut==="fermee")return false;if(F!=="ac
 function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&actif(f)),c=d.calcul||{},site=c.site,ms=c.mensuels||[];
 const em=/@/.test(d.contact),ct=em?'<a href="mailto:'+e(d.contact)+'">'+e(d.contact)+'</a>':'<a href="tel:'+e(String(d.contact).replace(/[^\d+]/g,""))+'">'+e(d.contact)+'</a>';
 const lignes=(c.lignes||[]).map(l=>'<li><span>'+e(l.nom)+'</span><span>'+e($m(l.montant))+'</span></li>').join("")+(c.lignes&&c.lignes.length?'<li class="t"><span>Total avant taxes</span><span>'+e($m(c.total))+'</span></li>':"")+ms.map(x=>'<li><span>'+e(x.nom)+'</span><span>'+e($m(x.montant))+' /mois</span></li>').join("");
-const b=[];if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
+const so=d.soumission,dt=x=>new Date(x).toLocaleDateString("fr-CA",{dateStyle:"long"});
+const soTxt=so?'<p class="f"><span class="p '+(so.statut==="acceptee"?"paid":so.expiree?"void":"open")+'">'+(so.statut==="acceptee"?"Acceptée":so.expiree?"Expirée":"Envoyée")+'</span>Soumission en ligne · '+(so.statut==="acceptee"?"acceptée le "+e(dt(so.accepte_le)):"valide jusqu'au "+e(dt(so.expire)))+' · <a href="'+e(so.url)+'" target="_blank" rel="noopener">voir</a> · <button class="lien" data-copie="'+e(so.url)+'">copier le lien</button></p>':"";
+const b=[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push('<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
 if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
 const ecart=c.total!=null&&d.total!=null&&Math.abs(c.total-d.total)>.01?'<p class="w">Le site a affiché '+e($m(d.total))+', le catalogue donne '+e($m(c.total))+' avant taxes : la facture utilisera '+e($m(c.total))+'.</p>':"";
 const p=d.donnees||{};
 return '<article class="c" data-id="'+e(d.id)+'"><div class="top"><div><b>'+e(d.entreprise)+'</b><span class="st '+e(d.statut)+'">'+e(SN[d.statut]||d.statut)+'</span></div><div class="amt">'+(c.total!=null?e($m(c.total)):"—")+'<small>avant taxes'+(d.mensuel?" · "+e($m(d.mensuel))+" /mois":"")+'</small></div></div>'+
 '<div class="m">'+e(d.nom)+' · '+ct+' · '+e(d.region==="ON"?"Ontario":"Québec")+' · reçue le '+e(new Date(d.recu).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"}))+' · '+e(d.id)+'</div>'+
-(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+
+(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+soTxt+
 fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(FS[f.statut]||f.statut)+'</span>'+e(T[f.type]||f.type)+' · '+e($m(f.montant))+(f.type==="abonnement"?" /mois avant taxes":" taxes incl.")+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join("")+
 '<div class="a"><select data-st aria-label="Statut de la demande">'+S.map(s=>'<option value="'+s+'"'+(s===d.statut?' selected':'')+'>'+SN[s]+'</option>').join("")+'</select>'+b.join("")+'</div>'+
 '<details><summary>Message et détails</summary>'+(p.metier?'<p><b>Point de départ :</b> '+e(p.metier)+'</p>':"")+(p.domaine?'<p><b>Domaine souhaité :</b> '+e(p.domaine)+'</p>':"")+(p.message?'<p><b>Message :</b> '+e(p.message)+'</p>':"")+'<pre>'+e(JSON.stringify(p,null,2))+'</pre></details></article>'}
@@ -432,7 +437,10 @@ el("out").addEventListener("click",()=>{oublier();K="";D=[];montrer(false);el("e
 el("chips").addEventListener("click",ev=>{const c=ev.target.closest("[data-ch]");if(!c)return;F=c.dataset.ch;rendre()});
 el("q").addEventListener("input",ev=>{Q=ev.target.value.trim().toLowerCase();rendre()});
 el("l").addEventListener("change",async ev=>{const s=ev.target.closest("[data-st]");if(!s)return;const id=s.closest(".c").dataset.id;const j=await api("/admin/statut",{id,statut:s.value});if(!j.ok){toast(j.erreur||"Statut non enregistré.");return}const d=D.find(x=>x.id===id);if(d)d.statut=s.value;rendre();toast("Statut enregistré : "+SN[s.value]+".")});
-el("l").addEventListener("click",async ev=>{const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id,ab=bt.dataset.ab!==undefined;
+el("l").addEventListener("click",async ev=>{const cp=ev.target.closest("[data-copie]");if(cp){try{await navigator.clipboard.writeText(cp.dataset.copie);toast("Lien copié : colle-le dans ton courriel ou ton texto au client.")}catch(x){prompt("Copie ce lien :",cp.dataset.copie)}return}
+const sb=ev.target.closest("[data-so]");if(sb){sb.disabled=true;const id=sb.closest(".c").dataset.id;const j=await api("/admin/soumission",{id});if(!j.ok){toast(j.erreur||"Erreur.");sb.disabled=false;return}
+try{await navigator.clipboard.writeText(j.url);toast("Soumission créée et lien copié : envoie-le au client. Il l'accepte en ligne et paie le dépôt.")}catch(x){prompt("Soumission créée. Copie ce lien pour le client :",j.url)}charger();return}
+const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id,ab=bt.dataset.ab!==undefined;
 const q=ab?"Démarrer les forfaits mensuels de "+id+" ? Stripe enverra une facture au client chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
 bt.disabled=true;const j=ab?await api("/admin/abonner",{id}):await api("/admin/facturer",{id,type:bt.dataset.f});
 if(!j.ok){toast(j.erreur||"Erreur.");bt.disabled=false;return}
@@ -446,6 +454,131 @@ if(K)charger();else montrer(false);
 const PAGE_ADMIN = BRUT.replace(/__URL_CENTRE__/g, URL_CENTRE);
 
 /* ---- fin de admin.js ---- */
+/* ---- soumission.js (intégré) ---- */
+/**
+ * LMS Digital — soumission en ligne (lien privé envoyé au client).
+ *
+ * GET  /s/<jeton>   page de soumission : lignes recalculées, taxes, dépôt, forfaits mensuels, conditions.
+ * POST /s/<jeton>   acceptation (case « J'accepte » obligatoire) : enregistre l'acceptation, crée la facture
+ *                   de dépôt (ou de paiement complet) dans Stripe et renvoie le client vers la page de paiement.
+ * Les montants affichés suivent le même calcul que la facture (taxes arrondies ligne par ligne, comme Stripe).
+ */
+
+const VALIDITE_JOURS = 30;
+const escS = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const enDollars = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(c / 100);
+const dateLongue = iso => new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "America/Toronto" }).format(new Date(iso));
+
+function nouveauJeton() {
+  return [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+const jetonValide = j => typeof j === "string" && /^[0-9a-f]{40}$/.test(j);
+
+/** Taxes d'une liste de montants en cents, arrondies ligne par ligne. */
+function taxes(cat, region, montantsCents) {
+  const taux = (cat.taxes && cat.taxes[region]) || cat.taxes.QC;
+  return taux.map(([nom, pct]) => ({ nom, pct, montant: montantsCents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
+}
+
+/** Tout ce qu'affiche la soumission, en cents. */
+function chiffrer(cat, d) {
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  const type = calc.site ? "depot" : "complet";
+  const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
+  const sous = lignes.reduce((t, l) => t + l.cents, 0);
+  const tx = taxes(cat, d.region, lignes.map(l => l.cents));
+  const total = sous + tx.reduce((t, x) => t + x.montant, 0);
+  const premiers = lignes.map(l => part(l.montant, type));
+  const txP = taxes(cat, d.region, premiers);
+  const premier = premiers.reduce((a, b) => a + b, 0) + txP.reduce((t, x) => t + x.montant, 0);
+  const mensuels = calc.mensuels.map(m => ({ ...m, cents: Math.round(m.montant * 100) }));
+  const sousM = mensuels.reduce((t, m) => t + m.cents, 0);
+  const txM = taxes(cat, d.region, mensuels.map(m => m.cents));
+  return { calc, type, lignes, sous, tx, total, premier, reste: total - premier, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
+}
+
+const STYLE = `<style>
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 18px 60px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,40px)}
+.hd{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px solid var(--ink);padding-bottom:18px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac);display:inline-block}
+h1{font-size:28px;line-height:1.1;margin:14px 0 4px}.mut{color:var(--mut)}.small{font-size:13px}
+.parties{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px;margin:22px 0}.parties h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 6px}.parties p{margin:0}
+table{width:100%;border-collapse:collapse;margin:8px 0 4px}td{padding:9px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:16px}
+tr.st td{border-bottom:0;padding:4px 0;color:var(--mut)}tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
+h3{font-size:17px;margin:26px 0 6px}.box{background:var(--bg);border-radius:12px;padding:14px 16px;margin:10px 0}.box b{font-size:17px}
+ul{padding-left:20px;margin:6px 0}li{margin:3px 0}
+form{margin-top:26px;border-top:1px solid var(--line);padding-top:20px}label.ok{display:flex;gap:10px;align-items:flex-start;font-size:15px;cursor:pointer}label.ok input{width:22px;height:22px;margin-top:1px;flex:none;accent-color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-family:inherit;font-weight:600;font-size:16px;line-height:1;text-decoration:none;cursor:pointer;margin-top:14px}
+.btn.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}.btn:focus-visible,input:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.etat{border-radius:12px;padding:14px 16px;margin:18px 0 0;background:var(--oks);color:var(--ok);font-weight:600}.err{background:#FDECEC;color:#A11A1F}
+a{color:var(--acd)}footer{margin-top:22px;text-align:center;font-size:12.5px;color:var(--mut)}
+@media print{body{background:#fff}main{padding:0}.doc{border:0;padding:0}form,.np{display:none!important}}
+</style>`;
+
+function page(titre, corps) {
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escS(titre)} · LMS Digital</title>${STYLE}</head><body><main>${corps}</main></body></html>`;
+}
+
+function pageMessage(titre, texte) {
+  return page(titre, `<div class="doc"><div class="logo"><i></i>LMS Digital</div><h1>${escS(titre)}</h1><p>${texte}</p><p class="mut small">Une question ? Écrivez à <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> ou appelez au 819 921-2085.</p></div>`);
+}
+
+/**
+ * s = { jeton, cree, expire, statut, accepte_le }, f = facture du premier paiement (facultatif), env pour TPS_NO/TVQ_NO.
+ */
+function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "" } = {}) {
+  const c = chiffrer(cat, d), e = cat.entreprise, p = d.donnees || {};
+  const g = cat.gammes.find(x => x.id === p.gamme);
+  const no = "S-" + d.id.replace(/^LMS-/, "");
+  const expiree = new Date(s.expire) < new Date() && s.statut !== "acceptee";
+  const acceptee = s.statut === "acceptee";
+  const premierTxt = c.type === "depot" ? "Dépôt de 50 % à l'acceptation" : "Paiement à l'acceptation";
+  const lignes = c.lignes.map(l => `<tr><td>${escS(l.nom)}</td><td>${enDollars(l.cents)}</td></tr>`).join("");
+  const tx = c.tx.map(t => `<tr class="st"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")} %)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
+  const mens = c.mensuels.length ? `<h3>Forfaits mensuels</h3><p class="mut small">Facturés chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
+    <table>${c.mensuels.map(m => `<tr><td>${escS(m.nom)}</td><td>${enDollars(m.cents)} /mois</td></tr>`).join("")}
+    ${c.txM.map(t => `<tr class="st"><td>${escS(t.nom)}</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
+    <tr class="tot"><td>Total mensuel, taxes incluses</td><td>${enDollars(c.totalM)} /mois</td></tr></table>` : "";
+  const des = c.lignes.some(l => / \(prix de départ\)$/.test(l.nom)) ? `<li>Les options marquées « prix de départ » sont au prix minimum ; si votre projet demande plus, nous vous écrivons avant tout travail supplémentaire.</li>` : "";
+  let action;
+  if (acceptee) {
+    action = `<div class="etat">Soumission acceptée le ${escS(dateLongue(s.accepte_le))}. Merci !</div>` +
+      (f && f.url && f.statut !== "paid" ? `<a class="btn np" href="${escS(f.url)}">Payer ${c.type === "depot" ? "le dépôt" : "la commande"} (${enDollars(c.premier)})</a>` : "") +
+      (f && f.statut === "paid" ? `<p class="small mut">Paiement reçu. Nous commençons votre projet.</p>` : "") +
+      (!f ? `<p class="small mut">Votre facture vous sera envoyée sous peu par courriel.</p>` : "");
+  } else if (expiree) {
+    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}. Écrivez-nous pour en recevoir une nouvelle.</div>`;
+  } else {
+    action = `<form method="post">${erreur ? `<div class="etat err" style="margin:0 0 14px">${escS(erreur)}</div>` : ""}
+      <label class="ok"><input type="checkbox" name="accepte" value="1" required> <span>J'ai lu cette soumission et j'accepte les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
+      <button class="btn">Accepter et payer ${c.type === "depot" ? "le dépôt" : ""} (${enDollars(c.premier)})</button>
+      <p class="small mut">Le paiement se fait sur la page sécurisée de Stripe. Vous recevez aussi la facture par courriel.</p></form>`;
+  }
+  return page(`Soumission ${no}`, `<div class="doc">
+  <div class="hd"><div><div class="logo"><i></i>${escS(e.nom_commercial)}</div><h1>Soumission ${escS(no)}</h1>
+  <div class="mut">Émise le ${escS(dateLongue(s.cree))} · valide jusqu'au ${escS(dateLongue(s.expire))}</div></div>
+  <button class="btn sec np" type="button" onclick="print()" style="margin-top:0">Imprimer ou PDF</button></div>
+  <div class="parties">
+    <div><h2>De</h2><p><b>${escS(e.raison_sociale)}</b> (${escS(e.nom_commercial)})<br>${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)}<br>NEQ ${escS(e.neq)}${env.TPS_NO ? `<br>TPS ${escS(env.TPS_NO)}` : ""}${env.TVQ_NO ? ` · TVQ ${escS(env.TVQ_NO)}` : ""}<br>${escS(cat.contact.courriel)} · ${escS(cat.contact.telephone)}</p></div>
+    <div><h2>Pour</h2><p><b>${escS(d.entreprise)}</b><br>${escS(d.nom)}<br>${escS(d.contact)}<br>${d.region === "ON" ? "Ontario" : "Québec"}</p></div>
+  </div>
+  ${p.metier ? `<p><b>Projet :</b> ${escS(p.metier)}${g ? ` · gamme ${escS(g.nom)}, ${escS(g.delai)} après la maquette, ${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections` : ""}${p.domaine ? ` · domaine ${escS(p.domaine)}` : ""}</p>` : ""}
+  <table>${lignes}<tr class="st"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
+  <div class="box">${premierTxt} : <b>${enDollars(c.premier)}</b> taxes incluses${c.type === "depot" ? `<br><span class="small mut">Solde de ${enDollars(c.reste)} payable quand le site est prêt, avant la mise en ligne.</span>` : ""}</div>
+  ${mens}
+  <h3>Bon à savoir</h3><ul class="small">
+    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près. ${enSolde(cat, d.recu) ? `Prix de lancement garantis pour ce projet, même si le travail se termine après le ${escS(cat.solde.fin_texte)}.` : "Prix réguliers affichés sur le site."}</li>
+    ${des}
+    <li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>
+    <li>Annulation et remboursement : voir les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions</a>. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
+  </ul>
+  ${action}
+  </div><footer>${escS(e.raison_sociale)} · ${escS(e.nom_commercial)} · NEQ ${escS(e.neq)} · Référence ${escS(d.id)}</footer>`);
+}
+
+/* ---- fin de soumission.js ---- */
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -591,6 +724,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS factures (id TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, statut TEXT NOT NULL, montant REAL, url TEXT, numero TEXT, client TEXT, cree TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_factures_demande ON factures (demande)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -622,11 +756,14 @@ async function liste(req, env) {
   const { results: et } = await env.DB.prepare("SELECT cle, valeur FROM etat WHERE cle IN ('sync_fait', 'sync_curseur')").all();
   const E = Object.fromEntries((et || []).map(x => [x.cle, x.valeur]));
   const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
+  const { results: ss } = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions ORDER BY cree").all();
+  const origine = new URL(req.url).origin, soumDe = {};
+  for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
   return json({ ok: true, stripe: !!env.STRIPE_KEY, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu) }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur };
+    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null };
   }) });
 }
 async function statut(req, env) {
@@ -699,6 +836,68 @@ async function syncAuto(env, maintenant = new Date()) {
   return { ...r, signature };
 }
 
+/* ------------------------------------------------------------------ soumission en ligne */
+async function adminSoumission(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  const b = await corpsJson(req);
+  if (!b || typeof b.id !== "string") return json({ ok: false, erreur: "Demande invalide." }, 400);
+  await assurerTables(env);
+  const d = await lireDemande(env, b.id);
+  if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
+  try { if (!chiffrer(catalogue, d).lignes.length) return json({ ok: false, erreur: "Aucun article à soumettre pour cette demande." }, 400); } catch (e) { return erreur(e); }
+  const maintenant = new Date();
+  const ex = await env.DB.prepare("SELECT jeton, cree, expire, statut, accepte_le FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+  let so = ex && (ex.statut === "acceptee" || new Date(ex.expire) > maintenant) ? ex : null;
+  if (!so) {
+    so = { jeton: nouveauJeton(), cree: maintenant.toISOString(), expire: new Date(+maintenant + VALIDITE_JOURS * 864e5).toISOString(), statut: "envoyee", accepte_le: null };
+    await env.DB.prepare("INSERT INTO soumissions (jeton, demande, cree, expire, statut) VALUES (?1, ?2, ?3, ?4, 'envoyee')").bind(so.jeton, d.id, so.cree, so.expire).run();
+    if (d.statut === "nouvelle" || d.statut === "maquette") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
+  }
+  return json({ ok: true, url: new URL(req.url).origin + "/s/" + so.jeton, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
+}
+
+const ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
+const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
+
+async function soumissionPublique(req, env, ctx, jeton) {
+  const introuvable = () => pageHtml(pageMessage("Soumission introuvable", "Ce lien n'est pas valide ou la soumission n'existe plus."), 404);
+  if (!jetonValide(jeton)) return introuvable();
+  await assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  if (!so) return introuvable();
+  const d = await lireDemande(env, so.demande);
+  if (!d) return introuvable();
+  let c; try { c = chiffrer(catalogue, d); } catch (e) { return pageHtml(pageMessage("Soumission indisponible", "Nous corrigeons un détail de votre soumission. Écrivez-nous et nous vous la renvoyons."), 500); }
+  const fs = await facturesDe(env, d.id);
+  let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
+  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+
+  if (so.statut !== "acceptee") {
+    if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+    const form = await req.formData().catch(() => null);
+    if (!form || form.get("accepte") !== "1") return pageHtml(pageSoumission(catalogue, d, so, { f, env, erreur: "Cochez la case pour accepter la soumission et les conditions." }), 400);
+    const quand = new Date().toISOString();
+    const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+    await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
+    so.statut = "acceptee"; so.accepte_le = quand;
+    ctx.waitUntil(envoyerCourriel(env, {
+      a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+      objet: `Soumission acceptée · ${d.id} · ${d.entreprise}`,
+      corps: [`${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`, `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].join("\n")
+    }).catch(() => {}));
+  }
+  if (!f && env.STRIPE_KEY) {
+    try {
+      const r = await facturer(env, catalogue, d, c.type, { client: (fs.find(x => x.client) || {}).client });
+      const fa = r.facture;
+      await enregistrerFacture(env, { id: fa.id, demande: d.id, type: c.type, statut: fa.status || "open", montant: (fa.total ?? 0) / 100, url: fa.hosted_invoice_url, numero: fa.number, client: r.client });
+      f = { url: fa.hosted_invoice_url, statut: fa.status || "open" };
+    } catch (e) { console.log("Facture à l'acceptation de la soumission :", e && e.message); }
+  }
+  if (f && f.url && f.statut !== "paid") return Response.redirect(f.url, 303);
+  return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+}
+
 const STATUT_FACTURE = { "invoice.finalized": "open", "invoice.sent": "open", "invoice.paid": "paid", "invoice.payment_failed": "echec", "invoice.voided": "void", "invoice.marked_uncollectible": "uncollectible" };
 async function webhook(req, env, ctx) {
   const corps = await req.text();
@@ -743,6 +942,8 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/stripe/sync") return adminSync(req, env);
     if (req.method === "POST" && url.pathname === "/admin/facturer") return adminFacturer(req, env);
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
+    if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
+    if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });

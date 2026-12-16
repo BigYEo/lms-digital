@@ -9,6 +9,8 @@
  * POST /admin/stripe/sync    synchronise le catalogue (data/catalogue.json) vers Stripe, par lots.
  * POST /admin/facturer       crée et envoie la facture Stripe d'une demande (depot, solde ou complet).
  * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
+ * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours.
+ * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
@@ -23,6 +25,7 @@ import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
 import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
+import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -168,6 +171,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS factures (id TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, statut TEXT NOT NULL, montant REAL, url TEXT, numero TEXT, client TEXT, cree TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_factures_demande ON factures (demande)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -199,11 +203,14 @@ async function liste(req, env) {
   const { results: et } = await env.DB.prepare("SELECT cle, valeur FROM etat WHERE cle IN ('sync_fait', 'sync_curseur')").all();
   const E = Object.fromEntries((et || []).map(x => [x.cle, x.valeur]));
   const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
+  const { results: ss } = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions ORDER BY cree").all();
+  const origine = new URL(req.url).origin, soumDe = {};
+  for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
   return json({ ok: true, stripe: !!env.STRIPE_KEY, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu) }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur };
+    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null };
   }) });
 }
 async function statut(req, env) {
@@ -276,6 +283,68 @@ async function syncAuto(env, maintenant = new Date()) {
   return { ...r, signature };
 }
 
+/* ------------------------------------------------------------------ soumission en ligne */
+async function adminSoumission(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  const b = await corpsJson(req);
+  if (!b || typeof b.id !== "string") return json({ ok: false, erreur: "Demande invalide." }, 400);
+  await assurerTables(env);
+  const d = await lireDemande(env, b.id);
+  if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
+  try { if (!chiffrer(catalogue, d).lignes.length) return json({ ok: false, erreur: "Aucun article à soumettre pour cette demande." }, 400); } catch (e) { return erreur(e); }
+  const maintenant = new Date();
+  const ex = await env.DB.prepare("SELECT jeton, cree, expire, statut, accepte_le FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+  let so = ex && (ex.statut === "acceptee" || new Date(ex.expire) > maintenant) ? ex : null;
+  if (!so) {
+    so = { jeton: nouveauJeton(), cree: maintenant.toISOString(), expire: new Date(+maintenant + VALIDITE_JOURS * 864e5).toISOString(), statut: "envoyee", accepte_le: null };
+    await env.DB.prepare("INSERT INTO soumissions (jeton, demande, cree, expire, statut) VALUES (?1, ?2, ?3, ?4, 'envoyee')").bind(so.jeton, d.id, so.cree, so.expire).run();
+    if (d.statut === "nouvelle" || d.statut === "maquette") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
+  }
+  return json({ ok: true, url: new URL(req.url).origin + "/s/" + so.jeton, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
+}
+
+const ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
+const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
+
+async function soumissionPublique(req, env, ctx, jeton) {
+  const introuvable = () => pageHtml(pageMessage("Soumission introuvable", "Ce lien n'est pas valide ou la soumission n'existe plus."), 404);
+  if (!jetonValide(jeton)) return introuvable();
+  await assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  if (!so) return introuvable();
+  const d = await lireDemande(env, so.demande);
+  if (!d) return introuvable();
+  let c; try { c = chiffrer(catalogue, d); } catch (e) { return pageHtml(pageMessage("Soumission indisponible", "Nous corrigeons un détail de votre soumission. Écrivez-nous et nous vous la renvoyons."), 500); }
+  const fs = await facturesDe(env, d.id);
+  let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
+  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+
+  if (so.statut !== "acceptee") {
+    if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+    const form = await req.formData().catch(() => null);
+    if (!form || form.get("accepte") !== "1") return pageHtml(pageSoumission(catalogue, d, so, { f, env, erreur: "Cochez la case pour accepter la soumission et les conditions." }), 400);
+    const quand = new Date().toISOString();
+    const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+    await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
+    so.statut = "acceptee"; so.accepte_le = quand;
+    ctx.waitUntil(envoyerCourriel(env, {
+      a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+      objet: `Soumission acceptée · ${d.id} · ${d.entreprise}`,
+      corps: [`${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`, `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].join("\n")
+    }).catch(() => {}));
+  }
+  if (!f && env.STRIPE_KEY) {
+    try {
+      const r = await facturer(env, catalogue, d, c.type, { client: (fs.find(x => x.client) || {}).client });
+      const fa = r.facture;
+      await enregistrerFacture(env, { id: fa.id, demande: d.id, type: c.type, statut: fa.status || "open", montant: (fa.total ?? 0) / 100, url: fa.hosted_invoice_url, numero: fa.number, client: r.client });
+      f = { url: fa.hosted_invoice_url, statut: fa.status || "open" };
+    } catch (e) { console.log("Facture à l'acceptation de la soumission :", e && e.message); }
+  }
+  if (f && f.url && f.statut !== "paid") return Response.redirect(f.url, 303);
+  return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+}
+
 const STATUT_FACTURE = { "invoice.finalized": "open", "invoice.sent": "open", "invoice.paid": "paid", "invoice.payment_failed": "echec", "invoice.voided": "void", "invoice.marked_uncollectible": "uncollectible" };
 async function webhook(req, env, ctx) {
   const corps = await req.text();
@@ -320,6 +389,8 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/stripe/sync") return adminSync(req, env);
     if (req.method === "POST" && url.pathname === "/admin/facturer") return adminFacturer(req, env);
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
+    if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
+    if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });

@@ -5,15 +5,18 @@ import { assembler } from "./assembler.mjs";
 
 const W = (await import("data:text/javascript;base64," + Buffer.from(assembler()).toString("base64"))).default;
 const S = await import(new URL("./src/stripe.js", import.meta.url).href);
+const SO = await import(new URL("./src/soumission.js", import.meta.url).href);
 const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
 
 /* ------------------------------------------------------------------ D1 simulée */
-const rows = [], factures = [], etat = new Map();
+const rows = [], factures = [], etat = new Map(), soums = [];
 const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() {
     if (sql.startsWith("SELECT COUNT")) return { n: rows.filter(r => r.ip_hash === this._a[0] && r.recu > this._a[1]).length };
     if (/FROM demandes WHERE id = \?1/.test(sql)) return rows.find(r => r.id === this._a[0]) || null;
     if (/FROM etat WHERE cle/.test(sql)) return etat.has(this._a[0]) ? { valeur: etat.get(this._a[0]) } : null;
+    if (/FROM soumissions WHERE demande/.test(sql)) return [...soums].filter(x => x.demande === this._a[0]).sort((a, b) => b.cree.localeCompare(a.cree))[0] || null;
+    if (/FROM soumissions WHERE jeton/.test(sql)) return soums.find(x => x.jeton === this._a[0]) || null;
     throw new Error("SQL non simulé (first) : " + sql);
   },
   async run() {
@@ -26,6 +29,8 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
       else factures.push({ id, demande, type, statut, montant, url, numero, client, cree });
       return { meta: { changes: 1 } };
     }
+    if (sql.startsWith("INSERT INTO soumissions")) { soums.push({ jeton: this._a[0], demande: this._a[1], cree: this._a[2], expire: this._a[3], statut: "envoyee", accepte_le: null }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("UPDATE soumissions")) { const x = soums.find(y => y.jeton === this._a[2] && y.statut !== "acceptee"); if (x) Object.assign(x, { statut: "acceptee", accepte_le: this._a[0], accepte_ip: this._a[1] }); return { meta: { changes: x ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
     if (sql.startsWith("DELETE")) return { meta: {} };
@@ -35,6 +40,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (/FROM factures WHERE demande/.test(sql)) return { results: factures.filter(f => f.demande === this._a[0]) };
     if (/FROM factures/.test(sql)) return { results: [...factures] };
     if (/FROM etat/.test(sql)) return { results: [...etat].map(([cle, valeur]) => ({ cle, valeur })) };
+    if (/FROM soumissions/.test(sql)) return { results: [...soums] };
     return { results: [...rows].sort((a, b) => b.recu.localeCompare(a.recu)) };
   } }; } };
 
@@ -49,7 +55,7 @@ const erreurStripe = (m, s = 400) => new Response(JSON.stringify({ error: { mess
 function totalFacture(f) {
   const lignes = st.items.filter(i => i.invoice === f.id), sous = lignes.reduce((t, i) => t + i.amount, 0);
   const taxes = f.default_tax_rates.map(id => st.taxes.find(t => t.id === id));
-  return { sous, taxe: taxes.reduce((t, x) => t + Math.round(sous * x.percentage / 100), 0) };
+  return { sous, taxe: taxes.reduce((t, x) => t + lignes.reduce((u, i) => u + Math.round(i.amount * x.percentage / 100), 0), 0) };
 }
 async function stripe(url, o) {
   st.appels++;
@@ -211,7 +217,7 @@ const fDepot = st.invoices.get(j.facture.id);
 assert.deepEqual(fDepot.default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(fDepot.collection_method, "send_invoice"); assert.equal(fDepot.envoyee, true);
 assert.match(fDepot.footer, /NEQ 1177624757/); assert.match(fDepot.footer, /TPS : 123456789 RT0001/); assert.match(fDepot.footer, /TVQ : 1234567890 TQ0001/);
 assert.equal(fDepot.sous_total, 18300, "dépôt = 50 % de 366 $");
-assert.equal(fDepot.total, 18300 + 915 + 1825, "TPS 5 % + TVQ 9,975 %");
+assert.equal(fDepot.total, 18300 + 917 + 1826, "TPS 5 % + TVQ 9,975 %, arrondies ligne par ligne");
 assert.equal(st.customers.at(-1).email, "marc@exemple.ca");
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "depot" }, envS); assert.equal(r.status, 409, "pas de double facture");
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "solde" }, envS); j = await r.json(); assert.equal(j.ok, true, j.erreur);
@@ -245,6 +251,55 @@ r = await admin("/admin/abonner", { id: "LMS-261216-FAC1" }, envS); assert.equal
 j = await (await admin("/admin/demandes", null, envS)).json();
 const dFac = j.demandes.find(d => d.id === "LMS-261216-FAC1");
 assert.equal(j.stripe, true); assert.equal(dFac.factures.length, 3); assert.equal(dFac.calcul.total, 366);
+
+/* ------------------------------------------------------------------ soumission en ligne */
+waits.length = 0; sent.length = 0;
+const envSZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-SOU1", ...projet, domaine: "toituresgagnon.ca", totaux: { avant_taxes: 366 } } }, { h: { "CF-Connecting-IP": "9.9.9.6" } }), envS, ctx);
+r = await admin("/admin/soumission", { id: "LMS-261216-SOU1" }, envS); j = await r.json();
+assert.equal(j.ok, true, j.erreur); assert.match(j.url, /^https:\/\/api\.lmsdigital\.ca\/s\/[0-9a-f]{40}$/);
+assert.equal(rows.find(x => x.id === "LMS-261216-SOU1").statut, "soumission", "la demande passe à « soumission »");
+const lienSo = j.url, jeton = lienSo.split("/s/")[1];
+j = await (await admin("/admin/soumission", { id: "LMS-261216-SOU1" }, envS)).json(); assert.equal(j.url, lienSo, "même lien tant qu'il est valide");
+const pub = (m, corps, e = envSZ, jt = jeton) => W.fetch(new Request("https://api.lmsdigital.ca/s/" + jt, m === "POST" ? { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "7.7.7.7" }, body: corps } : {}), e, ctx);
+r = await pub("GET"); let html = await r.text();
+assert.equal(r.status, 200); assert.match(html, /Soumission S-261216-SOU1/); assert.match(html, /Toitures Gagnon/); assert.match(html, /NEQ 1177624757/);
+assert.match(html, /TPS 732314604 RT0001|TPS 123456789 RT0001/); assert.match(html, /name="accepte"/); assert.match(html, /noindex/);
+const dSou = { ...rows.find(x => x.id === "LMS-261216-SOU1") }; dSou.donnees = JSON.parse(dSou.donnees);
+const ch = SO.chiffrer(CAT, dSou);
+assert.equal(ch.sous, 36600); assert.equal(ch.type, "depot"); assert.equal(ch.premier + ch.reste, ch.total, "dépôt + solde = total");
+const fmtC = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(c / 100);
+assert.ok(html.includes(fmtC(ch.total)) && html.includes(fmtC(ch.premier)), "total et dépôt affichés");
+assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script dans la page client");
+r = await pub("POST", ""); assert.equal(r.status, 400); assert.match(await r.text(), /Cochez la case/);
+const nbFact = st.invoices.size;
+r = await pub("POST", "accepte=1"); assert.equal(r.status, 303);
+const fSou = [...st.invoices.values()].at(-1); assert.equal(st.invoices.size, nbFact + 1);
+assert.equal(r.headers.get("Location"), fSou.hosted_invoice_url, "redirigé vers la page de paiement Stripe");
+assert.equal(fSou.metadata.type, "depot"); assert.equal(fSou.total, ch.premier, "la facture = le dépôt affiché sur la soumission");
+assert.equal(soums.find(x => x.jeton === jeton).statut, "acceptee"); assert.match(soums.find(x => x.jeton === jeton).accepte_ip, /^[0-9a-f]{64}$/);
+await Promise.all(waits); assert.ok(sent.some(m => /Soumission acceptée · LMS-261216-SOU1/.test(m.subject)), "avis à info@");
+r = await pub("POST", "accepte=1"); assert.equal(r.status, 303); assert.equal(st.invoices.size, nbFact + 1, "pas de deuxième facture");
+r = await pub("GET"); html = await r.text(); assert.match(html, /Soumission acceptée le/); assert.ok(!/name="accepte"/.test(html));
+j = await (await admin("/admin/demandes", null, envS)).json();
+assert.equal(j.demandes.find(d => d.id === "LMS-261216-SOU1").soumission.statut, "acceptee");
+// lien invalide, soumission expirée, marque seule
+r = await pub("GET", null, envSZ, "pas-un-jeton"); assert.equal(r.status, 404);
+r = await pub("GET", null, envSZ, "0".repeat(40)); assert.equal(r.status, 404);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-EXP1", ...projet, totaux: { avant_taxes: 366 } } }, { h: { "CF-Connecting-IP": "9.9.9.5" } }), envS, ctx);
+j = await (await admin("/admin/soumission", { id: "LMS-261216-EXP1" }, envS)).json();
+const jExp = j.url.split("/s/")[1]; soums.find(x => x.jeton === jExp).expire = "2026-01-01T00:00:00Z";
+r = await pub("GET", null, envSZ, jExp); assert.match(await r.text(), /a expiré/);
+r = await pub("POST", "accepte=1", envSZ, jExp); assert.equal(r.status, 200); assert.equal(soums.find(x => x.jeton === jExp).statut, "envoyee", "expirée : pas d'acceptation");
+j = await (await admin("/admin/soumission", { id: "LMS-261216-EXP1" }, envS)).json(); assert.notEqual(j.url.split("/s/")[1], jExp, "nouveau lien après expiration");
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ2", depart: "marque", marque: { forfait: "kit" }, region: "QC", totaux: { avant_taxes: 35 } } }, { h: { "CF-Connecting-IP": "9.9.9.4" } }), envS, ctx);
+j = await (await admin("/admin/soumission", { id: "LMS-261216-MRQ2" }, envS)).json();
+r = await pub("POST", "accepte=1", envSZ, j.url.split("/s/")[1]); assert.equal(r.status, 303);
+assert.equal([...st.invoices.values()].at(-1).metadata.type, "complet"); assert.equal([...st.invoices.values()].at(-1).sous_total, 3500);
+// sans Stripe : l'acceptation est quand même enregistrée
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-NOS1", ...projet, totaux: { avant_taxes: 366 } } }, { h: { "CF-Connecting-IP": "9.9.9.3" } }), env, ctx);
+j = await (await admin("/admin/soumission", { id: "LMS-261216-NOS1" }, env)).json();
+r = await pub("POST", "accepte=1", { ...env }, j.url.split("/s/")[1]); assert.equal(r.status, 200); assert.match(await r.text(), /Votre facture vous sera envoyée/);
 
 /* ------------------------------------------------------------------ webhook Stripe */
 const signer = async (corps, t = Math.floor(Date.now() / 1000), secret = "whsec_test") => {
