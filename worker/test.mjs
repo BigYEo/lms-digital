@@ -9,9 +9,10 @@ const SO = await import(new URL("./src/soumission.js", import.meta.url).href);
 const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
 
 /* ------------------------------------------------------------------ D1 simulée */
-const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [];
+const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [], departsT = new Map(), fichiersT = [], sortieT = [], gh = new Map();
 const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() {
+    if (/FROM departs WHERE demande/.test(sql)) return departsT.get(this._a[0]) || null;
     if (/COUNT\(\*\) AS n FROM messages/.test(sql)) return { n: msgs.filter(m => m.site === this._a[0] && m.ip_hash === this._a[1] && m.recu > this._a[2]).length };
     if (/FROM sites WHERE id = \?1 AND actif = 1/.test(sql)) { const x = sitesT.get(this._a[0]); return x && x.actif ? x : null; }
     if (/FROM sites WHERE id = \?1/.test(sql)) return sitesT.get(this._a[0]) || null;
@@ -39,6 +40,14 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("UPDATE soumissions")) { const x = soums.find(y => y.jeton === this._a[2] && y.statut !== "acceptee"); if (x) Object.assign(x, { statut: "acceptee", accepte_le: this._a[0], accepte_ip: this._a[1] }); return { meta: { changes: x ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
+    if (sql.startsWith("INSERT INTO departs")) { const [demande, donnees, quand, soumis] = this._a; const x = departsT.get(demande); departsT.set(demande, { demande, donnees, cree: x ? x.cree : quand, maj: quand, soumis: soumis || (x && x.soumis) || null }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO fichiers")) { const [id, demande, role, nom, type, taille, chemin, cree] = this._a; fichiersT.push({ id, demande, role, nom, type, taille, chemin, cree }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("DELETE FROM fichiers WHERE id")) { const i = fichiersT.findIndex(f => f.id === this._a[0]); if (i >= 0) fichiersT.splice(i, 1); return { meta: {} }; }
+    if (sql.startsWith("UPDATE fichiers SET role = 'retire'")) { const f = fichiersT.find(x => x.id === this._a[0]); if (f) f.role = "retire"; return { meta: {} }; }
+    if (sql.startsWith("INSERT INTO sortie")) { sortieT.push({ id: (sortieT.idSuivant = (sortieT.idSuivant || 0) + 1), chemin: this._a[0], contenu: this._a[1], message: this._a[2], cree: this._a[3], pousse: 0, essais: 0, erreur: null }); return { meta: { changes: 1, last_row_id: sortieT.idSuivant } }; }
+    if (sql.startsWith("DELETE FROM sortie WHERE chemin")) { for (let i = sortieT.length - 1; i >= 0; i--) if (sortieT[i].chemin === this._a[0] && !sortieT[i].pousse) sortieT.splice(i, 1); return { meta: {} }; }
+    if (sql.startsWith("UPDATE sortie SET pousse = 1")) { const x = sortieT.find(y => y.id === this._a[0]); Object.assign(x, { pousse: 1, contenu: null, erreur: null }); return { meta: {} }; }
+    if (sql.startsWith("UPDATE sortie SET essais")) { const x = sortieT.find(y => y.id === this._a[1]); x.essais++; x.erreur = this._a[0]; return { meta: {} }; }
     if (sql.startsWith("INSERT INTO sites")) { const [id, nom, domaines, courriel, actif, cree] = this._a; sitesT.set(id, { id, nom, domaines, courriel, actif, cree: (sitesT.get(id) || {}).cree || cree }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO messages")) { msgs.push({ id: msgs.length + 1, site: this._a[0], recu: this._a[1], donnees: this._a[2], ip_hash: this._a[3], envoye: 0 }); return { meta: { changes: 1, last_row_id: msgs.length } }; }
     if (sql.startsWith("UPDATE messages SET envoye")) { const m = msgs.find(x => x.id === this._a[0]); if (m) m.envoye = 1; return { meta: { changes: m ? 1 : 0 } }; }
@@ -47,6 +56,11 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     throw new Error("SQL non simulé (run) : " + sql);
   },
   async all() {
+    if (/FROM fichiers WHERE demande = \?1/.test(sql)) return { results: fichiersT.filter(f => f.demande === this._a[0]) };
+    if (/FROM fichiers WHERE role = 'photo' GROUP BY/.test(sql)) { const g = {}; for (const f of fichiersT) if (f.role === "photo") g[f.demande] = (g[f.demande] || 0) + 1; return { results: Object.entries(g).map(([demande, n]) => ({ demande, n })) }; }
+    if (/FROM departs$/.test(sql)) return { results: [...departsT.values()] };
+    if (/COUNT\(\*\) AS n, SUM\(pousse\) AS p FROM sortie/.test(sql)) return { results: [{ n: sortieT.length, p: sortieT.filter(x => x.pousse).length }] };
+    if (/FROM sortie WHERE pousse = 0/.test(sql)) return { results: sortieT.filter(x => !x.pousse && x.essais < 10).slice(0, this._a[0]) };
     if (/FROM sites ORDER BY/.test(sql)) return { results: [...sitesT.values()] };
     if (/FROM messages WHERE recu > \?1 GROUP BY site/.test(sql)) { const g = {}; for (const m of msgs) if (m.recu > this._a[0]) { g[m.site] = g[m.site] || { site: m.site, n: 0, envoyes: 0 }; g[m.site].n++; g[m.site].envoyes += m.envoye; } return { results: Object.values(g) }; }
     if (/FROM factures WHERE demande/.test(sql)) return { results: factures.filter(f => f.demande === this._a[0]) };
@@ -126,6 +140,13 @@ async function stripe(url, o) {
 const sent = [];
 globalThis.fetch = async (u, o) => {
   if (String(u).startsWith("https://api.stripe.com/")) return stripe(String(u), o);
+  if (String(u).startsWith("https://api.github.com/")) {
+    const chemin = decodeURIComponent(String(u).split("/contents/")[1]); assert.match(o.headers.Authorization, /^Bearer gh_test$/);
+    if (!o.method || o.method === "GET") return gh.has(chemin) ? Response.json({ sha: gh.get(chemin).sha }) : new Response("{}", { status: 404 });
+    const b = JSON.parse(o.body);
+    if (gh.has(chemin) && b.sha !== gh.get(chemin).sha) return new Response("{}", { status: 422 });
+    gh.set(chemin, { contenu: b.content, sha: "sha" + Math.random().toString(16).slice(2), message: b.message }); return Response.json({ ok: true }, { status: gh.size ? 201 : 200 });
+  }
   sent.push(JSON.parse(o.body)); return new Response("{}", { status: 201 });
 };
 const env = { DB, ALLOWED_ORIGINS: "https://lmsdigital.ca,https://bigyeo.github.io", ADMIN_KEY: "cle-test-123456", SEL_IP: "sel", NOTIFIER: "info@lmsdigital.ca" };
@@ -407,6 +428,56 @@ await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp });
 assert.equal(st.appels, appelsAvant, "à jour : aucun appel à Stripe");
 assert.equal(S.enSolde(CAT, "2027-04-01T03:59:00Z"), true, "31 mars, 23 h 59 au Québec : encore les prix de lancement");
 assert.equal(S.enSolde(CAT, "2027-04-01T04:01:00Z"), false, "1er avril, 0 h 01 au Québec : prix réguliers");
+
+/* ------------------------------------------------------------------ questionnaire de démarrage et file de production */
+const projetSiteT = { ...bonne, projet: { ref: "LMS-261216-DEP1", depart: "toiture-soumission", gamme: "essentiel", options: ["redaction"], mise_en_ligne: "legale", domaine: "toituresdemo.ca", forfaits_mensuels: ["hebergement"], region: "QC", totaux: { avant_taxes: 1 } } };
+r = await W.fetch(req(projetSiteT, { h: { "CF-Connecting-IP": "4.4.4.1" } }), envS, ctx); j = await r.json(); assert.ok(!j.soumission, "site : pas de soumission automatique");
+j = await (await admin("/admin/soumission", { id: "LMS-261216-DEP1" }, envS)).json(); const jDep = j.url.split("/s/")[1];
+const dep = (m = "GET", corps, act = "", h = {}) => W.fetch(new Request("https://api.lmsdigital.ca/s/" + jDep + "/depart" + act, { method: m, headers: { "CF-Connecting-IP": "4.4.4.1", ...h }, body: corps }), envSZ, ctx);
+html = await (await dep()).text(); assert.match(html, /disponible ici dès que votre dépôt est payé/, "avant le dépôt : fermé");
+assert.equal((await dep("POST", JSON.stringify({ donnees: {} }), "", { "Content-Type": "application/json" })).status, 403);
+r = await pub("POST", "accepte=1", envSZ, jDep); const fDep = [...st.invoices.values()].at(-1);
+assert.ok(String(fDep.description).includes("/s/" + jDep + "/depart"), "la facture du dépôt donne le lien du questionnaire");
+sent.length = 0; waits.length = 0;
+r = await hook({ id: "evt_dep", type: "invoice.paid", data: { object: { id: fDep.id, total: fDep.total, metadata: { demande: "LMS-261216-DEP1", type: "depot" } } } }); await Promise.all(waits);
+assert.ok(sortieT.some(x => x.chemin === "clients/LMS-261216-DEP1/commande.json"), "commande payée envoyée en production");
+const cmd = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261216-DEP1/commande.json").contenu, "base64").toString()); assert.equal(cmd.projet.domaine, "toituresdemo.ca"); assert.ok(cmd.calcul.lignes.length);
+const auClient = sent.find(m => m.to[0].email_address.address === "marc@exemple.ca"); assert.ok(auClient && auClient.textbody.includes("/s/" + jDep + "/depart"), "courriel au client avec le lien du questionnaire");
+html = await (await pub("GET", null, envSZ, jDep)).text(); assert.match(html, /Remplir le questionnaire de démarrage/);
+html = await (await dep()).text(); assert.match(html, /Questionnaire de démarrage/); assert.match(html, /toituresdemo\.ca/); assert.match(html, /la rédaction est incluse/);
+const jpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, ...new Array(300).fill(7)]);
+const envoiF = (oct, type, q) => dep("POST", oct, "/fichier?" + q, { "Content-Type": type });
+assert.equal((await envoiF(new Uint8Array([1, 2, 3, 4]), "image/jpeg", "role=photo&nom=x.jpg")).status, 415, "faux JPEG refusé");
+assert.equal((await envoiF(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'></svg>"), "image/svg+xml", "role=photo")).status, 415, "SVG seulement pour le logo");
+j = await (await envoiF(jpeg, "image/jpeg", "role=photo&nom=" + encodeURIComponent("Toiture Été.JPG"))).json(); assert.ok(j.ok); assert.equal(j.nom, "01-toiture-ete.jpg"); const idP1 = j.id;
+j = await (await envoiF(jpeg, "image/jpeg", "role=photo&nom=camion.jpg")).json(); assert.equal(j.nom, "02-camion.jpg");
+j = await (await envoiF(new TextEncoder().encode("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg'></svg>"), "image/svg+xml", "role=logo&nom=logo.svg")).json(); assert.ok(j.ok); assert.equal(j.nom, "logo.svg");
+j = await (await dep("POST", JSON.stringify({ id: idP1 }), "/retirer", { "Content-Type": "application/json" })).json(); assert.ok(j.ok);
+assert.ok(!sortieT.some(x => x.chemin.endsWith("01-toiture-ete.jpg")), "photo retirée : pas envoyée en production");
+j = await (await envoiF(jpeg, "image/jpeg", "role=photo&nom=equipe.jpg")).json(); assert.equal(j.nom, "03-equipe.jpg", "numéros jamais réutilisés");
+r = await dep("POST", JSON.stringify({ donnees: { nom_affiche: "Toitures Démo" }, final: true }), "", { "Content-Type": "application/json" }); j = await r.json();
+assert.equal(r.status, 400); assert.match(j.erreur, /Il manque/); assert.ok(j.manquants.length >= 2);
+const reponses = { nom_affiche: "Toitures Démo", description: "Toitures en bardeaux depuis 1998.", telephone: "819 555-0100", courriel_formulaire: "marc@exemple.ca", services: [{ nom: "Réfection de toiture", texte: "Bardeaux et membrane" }, { nom: "" }], reseaux: "facebook.com/toituresdemo javascript:alert(1)", redaction: "nous" };
+j = await (await dep("POST", JSON.stringify({ donnees: reponses }), "", { "Content-Type": "application/json" })).json(); assert.ok(j.ok && !j.final, "brouillon");
+sent.length = 0; waits.length = 0;
+j = await (await dep("POST", JSON.stringify({ donnees: reponses, final: true }), "", { "Content-Type": "application/json" })).json(); await Promise.all(waits); assert.ok(j.ok && j.final);
+const q = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261216-DEP1/questionnaire.json").contenu, "base64").toString());
+assert.equal(q.questionnaire.services.length, 1, "service vide ignoré"); assert.deepEqual(q.questionnaire.reseaux, ["https://facebook.com/toituresdemo"], "lien dangereux retiré");
+assert.deepEqual(q.fichiers.map(f => f.nom), ["02-camion.jpg", "logo.svg", "03-equipe.jpg"]);
+assert.ok(sent.some(m => /Questionnaire reçu/.test(m.subject)), "LMS est avisée");
+j = await (await admin("/admin/demandes", null, envSZ)).json(); const dDep = j.demandes.find(x => x.id === "LMS-261216-DEP1");
+assert.ok(dDep.depart.soumis); assert.equal(dDep.depart.photos, 2); assert.equal(j.production.branche, false); assert.ok(j.production.en_attente >= 5);
+// poussée vers GitHub (tâche planifiée)
+const envGH = { ...envSZ, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" };
+await W.scheduled({ cron: "*/5 * * * *" }, envGH);
+assert.ok(gh.has("clients/LMS-261216-DEP1/commande.json") && gh.has("clients/LMS-261216-DEP1/photos/02-camion.jpg"), "fichiers poussés dans le dépôt de production");
+assert.ok(sortieT.filter(x => x.pousse).every(x => x.contenu === null), "contenu effacé du serveur une fois poussé");
+for (let i = 0; i < 12 && sortieT.some(x => !x.pousse); i++) await W.scheduled({ cron: "*/5 * * * *" }, envGH);
+const restants = sortieT.filter(x => !x.pousse); assert.equal(restants.length, 0, "file vidée : " + JSON.stringify(restants.map(x => [x.chemin, x.essais, x.erreur])));
+j = await (await dep("POST", JSON.stringify({ donnees: { ...reponses, slogan: "Solides depuis 1998" }, final: true }), "", { "Content-Type": "application/json" })).json(); assert.ok(j.ok);
+await W.scheduled({ cron: "*/5 * * * *" }, envGH);
+assert.match(Buffer.from(gh.get("clients/LMS-261216-DEP1/questionnaire.json").contenu, "base64").toString(), /Solides depuis 1998/, "questionnaire mis à jour (sha)");
+r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/depart"), envS, ctx); assert.equal(r.status, 404, "pas de questionnaire pour un kit seul");
 
 /* ------------------------------------------------------------------ formulaires des sites clients */
 const envF = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" };

@@ -243,7 +243,7 @@ export async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   const f = await appel(env, "POST", "invoices", {
     customer: cl, collection_method: "send_invoice", days_until_due: 7, currency: "cad", auto_advance: "true",
     pending_invoice_items_behavior: "exclude", default_tax_rates: taxes,
-    description: `${TITRES[type]} · ${d.entreprise}` + (note ? `\n\nAprès le paiement, téléchargez votre Kit de marque ici : ${note}` : ""), footer: pied,
+    description: `${TITRES[type]} · ${d.entreprise}` + (note ? `\n\nAprès le paiement, ${note}` : ""), footer: pied,
     custom_fields: [{ name: "Projet", value: d.id }],
     metadata: { demande: d.id, type }
   }, { idem: `lms-facture-${d.id}-${type}` });

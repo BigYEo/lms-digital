@@ -14,6 +14,7 @@
  * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
  * GET  /s/<jeton>/kit        Kit de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
  * GET  /kit/exemple          exemple public du Kit de marque (marque fictive).
+ * GET/POST /s/<jeton>/depart questionnaire de démarrage du client (après le dépôt) : textes, services, photos, domaine.
  * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
  * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
@@ -32,6 +33,7 @@ import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSol
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
+import { SQL_DEPART, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, validerDepart, manquants, cheminClient, nomFichier, typeReel, enBase64, texteBase64, pageDepart, pousserSortie } from "./depart.js";
 import { SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
@@ -196,7 +198,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
-  for (const q of SQL_SITES) await env.DB.prepare(q).run();
+  for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -233,14 +235,19 @@ async function liste(req, env) {
   const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
   const { results: ss } = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions ORDER BY cree").all();
   const { results: aj } = await env.DB.prepare("SELECT demande, lignes FROM ajustements").all();
+  const { results: dps } = await env.DB.prepare("SELECT demande, maj, soumis FROM departs").all();
+  const { results: nfs } = await env.DB.prepare("SELECT demande, COUNT(*) AS n FROM fichiers WHERE role = 'photo' GROUP BY demande").all();
+  const { results: srt } = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(pousse) AS p FROM sortie").all();
+  const depDe = Object.fromEntries((dps || []).map(x => [x.demande, { maj: x.maj, soumis: x.soumis }])), photosDe = Object.fromEntries((nfs || []).map(x => [x.demande, x.n]));
   const ajDe = Object.fromEntries((aj || []).map(x => [x.demande, JSON.parse(x.lignes || "[]")]));
   const origine = new URL(req.url).origin, soumDe = {};
   for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
-  return json({ ok: true, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, sync, demandes: results.map(r => {
+  const s0 = (srt || [])[0] || {};
+  return json({ ok: true, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [] };
+    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
   }) });
 }
 async function statut(req, env) {
@@ -348,11 +355,15 @@ async function assurerSoumission(env, d) {
 }
 /** Commande du Kit de marque seul (prix fixe, fichiers générés) : elle passe directement à la soumission et au paiement, sans intervention. */
 const kitSeul = d => avecKit(d) && d.donnees.depart === "marque" && !(d.donnees.options || []).length && !(d.donnees.forfaits_mensuels || []).length;
-/** Lien de téléchargement du kit (pour la note de la facture Stripe), s'il y a une soumission. */
+/** Projet de site (pas seulement une marque) : il a un questionnaire de démarrage. */
+const projetSite = d => !!(d && d.donnees && d.donnees.depart && d.donnees.depart !== "marque");
+/** Note de la facture Stripe : où aller après le paiement (kit à télécharger, questionnaire de démarrage). */
 async function lienKit(env, d, origine) {
-  if (!avecKit(d)) return "";
+  if (!avecKit(d) && !projetSite(d)) return "";
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
-  return so ? origine + "/s/" + so.jeton + "/kit" : "";
+  if (!so) return "";
+  const u = origine + "/s/" + so.jeton;
+  return [avecKit(d) ? "téléchargez votre Kit de marque ici : " + u + "/kit" : "", projetSite(d) ? "remplissez le questionnaire de démarrage de votre site ici : " + u + "/depart" : ""].filter(Boolean).join(" ; ");
 }
 
 async function adminSoumission(req, env) {
@@ -385,6 +396,79 @@ async function kitClient(req, env, jeton) {
   return pageHtml(pageKit(catalogue, d.donnees.marque.design, { attente: !kitPaye(fs), nomClient: d.entreprise }));
 }
 
+/* ------------------------------------------------------------------ questionnaire de démarrage */
+const enFile = (env, chemin, contenuB64, message) => env.DB.prepare("INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)").bind(chemin, contenuB64, message, new Date().toISOString()).run();
+async function fileCommande(env, d, origine) {
+  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
+  const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul,
+    factures: await facturesDe(env, d.id), questionnaire: so ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString() };
+  await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
+}
+async function departClient(req, env, ctx, jeton, action) {
+  const introuvable = () => pageHtml(pageMessage("Questionnaire introuvable", "Ce lien n'est pas valide."), 404);
+  if (!jetonValide(jeton)) return introuvable();
+  await assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande, statut FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  const d = so && await lireDemande(env, so.demande);
+  if (!d || !projetSite(d)) return introuvable();
+  const fs = await facturesDe(env, d.id);
+  if (!kitPaye(fs)) return req.method === "GET"
+    ? pageHtml(pageMessage("Questionnaire de démarrage", "Le questionnaire sera disponible ici dès que votre dépôt est payé. Si vous venez de payer, rechargez la page dans une minute."))
+    : json({ ok: false, erreur: "Le questionnaire s'ouvre après le dépôt." }, 403);
+  const base = cheminClient(d.id);
+  const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
+  if (req.method === "GET" && !action) {
+    const dep = await env.DB.prepare("SELECT donnees, soumis FROM departs WHERE demande = ?1").bind(d.id).first();
+    return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers()));
+  }
+  if (req.method !== "POST") return json({ ok: false, erreur: "Méthode non permise." }, 405);
+  if (action === "fichier") {
+    const u = new URL(req.url), role = u.searchParams.get("role") === "logo" ? "logo" : "photo", type = (req.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    if (!TYPES_IMAGES[type] || (type === "image/svg+xml" && role !== "logo")) return json({ ok: false, erreur: "Format accepté : JPG, PNG, WebP (et SVG pour le logo)." }, 415);
+    const octets = new Uint8Array(await req.arrayBuffer());
+    if (!octets.length || octets.length > MAX_OCTETS_FICHIER) return json({ ok: false, erreur: "Fichier trop lourd (2,5 Mo au plus après réduction)." }, 413);
+    if (!typeReel(octets, type)) return json({ ok: false, erreur: "Ce fichier n'est pas une image valide." }, 415);
+    const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
+    if (role === "photo" && photos.length >= MAX_PHOTOS) return json({ ok: false, erreur: `${MAX_PHOTOS} photos au plus. Retirez-en une pour en ajouter une autre.` }, 409);
+    const nomOrig = (u.searchParams.get("nom") || "photo").slice(0, 80);
+    const nom = role === "logo" ? "logo." + TYPES_IMAGES[type] : nomFichier(nomOrig, type, photos.length + 1 + fsx.filter(f => f.role === "retire").length);
+    const chemin = base + (role === "logo" ? "/" : "/photos/") + nom;
+    if (role === "logo") for (const l of fsx.filter(f => f.role === "logo")) {
+      await env.DB.prepare("DELETE FROM fichiers WHERE id = ?1").bind(l.id).run();
+      await env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(l.chemin).run();
+    }
+    const id = nouveauJeton().slice(0, 16), quand = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO fichiers (id, demande, role, nom, type, taille, chemin, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)").bind(id, d.id, role, nom, type, octets.length, chemin, quand).run();
+    await enFile(env, chemin, enBase64(octets), (role === "logo" ? "Logo" : "Photo") + " · " + d.id);
+    return json({ ok: true, id, nom });
+  }
+  const b = await corpsJson(req);
+  if (action === "retirer") {
+    const f = b && typeof b.id === "string" && (await listeFichiers()).find(x => x.id === b.id);
+    if (!f) return json({ ok: false, erreur: "Photo introuvable." }, 404);
+    await env.DB.prepare("UPDATE fichiers SET role = 'retire' WHERE id = ?1").bind(f.id).run();
+    await env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(f.chemin).run();
+    return json({ ok: true });
+  }
+  if (!b) return json({ ok: false, erreur: "Questionnaire invalide." }, 400);
+  if (JSON.stringify(b).length > 60000) return json({ ok: false, erreur: "Questionnaire trop long." }, 413);
+  const { donnees, erreur: er } = validerDepart(b.donnees);
+  if (er) return json({ ok: false, erreur: er }, 400);
+  const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
+  if (b.final) { const m = manquants(donnees, photos.length); if (m.length) return json({ ok: false, erreur: "Il manque : " + m.join(", ") + ".", manquants: m }, 400); }
+  const quand = new Date().toISOString();
+  await env.DB.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(demande) DO UPDATE SET donnees = excluded.donnees, maj = excluded.maj, soumis = COALESCE(excluded.soumis, departs.soumis)")
+    .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
+  if (b.final) {
+    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille })) };
+    await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
+    ctx.waitUntil(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
+      corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.\nLa production peut commencer : tout est dans la file de production.` }).catch(() => {}));
+  }
+  return json({ ok: true, final: !!b.final });
+}
+
 async function soumissionPublique(req, env, ctx, jeton) {
   const introuvable = () => pageHtml(pageMessage("Soumission introuvable", "Ce lien n'est pas valide ou la soumission n'existe plus."), 404);
   if (!jetonValide(jeton)) return introuvable();
@@ -397,7 +481,8 @@ async function soumissionPublique(req, env, ctx, jeton) {
   const fs = await facturesDe(env, d.id);
   let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
   const kit = avecKit(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/kit" : "";
-  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit }));
+  const depart = projetSite(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/depart" : "";
+  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart }));
 
   if (so.statut !== "acceptee") {
     if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
@@ -442,7 +527,20 @@ async function webhook(req, env, ctx) {
       const montant = (o.total ?? o.amount_due ?? 0) / 100;
       await enregistrerFacture(env, { id: o.id, demande, type, statut: STATUT_FACTURE[ev.type], montant, url: o.hosted_invoice_url, numero: o.number, client: o.customer, cree: o.created ? new Date(o.created * 1000).toISOString() : undefined });
       if (ev.type === "invoice.paid") {
-        if (type === "depot" || type === "complet") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("client", demande).run();
+        if (type === "depot" || type === "complet") {
+          await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("client", demande).run();
+          await assurerTables(env);
+          const dp = await lireDemande(env, demande);
+          if (dp && projetSite(dp)) {
+            const origine = new URL(req.url).origin;
+            await fileCommande(env, dp, origine);
+            const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
+            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
+              corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
+                "Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
+                origine + "/s/" + so.jeton + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
+          }
+        }
         ctx.waitUntil(envoyerCourriel(env, {
           a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
           objet: `Paiement reçu · ${demande} · ${argent(montant)}`,
@@ -543,6 +641,8 @@ async function router(req, env, ctx) {
       return si ? pageHtml(pageMerci(si)) : json({ ok: false, erreur: "Introuvable." }, 404);
     }
     if (mf && !mf[2] && (req.method === "POST" || req.method === "OPTIONS")) return contactSite(req, env, ctx, mf[1]);
+    const md = url.pathname.match(/^\/s\/([^/]+)\/depart(?:\/(fichier|retirer))?$/);
+    if (md && (req.method === "GET" || req.method === "POST")) return departClient(req, env, ctx, md[1], md[2] || "");
     const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
     if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
     if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
@@ -568,5 +668,6 @@ export default {
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
     }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
+    try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
   }
 };

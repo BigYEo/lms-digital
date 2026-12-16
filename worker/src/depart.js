@@ -1,0 +1,249 @@
+/**
+ * Questionnaire de démarrage : après le dépôt, le client donne tout ce qu'il faut pour produire son site
+ * (textes, services, heures, photos, logo, domaine, courriel du formulaire). Rien à demander par courriel.
+ * GET  /s/<jeton>/depart              le questionnaire (brouillon gardé sur le serveur)
+ * POST /s/<jeton>/depart              enregistre (brouillon) ou envoie (final: true)
+ * POST /s/<jeton>/depart/fichier      une photo ou le logo (image redimensionnée dans le navigateur)
+ * POST /s/<jeton>/depart/retirer      retire une photo pas encore envoyée en production
+ * Tout ce qui est envoyé passe par la « sortie » : une file poussée vers le dépôt GitHub privé de production
+ * dès que GITHUB_TOKEN et GITHUB_DEPOT existent (tâche planifiée aux 5 minutes).
+ */
+export const SQL_DEPART = [
+  "CREATE TABLE IF NOT EXISTS departs (demande TEXT PRIMARY KEY, donnees TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL, soumis TEXT)",
+  "CREATE TABLE IF NOT EXISTS fichiers (id TEXT PRIMARY KEY, demande TEXT NOT NULL, role TEXT NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL, cree TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_fichiers_demande ON fichiers (demande)",
+  "CREATE TABLE IF NOT EXISTS sortie (id INTEGER PRIMARY KEY AUTOINCREMENT, chemin TEXT NOT NULL, contenu TEXT, message TEXT NOT NULL, cree TEXT NOT NULL, pousse INTEGER NOT NULL DEFAULT 0, essais INTEGER NOT NULL DEFAULT 0, erreur TEXT)"
+];
+export const MAX_PHOTOS = 30;
+export const MAX_OCTETS_FICHIER = 2_500_000;
+export const TYPES_IMAGES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/svg+xml": "svg" };
+export const LOT_SORTIE = 8;              // fichiers poussés par passage (limite de requêtes du Worker gratuit)
+
+const tD = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
+const COURRIEL_D = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
+const lienD = v => { const s = tD(v, 300); if (!s) return ""; try { const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s); return /\./.test(u.hostname) && /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; } };
+
+/** Champs du questionnaire, nettoyés et bornés. */
+export function validerDepart(o) {
+  if (!o || typeof o !== "object") return { erreur: "Questionnaire invalide." };
+  const services = (Array.isArray(o.services) ? o.services : []).slice(0, 15)
+    .map(s => ({ nom: tD(s && s.nom, 100), texte: tD(s && s.texte, 600) })).filter(s => s.nom);
+  const d = {
+    nom_affiche: tD(o.nom_affiche, 120), slogan: tD(o.slogan, 160), description: tD(o.description, 1500), distingue: tD(o.distingue, 1500),
+    fondee: tD(o.fondee, 20), territoire: tD(o.territoire, 400), licences: tD(o.licences, 300),
+    telephone: tD(o.telephone, 40), courriel_public: tD(o.courriel_public, 160), adresse: tD(o.adresse, 300), afficher_adresse: o.afficher_adresse === true,
+    heures: tD(o.heures, 600), reseaux: (Array.isArray(o.reseaux) ? o.reseaux : String(o.reseaux || "").split(/\s+/)).map(lienD).filter(Boolean).slice(0, 8),
+    services, domaine_choisi: tD(o.domaine_choisi, 80).toLowerCase(), domaine_existant: tD(o.domaine_existant, 120).toLowerCase(),
+    courriel_formulaire: tD(o.courriel_formulaire, 160), redaction: o.redaction === "nous" ? "nous" : "moi",
+    couleurs_logo: tD(o.couleurs_logo, 300), aime: tD(o.aime, 1000), remarques: tD(o.remarques, 2000)
+  };
+  if (d.courriel_public && !COURRIEL_D.test(d.courriel_public)) return { erreur: "Le courriel public n'est pas valide." };
+  if (d.courriel_formulaire && !COURRIEL_D.test(d.courriel_formulaire)) return { erreur: "Le courriel qui recevra les messages du site n'est pas valide." };
+  return { donnees: d };
+}
+/** Ce qu'il faut absolument pour produire : vérifié seulement à l'envoi final. */
+export function manquants(d, nbPhotos) {
+  const m = [];
+  if (!d.nom_affiche) m.push("le nom de l'entreprise à afficher");
+  if (!d.telephone && !d.courriel_public) m.push("un téléphone ou un courriel public");
+  if (!d.services.length) m.push("au moins un service");
+  if (!d.courriel_formulaire) m.push("le courriel qui recevra les messages du site");
+  if (d.redaction === "moi" && !d.description) m.push("une courte description de l'entreprise (ou choisissez « Écrivez-les pour moi »)");
+  if (!nbPhotos) m.push("au moins une photo (ou écrivez dans les remarques que vous voulez des photos sous licence)");
+  return nbPhotos === 0 && /photo/i.test(d.remarques) ? m.filter(x => !x.startsWith("au moins une photo")) : m;
+}
+
+export const cheminClient = id => "clients/" + id.replace(/[^A-Za-z0-9-]/g, "");
+export function nomFichier(nom, type, n) {
+  const base = String(nom || "photo").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "photo";
+  return String(n).padStart(2, "0") + "-" + base + "." + TYPES_IMAGES[type];
+}
+/** Vérifie la signature des octets : le type annoncé doit être le vrai type. */
+export function typeReel(octets, annonce) {
+  const b = octets, h = (...x) => x.every((v, i) => b[i] === v);
+  if (annonce === "image/jpeg") return h(0xFF, 0xD8, 0xFF);
+  if (annonce === "image/png") return h(0x89, 0x50, 0x4E, 0x47);
+  if (annonce === "image/webp") return h(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45;
+  if (annonce === "image/svg+xml") { const s = new TextDecoder().decode(b.slice(0, 2000)).trimStart(); return /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(s); }
+  return false;
+}
+export const enBase64 = octets => { let s = ""; for (let i = 0; i < octets.length; i += 0x8000) s += String.fromCharCode(...octets.subarray(i, i + 0x8000)); return btoa(s); };
+export const texteBase64 = texte => enBase64(new TextEncoder().encode(texte));
+
+const escD = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const jsonPage = o => JSON.stringify(o).replace(/</g, "\\u003c");
+
+/** La page du questionnaire. d = demande, dep = { donnees, soumis } ou null, fs = fichiers déjà reçus. */
+export function pageDepart(cat, d, jeton, dep, fs) {
+  const p = d.donnees || {}, x = (dep && dep.donnees) || {};
+  const val = (k, def = "") => escD(x[k] ?? def);
+  const tpl = (cat.templates || []).find(t => t.id === p.depart);
+  const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
+  const init = { donnees: { ...x, services: x.services && x.services.length ? x.services : [{ nom: "", texte: "" }] }, fichiers: fs.map(f => ({ id: f.id, nom: f.nom, role: f.role, taille: f.taille })), soumis: dep && dep.soumis || null, max: MAX_PHOTOS };
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Questionnaire de démarrage · LMS Digital</title>
+<style>
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--er:#A11A1F;--ers:#FDECEC}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;margin:0 auto;padding:28px 16px 80px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,36px)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac)}
+h1{font-size:28px;line-height:1.15;margin:14px 0 6px}h2{font-size:18px;margin:30px 0 4px;padding-top:18px;border-top:1px solid var(--line)}.mut{color:var(--mut)}.small{font-size:13px}
+label{display:block;margin:14px 0 0;font-weight:600;font-size:14.5px}label span{display:block;font-weight:400;color:var(--mut);font-size:13px}
+input[type=text],input[type=tel],input[type=email],textarea{width:100%;margin-top:6px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:inherit}textarea{min-height:96px;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:600px){.row2{grid-template-columns:1fr}}
+.svc{border:1px solid var(--line);border-radius:12px;padding:4px 14px 14px;margin-top:12px;position:relative}.svc .x{position:absolute;right:8px;top:8px}
+.choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.choix label{margin:0;font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-weight:600;font-size:16px;line-height:1;font-family:inherit;cursor:pointer}
+.btn.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}.btn.mini{min-height:36px;padding:0 12px;font-size:14px}.btn:disabled{opacity:.55;cursor:default}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;margin-top:10px;cursor:pointer}.drop.on{border-color:var(--ac);background:#FFF1EB}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;margin-top:12px}.ph{border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:12px;position:relative;background:var(--bg)}
+.ph img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#eee}.ph div{padding:6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ph button{position:absolute;top:6px;right:6px;border:0;border-radius:8px;background:rgba(0,0,0,.65);color:#fff;width:28px;height:28px;cursor:pointer}
+.barre{position:sticky;bottom:0;background:rgba(247,247,245,.95);backdrop-filter:blur(6px);border-top:1px solid var(--line);margin:28px -16px -80px;padding:14px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.etat{border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600}.etat.ok{background:var(--oks);color:var(--ok)}.etat.err{background:var(--ers);color:var(--er)}
+#msg{font-size:14px;color:var(--mut)}a{color:var(--acd)}
+</style></head><body><main><div class="doc">
+<div class="logo"><i></i>LMS Digital</div>
+<h1>Questionnaire de démarrage</h1>
+<p class="mut">${escD(d.entreprise)} · projet ${escD(d.id)}${tpl ? " · " + escD(tpl.metier) + " : " + escD(tpl.type) : ""}</p>
+<p>Ces informations servent à produire votre site. Écrivez comme vous parlez : ${redac ? "<b>la rédaction est incluse</b>, nous réécrivons tout pour le Web et pour Google." : "nous corrigeons et mettons en forme pour le Web."} Vos réponses sont gardées à mesure : vous pouvez revenir plus tard avec le même lien.</p>
+${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Date(dep.soumis).toLocaleDateString("fr-CA", { timeZone: "America/Toronto" }))}. Vous pouvez encore le modifier et le renvoyer.</div>` : ""}
+<form id="f" novalidate>
+<h2>1. Votre entreprise</h2>
+<div class="row2"><label>Nom à afficher sur le site *<input type="text" name="nom_affiche" maxlength="120" value="${val("nom_affiche", d.entreprise)}"></label>
+<label>Slogan <span>Facultatif</span><input type="text" name="slogan" maxlength="160" value="${val("slogan")}"></label></div>
+<label>Décrivez votre entreprise en quelques phrases${redac ? "" : " *"}<span>Ce que vous faites, pour qui, depuis quand.</span><textarea name="description" maxlength="1500">${val("description")}</textarea></label>
+<label>Ce qui vous distingue de vos concurrents<span>Garanties, rapidité, expérience, prix, équipement…</span><textarea name="distingue" maxlength="1500">${val("distingue")}</textarea></label>
+<div class="row2"><label>Année de fondation<input type="text" name="fondee" maxlength="20" value="${val("fondee")}"></label>
+<label>Licences, permis, assurances<span>Ex. : RBQ 1234-5678-90</span><input type="text" name="licences" maxlength="300" value="${val("licences")}"></label></div>
+<label>Territoire desservi<span>Villes ou régions</span><input type="text" name="territoire" maxlength="400" value="${val("territoire")}"></label>
+
+<h2>2. Vos services</h2><p class="mut small">Un bloc par service. ${redac ? "Quelques mots suffisent." : "Une ou deux phrases par service."}</p>
+<div id="svcs"></div><button type="button" class="btn sec mini" id="addSvc" style="margin-top:10px">+ Ajouter un service</button>
+
+<h2>3. Pour vous joindre</h2>
+<div class="row2"><label>Téléphone public<input type="tel" name="telephone" maxlength="40" value="${val("telephone")}"></label>
+<label>Courriel public<input type="email" name="courriel_public" maxlength="160" value="${val("courriel_public")}"></label></div>
+<label>Adresse<span>Facultatif</span><input type="text" name="adresse" maxlength="300" value="${val("adresse")}"></label>
+<div class="choix"><label><input type="checkbox" name="afficher_adresse"${x.afficher_adresse ? " checked" : ""}> Afficher l'adresse sur le site et la carte</label></div>
+<label>Heures d'ouverture<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
+<label>Vos pages Facebook, Instagram, LinkedIn…<span>Une adresse par ligne</span><textarea name="reseaux" maxlength="2400" style="min-height:70px">${escD((x.reseaux || []).join("\n"))}</textarea></label>
+<label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
+
+<h2>4. Photos et logo</h2>
+<p class="mut small">Vos réalisations, votre équipe, vos camions, votre local. Jusqu'à ${MAX_PHOTOS} photos ; elles sont réduites automatiquement. Envoyez seulement des photos qui vous appartiennent ou que vous avez le droit d'utiliser.</p>
+<div class="drop" id="drop" role="button" tabindex="0">Glissez vos photos ici ou <b>touchez pour choisir</b><input type="file" id="fic" accept="image/*" multiple hidden></div>
+<div class="photos" id="photos"></div>
+<label style="margin-top:18px">Votre logo<span>Facultatif : SVG, PNG ou JPG. Si vous avez pris le Kit de marque, on l'a déjà.</span></label>
+<div class="choix"><button type="button" class="btn sec mini" id="btnLogo">Choisir le logo</button><input type="file" id="ficLogo" accept="image/svg+xml,image/png,image/jpeg,image/webp" hidden><span id="logoNom" class="mut small"></span></div>
+<label>Couleurs ou style souhaités<span>Ex. : celles de mon logo, bleu marine et orange, sobre…</span><input type="text" name="couleurs_logo" maxlength="300" value="${val("couleurs_logo")}"></label>
+
+<h2>5. Votre domaine</h2>
+<div class="row2"><label>Domaine souhaité<span>Nous le réservons à votre nom.</span><input type="text" name="domaine_choisi" maxlength="80" value="${val("domaine_choisi", p.domaine || "")}"></label>
+<label>Vous avez déjà un domaine ?<span>Indiquez-le : on vous guidera pour le brancher.</span><input type="text" name="domaine_existant" maxlength="120" value="${val("domaine_existant")}"></label></div>
+
+<h2>6. Les textes</h2>
+<div class="choix"><label><input type="radio" name="redaction" value="moi"${x.redaction !== "nous" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${x.redaction === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>
+<label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>
+<label>Autre chose à nous dire ?<textarea name="remarques" maxlength="2000">${val("remarques")}</textarea></label>
+
+<div class="barre"><button type="submit" class="btn" id="envoyer">Envoyer le questionnaire</button><button type="button" class="btn sec" id="garder">Enregistrer et finir plus tard</button><span id="msg" role="status"></span></div>
+<div id="etat"></div>
+</form></div>
+<p class="mut small" style="text-align:center;margin-top:18px">${escD(cat.entreprise.raison_sociale)} · ${escD(cat.entreprise.nom_commercial)} · info@lmsdigital.ca · 819 921-2085</p></main>
+<script type="application/json" id="init">${jsonPage(init)}</script>
+<script>
+(function () {
+  var I = JSON.parse(document.getElementById("init").textContent), F = document.getElementById("f"), base = location.pathname.replace(/\\/$/, "");
+  var fichiers = I.fichiers, sale = false, msg = document.getElementById("msg");
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function svc(s) { var d = document.createElement("div"); d.className = "svc"; d.innerHTML = '<button type="button" class="btn sec mini x" aria-label="Retirer ce service">×</button><label>Service<input type="text" data-s="nom" maxlength="100" value="' + esc(s.nom) + '"></label><label>Description<textarea data-s="texte" maxlength="600" style="min-height:64px">' + esc(s.texte) + '</textarea></label>'; d.querySelector(".x").onclick = function () { d.remove(); sale = true; }; document.getElementById("svcs").appendChild(d); }
+  (I.donnees.services || []).forEach(svc);
+  document.getElementById("addSvc").onclick = function () { svc({ nom: "", texte: "" }); };
+  function lire() {
+    var o = {}; ["nom_affiche", "slogan", "description", "distingue", "fondee", "licences", "territoire", "telephone", "courriel_public", "adresse", "heures", "courriel_formulaire", "couleurs_logo", "domaine_choisi", "domaine_existant", "aime", "remarques"].forEach(function (k) { o[k] = F.elements[k].value; });
+    o.afficher_adresse = F.elements.afficher_adresse.checked; o.redaction = (F.querySelector("input[name=redaction]:checked") || {}).value || "moi";
+    o.reseaux = F.elements.reseaux.value.split(/\\s+/).filter(Boolean);
+    o.services = Array.prototype.map.call(document.querySelectorAll(".svc"), function (d) { return { nom: d.querySelector("[data-s=nom]").value, texte: d.querySelector("[data-s=texte]").value }; });
+    return o;
+  }
+  function etat(t, ok) { document.getElementById("etat").innerHTML = t ? '<div class="etat ' + (ok ? "ok" : "err") + '">' + t + "</div>" : ""; }
+  async function sauver(final) {
+    var r = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ donnees: lire(), final: !!final }) });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok || !j.ok) throw new Error(j.erreur || "Erreur " + r.status);
+    sale = false; return j;
+  }
+  F.addEventListener("input", function () { sale = true; });
+  setInterval(function () { if (sale) sauver(false).then(function () { msg.textContent = "Brouillon enregistré à " + new Date().toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" }); }).catch(function () {}); }, 20000);
+  document.getElementById("garder").onclick = function () { msg.textContent = "Enregistrement…"; sauver(false).then(function () { msg.textContent = "Enregistré. Revenez avec le même lien pour finir."; }).catch(function (e) { msg.textContent = e.message; }); };
+  F.addEventListener("submit", function (ev) {
+    ev.preventDefault(); var b = document.getElementById("envoyer"); b.disabled = true; msg.textContent = "Envoi…";
+    sauver(true).then(function () { etat("Merci ! Votre questionnaire est reçu. Nous commençons la production de votre site et vous écrivons dès que l'aperçu est prêt.", true); msg.textContent = ""; scrollTo(0, document.body.scrollHeight); })
+      .catch(function (e) { etat(e.message, false); msg.textContent = ""; }).finally(function () { b.disabled = false; });
+  });
+  addEventListener("beforeunload", function (e) { if (sale) { sauver(false).catch(function () {}); } });
+
+  /* photos : réduites à 2000 px dans le navigateur, envoyées une à une */
+  var grille = document.getElementById("photos");
+  function dessiner() {
+    grille.innerHTML = fichiers.filter(function (f) { return f.role === "photo"; }).map(function (f) { return '<div class="ph">' + (f.url ? '<img src="' + f.url + '" alt="">' : '<img alt="">') + '<div>' + esc(f.nom) + '</div>' + (f.id ? '<button type="button" data-r="' + esc(f.id) + '" aria-label="Retirer la photo">×</button>' : "") + "</div>"; }).join("");
+    var l = fichiers.find(function (f) { return f.role === "logo"; }); document.getElementById("logoNom").textContent = l ? "Reçu : " + l.nom : "";
+  }
+  grille.addEventListener("click", function (ev) { var id = ev.target.getAttribute("data-r"); if (!id) return; fetch(base + "/retirer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id }) }).then(function (r) { return r.json(); }).then(function (j) { if (j.ok) { fichiers = fichiers.filter(function (f) { return f.id !== id; }); dessiner(); } else msg.textContent = j.erreur; }); });
+  function reduire(file) {
+    if (file.type === "image/svg+xml" || file.size < 400000) return Promise.resolve(file);
+    return new Promise(function (ok) {
+      var img = new Image(), u = URL.createObjectURL(file);
+      img.onload = function () { var m = 2000, k = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(function (b) { ok(b ? new File([b], file.name.replace(/\\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : file); }, "image/jpeg", 0.85); };
+      img.onerror = function () { URL.revokeObjectURL(u); ok(file); }; img.src = u;
+    });
+  }
+  async function envoyerFichier(file, role) {
+    var f = await reduire(file);
+    var r = await fetch(base + "/fichier?role=" + role + "&nom=" + encodeURIComponent(file.name.slice(0, 80)), { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
+    var j = await r.json().catch(function () { return {}; }); if (!r.ok || !j.ok) throw new Error(j.erreur || "Envoi impossible");
+    if (role === "logo") fichiers = fichiers.filter(function (x) { return x.role !== "logo"; });
+    fichiers.push({ id: j.id, nom: j.nom, role: role, url: role === "photo" ? URL.createObjectURL(f) : "" }); dessiner();
+  }
+  async function plusieurs(liste) {
+    var a = Array.prototype.slice.call(liste).filter(function (f) { return /^image\\//.test(f.type); });
+    for (var i = 0; i < a.length; i++) { msg.textContent = "Photo " + (i + 1) + " sur " + a.length + "…"; try { await envoyerFichier(a[i], "photo"); } catch (e) { msg.textContent = a[i].name + " : " + e.message; return; } }
+    msg.textContent = a.length ? a.length + " photo" + (a.length > 1 ? "s" : "") + " reçue" + (a.length > 1 ? "s" : "") + "." : "";
+  }
+  var drop = document.getElementById("drop"), fic = document.getElementById("fic");
+  drop.onclick = function () { fic.click(); }; drop.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fic.click(); } };
+  fic.onchange = function () { plusieurs(fic.files); fic.value = ""; };
+  ["dragover", "dragenter"].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.add("on"); }); });
+  ["dragleave", "drop"].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.remove("on"); }); });
+  drop.addEventListener("drop", function (e) { plusieurs(e.dataTransfer.files); });
+  var fl = document.getElementById("ficLogo"); document.getElementById("btnLogo").onclick = function () { fl.click(); };
+  fl.onchange = function () { if (fl.files[0]) envoyerFichier(fl.files[0], "logo").then(function () { msg.textContent = "Logo reçu."; }).catch(function (e) { msg.textContent = e.message; }); fl.value = ""; };
+  dessiner();
+})();
+</script></body></html>`;
+}
+
+/** Pousse la file de sortie vers le dépôt GitHub privé de production. Retourne le nombre de fichiers poussés. */
+export async function pousserSortie(env, { lot = LOT_SORTIE } = {}) {
+  if (!env.GITHUB_TOKEN || !env.GITHUB_DEPOT) return { pousses: 0, saute: true };
+  if (!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(env.GITHUB_DEPOT)) return { pousses: 0, erreur: "GITHUB_DEPOT invalide" };
+  const { results } = await env.DB.prepare("SELECT id, chemin, contenu, message FROM sortie WHERE pousse = 0 AND essais < 10 ORDER BY id LIMIT ?1").bind(lot).all();
+  const h = { "Authorization": "Bearer " + String(env.GITHUB_TOKEN).trim(), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lms-demandes", "Content-Type": "application/json" };
+  let pousses = 0;
+  for (const s of results || []) {
+    const url = `https://api.github.com/repos/${env.GITHUB_DEPOT}/contents/${s.chemin.split("/").map(encodeURIComponent).join("/")}`;
+    try {
+      let r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({ message: s.message, content: s.contenu }) });
+      if (r.status === 422 || r.status === 409) {             // le fichier existe déjà : on le remplace (sha requis)
+        const g = await fetch(url, { headers: h }); const sha = g.ok ? (await g.json()).sha : null;
+        r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({ message: s.message, content: s.contenu, sha }) });
+      }
+      if (!r.ok) throw new Error("GitHub " + r.status);
+      await env.DB.prepare("UPDATE sortie SET pousse = 1, contenu = NULL, erreur = NULL WHERE id = ?1").bind(s.id).run();
+      pousses++;
+    } catch (e) {
+      await env.DB.prepare("UPDATE sortie SET essais = essais + 1, erreur = ?1 WHERE id = ?2").bind(String(e && e.message || e).slice(0, 200), s.id).run();
+    }
+  }
+  return { pousses };
+}
