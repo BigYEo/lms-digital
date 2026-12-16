@@ -542,7 +542,9 @@ async function webhook(req, env, ctx) {
   const o = (ev.data && ev.data.object) || {};
   await assurerTables(env);
   if (STATUT_FACTURE[ev.type]) {
-    const meta = o.metadata || {}, sub = (o.subscription_details && o.subscription_details.metadata) || {};
+    // Versions récentes de l'API : les métadonnées d'abonnement sont dans parent.subscription_details.
+    const meta = o.metadata || {};
+    const sub = (o.subscription_details && o.subscription_details.metadata) || (o.parent && o.parent.subscription_details && o.parent.subscription_details.metadata) || {};
     const demande = meta.demande || sub.demande;
     const type = meta.type || (sub.demande ? "mensuel" : "autre");
     if (demande) {

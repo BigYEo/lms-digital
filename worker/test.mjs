@@ -262,6 +262,8 @@ r = await hook({ id: "evt_2", type: "invoice.payment_failed", data: { object: { 
 assert.equal(factures.find(f => f.id === fSolde.id).statut, "echec");
 r = await hook({ id: "evt_3", type: "invoice.paid", data: { object: { id: "in_mensuel_1", total: 3449, subscription_details: { metadata: { demande: "LMS-261216-FAC1" } }, metadata: {} } } });
 assert.equal(factures.find(f => f.id === "in_mensuel_1").type, "mensuel");
+r = await hook({ id: "evt_3b", type: "invoice.paid", data: { object: { id: "in_mensuel_2", total: 3449, parent: { type: "subscription_details", subscription_details: { metadata: { demande: "LMS-261216-FAC1" } } }, metadata: {} } } });
+assert.equal(factures.find(f => f.id === "in_mensuel_2").type, "mensuel", "format des versions récentes (parent.subscription_details)");
 r = await hook({ id: "evt_4", type: "charge.refunded", data: { object: {} } }); assert.equal(r.status, 200, "événement ignoré sans erreur");
 
 console.log(`Tous les tests passent : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);
