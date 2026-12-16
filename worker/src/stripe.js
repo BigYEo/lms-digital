@@ -78,7 +78,9 @@ export function prixVoulus(a) {
   return p;
 }
 
-export const enSolde = (cat, quand) => String(quand || new Date().toISOString()).slice(0, 10) <= cat.solde.fin;
+/** Date du jour au Québec (AAAA-MM-JJ) : les prix réguliers commencent le lendemain de solde.fin, heure de l'Est. */
+export const dateQc = d => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+export const enSolde = (cat, quand) => dateQc(quand ? new Date(quand) : new Date()) <= cat.solde.fin;
 
 /**
  * Synchronise un lot d'articles (4 par appel : reste sous la limite de 50 sous-requêtes du plan gratuit).

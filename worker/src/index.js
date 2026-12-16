@@ -11,7 +11,9 @@
  * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
- * Tâche planifiée            détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
+ * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
+ *                            Aux 5 minutes : synchronise le catalogue vers Stripe, un lot à la fois, seulement s'il a changé
+ *                            (et passe aux prix réguliers après la fin des prix de lancement).
  *
  * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel),
  *                                 STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
@@ -164,6 +166,7 @@ async function assurerTables(env) {
   if (tablesPretes) return;
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS factures (id TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, statut TEXT NOT NULL, montant REAL, url TEXT, numero TEXT, client TEXT, cree TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_factures_demande ON factures (demande)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -248,6 +251,26 @@ async function adminAbonner(req, env) {
   } catch (e) { return erreur(e); }
 }
 
+/**
+ * Synchronisation automatique (tâche planifiée aux 5 minutes) : un lot par passage, seulement si le catalogue
+ * a changé (version) ou si la période de prix a changé (lancement → régulier après solde.fin). Sinon, rien.
+ */
+async function syncAuto(env, maintenant = new Date()) {
+  if (!env.STRIPE_KEY) return { saute: "sans_cle" };
+  await assurerTables(env);
+  const signature = catalogue.version + "|" + (enSolde(catalogue, maintenant.toISOString()) ? "lancement" : "regulier");
+  const lire = async k => { const r = await env.DB.prepare("SELECT valeur FROM etat WHERE cle = ?1").bind(k).first(); return r ? r.valeur : null; };
+  const ecrire = (k, v) => env.DB.prepare("INSERT INTO etat (cle, valeur) VALUES (?1, ?2) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(k, v).run();
+  if ((await lire("sync_fait")) === signature) return { a_jour: true, signature };
+  const depart = Number(await lire("sync_curseur")) || 0;
+  const enCours = await lire("sync_signature");
+  const r = await synchroniser(env, catalogue, { depart: enCours === signature ? depart : 0, maintenant });
+  await ecrire("sync_signature", signature);
+  if (r.suivant === null) { await ecrire("sync_fait", signature); await ecrire("sync_curseur", "0"); }
+  else await ecrire("sync_curseur", String(r.suivant));
+  return { ...r, signature };
+}
+
 const STATUT_FACTURE = { "invoice.finalized": "open", "invoice.sent": "open", "invoice.paid": "paid", "invoice.payment_failed": "echec", "invoice.voided": "void", "invoice.marked_uncollectible": "uncollectible" };
 async function webhook(req, env, ctx) {
   const corps = await req.text();
@@ -327,7 +350,10 @@ export default {
     return json({ ok: false, erreur: "Introuvable." }, 404);
   },
   async scheduled(evt, env) {
-    const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
-    await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
+    if (evt.cron === "17 7 * * *") {
+      const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
+      await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
+    }
+    try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
   }
 };

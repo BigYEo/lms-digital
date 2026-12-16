@@ -8,11 +8,12 @@ const S = await import(new URL("./src/stripe.js", import.meta.url).href);
 const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
 
 /* ------------------------------------------------------------------ D1 simulée */
-const rows = [], factures = [];
+const rows = [], factures = [], etat = new Map();
 const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() {
     if (sql.startsWith("SELECT COUNT")) return { n: rows.filter(r => r.ip_hash === this._a[0] && r.recu > this._a[1]).length };
     if (/FROM demandes WHERE id = \?1/.test(sql)) return rows.find(r => r.id === this._a[0]) || null;
+    if (/FROM etat WHERE cle/.test(sql)) return etat.has(this._a[0]) ? { valeur: etat.get(this._a[0]) } : null;
     throw new Error("SQL non simulé (first) : " + sql);
   },
   async run() {
@@ -25,6 +26,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
       else factures.push({ id, demande, type, statut, montant, url, numero, client, cree });
       return { meta: { changes: 1 } };
     }
+    if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
     if (sql.startsWith("DELETE")) return { meta: {} };
     throw new Error("SQL non simulé (run) : " + sql);
@@ -265,5 +267,22 @@ assert.equal(factures.find(f => f.id === "in_mensuel_1").type, "mensuel");
 r = await hook({ id: "evt_3b", type: "invoice.paid", data: { object: { id: "in_mensuel_2", total: 3449, parent: { type: "subscription_details", subscription_details: { metadata: { demande: "LMS-261216-FAC1" } } }, metadata: {} } } });
 assert.equal(factures.find(f => f.id === "in_mensuel_2").type, "mensuel", "format des versions récentes (parent.subscription_details)");
 r = await hook({ id: "evt_4", type: "charge.refunded", data: { object: {} } }); assert.equal(r.status, 200, "événement ignoré sans erreur");
+
+/* ------------------------------------------------------------------ synchronisation automatique (tâche planifiée) */
+const purges = [];
+const DBp = { prepare(sql) { const q = DB.prepare(sql); if (sql.startsWith("DELETE")) purges.push(sql); return q; } };
+await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBp });
+assert.equal(etat.size, 0, "sans STRIPE_KEY : rien"); assert.equal(purges.length, 0, "pas de purge aux 5 minutes");
+await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBp }); assert.equal(purges.length, 1, "purge quotidienne");
+st.products.clear(); st.prices.length = 0;                                       // Stripe vide : premier passage complet
+let passages = 0;
+while (etat.get("sync_fait") == null && passages < 20) { await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp }); passages++; }
+assert.equal(passages, tours, "un lot par passage"); assert.equal(st.products.size, arts.length); assert.equal(st.prices.length, nbPrix);
+assert.match(etat.get("sync_fait"), /\|lancement$/);
+const appelsAvant = st.appels;
+await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp });
+assert.equal(st.appels, appelsAvant, "à jour : aucun appel à Stripe");
+assert.equal(S.enSolde(CAT, "2027-04-01T03:59:00Z"), true, "31 mars, 23 h 59 au Québec : encore les prix de lancement");
+assert.equal(S.enSolde(CAT, "2027-04-01T04:01:00Z"), false, "1er avril, 0 h 01 au Québec : prix réguliers");
 
 console.log(`Tous les tests passent : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);
