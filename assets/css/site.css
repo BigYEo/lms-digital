@@ -124,7 +124,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 .hero-ph{position:absolute;width:30%;aspect-ratio:9/19.5}
 .hero-ph.ph-a{left:-3%;bottom:-12%}
 .hero-ph.ph-b{right:-3%;bottom:-6%}
-.hero-badge{position:absolute;left:12px;top:-46px;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--ink);color:var(--paper);font:500 12px var(--fm);letter-spacing:.04em;white-space:nowrap}
+.hero-badge{position:absolute;left:12px;top:-46px;z-index:3;display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--ink);color:var(--paper);font:500 12px var(--fm);letter-spacing:.04em;white-space:nowrap}
 .hero-badge .dot{width:7px;height:7px;border-radius:50%;background:var(--sig);animation:blink 1.6s infinite}
 @keyframes blink{50%{opacity:.25}}
 .scroll-hint{display:none}
@@ -180,6 +180,12 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 .show-rail{display:none}
 .show-stage{display:none}
 .chap{padding-block:56px;border-top:1px solid var(--line)}
+@media (min-width:1100px){
+  .show .sec-head{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);column-gap:clamp(40px,5vw,96px);align-items:end}
+  .show .sec-head>.kicker,.show .sec-head>h2,.show .sec-head>.sec-sub{grid-column:1}
+  .show .perso{grid-column:2;grid-row:2;align-self:end;margin:0 0 6px}
+  .show .filters{grid-column:2;grid-row:3;align-self:start;margin-top:24px}
+}
 .chap-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font:500 12px var(--fm);letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
 .chap-type{padding:6px 11px;border-radius:999px;background:var(--ink);color:var(--paper);letter-spacing:.04em}
 .chap-m{margin:18px 0 0;font:700 clamp(32px,3.6vw,56px)/1 var(--fd);letter-spacing:-.038em}
@@ -624,7 +630,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
   .burger{display:block}
   .hd{height:64px}
   .hero-t{text-align:left}
-  .hero-stage{margin:40px 0 60px}
+  .hero-stage{margin:68px 0 64px}
   .hero-ph.ph-b{display:none}
   .hero-ph.ph-a{width:34%;left:auto;right:-2%;bottom:-16%}
   .hero-badge{top:-44px}

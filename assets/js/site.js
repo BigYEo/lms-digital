@@ -174,7 +174,7 @@
     const W1 = Math.min(vw - 2 * g, (vh - 150) * 1.6), H1 = W1 / 1.6;
     const x1 = (vw - W1) / 2, y1 = Math.max(88, (vh - H1) / 2 + 22);
     const etroit = vw < 1280;
-    let H0 = Math.max(170, Math.min(vh - hb - 28 - 36, (etroit ? vw * .42 : vw * .36) / 1.6));
+    let H0 = Math.max(170, Math.min(vh - hb - 28 - 70, (etroit ? vw * .42 : vw * .36) / 1.6));
     const W0 = H0 * 1.6;
     const x0 = etroit ? vw - g - W0 : (vw - W0) / 2, y0 = hb + 28;
     H.geo = { W1, H1, x1, y1, W0, H0, x0, y0, s0: W0 / W1 };
@@ -222,7 +222,7 @@
     H.foot.style.visibility = f >= 1 ? "hidden" : "";
     H.meta.style.opacity = (1 - f).toFixed(3);
     H.hint.style.opacity = (1 - clamp(p / .06)).toFixed(3);
-    H.badge.style.transform = `translate3d(${x}px,${y - 46}px,0)`; H.badge.style.opacity = (1 - clamp(p / .16)).toFixed(3);
+    H.badge.style.transform = `translate3d(${x + 16}px,${y + G.H1 * s - 52}px,0)`; H.badge.style.opacity = (1 - clamp(p / .16)).toFixed(3);
     const pe = E.out(clamp((p - .34) / .56));
     const ax = G.x1 - H.pw * .28, ay = G.y1 + G.H1 - H.phh * .8, bx = G.x1 + G.W1 - H.pw * .72, by = G.y1 + G.H1 * .16;
     H.pa.style.transform = `translate3d(${ax}px,${ay + (1 - pe) * S.vh * .55}px,0) rotate(${(1 - pe) * -9}deg)`; H.pa.style.opacity = pe.toFixed(3);
@@ -339,11 +339,18 @@
     SP.el = $(".shops"); SP.tr = $(".shops-track");
     const io = new IntersectionObserver(es => {
       if (!es[0].isIntersecting) return; io.disconnect();
-      $$(".shops [data-tpl]").forEach(vp => { const m = monter(vp, T[vp.dataset.tpl], vp.dataset.dev); m.off = +(vp.dataset.off || 0); SP.m.push(m); defiler(m, m.off); });
+      $$(".shops [data-tpl]").forEach(vp => { const m = monter(vp, T[vp.dataset.tpl], vp.dataset.dev); m.cible = vp.dataset.cible || ""; viser(m); SP.m.push(m); });
     }, { rootMargin: "1200px 0px" });
     io.observe(SP.el);
   }
+  function viser(m) {
+    if (!m.cible) { m.off = 0; return; }
+    const el = m.ms.querySelector(m.cible);
+    m.off = el && m.max ? clamp((el.offsetTop - 70) / m.max) : 0;
+    defiler(m, m.off);
+  }
   function spLayout() {
+    SP.m.forEach(viser);
     SP.desk = desk() && !RM;
     if (SP.desk) { SP.tw = SP.tr.scrollWidth; SP.el.style.height = Math.round(SP.tw - innerWidth + innerHeight * 1.15) + "px"; }
     else { SP.el.style.height = ""; SP.tr.style.transform = ""; }
@@ -362,7 +369,7 @@
       const r = o.vp.getBoundingClientRect();
       if (r.right < 0 || r.left > S.vw || r.bottom < 0 || r.top > S.vh) return;
       const lp = SP.desk ? clamp((S.vw - r.left) / (S.vw + r.width)) : clamp((S.vh - r.top) / (S.vh + r.height));
-      defiler(o, o.dev === "p" && o.off ? clamp(o.off + (lp - .5) * .1) : E.smooth(lp) * (o.dev === "p" ? .3 : .85));
+      defiler(o, o.cible ? clamp(o.off + (lp - .5) * .06) : E.smooth(lp) * (o.dev === "p" ? .3 : .85));
     });
   }
 

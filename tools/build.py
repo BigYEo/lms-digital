@@ -81,7 +81,7 @@ for k, t in enumerate(shops):
 </div>''')
     if k == 0:
         bout.append(f'''<div class="panel p-phones" data-id="{t["id"]}">
-  <div class="phones">{"".join(f'<figure><div class="frame frame-p"><div class="vp" data-tpl="{t["id"]}" data-dev="p" data-off="{off}"></div></div><figcaption>{cap}</figcaption></figure>' for off, cap in ((0, "Page produit et offres groupées"), (0.42, "Avis avec photos"), (0.78, "Paiement en deux touches")))}</div>
+  <div class="phones">{"".join(f'<figure><div class="frame frame-p"><div class="vp" data-tpl="{t["id"]}" data-dev="p" data-cible="{off}"></div></div><figcaption>{cap}</figcaption></figure>' for off, cap in ((".bundles", "Offres groupées"), (".express", "Paiement en deux touches"), (".ugc", "Avis avec photos")))}</div>
 </div>''')
 
 # ---------------------------------------------------------------- créateur de marque : forfaits
