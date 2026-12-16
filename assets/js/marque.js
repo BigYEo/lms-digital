@@ -6,7 +6,7 @@
   const CAT = JSON.parse(document.getElementById("catalogue").textContent);
   const P = LMSApercus.POLICES;
   const PERS = Object.fromEntries(CAT.createur_marque.personnalites.map(p => [p.id, p]));
-  const NOMS_POLICES = { archivo: "Archivo", fraunces: "Fraunces", instrumentserif: "Instrument Serif", space: "Space Grotesk", bricolage: "Bricolage Grotesque", syne: "Syne", manrope: "Manrope", instrument: "Instrument Sans" };
+  const NOMS_POLICES = { archivo: "Archivo", fraunces: "Fraunces", instrumentserif: "Instrument Serif", space: "Space Grotesk", bricolage: "Bricolage Grotesque", syne: "Syne", manrope: "Instrument Sans", instrument: "Instrument Sans" };
   const STY = {
     solide: { w: 800, ls: ".01em", tt: "uppercase", st: "72%" },
     artisan: { w: 600, ls: "-.015em", tt: "none", st: "100%" },
@@ -29,6 +29,7 @@
     sac: '<path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 0 1 6 0v2"/>',
     etincelle: '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>'
   };
+  const ICO_NOMS = {"maison": "Maison", "toit": "Toit", "eclair": "Éclair", "goutte": "Goutte", "pinceau": "Pinceau", "feuille": "Feuille", "flocon": "Flocon", "marteau": "Marteau", "tasse": "Tasse", "couverts": "Couverts", "sac": "Sac", "etincelle": "Étincelle"};
   const SYMS = [["mono", "Monogramme", "Vos initiales"], ["icone", "Icône métier", "Un symbole clair"], ["forme", "Forme abstraite", "Unique à votre nom"], ["mot", "Mot seul", "Le nom, épuré"]];
   const LAYS = [["h", "Horizontal"], ["v", "Empilé"], ["badge", "Plaque"]];
 
@@ -125,7 +126,7 @@
   function boutons() {
     $("#bcPerso").innerHTML = CAT.createur_marque.personnalites.map(p => `<button type="button" data-v="${p.id}" aria-pressed="false" style="font-family:${P[p.police].replace(/"/g, "'")}">${esc(p.nom)}<small>${esc(p.texte)}</small></button>`).join("");
     $("#bcSym").innerHTML = SYMS.map(([id, n, d]) => `<button type="button" data-v="${id}" aria-pressed="false">${n}<small>${d}</small></button>`).join("");
-    $("#bcIco").innerHTML = Object.keys(ICONES).map(id => `<button type="button" data-v="${id}" aria-pressed="false" aria-label="${id}"><svg viewBox="0 0 24 24">${ICONES[id]}</svg></button>`).join("");
+    $("#bcIco").innerHTML = Object.keys(ICONES).map(id => `<button type="button" data-v="${id}" aria-pressed="false" aria-label="${ICO_NOMS[id] || id}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[id]}</svg></button>`).join("");
     $("#bcPal").innerHTML = PALS.map((p, i) => `<button type="button" data-v="${i}" aria-pressed="false" aria-label="Palette ${i + 1}" style="--a:${p[0]};--b:${p[1]};--c:${p[2]}"></button>`).join("");
     $("#bcLay").innerHTML = LAYS.map(([id, n]) => `<button type="button" data-v="${id}" aria-pressed="false">${n}</button>`).join("");
     $("#bcTpl").innerHTML = CAT.templates.map(t => `<option value="${t.id}">${esc(t.metier)} · ${esc(t.type)}</option>`).join("");
@@ -168,6 +169,16 @@
     vpM.layer.classList.add("fade");
   }
 
+  function valider(d) {
+    if (!d || typeof d !== "object") return null;
+    const v = {
+      nom: String(d.nom || "").slice(0, 30), slogan: String(d.slogan || "").slice(0, 42),
+      perso: PERS[d.perso] ? d.perso : "solide", sym: SYMS.some(x => x[0] === d.sym) ? d.sym : "icone",
+      ico: ICONES[d.ico] ? d.ico : "maison", pal: Number.isInteger(d.pal) && PALS[d.pal] ? d.pal : 0,
+      ac: /^#[0-9a-f]{6}$/i.test(d.ac || "") ? d.ac : "", lay: ["h", "v", "badge"].includes(d.lay) ? d.lay : "h"
+    };
+    return { ...v, couleurs: couleurs(v), polices: [PERS[v.perso].police, PERS[v.perso].texte_police], domaine: slug(v.nom) };
+  }
   function etat() {
     return { ...st, couleurs: couleurs(), polices: [PERS[st.perso].police, PERS[st.perso].texte_police], domaine: slug(st.nom) };
   }
@@ -180,19 +191,11 @@
 
   function init() {
     if (!$("#bcForm")) return;
-    // polices propres au créateur, chargées seulement à l'approche de la section
-    const io = new IntersectionObserver(es => {
-      if (!es.some(e => e.isIntersecting)) return;
-      io.disconnect();
-      const l = document.createElement("link"); l.rel = "stylesheet";
-      l.href = "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500..700&family=Syne:wght@700..800&display=swap";
-      document.head.appendChild(l);
-      document.fonts && document.fonts.ready.then(() => planifier(true));
-      planifier(true);
-    }, { rootMargin: "900px 0px" });
-    io.observe($("#marque"));
+    // polices auto-hébergées : on redessine une fois chargées
+    document.fonts && document.fonts.ready.then(() => planifier(true));
     const wm = `<svg xmlns='http://www.w3.org/2000/svg' width='250' height='130'><text x='10' y='78' transform='rotate(-20 125 65)' font-family='monospace' font-size='12' letter-spacing='2' fill='rgba(128,128,128,0.30)'>APERÇU · LMS DIGITAL</text></svg>`;
     document.documentElement.style.setProperty("--wm", `url("data:image/svg+xml,${encodeURIComponent(wm)}")`);
+    $("#bcForm").addEventListener("submit", e => e.preventDefault());
     boutons();
     const on = (sel, f) => $(sel).addEventListener("click", e => { const b = e.target.closest("button[data-v]"); if (b) { f(b.dataset.v); planifier(true); } });
     on("#bcPerso", v => { st.perso = v; st.pal = PERSO_PAL[v]; st.ac = ""; });
@@ -217,6 +220,6 @@
     planifier(true);
   }
 
-  window.LMSMarque = { etat, logo, couleurs, slug };
+  window.LMSMarque = { etat, logo, couleurs, slug, valider };
   document.addEventListener("DOMContentLoaded", init);
 })();

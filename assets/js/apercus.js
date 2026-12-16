@@ -7,7 +7,7 @@
 
   const POLICES = {
     archivo: "'Archivo','Arial Narrow',system-ui,sans-serif",
-    manrope: "'Manrope',system-ui,sans-serif",
+    manrope: "'Instrument Sans',system-ui,sans-serif",
     bricolage: "'Bricolage Grotesque',system-ui,sans-serif",
     fraunces: "'Fraunces',Georgia,serif",
     instrument: "'Instrument Sans',system-ui,sans-serif",
@@ -57,8 +57,10 @@
     return L > .4 ? "#111111" : "#FFFFFF";
   }
 
+  let Q = 1;
+  const taille = w => Math.min(1600, Math.max(200, Math.round(w * Q / 100) * 100));
   const img = (id, w, cls = "", eager = false) =>
-    `<div class="ph ${cls}"><img src="${U(id, w)}" alt="" decoding="async"${eager ? ' fetchpriority="high"' : ""}></div>`;
+    `<div class="ph ${cls}"><img src="${U(id, taille(w))}" alt="" decoding="async"${eager ? ' fetchpriority="high"' : ""}></div>`;
   const stars = (n = 5) => `<span class="stars" aria-hidden="true">${"★".repeat(n)}</span>`;
   const btn = (txt, o = "", icon = "") => `<span class="mbtn ${o}">${icon ? ico(icon, 18) : ""}${txt}</span>`;
   const chips = (arr, on = 0) => `<div class="chips">${arr.map((c, i) => `<span class="chip${i === on ? " on" : ""}">${c}</span>`).join("")}</div>`;
@@ -307,6 +309,7 @@
     const fd = POLICES[(m.polices && m.polices[0]) || a.polices[0]];
     const fb = POLICES[(m.polices && m.polices[1]) || a.polices[1]];
     const c = { nom: m.nom || a.marque, logo: m.logo || "" };
+    Q = opts.q || 1;
     const corps = MISES[a.mise](t, c, a.photos);
     const style = `--bg:${pal[0]};--ink:${pal[1]};--ac:${pal[2]};--mu:${pal[3]};--aci:${surAccent(pal[2])};--fd:${fd};--fb:${fb}`;
     return `<div class="ms ms-${a.mise}" data-fd="${(m.polices && m.polices[0]) || a.polices[0]}" style="${style}">${corps}</div>`;

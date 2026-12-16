@@ -2,7 +2,7 @@
 """Génère index.html à partir de src/index.html et data/catalogue.json.
 Usage : python3 tools/build.py
 Chaque prix du catalogue a un prix de lancement (« prix ») et un prix régulier (« regulier »)."""
-import json, html, re, time, pathlib
+import json, html, re, time, pathlib, hashlib, base64
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 cat = json.loads((ROOT / "data/catalogue.json").read_text(encoding="utf-8"))
@@ -96,10 +96,10 @@ for k, t in enumerate(shops):
     <div class="shop-foot"><div class="chap-price"><span>Boutique dès</span>{solde(p, r)}<small>{E(GAM[t["gamme"]]["nom"])} + Boutique en ligne</small></div>
     <div class="chap-ctas"><a class="btn btn-light" href="#demarrer" data-pick="{t["id"]}">Choisir</a><button type="button" class="btn btn-ghost" data-voir="{t["id"]}">Aperçu</button></div></div>
   </div>
-  <div class="shop-stage"><div class="frame frame-d"><div class="bar"><i></i><i></i><i></i><span class="url">{slug_url(t["apercu"]["marque"])}</span></div><div class="vp" data-tpl="{t["id"]}" data-dev="d"></div></div></div>
+  <div class="shop-stage" aria-hidden="true"><div class="frame frame-d"><div class="bar"><i></i><i></i><i></i><span class="url">{slug_url(t["apercu"]["marque"])}</span></div><div class="vp" data-tpl="{t["id"]}" data-dev="d"></div></div></div>
 </div>''')
     if k == 0:
-        bout.append(f'''<div class="panel p-phones" data-id="{t["id"]}">
+        bout.append(f'''<div class="panel p-phones" data-id="{t["id"]}" aria-hidden="true">
   <div class="phones">{"".join(f'<figure><div class="frame frame-p"><div class="vp" data-tpl="{t["id"]}" data-dev="p" data-cible="{off}"></div></div><figcaption>{cap}</figcaption></figure>' for off, cap in ((".bundles", "Offres groupées"), (".express", "Paiement en deux touches"), (".ugc", "Avis avec photos")))}</div>
 </div>''')
 
@@ -156,6 +156,12 @@ R = {
     "KIT_MIN": prix(min(f["prix"] for f in cat["createur_marque"]["forfaits"])),
     "BUILD": time.strftime("%y%m%d%H%M"),
 }
+# Politique de sécurité du contenu : seuls nos scripts, et le petit script en ligne par son empreinte
+inline = [m for m in re.findall(r"<script>(.*?)</script>", src, re.S)]
+hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(x.encode("utf-8")).digest()).decode() + "'" for x in inline)
+R["CSP"] = ("default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com; "
+            "font-src 'self'; connect-src 'self' https://rdap.ca.fury.ca https://rdap.verisign.com; base-uri 'self'; form-action 'self'; "
+            "object-src 'none'; frame-src 'none'; manifest-src 'self'; upgrade-insecure-requests")
 out = src
 for k, v in R.items():
     out = out.replace("{{" + k + "}}", v)

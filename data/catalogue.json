@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16b",
+  "version": "2026-12-16c",
   "devise": "CAD",
   "taxes": {
     "QC": [
@@ -360,7 +360,7 @@
         "nom": "Solide",
         "texte": "Fiable, robuste, chantier",
         "police": "archivo",
-        "texte_police": "manrope",
+        "texte_police": "instrument",
         "couleurs": [
           "#1C1A16",
           "#C4602A",
@@ -372,7 +372,7 @@
         "nom": "Artisan",
         "texte": "Fait main, chaleureux",
         "police": "fraunces",
-        "texte_police": "manrope",
+        "texte_police": "instrument",
         "couleurs": [
           "#2A2521",
           "#B4633D",
@@ -396,7 +396,7 @@
         "nom": "Technologique",
         "texte": "Précis, moderne",
         "police": "space",
-        "texte_police": "manrope",
+        "texte_police": "instrument",
         "couleurs": [
           "#0C1730",
           "#2F6BFF",
@@ -408,7 +408,7 @@
         "nom": "Frais",
         "texte": "Propre, accueillant",
         "police": "bricolage",
-        "texte_police": "manrope",
+        "texte_police": "instrument",
         "couleurs": [
           "#0F2E2A",
           "#1FA889",
@@ -420,7 +420,7 @@
         "nom": "Audacieux",
         "texte": "Énergique, qui se remarque",
         "police": "syne",
-        "texte_police": "manrope",
+        "texte_police": "instrument",
         "couleurs": [
           "#111111",
           "#FF5B23",
@@ -484,7 +484,7 @@
         ],
         "polices": [
           "archivo",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1676802037786-3697d60497ae",
@@ -535,7 +535,7 @@
         ],
         "polices": [
           "archivo",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1635424709961-f3a150459ad4",
@@ -583,7 +583,7 @@
         ],
         "polices": [
           "bricolage",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1621905251189-08b45d6a269e",
@@ -629,7 +629,7 @@
         ],
         "polices": [
           "bricolage",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1676210134188-4c05dd172f89",
@@ -677,7 +677,7 @@
         ],
         "polices": [
           "fraunces",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1562259949-e8e7689d7828",
@@ -775,7 +775,7 @@
         ],
         "polices": [
           "fraunces",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1772040942277-b194d9d0b648",
@@ -823,7 +823,7 @@
         ],
         "polices": [
           "fraunces",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1757524492552-d47a66a2b63e",
@@ -873,7 +873,7 @@
         ],
         "polices": [
           "archivo",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1771547733567-db0d92768db6",
@@ -920,7 +920,7 @@
         ],
         "polices": [
           "fraunces",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1565895405227-31cffbe0cf86",
@@ -970,7 +970,7 @@
         ],
         "polices": [
           "bricolage",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1758273238415-01ec03d9ef27",
@@ -1020,7 +1020,7 @@
         ],
         "polices": [
           "bricolage",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1505740106531-4243f3831c78",
@@ -1070,7 +1070,7 @@
         ],
         "polices": [
           "fraunces",
-          "manrope"
+          "instrument"
         ],
         "photos": [
           "1610128361323-6e941c97f023",

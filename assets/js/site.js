@@ -52,7 +52,8 @@
   const TOUS = [];
   let NOM = "";
   function peindre(m) {
-    const o = m.opts.marque ? m.opts : (NOM ? { marque: { nom: NOM } } : {});
+    const o = m.opts.marque ? { ...m.opts } : (NOM ? { marque: { nom: NOM } } : {});
+    o.q = m.q;
     m.layer.innerHTML = LMSApercus.rendre(m.t, o);
     m.ms = m.layer.firstElementChild;
     m.ms.style.width = (m.dev === "p" ? 390 : 1280) + "px";
@@ -61,7 +62,9 @@
   function monter(vp, t, dev, opts = {}) {
     const layer = document.createElement("div");
     layer.className = "layer";
-    const m = { vp, t, dev, layer, ms: null, s: 1, max: 0, vh: 1, p: 0, y: -1, opts };
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const q = clamp((vp.clientWidth || 300) * dpr / (dev === "p" ? 390 : 1280), .3, 1.25);
+    const m = { vp, t, dev, layer, ms: null, s: 1, max: 0, vh: 1, p: 0, y: -1, opts, q };
     peindre(m);
     vp.appendChild(layer);
     ajuster(m);
@@ -379,8 +382,9 @@
   }
 
   /* ------------------------------------------------------------ échéancier */
+  let TL = null;
   function tlUpdate(S) {
-    const el = $(".tl"); if (!el || RM) return;
+    const el = TL || (TL = $(".tl")); if (!el || RM) return;
     const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > S.vh) return;
     el.style.setProperty("--tl", clamp((S.vh * .92 - r.top) / (S.vh * .5)).toFixed(3));
   }
@@ -416,7 +420,7 @@
     norm(v) { return (v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""); },
     candidats(v) {
       const n = this.norm(v); if (!n) return [];
-      if (/\.[a-z]{2,}$/.test(n)) return [n.replace(/[^a-z0-9.-]/g, "")];
+      if (/\.[a-z]{2,}$/.test(n)) { const d = n.replace(/[^a-z0-9.-]/g, ""); return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z]{2,}$/.test(d) ? [d] : []; }
       const mots = n.replace(/[^a-z0-9\s-]/g, " ").split(/[\s-]+/).filter(Boolean);
       if (!mots.length) return [];
       const colle = mots.join(""), tiret = mots.join("-");
@@ -429,12 +433,13 @@
       const tld = d.split(".").pop();
       if (tld === "ca") return `https://rdap.ca.fury.ca/rdap/domain/${d}`;
       if (tld === "com" || tld === "net") return `https://rdap.verisign.com/${tld}/v1/domain/${d}`;
-      return `https://rdap.org/domain/${d}`;
+      return null;
     },
     cache: {},
     async etat(d) {
       if (this.cache[d]) return this.cache[d];
       let e = "inconnu";
+      if (!this.url(d)) return e;
       try {
         const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 7000);
         const r = await fetch(this.url(d), { headers: { Accept: "application/rdap+json" }, signal: ctl.signal });
@@ -472,7 +477,7 @@
     init() {
       this.form = $("#cfgForm"); if (!this.form) return;
       this.sum = $("#cfgSum"); this.err = $("#cfgErr"); this.next = $("#cfgNext"); this.prev = $("#cfgPrev");
-      try { const s = JSON.parse(localStorage.getItem("lms-projet") || "null"); if (s && s.v === CAT.version) Object.assign(this.st, s.st, { step: 0 }); } catch (e) { /* stockage indisponible */ }
+      try { const s = JSON.parse(localStorage.getItem("lms-projet") || "null"); if (s && s.v === CAT.version && s.st) this.st = this.valider({ ...this.st, ...s.st, step: 0 }); } catch (e) { /* stockage indisponible ou illisible */ }
       this.mini = document.createElement("span"); this.mini.className = "cfg-mini"; this.next.before(this.mini);
       const tag = (p, r) => `<em>dès ${fmt(p)} <s>${fmt(r)}</s></em>`;
       $("#cfgFilters").innerHTML = [["tous", "Tous"], ...CAT.categories.map(c => [c.id, c.nom])].map(([id, n]) => `<button type="button" data-f="${id}" class="${id === "tous" ? "on" : ""}">${esc(n)}</button>`).join("");
@@ -506,6 +511,19 @@
       DOMS.brancher(null, $("#cfgDomIn"), $("#cfgDomBtn"), $("#cfgDomR"), d => this.domaine(d));
       if (this.st.domaine) $("#cfgDomIn").value = this.st.domaine;
       this.maj(); this.aller(0, true);
+    },
+    valider(st) {
+      if (st.depart && !(T[st.depart] || st.depart === "sur-mesure" || st.depart === "marque")) st.depart = null;
+      if (!GAM[st.gamme]) st.gamme = "essentiel";
+      if (!MEL[st.mel]) st.mel = "legale";
+      st.opts = Array.isArray(st.opts) ? [...new Set(st.opts.filter(o => OPT[o]))] : [];
+      st.plans = Array.isArray(st.plans) ? [...new Set(st.plans.filter(p => PL[p]))] : ["hebergement"];
+      st.likes = Array.isArray(st.likes) ? st.likes.filter(l => LIKES.includes(l)) : [];
+      if (st.marque) { const d = window.LMSMarque ? LMSMarque.valider(st.marque.design) : null; st.marque = FM[st.marque.forfait] ? { forfait: st.marque.forfait, design: d } : null; }
+      st.domaine = typeof st.domaine === "string" && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(st.domaine) ? st.domaine : "";
+      st.region = st.region === "ON" ? "ON" : "QC";
+      st.gammeFixe = !!st.gammeFixe;
+      return st;
     },
     choisir(id, aller) {
       const s = this.st; s.depart = id;
@@ -690,7 +708,7 @@
         this.next.disabled = false; this.next.textContent = "Envoyer ma demande";
       }
       const mailto = `mailto:${CONFIG.courriel}?subject=${encodeURIComponent(`Demande ${code} · ${v("entreprise")}`)}&body=${encodeURIComponent(texte)}`;
-      if (!envoye) location.href = mailto;
+      if (!envoye) { const a = document.createElement("a"); a.href = mailto; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
       $$(".cfg-pane, .cfg-nav, #cfgSteps").forEach(x => x.hidden = true);
       const done = $("#cfgDone"); done.hidden = false;
       done.innerHTML = `<span class="kicker">${envoye ? "Demande envoyée" : "Demande prête"}</span><h3>Merci, ${esc(v("nom").split(" ")[0])} !</h3>

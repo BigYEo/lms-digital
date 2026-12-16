@@ -13,10 +13,14 @@
 <meta property="og:description" content="Templates par métier, boutiques en ligne et créateur de marque. En ligne en 7 jours, prix affichés.">
 <meta property="og:locale" content="fr_CA">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='20' fill='%2314161A'/%3E%3Cg transform='translate(12 12) scale(0.75)'%3E%3Cpath d='M19 10h16a9 9 0 0 1 9 9v33h33a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19a9 9 0 0 1-9-9V19a9 9 0 0 1 9-9z' fill='%23F6F3EC'/%3E%3Crect x='54' y='8' width='34' height='34' rx='9' fill='%23FF5B23'/%3E%3C/g%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preconnect" href="https://images.unsplash.com">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500&family=Archivo:wdth,wght@62..125,500..900&family=Manrope:wght@400..800&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&display=swap" rel="stylesheet">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="format-detection" content="telephone=no">
+<link rel="canonical" href="https://bigyeo.github.io/lms-digital/">
+<link rel="preconnect" href="https://images.unsplash.com" crossorigin>
+<link rel="preload" href="assets/fonts/bricolage-grotesque.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="assets/fonts/instrument-sans.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="assets/css/polices.css?v={{BUILD}}">
 <link rel="stylesheet" href="assets/css/site.css?v={{BUILD}}">
 <link rel="stylesheet" href="assets/css/apercus.css?v={{BUILD}}">
 <script>document.documentElement.classList.add("js");if(matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("rm")</script>
@@ -70,7 +74,7 @@
 </section>
 
 <!-- BANDEAU MÉTIERS -->
-<section class="marquee" aria-label="Métiers servis">
+<section class="marquee" aria-hidden="true">
   <div class="mq"><div class="mq-t">{{MARQUEE}}</div></div>
   <div class="mq rev"><div class="mq-t">{{MARQUEE2}}</div></div>
 </section>
@@ -135,8 +139,9 @@
     <h2 data-rv="words">Créez votre logo en deux minutes. Les fichiers dès {{KIT_MIN}}.</h2>
     <p class="sec-sub" data-rv>Essayez gratuitement à l'écran : nom, style, symbole, couleurs. Vous voyez votre marque sur une carte d'affaires, une publication et votre futur site. Pour recevoir les fichiers, choisissez un forfait.</p>
   </header>
+  <noscript><p class="nojs wrap">Le créateur de marque a besoin de JavaScript pour fonctionner.</p></noscript>
   <div class="bc-grid wrap">
-    <form class="bc-ctrl" id="bcForm" autocomplete="off" onsubmit="return false">
+    <form class="bc-ctrl" id="bcForm" autocomplete="off">
       <div class="bc-f"><label for="bcNom">Nom de l'entreprise</label><input id="bcNom" name="nom" maxlength="30" value="Polaire Déneigement"></div>
       <div class="bc-f"><label for="bcSlogan">Slogan <span>(optionnel)</span></label><input id="bcSlogan" name="slogan" maxlength="42" placeholder="Ex. : Déneigement résidentiel depuis 2009"></div>
       <fieldset class="bc-f"><legend>Personnalité</legend><div class="seg" id="bcPerso"></div></fieldset>
@@ -162,7 +167,7 @@
       </div>
       <div class="bc-site">
         <div class="bc-site-h"><span class="kicker">Votre marque sur votre site</span><label class="sel"><span class="sr">Template</span><select id="bcTpl"></select></label></div>
-        <div class="frame frame-d wm"><div class="bar"><i></i><i></i><i></i><span class="url" id="bcUrl"></span></div><div class="vp" id="bcVp"></div></div>
+        <div class="frame frame-d wm" aria-hidden="true"><div class="bar"><i></i><i></i><i></i><span class="url" id="bcUrl"></span></div><div class="vp" id="bcVp"></div></div>
       </div>
     </div>
   </div>
@@ -179,7 +184,7 @@
   <div class="mel-grid wrap">
     <div class="dom" data-rv="clip">
       <label class="dom-l" for="domIn">Votre nom de domaine est-il libre ?</label>
-      <form class="dom-f" id="domForm" onsubmit="return false"><input id="domIn" placeholder="Ex. : toituresgagnon" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="60"><button class="btn" type="submit" id="domBtn">Vérifier</button></form>
+      <form class="dom-f" id="domForm"><input id="domIn" placeholder="Ex. : toituresgagnon" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="60"><button class="btn" type="submit" id="domBtn">Vérifier</button></form>
       <ul class="dom-r" id="domR" aria-live="polite"></ul>
       <p class="dom-n">Vérification en direct auprès des registres officiels du .ca et du .com.</p>
     </div>
@@ -236,6 +241,7 @@
     <p class="sec-sub" data-rv>Aucun paiement maintenant. Vous voyez le prix de lancement et ce que vous économisez, puis vous recevez votre maquette gratuite.</p>
   </header>
   <div class="cfg-grid wrap">
+    <noscript><p class="nojs">Le configurateur a besoin de JavaScript. Écrivez-nous à <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> : on vous répond en moins de 24 h.</p></noscript>
     <form class="cfg-form" id="cfgForm" novalidate>
       <ol class="cfg-steps" id="cfgSteps"><li class="on">Départ</li><li>Gamme et options</li><li>Mise en ligne</li><li>Références</li><li>Coordonnées</li></ol>
       <div class="cfg-pane on" data-step="0"><div class="cfg-filters" id="cfgFilters"></div><div class="cfg-tpls" id="cfgTpls"></div></div>

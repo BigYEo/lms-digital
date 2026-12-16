@@ -1,7 +1,7 @@
 /* LMS Digital — site vitrine. Mouvement : courbes expo et ressorts linear(). */
 :root{
   --paper:#F4F1EA;--paper2:#EBE6DB;--card:#FBFAF6;--ink:#121417;--ink2:#2B2F36;--mut:#62676F;--line:#DAD4C8;
-  --sig:#FF5B23;--sigd:#C2410C;--night:#0E1116;--night2:#171B22;--nline:#272D37;--nmut:#9AA1AD;
+  --sig:#FF5B23;--sigd:#B03A0B;--night:#0E1116;--night2:#171B22;--nline:#272D37;--nmut:#9AA1AD;
   --fd:"Bricolage Grotesque",system-ui,sans-serif;--fs:"Instrument Sans",system-ui,sans-serif;--fi:"Instrument Serif",Georgia,serif;--fm:"JetBrains Mono",ui-monospace,monospace;
   --out:cubic-bezier(.16,1,.3,1);--in:cubic-bezier(.7,0,.84,0);--inout:cubic-bezier(.65,0,.35,1);
   --spring:linear(0,0.028,0.099,0.199,0.314,0.435,0.554,0.664,0.763,0.849,0.919,0.976,1.018,1.049,1.069,1.08,1.083,1.082,1.077,1.069,1.059,1.049,1.039,1.03,1.021,1.014,1.008,1.003,0.999,0.996,0.995,0.993,0.993,0.993,0.994,0.994,0.995,0.996,0.997,0.997,1);
@@ -105,7 +105,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 .hero{position:relative}
 .hero-pin{position:relative;padding:112px var(--gut) 44px}
 .hero-meta{display:flex;justify-content:space-between;gap:20px;font:500 12px var(--fm);letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
-.hero-t{position:relative;z-index:3;margin:3vh 0 0;font:700 clamp(46px,8.3vw,152px)/.9 var(--fd);letter-spacing:-.052em;text-align:center}
+.hero-t{position:relative;z-index:3;margin:3vh 0 0;font:700 clamp(46px,min(8.3vw,14.5vh),152px)/.9 var(--fd);letter-spacing:-.052em;text-align:center}
 .hero-t .ln{display:block;overflow:hidden;padding-bottom:.07em;margin-bottom:-.07em}
 .hero-t .ln>span{display:inline-block;transform:translateY(108%);transition:transform 1.3s var(--out)}
 .ready .hero-t .ln>span{transform:none}
@@ -223,7 +223,6 @@ html:not(.js) .curtain,.rm .curtain{display:none}
   .chap{min-height:100vh;min-height:100svh;padding-block:16vh;border:0;display:flex;flex-direction:column;justify-content:center}
   .js .chap{opacity:.18;transition:opacity .7s var(--out)}
   .js .chap.on{opacity:1}
-  .js .chap .chap-in-anim{transition:transform .9s var(--out)}
   .chap-mob{display:none}
 }
 @media (min-width:1560px){
@@ -713,7 +712,7 @@ s{text-decoration-thickness:1.5px;text-decoration-color:currentColor}
 .dom-r li.pris .dn{color:var(--nmut);text-decoration:line-through}
 .dom-r .st{padding:5px 10px;border-radius:99px;font:600 12px var(--fs);white-space:nowrap}
 .st.wait{background:rgba(255,255,255,.08);color:var(--nmut);animation:blink 1.2s infinite}
-.st.libre{background:#1F8A55;color:#fff}
+.st.libre{background:#1B7A4B;color:#fff}
 .st.pris{background:rgba(255,255,255,.08);color:var(--nmut)}
 .st.inconnu{background:rgba(255,214,0,.14);color:#F3D36B}
 .dom-ok{height:34px;padding:0 14px;border:0;border-radius:99px;background:var(--paper);color:var(--ink);font:600 13px var(--fs);cursor:pointer;transition:transform .5s var(--spring)}
@@ -778,3 +777,28 @@ s{text-decoration-thickness:1.5px;text-decoration-color:currentColor}
 .ol-g li span:first-child small{display:block;margin-top:2px;font-size:13px;line-height:1.4;color:var(--mut)}
 .ol-g li{align-items:flex-start}
 .tc-i small{margin:4px 0 2px;font-size:12.5px;line-height:1.4;color:var(--ink2)}
+
+/* ---------------------------------------------------------------- correctifs d'accessibilité (contraste : texte encre sur orange) */
+.btn:hover{color:var(--ink)}
+.off,.tc-off,.gc-off,.tier-pop,.ref-i,.sum-eco em,.ol-g em{color:var(--ink)}
+.promo{color:var(--ink)}.promo i{background:var(--ink)}.promo b{background:rgba(0,0,0,.12)}
+.gamme.pop .btn,.tier.pop .btn,.dom-f .btn{--fg:var(--ink)}
+.final{color:var(--ink)}
+.final .btn:hover{color:var(--paper)}
+.nojs{padding:16px 20px;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);font-size:15px}
+@media (max-height:820px){.scroll-hint{display:none!important}}
+.bc-out>*,.tile{min-width:0}
+.cards2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.bcard{overflow:hidden;min-width:0}
+@media (max-width:560px){.bcard{font-size:8px;padding:10px}.t-main{font-size:15px}.post h5{font-size:20px}}
+.bc-site-h .sel{min-width:0;max-width:100%}
+.sel select{max-width:100%;text-overflow:ellipsis}
+@media (max-width:560px){.bc-site-h .sel,.sel select{width:100%}}
+.path{overflow:hidden}
+.refs,.ref,.ref-u{min-width:0}
+.ref-t{flex:none}
+.seg{grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.seg button{overflow-wrap:anywhere;hyphens:auto}
+@media (max-width:420px){.seg{grid-template-columns:repeat(2,minmax(0,1fr))}.ref-t{display:none}}
+html{overflow-x:clip}
