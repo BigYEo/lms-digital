@@ -214,11 +214,16 @@ R.update({"NOM": E(ENT["nom_commercial"]), "RAISON": E(ENT["raison_sociale"]), "
           "TEL": E(CON["telephone"]), "TEL_LIEN": E(CON["telephone_lien"]), "RESPONSABLE": E(ENT["responsable_rp"])})
 _ep = cat["contact"].get("endpoint") or ""
 ENDPOINT_CSP = (" " + re.match(r"https://[^/]+", _ep).group(0)) if re.match(r"https://[^/\s]+", _ep) else ""
+# Statistiques sans témoins (Cloudflare Web Analytics) : jeton public, ajouté seulement s'il est configuré
+STATS_JETON = ((cat.get("statistiques") or {}).get("jeton_public") or "").strip()
+if STATS_JETON and not re.fullmatch(r"[a-f0-9]{32}", STATS_JETON): raise SystemExit("Jeton de statistiques invalide")
+R["STATS"] = (f'<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=\'{{"token": "{STATS_JETON}"}}\'></script>' if STATS_JETON else "")
+STATS_CSP = (" https://static.cloudflareinsights.com", " https://cloudflareinsights.com") if STATS_JETON else ("", "")
 # Politique de sécurité du contenu : seuls nos scripts, et le petit script en ligne par son empreinte
 inline = [m for m in re.findall(r"<script>(.*?)</script>", src, re.S)]
 hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(x.encode("utf-8")).digest()).decode() + "'" for x in inline)
-R["CSP"] = ("default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com; "
-            "font-src 'self'; connect-src 'self' https://rdap.ca.fury.ca https://rdap.verisign.com" + ENDPOINT_CSP + "; base-uri 'self'; form-action 'self'; "
+R["CSP"] = ("default-src 'self'; script-src 'self'" + STATS_CSP[0] + " " + hashes + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com; "
+            "font-src 'self'; connect-src 'self' https://rdap.ca.fury.ca https://rdap.verisign.com" + ENDPOINT_CSP + STATS_CSP[1] + "; base-uri 'self'; form-action 'self'; "
             "object-src 'none'; frame-src 'none'; manifest-src 'self'; upgrade-insecure-requests")
 out = src
 for k, v in R.items():

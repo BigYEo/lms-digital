@@ -1100,7 +1100,9 @@
       }
     }
   ],
-  "indexable":false,"solde": {
+  "indexable":false,
+  "statistiques": { "outil": "Cloudflare Web Analytics (sans témoins)", "jeton_public": "e3af6327ce574f17980ae48ea35b070e" },
+  "solde": {
     "titre": "Prix de lancement",
     "fin": "2027-03-31",
     "fin_texte": "31 mars 2027",
