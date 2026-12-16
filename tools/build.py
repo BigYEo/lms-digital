@@ -39,7 +39,16 @@ def phase(texte):
 
 if TERMINE:
     prix_reguliers(cat)
-src = phase(src)
+
+# ---------------------------------------------------------------- indexation par Google
+# « indexable » : false tant que le site n'est pas lancé publiquement (balise noindex gardée).
+INDEXABLE = bool(cat.get("indexable"))
+def prive(texte):
+    if INDEXABLE:
+        return re.sub(r"<!--prive-->.*?<!--/prive-->", "", texte, flags=re.S)
+    return re.sub(r"<!--/?prive-->", "", texte)
+
+src = prive(phase(src))
 
 E = lambda s: html.escape(str(s), quote=True)
 NB = " "
@@ -228,7 +237,7 @@ PAGES = {
                    "Prix, dépôt, délais, corrections, abonnements, propriété des fichiers, annulation et garantie des services de LMS Digital."),
 }
 for nom, (titre, sur, desc) in PAGES.items():
-    page = phase(gab.replace("{{CONTENU}}", (ROOT / f"src/legal/{nom}.html").read_text(encoding="utf-8")))
+    page = prive(phase(gab.replace("{{CONTENU}}", (ROOT / f"src/legal/{nom}.html").read_text(encoding="utf-8"))))
     L = {**R, "TITRE": E(titre), "SURTITRE": E(sur), "DESCRIPTION": E(desc), "FICHIER": f"{nom}.html", "MAJ": E(ENT["legal_maj_texte"]),
          "GAMMES_DELAIS": delais, "ACTIF_CONFIDENTIALITE": ' aria-current="page"' if nom == "confidentialite" else "",
          "ACTIF_CONDITIONS": ' aria-current="page"' if nom == "conditions" else ""}
@@ -239,3 +248,12 @@ for nom, (titre, sur, desc) in PAGES.items():
     (ROOT / f"{nom}.html").write_text(page, encoding="utf-8")
     print(f"{nom}.html :", len(page), "octets")
 print("index.html :", len(out), "octets ·", len(show), "templates métier ·", len(shops), "boutiques · rabais max", MAX_OFF, "%")
+
+# ---------------------------------------------------------------- robots.txt et sitemap.xml
+BASE = "https://lmsdigital.ca/"
+pages = [("", "1.0"), ("confidentialite.html", "0.3"), ("conditions.html", "0.3")]
+(ROOT / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+    + "".join(f"  <url><loc>{BASE}{u}</loc><lastmod>{AUJ}</lastmod><priority>{pr}</priority></url>\n" for u, pr in pages)
+    + "</urlset>\n", encoding="utf-8")
+(ROOT / "robots.txt").write_text("User-agent: *\nAllow: /\n\nSitemap: " + BASE + "sitemap.xml\n", encoding="utf-8")
+print("robots.txt et sitemap.xml ·", "site indexable" if INDEXABLE else "noindex gardé (indexable: false)")

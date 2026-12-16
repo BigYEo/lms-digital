@@ -1100,7 +1100,7 @@
       }
     }
   ],
-  "solde": {
+  "indexable":false,"solde": {
     "titre": "Prix de lancement",
     "fin": "2027-03-31",
     "fin_texte": "31 mars 2027",

@@ -307,8 +307,7 @@ async function webhook(req, env, ctx) {
   return json({ ok: true });
 }
 
-export default {
-  async fetch(req, env, ctx) {
+async function router(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS" && url.pathname === "/demande") {
       const h = cors(req, env);
@@ -323,7 +322,16 @@ export default {
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
+    if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     return json({ ok: false, erreur: "Introuvable." }, 404);
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const r = await router(req, env, ctx);
+    const h = new Headers(r.headers);
+    h.set("X-Robots-Tag", "noindex, nofollow");          // le serveur ne doit jamais apparaître dans Google
+    return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
   },
   async scheduled(evt, env) {
     if (evt.cron === "17 7 * * *") {

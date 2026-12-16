@@ -144,6 +144,8 @@ r = await admin("/admin/statut", { id: "LMS-261216-AB12", statut: "maquette" });
 assert.equal(r.status, 200); assert.equal(rows.find(x => x.id === "LMS-261216-AB12").statut, "maquette");
 r = await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx); const page = await r.text(); assert.match(page, /Demandes du site/); assert.match(page, /href="https:\/\/claude\.ai\/artifact\//); assert.ok(!page.includes("__URL_CENTRE__"));
 for (const s of page.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));   // le script de la page se lit sans erreur
+r = await W.fetch(new Request("https://api.lmsdigital.ca/robots.txt"), env, ctx); assert.match(await r.text(), /Disallow: \//);
+assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow");
 assert.ok(!rows.some(x => "ip" in x) && rows.every(x => /^[0-9a-f]{64}$/.test(x.ip_hash)), "jamais d'IP en clair");
 
 /* ------------------------------------------------------------------ catalogue → Stripe */
