@@ -773,7 +773,8 @@ s{text-decoration-thickness:1.5px;text-decoration-color:currentColor}
 .orow.lock::after{content:none}
 .orow.lock .op{color:var(--sigd);text-transform:uppercase;font:600 11px var(--fm);letter-spacing:.06em}
 @media (min-width:760px){.orows{grid-template-columns:1fr 1fr}}
-.ph-logo{display:grid!important;place-items:center;font-size:5.5px;color:#fff;overflow:hidden}
+.ph-logo{display:grid!important;place-items:center;font-size:9px;color:#fff;overflow:hidden}
+.ph-logo .bl-t{display:none}
 .ol-g li span:first-child small{display:block;margin-top:2px;font-size:13px;line-height:1.4;color:var(--mut)}
 .ol-g li{align-items:flex-start}
 .tc-i small{margin:4px 0 2px;font-size:12.5px;line-height:1.4;color:var(--ink2)}
