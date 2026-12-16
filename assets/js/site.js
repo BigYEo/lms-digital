@@ -10,6 +10,16 @@
   };
 
   const CAT = JSON.parse(document.getElementById("catalogue").textContent);
+  // Fin des prix de lancement (heure du Québec) : prix réguliers partout, même si la page en cache date d'avant.
+  try {
+    const qc = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    if (!CAT.solde.termine && qc > CAT.solde.fin) {
+      const r = o => { if (typeof o.regulier === "number") o.prix = o.regulier; if (typeof o.mensuel_regulier === "number") o.mensuel = o.mensuel_regulier; };
+      CAT.gammes.forEach(r); CAT.options.forEach(g => g.items.forEach(r)); CAT.forfaits.forEach(r);
+      CAT.createur_marque.forfaits.forEach(r); CAT.mise_en_ligne.forfaits.forEach(r); CAT.solde.termine = true;
+    }
+  } catch (e) { /* Intl indisponible : on garde le catalogue tel quel */ }
+  const BARRE = (p, r) => (r > p ? ` <s>${fmt(r)}</s>` : "");
   CONFIG.courriel = CAT.contact.courriel;
   CONFIG.endpoint = /^https:\/\//.test(CAT.contact.endpoint || "") ? CAT.contact.endpoint : "";
   const T = Object.fromEntries(CAT.templates.map(t => [t.id, t]));
@@ -483,9 +493,9 @@
       this.sum = $("#cfgSum"); this.err = $("#cfgErr"); this.next = $("#cfgNext"); this.prev = $("#cfgPrev");
       try { const s = JSON.parse(localStorage.getItem("lms-projet") || "null"); if (s && s.v === CAT.version && s.st) this.st = this.valider({ ...this.st, ...s.st, step: 0 }); } catch (e) { /* stockage indisponible ou illisible */ }
       this.mini = document.createElement("span"); this.mini.className = "cfg-mini"; this.next.before(this.mini);
-      const tag = (p, r) => `<em>dès ${fmt(p)} <s>${fmt(r)}</s></em>`;
+      const tag = (p, r) => `<em>dès ${fmt(p)}${BARRE(p, r)}</em>`;
       $("#cfgFilters").innerHTML = [["tous", "Tous"], ...CAT.categories.map(c => [c.id, c.nom])].map(([id, n]) => `<button type="button" data-f="${id}" class="${id === "tous" ? "on" : ""}">${esc(n)}</button>`).join("");
-      $("#cfgTpls").innerHTML = CAT.templates.map(t => `<button type="button" class="tc" data-id="${t.id}" data-cat="${t.categorie}" aria-pressed="false"><img src="${U(t.apercu.photos[0], 480)}" alt="" loading="lazy" decoding="async"><span class="tc-off">−${pct(prixTpl(t), regTpl(t))} %</span><span class="tc-i"><b>${esc(t.metier)}</b><span>${esc(t.type)}</span><small>${esc(t.accroche)}</small>${tag(prixTpl(t), regTpl(t))}</span></button>`).join("")
+      $("#cfgTpls").innerHTML = CAT.templates.map(t => `<button type="button" class="tc" data-id="${t.id}" data-cat="${t.categorie}" aria-pressed="false"><img src="${U(t.apercu.photos[0], 480)}" alt="" loading="lazy" decoding="async">${regTpl(t) > prixTpl(t) ? `<span class="tc-off">−${pct(prixTpl(t), regTpl(t))} %</span>` : ""}<span class="tc-i"><b>${esc(t.metier)}</b><span>${esc(t.type)}</span><small>${esc(t.accroche)}</small>${tag(prixTpl(t), regTpl(t))}</span></button>`).join("")
         + `<button type="button" class="tc" data-id="sur-mesure" data-cat="tous" aria-pressed="false"><span class="tc-v">Sur mesure</span><span class="tc-i"><b>Sur mesure</b><span>À partir de vos références</span><small>Collez jusqu'à 3 sites que vous aimez, on dessine le vôtre.</small>${tag(GAM.minimaliste.prix, GAM.minimaliste.regulier)}</span></button>`
         + `<button type="button" class="tc" data-id="marque" data-cat="tous" aria-pressed="false"><span class="tc-v acc">Ma marque</span><span class="tc-i"><b>Seulement ma marque</b><span>Logo et image de marque</span><small>Le logo créé dans le créateur de marque, en fichiers prêts à utiliser.</small>${tag(FM.kit.prix, FM.kit.regulier)}</span></button>`;
       $("#cfgLikes").innerHTML = LIKES.map(l => `<button type="button" data-l="${l}" aria-pressed="false">${l}</button>`).join("");
@@ -608,8 +618,8 @@
       $$("#cfgTpls .tc").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.id === s.depart)));
       const CK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
       const carte = (attr, id, on, o) => `<button type="button" class="gc gc-r" ${attr}="${id}" aria-pressed="${on}">
-        <span class="gc-h"><b>${esc(o.nom)}</b><span class="gc-off">−${pct(o.prix, o.regulier)} %</span></span>
-        <strong>${o.plus ? "<small>dès</small> " : ""}${fmt(o.prix)}${o.plus ? "+" : ""} <s>${fmt(o.regulier)}${o.plus ? "+" : ""}</s></strong>
+        <span class="gc-h"><b>${esc(o.nom)}</b>${o.regulier > o.prix ? `<span class="gc-off">−${pct(o.prix, o.regulier)} %</span>` : ""}</span>
+        <strong>${o.plus ? "<small>dès</small> " : ""}${fmt(o.prix)}${o.plus ? "+" : ""}${o.regulier > o.prix ? ` <s>${fmt(o.regulier)}${o.plus ? "+" : ""}</s>` : ""}</strong>
         <small class="gc-d">${esc(o.delai || "")}</small>
         ${o.texte || o.pour ? `<span class="gc-t">${esc(o.texte || o.pour)}</span>` : ""}
         ${o.inclus ? `<span class="gc-l">${o.inclus.map(x => `<span>${CK}${esc(x)}</span>`).join("")}</span>` : ""}
@@ -629,10 +639,10 @@
         $("#cfgOpts").innerHTML = CAT.options.filter(g => g.groupe !== "Marque").map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="orows">${g.items.map(o => {
             const lock = inc.includes(o.id);
             const px = lock ? "inclus" : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
-            return ligne("data-o", o.id, s.opts.includes(o.id), o.nom, o.desc, px, lock ? "" : fmt(o.regulier), rec.includes(o.id) && !lock ? '<span class="rec">recommandé</span>' : "", lock ? " lock" : "");
+            return ligne("data-o", o.id, s.opts.includes(o.id), o.nom, o.desc, px, lock || !(o.regulier > o.prix) ? "" : fmt(o.regulier), rec.includes(o.id) && !lock ? '<span class="rec">recommandé</span>' : "", lock ? " lock" : "");
           }).join("")}</div></div>`).join("")
-          + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix), fmt(f.regulier))).join("")}</div></div>`;
-        $("#cfgPlans").innerHTML = `<div class="orows">${CAT.forfaits.map(p => ligne("data-p", p.id, s.plans.includes(p.id), p.nom, p.texte, `${p.prix}${NB}$<em>/mois</em>`, `${p.regulier}${NB}$`)).join("")}</div>`;
+          + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix), f.regulier > f.prix ? fmt(f.regulier) : "")).join("")}</div></div>`;
+        $("#cfgPlans").innerHTML = `<div class="orows">${CAT.forfaits.map(p => ligne("data-p", p.id, s.plans.includes(p.id), p.nom, p.texte, `${p.prix}${NB}$<em>/mois</em>`, p.regulier > p.prix ? `${p.regulier}${NB}$` : "")).join("")}</div>`;
       }
       $("#cfgMel").innerHTML = CAT.mise_en_ligne.forfaits.map(m => carte("data-m", m.id, s.mel === m.id, m)).join("");
       $$("#cfgLikes button").forEach(b => b.setAttribute("aria-pressed", String(s.likes.includes(b.dataset.l))));
@@ -658,13 +668,13 @@
       const sous = t ? t.type : s.depart === "sur-mesure" ? "À partir de vos références" : "Créateur de marque";
       this.sum.innerHTML = `<span class="kicker">Votre projet</span>
         <div class="sum-t">${vig}<div><b>${esc(titre)}</b><span>${esc(sous)}</span></div></div>
-        <ul class="sum-l">${k.lignes.map(([n, p, r]) => `<li><span>${esc(n)}</span><span><s>${fmt(r)}</s> ${fmt(p)}</span></li>`).join("")}${s.domaine && s.depart !== "marque" ? `<li><span>Domaine : ${esc(s.domaine)}</span><span>inclus</span></li>` : ""}</ul>
+        <ul class="sum-l">${k.lignes.map(([n, p, r]) => `<li><span>${esc(n)}</span><span>${r > p ? `<s>${fmt(r)}</s> ` : ""}${fmt(p)}</span></li>`).join("")}${s.domaine && s.depart !== "marque" ? `<li><span>Domaine : ${esc(s.domaine)}</span><span>inclus</span></li>` : ""}</ul>
         <div class="sum-sep"></div>
         ${k.eco ? `<div class="sum-eco"><span>Vous économisez</span><b>${fmt(k.eco)}</b><em>−${pct(k.base, k.reg)} %</em></div>` : ""}
-        <div class="sum-tot"><span>Total avant taxes<s>${fmt(k.reg)}</s></span><b id="sumTot">${fmt(this.affiche ?? k.base)}</b></div>
+        <div class="sum-tot"><span>Total avant taxes${k.reg > k.base ? `<s>${fmt(k.reg)}</s>` : ""}</span><b id="sumTot">${fmt(this.affiche ?? k.base)}</b></div>
         <p class="sum-n">${s.region === "ON" ? "TVH" : "TPS + TVQ"} estimées : ${fmt(k.tx)} · Total avec taxes : ${fmt(k.total)}</p>
         ${k.mens ? `<div class="sum-m"><span>Ensuite, par mois</span><b>${fmt(k.mens)}</b></div>` : ""}
-        <p class="sum-n">Prix de lancement en vigueur jusqu'au ${esc(CAT.solde.fin_texte)}. Les options « dès » sont confirmées dans la soumission. Aucun paiement maintenant.</p>`;
+        <p class="sum-n">${CAT.solde.termine ? "" : `Prix de lancement en vigueur jusqu'au ${esc(CAT.solde.fin_texte)}. `}Les options « dès » sont confirmées dans la soumission. Aucun paiement maintenant.</p>`;
       this.compter(k.base);
       this.mini.textContent = `Total : ${fmt(k.base)}`;
     },

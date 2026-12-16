@@ -40,7 +40,7 @@
   <nav class="hd-nav" aria-label="Principal">
     <a href="#templates">Templates</a><a href="#boutiques">Boutiques</a><a href="#marque">Créateur de marque</a><a href="#mise-en-ligne">Mise en ligne</a><a href="#prix">Prix</a><a href="#faq">FAQ</a>
   </nav>
-  <a class="promo" href="#prix"><i aria-hidden="true"></i><span>Lancement · jusqu'à −{{MAX_OFF}}</span><b id="promoJ"></b></a>
+  <!--lancement--><a class="promo" href="#prix"><i aria-hidden="true"></i><span>Lancement · jusqu'à −{{MAX_OFF}}</span><b id="promoJ"></b></a><!--/lancement-->
   <a class="btn btn-sm hd-cta" href="#demarrer">Démarrer mon projet</a>
   <button class="burger" type="button" aria-expanded="false" aria-controls="mnav"><span></span><span></span><span class="sr">Menu</span></button>
 </header>
@@ -53,16 +53,16 @@
 <!-- HÉROS -->
 <section class="hero" id="top">
   <div class="hero-pin">
-    <div class="hero-meta"><span>Agence web · Gatineau, QC</span><span class="hm-promo">Prix de lancement jusqu'au {{SOLDE_FIN}}</span></div>
+    <div class="hero-meta"><span>Agence web · Gatineau, QC</span><!--lancement--><span class="hm-promo">Prix de lancement jusqu'au {{SOLDE_FIN}}</span><!--/lancement--><!--regulier--><span>Prix affichés, maquette gratuite</span><!--/regulier--></div>
     <h1 class="hero-t" aria-label="Le bon site web pour votre métier, en ligne en 7 jours.">
       <span class="ln" aria-hidden="true"><span>Le bon site web</span></span>
       <span class="ln" aria-hidden="true"><span>pour votre <em>métier</em>,</span></span>
       <span class="ln" aria-hidden="true"><span>en ligne en 7 jours.</span></span>
     </h1>
     <div class="hero-foot">
-      <p>Des templates pensés pour chaque métier, des boutiques en ligne et un créateur de logo. Tout est automatisé, alors les prix sont bas : jusqu'à −{{MAX_OFF}} au lancement.</p>
+      <p>Des templates pensés pour chaque métier, des boutiques en ligne et un créateur de logo. Tout est automatisé, alors les prix sont bas<!--lancement--> : jusqu'à −{{MAX_OFF}} au lancement<!--/lancement-->.</p>
       <div class="ctas"><a class="btn" href="#templates">Voir les templates <svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><a class="btn btn-o" href="#demarrer">Démarrer mon projet</a></div>
-      <dl class="kpis"><div><dt>dès {{DES_MIN}} <s>{{DES_MIN_REG}}</s></dt><dd>prix de lancement</dd></div><div><dt>48 h</dt><dd>maquette gratuite</dd></div><div><dt>7 jours</dt><dd>pour être en ligne</dd></div></dl>
+      <dl class="kpis"><div><dt>dès {{DES_MIN}}<!--lancement--> <s>{{DES_MIN_REG}}</s><!--/lancement--></dt><dd><!--lancement-->prix de lancement<!--/lancement--><!--regulier-->avant taxes, prix affiché<!--/regulier--></dd></div><div><dt>48 h</dt><dd>maquette gratuite</dd></div><div><dt>7 jours</dt><dd>pour être en ligne</dd></div></dl>
     </div>
     <div class="hero-stage" aria-hidden="true">
       <div class="frame frame-d hero-frame"><div class="bar"><i></i><i></i><i></i><span class="url">charpenteboreal.ca</span></div><div class="vp" id="heroD"></div></div>
@@ -239,7 +239,7 @@
   <header class="sec-head wrap">
     <span class="kicker" data-rv>06 — Démarrer mon projet</span>
     <h2 data-rv="words">Composez votre site, voyez le prix tout de suite.</h2>
-    <p class="sec-sub" data-rv>Aucun paiement maintenant. Vous voyez le prix de lancement et ce que vous économisez, puis vous recevez votre maquette gratuite.</p>
+    <p class="sec-sub" data-rv>Aucun paiement maintenant. <!--lancement-->Vous voyez le prix de lancement et ce que vous économisez<!--/lancement--><!--regulier-->Vous voyez le prix de votre projet en direct<!--/regulier-->, puis vous recevez votre maquette gratuite.</p>
   </header>
   <div class="cfg-grid wrap">
     <noscript><p class="nojs">Le configurateur a besoin de JavaScript. Écrivez-nous à <a href="mailto:{{COURRIEL}}">{{COURRIEL}}</a> : on vous répond en moins de 24 h.</p></noscript>
@@ -281,8 +281,8 @@
 <section class="prix" id="prix">
   <header class="sec-head wrap">
     <span class="kicker" data-rv>07 — Prix</span>
-    <h2 data-rv="words">Prix de lancement : jusqu'à −{{MAX_OFF}} sur tout.</h2>
-    <p class="sec-sub" data-rv>{{SOLDE_TEXTE}} Prix de lancement en vigueur jusqu'au {{SOLDE_FIN}}.</p>
+    <h2 data-rv="words"><!--lancement-->Prix de lancement : jusqu'à −{{MAX_OFF}} sur tout.<!--/lancement--><!--regulier-->Des prix affichés, sans surprise.<!--/regulier--></h2>
+    <p class="sec-sub" data-rv>{{SOLDE_TEXTE}}<!--lancement--> Prix de lancement en vigueur jusqu'au {{SOLDE_FIN}}.<!--/lancement--></p>
   </header>
   <div class="gammes wrap">{{GAMMES}}</div>
   <p class="taxes wrap">Prix avant taxes. TPS et TVQ au Québec, TVH en Ontario. Le design du site et la mise en ligne se paient séparément : vous voyez chaque montant avant de commander.</p>
@@ -312,9 +312,9 @@
     <details><summary>Est-ce que je peux modifier un template ?</summary><p>Oui. Couleurs, textes, photos et sections s'adaptent à votre marque. Le template est un point de départ éprouvé, pas une contrainte.</p></details>
     <details><summary>Quelle différence entre un template et le sur mesure ?</summary><p>Le template part d'une structure déjà optimisée pour votre métier : c'est plus rapide et moins cher. Le sur mesure part des sites que vous aimez et on dessine une structure pour vous, dès la gamme Minimaliste.</p></details>
     <details><summary>Pourquoi vos prix sont-ils si bas ?</summary><p>Tout est automatisé : templates éprouvés, créateur de marque, configurateur et mise en ligne outillée. Vous payez le résultat, pas des heures de réunion. Le design reste fait pour vous, à vos couleurs.</p></details>
-    <details><summary>Jusqu'à quand durent les prix de lancement ?</summary><p>Jusqu'au {{SOLDE_FIN}}. Votre prix est garanti dès que votre soumission est acceptée, même si le projet se termine après cette date.</p></details>
+    <!--lancement-->    <details><summary>Jusqu'à quand durent les prix de lancement ?</summary><p>Jusqu'au {{SOLDE_FIN}}. Votre prix est garanti dès que votre soumission est acceptée, même si le projet se termine après cette date.</p></details><!--/lancement-->
     <details><summary>Qu'est-ce que la mise en ligne légale ?</summary><p>C'est tout ce qu'il faut pour publier votre site : domaine à votre nom, certificat de sécurité, hébergement, courriel, Google, plus les documents demandés au Québec (politique de confidentialité selon la Loi 25, consentement aux témoins, site en français, mentions légales). Le forfait boutique ajoute les conditions de vente, les retours et les taxes.</p></details>
-    <details><summary>Une boutique en ligne, ça coûte combien par mois ?</summary><p>Le forfait Hébergement (15 $ par mois au lancement) couvre le site et la boutique. Le fournisseur de paiement prélève ses frais sur chaque vente, comme partout. Nous n'ajoutons aucune commission sur vos ventes.</p></details>
+    <details><summary>Une boutique en ligne, ça coûte combien par mois ?</summary><p>Le forfait Hébergement ({{HEB_MOIS}} par mois<!--lancement--> au lancement<!--/lancement-->) couvre le site et la boutique. Le fournisseur de paiement prélève ses frais sur chaque vente, comme partout. Nous n'ajoutons aucune commission sur vos ventes.</p></details>
     <details><summary>Comment fonctionne le créateur de marque ?</summary><p>Vous créez votre logo gratuitement à l'écran. Quand il vous plaît, vous choisissez un forfait : le Kit autonome ({{KIT_MIN}}) vous livre les fichiers, le Logo express et l'Image de marque complète ajoutent le travail d'un designer.</p></details>
     <details><summary>La maquette gratuite m'engage-t-elle à quelque chose ?</summary><p>Non. Si elle ne vous plaît pas, on en reste là. Si elle vous plaît, vous recevez une soumission écrite avec le prix exact.</p></details>
     <details><summary>Je n'ai pas de photos ni de textes.</summary><p>On rédige vos textes (option Rédaction) et on utilise des photos libres de droits de qualité en attendant les vôtres.</p></details>

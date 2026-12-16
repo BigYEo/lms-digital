@@ -8,6 +8,39 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 cat = json.loads((ROOT / "data/catalogue.json").read_text(encoding="utf-8"))
 src = (ROOT / "src/index.html").read_text(encoding="utf-8")
 
+# ---------------------------------------------------------------- fin des prix de lancement
+# Après solde.fin (heure du Québec), tous les prix deviennent les prix réguliers : plus de prix barrés,
+# de pastilles de rabais ni de mentions « lancement ». LMS_DATE=AAAA-MM-JJ force une date (tests).
+import os, datetime
+try:
+    from zoneinfo import ZoneInfo
+    AUJ = os.environ.get("LMS_DATE") or datetime.datetime.now(ZoneInfo("America/Toronto")).date().isoformat()
+except Exception:
+    AUJ = os.environ.get("LMS_DATE") or (datetime.datetime.utcnow() - datetime.timedelta(hours=5)).date().isoformat()
+TERMINE = AUJ > cat["solde"]["fin"]
+
+def prix_reguliers(c):
+    def r(o):
+        if isinstance(o.get("regulier"), (int, float)): o["prix"] = o["regulier"]
+        if isinstance(o.get("mensuel_regulier"), (int, float)): o["mensuel"] = o["mensuel_regulier"]
+    for g in c["gammes"]: r(g)
+    for grp in c["options"]:
+        for o in grp["items"]: r(o)
+    for f in c["forfaits"]: r(f)
+    for f in c["createur_marque"]["forfaits"]: r(f)
+    for f in c["mise_en_ligne"]["forfaits"]: r(f)
+    c["solde"]["termine"] = True
+
+def phase(texte):
+    """Garde les blocs <!--lancement-->…<!--/lancement--> ou <!--regulier-->…<!--/regulier--> selon la date."""
+    garde, jette = ("regulier", "lancement") if TERMINE else ("lancement", "regulier")
+    texte = re.sub(rf"<!--{jette}-->.*?<!--/{jette}-->", "", texte, flags=re.S)
+    return re.sub(rf"<!--/?{garde}-->", "", texte)
+
+if TERMINE:
+    prix_reguliers(cat)
+src = phase(src)
+
 E = lambda s: html.escape(str(s), quote=True)
 NB = " "
 
@@ -15,11 +48,17 @@ def prix(n, des=False):
     s = f"{n:,}".replace(",", NB) + NB + "$"
     return ("dès" + NB + s) if des else s
 
+def barre(p, r, suf=""):
+    """Prix régulier barré, seulement s'il est plus haut que le prix affiché."""
+    return f"<s>{prix(r)}{suf}</s>" if r and r > p else ""
+
 def pct(p, r):
     return round((1 - p / r) * 100) if r else 0
 
 def solde(p, r, des=False, cls="px", suf=""):
-    """Prix de lancement, prix régulier barré et pastille de rabais."""
+    """Prix de lancement, prix régulier barré et pastille de rabais (prix seul quand il n'y a plus de rabais)."""
+    if not r or p >= r:
+        return f'<span class="{cls}"><b>{"<small>dès</small> " if des else ""}{prix(p)}{suf}</b></span>'
     return (f'<span class="{cls}"><b>{"<small>dès</small> " if des else ""}{prix(p)}{suf}</b><s aria-label="Prix régulier">{prix(r)}{suf}</s>'
             f'<em class="off">−{pct(p, r)}{NB}%</em></span>')
 
@@ -51,7 +90,7 @@ ESS = GAM["essentiel"]
 
 # ---------------------------------------------------------------- bandeau
 metiers = ["Construction", "Toiture", "Électricité", "Plomberie", "Finition", "Design intérieur", "Paysagement", "Immobilier", "Déneigement", "Restaurants", "Services à domicile", "Boutiques en ligne", "Commerces locaux"]
-types = ["Prix de lancement", "Portfolio", "Générateur de soumissions", "SEO local", "Landing page", "Page de vente", "Réservation", "Contrats en ligne", "Portail client", "Boutique 1 produit", "Créateur de logo", "Mise en ligne légale"]
+types = (["Prix affichés"] if TERMINE else ["Prix de lancement"]) + ["Portfolio", "Générateur de soumissions", "SEO local", "Landing page", "Page de vente", "Réservation", "Contrats en ligne", "Portail client", "Boutique 1 produit", "Créateur de logo", "Mise en ligne légale"]
 mq = lambda arr: "".join(f"<span>{E(x)}</span><i aria-hidden=\"true\"></i>" for x in arr) * 2
 
 # ---------------------------------------------------------------- vitrine
@@ -62,7 +101,7 @@ for i, t in enumerate(show, 1):
     p, r = tpl_prix(t)
     rail.append(f'<li><a href="#t-{t["id"]}" data-id="{t["id"]}" data-cat="{t["categorie"]}"><span>{n}</span>{E(t["metier"])}</a></li>')
     incl = " + ".join([g["nom"]] + [OPT[o]["nom"] for o in t["inclus"]])
-    opts = "".join(f'<li title="{E(OPT[o]["desc"])}"><span>{E(OPT[o]["nom"])}</span><b>{prix(OPT[o]["prix"], OPT[o].get("des"))}</b><s>{prix(OPT[o]["regulier"])}</s></li>' for o in t["recommandees"])
+    opts = "".join(f'<li title="{E(OPT[o]["desc"])}"><span>{E(OPT[o]["nom"])}</span><b>{prix(OPT[o]["prix"], OPT[o].get("des"))}</b>{barre(OPT[o]["prix"], OPT[o]["regulier"])}</li>' for o in t["recommandees"])
     chaps.append(f'''<article class="chap" id="t-{t["id"]}" data-id="{t["id"]}" data-cat="{t["categorie"]}" data-url="{slug_url(t["apercu"]["marque"])}">
   <div class="chap-top"><span class="chap-n">{n} / {len(show):02d}</span><span class="chap-type">{E(t["type"])}</span></div>
   <h3 class="chap-m">{E(t["metier"])}</h3>
@@ -124,7 +163,7 @@ for g in cat["gammes"]:
     pop = g["id"] == "minimaliste"
     gm.append(f'''<article class="gamme{" pop" if pop else ""}" data-rv="up">
   <h3>{E(g["nom"])}</h3>{solde(g["prix"], g["regulier"], g.get("plus"), "px g-px", "+" if g.get("plus") else "")}
-  <span class="g-l">Prix de lancement jusqu'au {E(SOLDE["fin_texte"])}</span>
+  {"" if TERMINE else f'<span class="g-l">Prix de lancement jusqu&#39;au {E(SOLDE["fin_texte"])}</span>'}
   <p>{E(g["pour"])}</p><ul>{"".join(f"<li>{CHK}{E(x)}</li>" for x in g["inclus"])}</ul>
   <span class="g-d">{E(g["delai"])} · {g["corrections"]} ronde{"s" if g["corrections"] > 1 else ""} de corrections · mise en ligne en sus</span>
   <a class="btn{"" if pop else " btn-o"}" href="#demarrer" data-gamme="{g["id"]}">Choisir {E(g["nom"])}</a>
@@ -136,10 +175,10 @@ def mens(o):
 ol = []
 for grp in cat["options"]:
     ol.append(f'<div class="ol-g"><h4>{E(grp["groupe"])}</h4><ul>' + "".join(
-        f'<li><span>{E(o["nom"])}<small>{E(o["desc"])}</small></span><span class="ol-p"><s>{prix(o["regulier"])}</s><b>{prix(o["prix"], o.get("des"))}{mens(o)}</b></span></li>' for o in grp["items"]) + "</ul></div>")
+        f'<li><span>{E(o["nom"])}<small>{E(o["desc"])}</small></span><span class="ol-p">{barre(o["prix"], o["regulier"])}<b>{prix(o["prix"], o.get("des"))}{mens(o)}</b></span></li>' for o in grp["items"]) + "</ul></div>")
 
-fo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["texte"])}</span></div><strong><s>{p["regulier"]}{NB}$</s>{p["prix"]}{NB}$<small>/mois</small></strong></li>' for p in cat["forfaits"]) + "</ul>"
-mo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["delai"])} · {E(p["texte"])}</span></div><strong><s>{p["regulier"]}{NB}$</s>{p["prix"]}{NB}$</strong></li>' for p in cat["mise_en_ligne"]["forfaits"]) + "</ul>"
+fo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["texte"])}</span></div><strong>{f'<s>{p["regulier"]}{NB}$</s>' if p["regulier"] > p["prix"] else ""}{p["prix"]}{NB}$<small>/mois</small></strong></li>' for p in cat["forfaits"]) + "</ul>"
+mo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["delai"])} · {E(p["texte"])}</span></div><strong>{f'<s>{p["regulier"]}{NB}$</s>' if p["regulier"] > p["prix"] else ""}{p["prix"]}{NB}$</strong></li>' for p in cat["mise_en_ligne"]["forfaits"]) + "</ul>"
 
 refs = "".join(f'<label class="cfg-f ref-f"><span class="sr">Référence {i}</span><b>{i}</b><input type="url" name="ref{i}" inputmode="url" placeholder="https://un-site-que-jaime.com"></label>' for i in (1, 2, 3))
 
@@ -152,7 +191,8 @@ R = {
     "GAMMES": "".join(gm), "OPTIONS": '<div class="ol">' + "".join(ol) + "</div>", "FORFAITS": fo, "MEL_LISTE": mo, "REFS": refs,
     "CATALOGUE": catjson, "N_TEMPLATES": str(len(cat["templates"])), "N_SHOW": f"{len(show):02d}",
     "MAX_OFF": f"{MAX_OFF}{NB}%", "SOLDE_FIN": E(SOLDE["fin_texte"]), "SOLDE_TEXTE": E(SOLDE["texte"]),
-    "DES_MIN": prix(ESS["prix"]), "DES_MIN_REG": prix(ESS["regulier"]), "MEL_MIN": prix(min(f["prix"] for f in cat["mise_en_ligne"]["forfaits"])),
+    "DES_MIN": prix(ESS["prix"]), "DES_MIN_REG": prix(ESS["regulier"]),
+    "HEB_MOIS": prix(next(f["prix"] for f in cat["forfaits"] if f["id"] == "hebergement")), "MEL_MIN": prix(min(f["prix"] for f in cat["mise_en_ligne"]["forfaits"])),
     "KIT_MIN": prix(min(f["prix"] for f in cat["createur_marque"]["forfaits"])),
     "COURRIEL": E(cat["contact"]["courriel"]),
     "BUILD": time.strftime("%y%m%d%H%M"),
@@ -188,7 +228,7 @@ PAGES = {
                    "Prix, dépôt, délais, corrections, abonnements, propriété des fichiers, annulation et garantie des services de LMS Digital."),
 }
 for nom, (titre, sur, desc) in PAGES.items():
-    page = gab.replace("{{CONTENU}}", (ROOT / f"src/legal/{nom}.html").read_text(encoding="utf-8"))
+    page = phase(gab.replace("{{CONTENU}}", (ROOT / f"src/legal/{nom}.html").read_text(encoding="utf-8")))
     L = {**R, "TITRE": E(titre), "SURTITRE": E(sur), "DESCRIPTION": E(desc), "FICHIER": f"{nom}.html", "MAJ": E(ENT["legal_maj_texte"]),
          "GAMMES_DELAIS": delais, "ACTIF_CONFIDENTIALITE": ' aria-current="page"' if nom == "confidentialite" else "",
          "ACTIF_CONDITIONS": ' aria-current="page"' if nom == "conditions" else ""}
