@@ -12,6 +12,8 @@
  * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours.
  * POST /admin/ajustements    supplément ou rabais sur une demande (options « dès »), avant l'acceptation.
  * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
+ * GET  /s/<jeton>/kit        Kit de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
+ * GET  /kit/exemple          exemple public du Kit de marque (marque fictive).
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
@@ -27,6 +29,7 @@ import catalogue from "../../data/catalogue.json";
 import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
+import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -330,8 +333,23 @@ async function adminSoumission(req, env) {
   return json({ ok: true, url: new URL(req.url).origin + "/s/" + so.jeton, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
 }
 
+/** Le kit est livrable si la demande comprend le Kit de marque et qu'un premier paiement (dépôt ou complet) est reçu. */
+const avecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.forfait === "kit" && d.donnees.marque.design && typeof d.donnees.marque.design === "object");
+const kitPaye = fs => fs.some(f => (f.type === "depot" || f.type === "complet") && f.statut === "paid");
+
 const ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
 const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
+
+async function kitClient(req, env, jeton) {
+  const introuvable = () => pageHtml(pageMessage("Kit introuvable", "Ce lien n'est pas valide."), 404);
+  if (!jetonValide(jeton)) return introuvable();
+  await assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  const d = so && await lireDemande(env, so.demande);
+  if (!d || !avecKit(d)) return introuvable();
+  const fs = await facturesDe(env, d.id);
+  return pageHtml(pageKit(catalogue, d.donnees.marque.design, { attente: !kitPaye(fs), nomClient: d.entreprise }));
+}
 
 async function soumissionPublique(req, env, ctx, jeton) {
   const introuvable = () => pageHtml(pageMessage("Soumission introuvable", "Ce lien n'est pas valide ou la soumission n'existe plus."), 404);
@@ -344,7 +362,8 @@ async function soumissionPublique(req, env, ctx, jeton) {
   let c; try { c = chiffrer(catalogue, d); } catch (e) { return pageHtml(pageMessage("Soumission indisponible", "Nous corrigeons un détail de votre soumission. Écrivez-nous et nous vous la renvoyons."), 500); }
   const fs = await facturesDe(env, d.id);
   let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
-  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+  const kit = avecKit(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/kit" : "";
+  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit }));
 
   if (so.statut !== "acceptee") {
     if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
@@ -418,6 +437,9 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
     if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
     if (req.method === "POST" && url.pathname === "/admin/ajustements") return adminAjustements(req, env);
+    const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
+    if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
+    if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });

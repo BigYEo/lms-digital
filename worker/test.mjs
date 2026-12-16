@@ -353,6 +353,22 @@ r = await hook({ id: "evt_4", type: "charge.refunded", data: { object: {} } }); 
   r = await W.fetch(new Request("https://api.lmsdigital.ca/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), { ...envS, STRIPE_WEBHOOK_SECRET: " whsec_test\n" }, ctx);
   assert.equal(r.status, 200, "secret copié avec un espace et un saut de ligne : accepté"); }
 
+/* ------------------------------------------------------------------ Kit de marque */
+r = await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx); html = await r.text();
+assert.equal(r.status, 200); assert.match(html, /Exemple de Kit de marque/); assert.match(html, /assets\/js\/kit\.js/); assert.match(html, /id="design"/);
+assert.ok(!/<\/script><script>alert/.test(html)); assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow");
+const design = { nom: "Bistro </script> Roy", slogan: "", perso: "artisan", sym: "mono", ico: "tasse", pal: 3, ac: "", lay: "v" };
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-KIT1", depart: "marque", marque: { forfait: "kit", design }, region: "QC", totaux: { avant_taxes: 35 } } }, { h: { "CF-Connecting-IP": "9.9.8.1" } }), envS, ctx);
+j = await (await admin("/admin/soumission", { id: "LMS-261216-KIT1" }, envS)).json(); const jKit = j.url.split("/s/")[1];
+r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/kit"), envS, ctx); html = await r.text();
+assert.match(html, /disponible ici dès que nous aurons reçu votre paiement/, "avant paiement : en attente"); assert.ok(!/kit\.js/.test(html));
+r = await pub("POST", "accepte=1", envSZ, jKit); const fKit = [...st.invoices.values()].at(-1);
+r = await hook({ id: "evt_k", type: "invoice.paid", data: { object: { id: fKit.id, total: fKit.total, metadata: { demande: "LMS-261216-KIT1", type: "complet" } } } });
+r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/kit"), envS, ctx); html = await r.text();
+assert.match(html, /Votre Kit de marque/); assert.match(html, /kit\.js/); assert.ok(!html.includes("Bistro </script>"), "le nom est échappé dans le JSON du design");
+html = await (await pub("GET", null, envSZ, jKit)).text(); assert.match(html, /Télécharger votre Kit de marque/);
+r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jeton + "/kit"), envS, ctx); assert.equal(r.status, 404, "pas de kit pour une demande sans kit");
+
 /* ------------------------------------------------------------------ synchronisation automatique (tâche planifiée) */
 const purges = [];
 const DBp = { prepare(sql) { const q = DB.prepare(sql); if (sql.startsWith("DELETE")) purges.push(sql); return q; } };

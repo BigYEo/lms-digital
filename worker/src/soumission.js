@@ -72,7 +72,7 @@ export function pageMessage(titre, texte) {
 /**
  * s = { jeton, cree, expire, statut, accepte_le }, f = facture du premier paiement (facultatif), env pour TPS_NO/TVQ_NO.
  */
-export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "" } = {}) {
+export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "" } = {}) {
   const c = chiffrer(cat, d), e = cat.entreprise, p = d.donnees || {};
   const g = cat.gammes.find(x => x.id === p.gamme);
   const no = "S-" + d.id.replace(/^LMS-/, "");
@@ -91,6 +91,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "" } = 
     action = `<div class="etat">Soumission acceptée le ${escS(dateLongue(s.accepte_le))}. Merci !</div>` +
       (f && f.url && f.statut !== "paid" ? `<a class="btn np" href="${escS(f.url)}">Payer ${c.type === "depot" ? "le dépôt" : "la commande"} (${enDollars(c.premier)})</a>` : "") +
       (f && f.statut === "paid" ? `<p class="small mut">Paiement reçu. Nous commençons votre projet.</p>` : "") +
+      (kit ? `<a class="btn np" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : "") +
       (!f ? `<p class="small mut">Votre facture vous sera envoyée sous peu par courriel.</p>` : "");
   } else if (expiree) {
     action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}. Écrivez-nous pour en recevoir une nouvelle.</div>`;

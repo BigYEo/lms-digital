@@ -1,0 +1,10 @@
+Instances statiques des polices du créateur de marque, pour le Kit de marque (contours vectoriels des logos).
+Générées avec fontTools (varLib.instancer) à partir des fichiers de assets/fonts, mêmes licences (SIL Open Font License 1.1,
+voir assets/fonts/licences). Graisse, largeur et taille optique figées comme dans l'aperçu du créateur (taille optique 44).
+  solide-titre     Archivo, graisse 800, largeur 72 %
+  artisan-titre    Fraunces, graisse 600, taille optique 44
+  elegant-titre    Instrument Serif (statique)
+  techno-titre     Space Grotesk, graisse 600
+  frais-titre      Bricolage Grotesque, graisse 700, taille optique 44
+  audacieux-titre  Syne, graisse 800
+  texte-600 / 400  Instrument Sans, graisses 600 et 400

@@ -220,6 +220,6 @@
     planifier(true);
   }
 
-  window.LMSMarque = { etat, logo, couleurs, slug, valider };
+  window.LMSMarque = { etat, logo, couleurs, slug, valider, noyau: { STY, PERS, PALS, ICONES, NOMS_POLICES, symbole, parts } };
   document.addEventListener("DOMContentLoaded", init);
 })();

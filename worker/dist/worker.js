@@ -13,6 +13,8 @@
  * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours.
  * POST /admin/ajustements    supplément ou rabais sur une demande (options « dès »), avant l'acceptation.
  * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
+ * GET  /s/<jeton>/kit        Kit de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
+ * GET  /kit/exemple          exemple public du Kit de marque (marque fictive).
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
@@ -432,6 +434,8 @@ const so=d.soumission,dt=x=>new Date(x).toLocaleDateString("fr-CA",{dateStyle:"l
 const soTxt=so?'<p class="f"><span class="p '+(so.statut==="acceptee"?"paid":so.expiree?"void":"open")+'">'+(so.statut==="acceptee"?"Acceptée":so.expiree?"Expirée":"Envoyée")+'</span>Soumission en ligne · '+(so.statut==="acceptee"?"acceptée le "+e(dt(so.accepte_le)):"valide jusqu'au "+e(dt(so.expire)))+' · <a href="'+e(so.url)+'" target="_blank" rel="noopener">voir</a> · <button class="lien" data-copie="'+e(so.url)+'">copier le lien</button></p>':"";
 const verrou=fs.some(f=>f.type!=="abonnement"&&f.type!=="mensuel"&&f.statut!=="void")||(so&&so.statut==="acceptee"),aj=d.ajustements||[];
 const ajHtml=(c.lignes&&c.lignes.length)?'<details class="aj"'+(aj.length?' open':'')+'><summary>Ajuster le prix (option « dès », supplément ou rabais)'+(aj.length?' · '+aj.length+' ajustement'+(aj.length>1?'s':''):'')+'</summary>'+(verrou?'<p class="small mut">Prix verrouillé : la soumission est acceptée ou une facture existe.</p>':'<div data-aj>'+(aj.length?aj:[{nom:"",montant:""}]).map(x=>'<div class="ajl"><input class="ajn" placeholder="Ex. : Modèle 3D, deuxième objet" value="'+e(x.nom)+'" maxlength="120" aria-label="Description"><input class="ajm" type="number" step="0.01" placeholder="+ ou − $" value="'+e(x.montant)+'" aria-label="Montant avant taxes"><button class="lien" data-ajx>retirer</button></div>').join("")+'</div><div class="a"><button class="btn" data-ajplus>+ Ligne</button><button class="btn pri" data-ajok>Enregistrer</button></div><p class="small mut">Montant avant taxes, négatif pour un rabais. Repris dans la soumission en ligne et les factures.</p>')+'</details>':"";
+const kitOk=p0=>p0&&p0.marque&&p0.marque.forfait==="kit"&&p0.marque.design,paye=fs.some(f=>(f.type==="depot"||f.type==="complet")&&f.statut==="paid");
+const kitTxt=kitOk(d.donnees)&&so?'<p class="f"><span class="p '+(paye?"paid":"open")+'">'+(paye?"Prêt":"Après paiement")+'</span>Kit de marque · <a href="'+e(so.url)+'/kit" target="_blank" rel="noopener">page de téléchargement</a> · <button class="lien" data-copie="'+e(so.url)+'/kit">copier le lien</button></p>':"";
 const b=[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push('<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
 if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
 const ajT=(c.lignes||[]).filter(l=>l.ajustement).reduce((t,l)=>t+l.montant,0),base=c.total!=null?Math.round((c.total-ajT)*100)/100:null;
@@ -439,7 +443,7 @@ const ecart=base!=null&&d.total!=null&&Math.abs(base-d.total)>.01?'<p class="w">
 const p=d.donnees||{};
 return '<article class="c" data-id="'+e(d.id)+'"><div class="top"><div><b>'+e(d.entreprise)+'</b><span class="st '+e(d.statut)+'">'+e(SN[d.statut]||d.statut)+'</span></div><div class="amt">'+(c.total!=null?e($m(c.total)):"—")+'<small>avant taxes'+(d.mensuel?" · "+e($m(d.mensuel))+" /mois":"")+'</small></div></div>'+
 '<div class="m">'+e(d.nom)+' · '+ct+' · '+e(d.region==="ON"?"Ontario":"Québec")+' · reçue le '+e(new Date(d.recu).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"}))+' · '+e(d.id)+'</div>'+
-(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+
+(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+kitTxt+
 fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(FS[f.statut]||f.statut)+'</span>'+e(T[f.type]||f.type)+' · '+e($m(f.montant))+(f.type==="abonnement"?" /mois avant taxes":" taxes incl.")+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join("")+
 '<div class="a"><select data-st aria-label="Statut de la demande">'+S.map(s=>'<option value="'+s+'"'+(s===d.statut?' selected':'')+'>'+SN[s]+'</option>').join("")+'</select>'+b.join("")+'</div>'+
 '<details><summary>Message et détails</summary>'+(p.metier?'<p><b>Point de départ :</b> '+e(p.metier)+'</p>':"")+(p.domaine?'<p><b>Domaine souhaité :</b> '+e(p.domaine)+'</p>':"")+(p.message?'<p><b>Message :</b> '+e(p.message)+'</p>':"")+'<pre>'+e(JSON.stringify(p,null,2))+'</pre></details></article>'}
@@ -555,7 +559,7 @@ function pageMessage(titre, texte) {
 /**
  * s = { jeton, cree, expire, statut, accepte_le }, f = facture du premier paiement (facultatif), env pour TPS_NO/TVQ_NO.
  */
-function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "" } = {}) {
+function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "" } = {}) {
   const c = chiffrer(cat, d), e = cat.entreprise, p = d.donnees || {};
   const g = cat.gammes.find(x => x.id === p.gamme);
   const no = "S-" + d.id.replace(/^LMS-/, "");
@@ -574,6 +578,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "" } = {}) {
     action = `<div class="etat">Soumission acceptée le ${escS(dateLongue(s.accepte_le))}. Merci !</div>` +
       (f && f.url && f.statut !== "paid" ? `<a class="btn np" href="${escS(f.url)}">Payer ${c.type === "depot" ? "le dépôt" : "la commande"} (${enDollars(c.premier)})</a>` : "") +
       (f && f.statut === "paid" ? `<p class="small mut">Paiement reçu. Nous commençons votre projet.</p>` : "") +
+      (kit ? `<a class="btn np" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : "") +
       (!f ? `<p class="small mut">Votre facture vous sera envoyée sous peu par courriel.</p>` : "");
   } else if (expiree) {
     action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}. Écrivez-nous pour en recevoir une nouvelle.</div>`;
@@ -606,6 +611,83 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "" } = {}) {
 }
 
 /* ---- fin de soumission.js ---- */
+/* ---- kitpage.js (intégré) ---- */
+/**
+ * Page de téléchargement du Kit de marque.
+ * Les fichiers sont fabriqués dans le navigateur du client (assets/js/kit.js sur lmsdigital.ca) :
+ * rien d'autre n'est envoyé ; le serveur fournit seulement le design et le catalogue.
+ * GET /s/<jeton>/kit   kit du client, une fois le paiement reçu.
+ * GET /kit/exemple     exemple public avec une marque fictive.
+ */
+const DESIGN_EXEMPLE = { nom: "Polaire Déneigement", slogan: "Entrées dégagées avant 7 h", perso: "solide", sym: "icone", ico: "flocon", pal: 1, ac: "", lay: "h" };
+
+const escK = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const enJson = o => JSON.stringify(o).replace(/</g, "\\u003c");
+
+function pageKit(cat, design, { exemple = false, attente = false, nomClient = "" } = {}) {
+  const v = encodeURIComponent(cat.version);
+  const titre = exemple ? "Exemple de Kit de marque" : "Votre Kit de marque";
+  const corps = attente
+    ? `<p class="mut">Votre kit sera disponible ici dès que nous aurons reçu votre paiement. Si vous venez de payer, rechargez la page dans une minute.</p>`
+    : `<div id="ap" class="ap" aria-live="polite"><p class="mut">Préparation de l'aperçu…</p></div>
+  <button id="go" class="btn" disabled>Télécharger le kit (.zip)</button><p id="et" class="mut small" role="status"></p>
+  <h2>Ce que contient le kit</h2>
+  <ul><li>Logo couleur et logo blanc en SVG, PNG (3000 px, fond transparent) et PDF vectoriel</li>
+  <li>Le logo sur ses fonds, pour voir le rendu</li><li>Photo de profil Facebook et Instagram, icône 512 px, icône Apple et favicons</li>
+  <li>Fiche de marque : couleurs (HEX et RVB), polices et bons usages</li></ul>
+  <p class="mut small">Les fichiers sont fabriqués dans votre navigateur : vos données ne sont envoyées nulle part. Les lettres sont converties en contours, aucune police à installer.</p>
+  ${exemple ? `<p class="note">Exemple avec une marque fictive. Créez la vôtre dans le <a href="https://lmsdigital.ca/#marque">créateur de marque</a> : le kit complet coûte ${escK(String((cat.createur_marque.forfaits.find(f => f.id === "kit") || {}).prix || 35))} $.</p>` : ""}`;
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${titre} · LMS Digital</title>
+<style>
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 18px 60px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,40px)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac);display:inline-block}
+h1{font-size:30px;line-height:1.1;margin:16px 0 6px}h2{font-size:17px;margin:26px 0 6px}.mut{color:var(--mut)}.small{font-size:13px}a{color:var(--acd)}
+.ap{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:18px 0}.ap figure{margin:0;border-radius:12px;border:1px solid var(--line);padding:22px;display:grid;place-items:center;min-height:170px}
+.ap svg{width:100%;height:auto;max-height:150px}.ap figcaption{font-size:12.5px;color:var(--mut);margin-top:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 24px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-family:inherit;font-weight:600;font-size:16px;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:default}.btn:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.note{background:#FFF1EB;border-radius:12px;padding:12px 14px}footer{margin-top:22px;text-align:center;font-size:12.5px;color:var(--mut)}
+</style></head><body><main><div class="doc"><div class="logo"><i></i>LMS Digital</div>
+<h1>${titre}</h1><p class="mut">${escK(design.nom || "")}${nomClient ? " · " + escK(nomClient) : ""}</p>
+${corps}
+</div><footer>${escK(cat.entreprise.raison_sociale)} · ${escK(cat.entreprise.nom_commercial)} · info@lmsdigital.ca · 819 921-2085</footer></main>
+${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}</script>
+<script type="application/json" id="design">${enJson(design)}</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js"></script>
+<script src="https://lmsdigital.ca/assets/js/apercus.js?v=${v}"></script>
+<script src="https://lmsdigital.ca/assets/js/marque.js?v=${v}"></script>
+<script src="https://lmsdigital.ca/assets/js/kit.js?v=${v}"></script>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById("design").textContent), go = document.getElementById("go"), et = document.getElementById("et"), ap = document.getElementById("ap");
+  function erreur(e) { et.textContent = "Un problème est survenu : " + (e && e.message ? e.message : e) + ". Écrivez-nous à info@lmsdigital.ca, nous vous enverrons le kit."; }
+  if (!window.LMSKit || !window.LMSMarque || !window.opentype || !window.JSZip || !window.jspdf) { erreur("composants non chargés"); return; }
+  var s = LMSMarque.valider(D), k = s.couleurs;
+  Promise.all([LMSKit.logoSVG(s, "clair"), LMSKit.logoSVG(s, "fonce"), LMSKit.iconeSVG(s, 256)]).then(function (r) {
+    ap.innerHTML = '<figure style="background:' + k.paper + '">' + r[0].svg + '<figcaption>Logo couleur</figcaption></figure>' +
+      '<figure style="background:' + k.ink + '">' + r[1].svg + '<figcaption style="color:#ccc">Logo blanc</figcaption></figure>' +
+      '<figure style="background:#fff">' + r[2].replace("<svg ", '<svg style="max-width:120px;border-radius:24px" ') + '<figcaption>Icône</figcaption></figure>';
+    go.disabled = false;
+  }).catch(erreur);
+  go.addEventListener("click", function () {
+    go.disabled = true;
+    LMSKit.kit(D, function (t) { et.textContent = t; }).then(function (r) {
+      var a = document.createElement("a"); a.href = URL.createObjectURL(r.zip); a.download = r.nom; document.body.appendChild(a); a.click(); a.remove();
+      et.textContent = "Kit téléchargé : " + r.fichiers.length + " fichiers. Vous pouvez le télécharger de nouveau en tout temps avec ce lien.";
+      go.disabled = false;
+    }).catch(function (e) { erreur(e); go.disabled = false; });
+  });
+})();
+</script>`}
+</body></html>`;
+}
+
+/* ---- fin de kitpage.js ---- */
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -909,8 +991,23 @@ async function adminSoumission(req, env) {
   return json({ ok: true, url: new URL(req.url).origin + "/s/" + so.jeton, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
 }
 
+/** Le kit est livrable si la demande comprend le Kit de marque et qu'un premier paiement (dépôt ou complet) est reçu. */
+const avecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.forfait === "kit" && d.donnees.marque.design && typeof d.donnees.marque.design === "object");
+const kitPaye = fs => fs.some(f => (f.type === "depot" || f.type === "complet") && f.statut === "paid");
+
 const ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
 const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
+
+async function kitClient(req, env, jeton) {
+  const introuvable = () => pageHtml(pageMessage("Kit introuvable", "Ce lien n'est pas valide."), 404);
+  if (!jetonValide(jeton)) return introuvable();
+  await assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  const d = so && await lireDemande(env, so.demande);
+  if (!d || !avecKit(d)) return introuvable();
+  const fs = await facturesDe(env, d.id);
+  return pageHtml(pageKit(catalogue, d.donnees.marque.design, { attente: !kitPaye(fs), nomClient: d.entreprise }));
+}
 
 async function soumissionPublique(req, env, ctx, jeton) {
   const introuvable = () => pageHtml(pageMessage("Soumission introuvable", "Ce lien n'est pas valide ou la soumission n'existe plus."), 404);
@@ -923,7 +1020,8 @@ async function soumissionPublique(req, env, ctx, jeton) {
   let c; try { c = chiffrer(catalogue, d); } catch (e) { return pageHtml(pageMessage("Soumission indisponible", "Nous corrigeons un détail de votre soumission. Écrivez-nous et nous vous la renvoyons."), 500); }
   const fs = await facturesDe(env, d.id);
   let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
-  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+  const kit = avecKit(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/kit" : "";
+  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit }));
 
   if (so.statut !== "acceptee") {
     if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
@@ -997,6 +1095,9 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
     if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
     if (req.method === "POST" && url.pathname === "/admin/ajustements") return adminAjustements(req, env);
+    const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
+    if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
+    if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
