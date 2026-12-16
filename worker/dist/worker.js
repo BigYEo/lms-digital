@@ -1,18 +1,311 @@
 // Fichier généré par worker/bundle.mjs : ne pas modifier à la main.
 /**
- * LMS Digital — réception des demandes du configurateur (Cloudflare Worker).
+ * LMS Digital — réception des demandes du configurateur et paiements (Cloudflare Worker).
  *
- * POST /demande            reçoit la demande du site (JSON), la valide, l'enregistre (D1),
- *                          puis envoie les courriels (ZeptoMail) si ZEPTO_TOKEN est configuré.
- * GET  /admin              petite page privée pour voir les demandes (clé ADMIN_KEY).
- * GET  /admin/demandes     même liste en JSON (en-tête Authorization: Bearer <ADMIN_KEY>).
- * POST /admin/statut       change le statut d'une demande (nouvelle, maquette, soumission, client, fermee).
- * GET  /sante              vérification simple.
- * Tâche planifiée          détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
+ * POST /demande              reçoit la demande du site (JSON), la valide, l'enregistre (D1),
+ *                            puis envoie les courriels (ZeptoMail) si ZEPTO_TOKEN est configuré.
+ * GET  /admin                page privée : demandes, factures, boutons de facturation (clé ADMIN_KEY).
+ * GET  /admin/demandes       même liste en JSON, avec les factures (en-tête Authorization: Bearer <ADMIN_KEY>).
+ * POST /admin/statut         change le statut d'une demande (nouvelle, maquette, soumission, client, fermee).
+ * POST /admin/stripe/sync    synchronise le catalogue (data/catalogue.json) vers Stripe, par lots.
+ * POST /admin/facturer       crée et envoie la facture Stripe d'une demande (depot, solde ou complet).
+ * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
+ * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
+ * GET  /sante                vérification simple.
+ * Tâche planifiée            détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
  *
- * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel).
+ * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel),
+ *                                 STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
+ * Variables (non secrètes) : TPS_NO, TVQ_NO (numéros de taxes imprimés sur les factures).
  */
 const courriels = {"version":"2026-12-16","note":"Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).","expediteur":{"nom":"LMS Digital","adresse":"info@lmsdigital.ca","repondre_a":"info@lmsdigital.ca"},"pied":"—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html","modeles":[{"id":"accuse_reception","declencheur":"Demande reçue par le configurateur","delai":"Immédiat","objet":"Demande {code} reçue : votre maquette arrive d'ici 48 h","texte":"Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (prix de lancement, vous économisez {economie})\n\nLa suite :\n1. On prépare votre maquette gratuite, à vos couleurs.\n2. Vous la recevez d'ici 48 h avec une soumission écrite.\n3. Si elle vous plaît, vous payez le dépôt de 50 % et la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"},{"id":"maquette_prete","declencheur":"Maquette publiée","delai":"48 h maximum après la demande","objet":"Votre maquette {entreprise} est prête","texte":"Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix de lancement : {total_avant_taxes} avant taxes, valide jusqu'au {date_validite}.\n\nElle vous plaît ? Payez le dépôt de 50 % ({montant_depot} taxes incluses) et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"},{"id":"relance_maquette","declencheur":"Maquette sans réponse","delai":"3 jours après « maquette_prete », une seule fois","objet":"Votre maquette vous attend toujours","texte":"Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de lancement de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"},{"id":"recu_depot","declencheur":"Paiement du dépôt confirmé","delai":"Immédiat","objet":"Reçu : dépôt de {montant_paye} pour {entreprise}","texte":"Bonjour {prenom},\n\nMerci, votre dépôt est reçu. La production de votre site commence aujourd'hui.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nPour respecter le délai de {delai}, envoyez-nous dès que possible :\n- vos textes (ou dites-nous si on les rédige),\n- vos photos et votre logo,\n- les accès dont on a besoin, s'il y a lieu.\n\nVotre site sera prêt vers le {date_livraison_prevue}.\n\nL'équipe LMS Digital"},{"id":"site_pret","declencheur":"Site terminé, avant mise en ligne","delai":"À la fin de la production","objet":"Votre site est prêt : dernière étape avant la mise en ligne","texte":"Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine} :\n{lien_paiement_solde}\n\nIl reste une correction ? Répondez à ce courriel avec la liste. Il vous reste {rondes_restantes} ronde(s) de corrections incluse(s).\n\nL'équipe LMS Digital"},{"id":"site_en_ligne","declencheur":"Mise en ligne terminée","delai":"Immédiat","objet":"{domaine} est en ligne !","texte":"Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"},{"id":"kit_marque_livre","declencheur":"Achat du Kit de marque payé","delai":"Immédiat (au plus 24 h)","objet":"Vos fichiers de marque {nom_marque} sont prêts","texte":"Bonjour {prenom},\n\nMerci pour votre achat ! Voici votre Kit de marque, sans filigrane :\n{lien_telechargement}\n(Le lien est valide 30 jours. Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicon\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"},{"id":"rappel_renouvellement","declencheur":"Renouvellement annuel à venir (domaine ou abonnement annuel)","delai":"30 jours avant","objet":"Renouvellement de {element} le {date_renouvellement}","texte":"Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"},{"id":"echec_paiement","declencheur":"Paiement d'abonnement refusé","delai":"Immédiat, puis 3 et 7 jours après","objet":"Paiement refusé pour {element}","texte":"Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"}]};
+const catalogue = {"version":"2026-12-16e","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-16","legal_maj_texte":"16 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":79,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Fiche Google Business optimisée","SEO de base"],"regulier":199},{"id":"minimaliste","nom":"Minimaliste","prix":199,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","SEO local page par page","Google Analytics","Liens vers vos réseaux sociaux"],"regulier":499},{"id":"haut","nom":"Haut de gamme","prix":499,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée : 3D, réservation ou portail"],"regulier":1299}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":39,"regulier":79,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":69,"regulier":149,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":19,"regulier":39,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":49,"regulier":99,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":79,"regulier":159,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":59,"regulier":129,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":69,"regulier":149,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":89,"regulier":179,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":79,"regulier":159,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":249,"regulier":499,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Import de produits (jusqu'à 50)","prix":49,"regulier":99,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur dropshipping","prix":79,"regulier":159,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur."}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":99,"regulier":199,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":249,"des":true,"regulier":499,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":499,"des":true,"regulier":999,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D."}]},{"groupe":"Apps intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":99,"mensuel":15,"regulier":199,"mensuel_regulier":25,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une app","prix":59,"regulier":119,"desc":"On branche votre outil : agenda, CRM, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":399,"des":true,"mensuel":15,"regulier":799,"mensuel_regulier":20,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"App de gestion sur mesure","prix":799,"des":true,"mensuel":29,"regulier":1599,"mensuel_regulier":49,"desc":"Une app faite pour vos opérations, comme LMStrack pour le déneigement."}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":79,"regulier":199,"desc":"Un designer peaufine votre logo : 3 propositions, 2 rondes de corrections."},{"id":"marque","nom":"Image de marque complète","prix":199,"regulier":449,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":15,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca, surveillance.","regulier":25},{"id":"courriel","nom":"Courriel pro","prix":5,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":8},{"id":"tranquillite","nom":"Tranquillité","prix":29,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":59},{"id":"seo","nom":"SEO local","prix":99,"texte":"Fiche Google suivie, publications Google, 1 page ou article par mois, rapport.","regulier":199},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"8 publications par mois sur 2 réseaux, visuels à vos couleurs.","regulier":299},{"id":"croissance","nom":"Croissance","prix":279,"texte":"SEO local + réseaux sociaux (12 publications, 2 courtes vidéos) + gestion de pub.","regulier":549}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Kit autonome","prix":35,"delai":"Livré en 24 h","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicon","Fiche couleurs et polices"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":79,"delai":"5 jours ouvrables","texte":"Un designer part de votre création et la peaufine.","inclus":["3 propositions à partir de votre création","2 rondes de corrections","Tous les fichiers du kit autonome"],"regulier":199},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":199,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule (fichier prêt à imprimer)"],"regulier":449}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Fiche Google Business optimisée","Service d'urgence 24/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Landing page d'urgence","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (app)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (dropshipping)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":99,"regulier":249,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, fiche Google Business"]},{"id":"legale","nom":"Mise en ligne légale","prix":149,"regulier":349,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité et responsable des renseignements personnels (Loi 25)","Bandeau de consentement aux témoins, désactivés par défaut","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":249,"regulier":549,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]}};
+/* ---- stripe.js (intégré) ---- */
+/**
+ * LMS Digital — Stripe : catalogue, factures, abonnements et webhook.
+ *
+ * Tout part de data/catalogue.json (la même source que le site) :
+ *   - synchroniser()  crée ou met à jour les produits et les prix Stripe (prix de lancement et prix régulier),
+ *                     repérés par des clés stables (« lookup keys ») : lms_<article>_lancement / _regulier.
+ *   - lignesProjet()  recalcule côté serveur les lignes d'une demande (jamais les montants envoyés par le navigateur).
+ *   - facturer()      crée la facture Stripe (dépôt 50 %, solde ou paiement complet) avec TPS/TVQ ou TVH ;
+ *                     Stripe l'envoie par courriel au client avec un lien de paiement.
+ *   - abonner()       démarre les forfaits mensuels (facture envoyée chaque mois par Stripe).
+ *   - verifierSignature() valide les événements reçus de Stripe (webhook).
+ *
+ * Secrets (jamais dans le code) : STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
+ */
+const STRIPE_VERSION = "2024-06-20";
+const API = "https://api.stripe.com/v1/";
+const TAXES = { QC: ["TPS", "TVQ"], ON: ["TVH"] };
+
+class ErreurStripe extends Error {
+  constructor(message, status = 0, code = "") { super(message); this.status = status; this.code = code; }
+}
+
+/* ------------------------------------------------------------------ appels à l'API */
+function aplatir(params, prefixe, out) {
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v === undefined || v === null) continue;
+    const cle = prefixe ? `${prefixe}[${k}]` : k;
+    if (Array.isArray(v)) v.forEach((x, i) => (x && typeof x === "object" ? aplatir(x, `${cle}[${i}]`, out) : out.push([`${cle}[${i}]`, String(x)])));
+    else if (typeof v === "object") aplatir(v, cle, out);
+    else out.push([cle, String(v)]);
+  }
+  return out;
+}
+const formulaire = params => new URLSearchParams(aplatir(params, "", [])).toString();
+
+async function appel(env, methode, chemin, params, { idem } = {}) {
+  if (!env.STRIPE_KEY) throw new ErreurStripe("La clé Stripe (STRIPE_KEY) n'est pas configurée.", 503, "sans_cle");
+  const corps = params ? formulaire(params) : "";
+  const h = { Authorization: "Bearer " + env.STRIPE_KEY, "Stripe-Version": STRIPE_VERSION };
+  if (methode !== "GET") { h["Content-Type"] = "application/x-www-form-urlencoded"; if (idem) h["Idempotency-Key"] = idem; }
+  const r = await fetch(API + chemin + (methode === "GET" && corps ? "?" + corps : ""), { method: methode, headers: h, body: methode === "GET" ? undefined : corps });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ErreurStripe((j.error && j.error.message) || "Erreur Stripe " + r.status, r.status, (j.error && j.error.code) || "");
+  return j;
+}
+
+/* ------------------------------------------------------------------ catalogue */
+const cents = x => Math.round(Number(x) * 100);
+const nombre = x => typeof x === "number" && isFinite(x) && x >= 0;
+const idProduit = cle => "lms_" + cle.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+
+/** Tous les articles vendables du catalogue, avec une clé stable. */
+function articles(cat) {
+  const a = [];
+  for (const g of cat.gammes) a.push({ cle: "gamme_" + g.id, nom: "Site " + g.nom, desc: g.pour, prix: g.prix, regulier: g.regulier });
+  for (const grp of cat.options) for (const o of grp.items) {
+    a.push({ cle: "opt_" + o.id, nom: o.nom, desc: o.desc, prix: o.prix, regulier: o.regulier, mensuel: o.mensuel, mensuel_regulier: o.mensuel_regulier });
+  }
+  for (const m of cat.mise_en_ligne.forfaits) a.push({ cle: "mel_" + m.id, nom: m.nom, desc: m.texte, prix: m.prix, regulier: m.regulier });
+  for (const f of cat.createur_marque.forfaits) if (!f.option) a.push({ cle: "marque_" + f.id, nom: "Marque : " + f.nom, desc: f.texte, prix: f.prix, regulier: f.regulier });
+  for (const f of cat.forfaits) a.push({ cle: "forfait_" + f.id, nom: "Forfait " + f.nom, desc: f.texte, recurrent: true, prix: f.prix, regulier: f.regulier });
+  return a;
+}
+
+/** Les prix voulus pour un article : lancement et régulier, ponctuels ou mensuels. */
+function prixVoulus(a) {
+  const p = [];
+  const ajouter = (suffixe, montant, mensuel, libelle) => {
+    if (!nombre(montant)) return;
+    p.push({ cle: `lms_${a.cle}${suffixe}`, montant: cents(montant), mensuel, libelle });
+  };
+  ajouter("_lancement", a.prix, !!a.recurrent, "Prix de lancement");
+  ajouter("_regulier", nombre(a.regulier) ? a.regulier : a.prix, !!a.recurrent, "Prix régulier");
+  if (nombre(a.mensuel)) {
+    ajouter("_mensuel_lancement", a.mensuel, true, "Mensuel, prix de lancement");
+    ajouter("_mensuel_regulier", nombre(a.mensuel_regulier) ? a.mensuel_regulier : a.mensuel, true, "Mensuel, prix régulier");
+  }
+  return p;
+}
+
+const enSolde = (cat, quand) => String(quand || new Date().toISOString()).slice(0, 10) <= cat.solde.fin;
+
+/**
+ * Synchronise un lot d'articles (4 par appel : reste sous la limite de 50 sous-requêtes du plan gratuit).
+ * Retourne { suivant } : rappeler avec depart = suivant jusqu'à ce que suivant soit null.
+ */
+async function synchroniser(env, cat, { depart = 0, taille = 4, maintenant = new Date() } = {}) {
+  const tous = articles(cat);
+  const lot = tous.slice(depart, depart + taille);
+  const solde = enSolde(cat, maintenant.toISOString());
+  const bilan = { total: tous.length, traites: lot.map(a => a.cle), produits_crees: 0, produits_maj: 0, prix_crees: 0, prix_retires: 0 };
+  if (!lot.length) return { ...bilan, suivant: null };
+
+  const existants = new Map();
+  const l = await appel(env, "GET", "products", { ids: lot.map(a => idProduit(a.cle)), limit: 100 });
+  for (const p of l.data || []) existants.set(p.id, p);
+
+  const voulus = lot.flatMap(a => prixVoulus(a));
+  const parCle = new Map();
+  for (let i = 0; i < voulus.length; i += 10) {
+    const r = await appel(env, "GET", "prices", { lookup_keys: voulus.slice(i, i + 10).map(p => p.cle), limit: 100 });
+    for (const p of r.data || []) parCle.set(p.lookup_key, p);
+  }
+
+  for (const a of lot) {
+    const id = idProduit(a.cle);
+    const champs = { name: a.nom.slice(0, 250), description: a.desc ? String(a.desc).slice(0, 1000) : undefined };
+    let produit = existants.get(id);
+    if (!produit) {
+      produit = await appel(env, "POST", "products", { id, ...champs, metadata: { catalogue: a.cle, source: "catalogue.json" } }, { idem: "lms-prod-" + id });
+      bilan.produits_crees++;
+    } else if (produit.name !== champs.name || (champs.description && produit.description !== champs.description) || !produit.active) {
+      produit = await appel(env, "POST", "products/" + id, { ...champs, active: "true" });
+      bilan.produits_maj++;
+    }
+    const ids = {};
+    for (const v of prixVoulus(a)) {
+      const e = parCle.get(v.cle);
+      const ok = e && e.active && e.product === id && e.currency === "cad" && e.unit_amount === v.montant &&
+        (v.mensuel ? e.recurring && e.recurring.interval === "month" : !e.recurring);
+      if (ok) { ids[v.cle] = e.id; continue; }
+      const n = await appel(env, "POST", "prices", {
+        product: id, currency: "cad", unit_amount: v.montant, lookup_key: v.cle, transfer_lookup_key: "true",
+        nickname: v.libelle, tax_behavior: "exclusive", recurring: v.mensuel ? { interval: "month" } : undefined,
+        metadata: { catalogue: a.cle }
+      }, { idem: `lms-prix-${v.cle}-${v.montant}-${v.mensuel ? "m" : "u"}-${cat.version}` });
+      ids[v.cle] = n.id; bilan.prix_crees++;
+      if (e && e.active && e.id !== n.id) { await appel(env, "POST", "prices/" + e.id, { active: "false" }); bilan.prix_retires++; }
+    }
+    const defaut = ids[`lms_${a.cle}_${solde ? "lancement" : "regulier"}`];
+    const actuel = produit.default_price && typeof produit.default_price === "object" ? produit.default_price.id : produit.default_price;
+    if (defaut && actuel !== defaut) await appel(env, "POST", "products/" + id, { default_price: defaut });
+  }
+  const suivant = depart + taille < tous.length ? depart + taille : null;
+  return { ...bilan, suivant };
+}
+
+/* ------------------------------------------------------------------ lignes d'un projet */
+/**
+ * Recalcule les lignes d'une demande à partir du catalogue, comme le configurateur du site.
+ * prixRegulier : vrai si la demande est arrivée après la fin des prix de lancement.
+ */
+function lignesProjet(cat, projet, { prixRegulier = false } = {}) {
+  const p = projet || {};
+  const GAM = Object.fromEntries(cat.gammes.map(g => [g.id, g]));
+  const OPT = {}; cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+  const MEL = Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f]));
+  const FM = Object.fromEntries(cat.createur_marque.forfaits.map(f => [f.id, f]));
+  const PL = Object.fromEntries(cat.forfaits.map(f => [f.id, f]));
+  const px = o => (prixRegulier && nombre(o.regulier) ? o.regulier : o.prix);
+  const inconnu = quoi => { throw new ErreurStripe("Article inconnu dans la demande : " + quoi, 400, "article_inconnu"); };
+  const lignes = [], mensuels = [];
+  const site = p.depart && p.depart !== "marque";
+  if (site) {
+    const g = GAM[p.gamme] || inconnu("gamme " + p.gamme);
+    lignes.push({ cle: "gamme_" + g.id, nom: `Design : gamme ${g.nom}`, montant: px(g) });
+    for (const id of Array.isArray(p.options) ? p.options : []) {
+      const o = OPT[id] || inconnu("option " + id);
+      lignes.push({ cle: "opt_" + o.id, nom: o.nom + (o.des ? " (prix de départ)" : ""), montant: px(o) });
+      if (nombre(o.mensuel)) mensuels.push({ cle: `lms_opt_${o.id}_mensuel_${prixRegulier ? "regulier" : "lancement"}`, nom: o.nom + " (mensuel)", montant: prixRegulier && nombre(o.mensuel_regulier) ? o.mensuel_regulier : o.mensuel });
+    }
+    if (p.mise_en_ligne) { const m = MEL[p.mise_en_ligne] || inconnu("mise en ligne " + p.mise_en_ligne); lignes.push({ cle: "mel_" + m.id, nom: m.nom, montant: px(m) }); }
+    for (const id of Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : []) {
+      const f = PL[id] || inconnu("forfait " + id);
+      mensuels.push({ cle: `lms_forfait_${f.id}_${prixRegulier ? "regulier" : "lancement"}`, nom: "Forfait " + f.nom, montant: px(f) });
+    }
+  }
+  if (p.marque && p.marque.forfait) {
+    const f = FM[p.marque.forfait] || inconnu("forfait de marque " + p.marque.forfait);
+    lignes.push({ cle: f.option ? "opt_" + f.option : "marque_" + f.id, nom: `Marque : ${f.nom}`, montant: px(f) });
+  }
+  const total = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100;
+  return { lignes, mensuels, total, site: !!site };
+}
+
+/** Part d'une ligne, en cents, selon le type de facture. Dépôt + solde = total exact, au cent près. */
+function part(montant, type) {
+  const c = cents(montant), depot = Math.round(c / 2);
+  return type === "depot" ? depot : type === "solde" ? c - depot : c;
+}
+
+/* ------------------------------------------------------------------ factures */
+async function tauxTaxes(env, region) {
+  const voulus = TAXES[region] || TAXES.QC;
+  const r = await appel(env, "GET", "tax_rates", { active: "true", limit: 100 });
+  const ids = voulus.map(n => (r.data || []).find(t => t.display_name === n && !t.inclusive));
+  if (ids.some(t => !t)) throw new ErreurStripe("Taux de taxes introuvables dans Stripe : " + voulus.join(", "), 500, "taxes");
+  return ids.map(t => t.id);
+}
+
+const courrielValide = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(String(s || ""));
+
+async function creerClient(env, d) {
+  return appel(env, "POST", "customers", {
+    name: d.nom || d.entreprise, email: courrielValide(d.contact) ? d.contact : undefined,
+    phone: courrielValide(d.contact) ? undefined : d.contact,
+    description: d.entreprise, preferred_locales: ["fr-CA"],
+    address: { country: "CA", state: d.region === "ON" ? "ON" : "QC" },
+    metadata: { demande: d.id, entreprise: d.entreprise }
+  }, { idem: "lms-client-" + d.id });
+}
+
+const TITRES = {
+  depot: "Dépôt de 50 % pour démarrer votre projet",
+  solde: "Solde de votre projet, payable avant la mise en ligne",
+  complet: "Paiement de votre commande"
+};
+
+/**
+ * Crée et envoie une facture. d = ligne de la table demandes avec donnees (objet) et client (id Stripe, facultatif).
+ * Retourne { facture, client, envoyee }.
+ */
+async function facturer(env, cat, d, type, { client } = {}) {
+  if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
+  if (type !== "complet" && !calc.site) throw new ErreurStripe("Une commande de marque seule se facture en un seul paiement (complet).", 400, "type");
+  const taxes = await tauxTaxes(env, d.region);
+  const cl = client || (await creerClient(env, d)).id;
+  const e = cat.entreprise;
+  const pied = [
+    `${e.raison_sociale} (${e.nom_commercial}) · NEQ ${e.neq} · ${e.adresse}, ${e.ville} (${e.province_code}) ${e.code_postal}`,
+    env.TPS_NO ? `TPS : ${env.TPS_NO}` : "", env.TVQ_NO ? `TVQ : ${env.TVQ_NO}` : "",
+    `Conditions : ${"https://lmsdigital.ca/conditions.html"}`
+  ].filter(Boolean).join("\n");
+  const f = await appel(env, "POST", "invoices", {
+    customer: cl, collection_method: "send_invoice", days_until_due: 7, currency: "cad", auto_advance: "true",
+    pending_invoice_items_behavior: "exclude", default_tax_rates: taxes,
+    description: `${TITRES[type]} · ${d.entreprise}`, footer: pied,
+    custom_fields: [{ name: "Projet", value: d.id }],
+    metadata: { demande: d.id, type }
+  }, { idem: `lms-facture-${d.id}-${type}` });
+  for (const l of calc.lignes) {
+    const montant = part(l.montant, type);
+    if (montant <= 0) continue;
+    const suffixe = type === "depot" ? " · dépôt 50 %" : type === "solde" ? " · solde 50 %" : "";
+    await appel(env, "POST", "invoiceitems", {
+      customer: cl, invoice: f.id, currency: "cad", amount: montant, description: l.nom + suffixe,
+      metadata: { demande: d.id, catalogue: l.cle }
+    }, { idem: `lms-ligne-${d.id}-${type}-${l.cle}` });
+  }
+  const envoyee = courrielValide(d.contact);
+  const fin = await appel(env, "POST", `invoices/${f.id}/${envoyee ? "send" : "finalize"}`, {}, { idem: `lms-envoi-${f.id}` });
+  return { facture: fin, client: cl, envoyee, total_serveur: calc.total };
+}
+
+/** Démarre les forfaits mensuels de la demande (prix repérés par leurs clés). */
+async function abonner(env, cat, d, { client } = {}) {
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  if (!calc.mensuels.length) throw new ErreurStripe("Aucun forfait mensuel dans cette demande.", 400, "vide");
+  const r = await appel(env, "GET", "prices", { lookup_keys: calc.mensuels.map(m => m.cle), active: "true", limit: 100 });
+  const parCle = new Map((r.data || []).map(p => [p.lookup_key, p]));
+  const manquants = calc.mensuels.filter(m => !parCle.has(m.cle)).map(m => m.cle);
+  if (manquants.length) throw new ErreurStripe("Prix introuvables : synchronisez d'abord le catalogue (" + manquants.join(", ") + ").", 409, "sync");
+  const taxes = await tauxTaxes(env, d.region);
+  const cl = client || (await creerClient(env, d)).id;
+  const s = await appel(env, "POST", "subscriptions", {
+    customer: cl, collection_method: "send_invoice", days_until_due: 7,
+    items: calc.mensuels.map(m => ({ price: parCle.get(m.cle).id })),
+    default_tax_rates: taxes, description: `Forfaits mensuels · ${d.entreprise}`,
+    metadata: { demande: d.id, type: "abonnement" }
+  }, { idem: `lms-abonnement-${d.id}` });
+  return { abonnement: s, client: cl };
+}
+
+/* ------------------------------------------------------------------ webhook */
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+function egal(a, b) {
+  if (a.length !== b.length) return false;
+  let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return x === 0;
+}
+/** Vérifie l'en-tête Stripe-Signature (HMAC SHA-256, tolérance de 5 minutes). */
+async function verifierSignature(secret, entete, corps, maintenant = Date.now()) {
+  if (!secret || !entete) return false;
+  const morceaux = String(entete).split(",").map(s => s.trim().split("="));
+  const t = Number((morceaux.find(([k]) => k === "t") || [])[1]);
+  const v1 = morceaux.filter(([k]) => k === "v1").map(([, v]) => v);
+  if (!t || !v1.length || Math.abs(maintenant / 1000 - t) > 300) return false;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const attendu = hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${t}.${corps}`)));
+  return v1.some(v => egal(v, attendu));
+}
+
+/* ---- fin de stripe.js ---- */
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -137,7 +430,7 @@ async function recevoir(req, env, ctx) {
   const res = await env.DB.prepare(
     "INSERT OR IGNORE INTO demandes (id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees, ip_hash) VALUES (?1, ?2, 'nouvelle', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
   ).bind(ref, recu, demande.entreprise, demande.nom, demande.contact, demande.region, demande.total, demande.mensuel,
-    JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options: demande.options }), ipHash).run();
+    JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options }), ipHash).run();
   if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true }, 200, h);
 
   ctx.waitUntil(notifier(env, { ...demande, ref }).catch(() => {}));
@@ -152,10 +445,45 @@ async function autorise(req, env) {
   const [x, y] = await Promise.all([hacher(cle, "admin"), hacher(env.ADMIN_KEY, "admin")]);
   return x === y;
 }
+let tablesPretes = false;
+async function assurerTables(env) {
+  if (tablesPretes) return;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS factures (id TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, statut TEXT NOT NULL, montant REAL, url TEXT, numero TEXT, client TEXT, cree TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_factures_demande ON factures (demande)").run();
+  tablesPretes = true;
+}
+const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
+  "ON CONFLICT(id) DO UPDATE SET statut = excluded.statut, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
+const enregistrerFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
+  .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString()).run();
+async function lireDemande(env, id) {
+  const r = await env.DB.prepare("SELECT id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees FROM demandes WHERE id = ?1").bind(id).first();
+  return r ? { ...r, donnees: JSON.parse(r.donnees || "{}") } : null;
+}
+async function facturesDe(env, id) {
+  const { results } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, client, cree FROM factures WHERE demande = ?1 ORDER BY cree").bind(id).all();
+  return results || [];
+}
+async function corpsJson(req) { try { const b = await req.json(); return b && typeof b === "object" && !Array.isArray(b) ? b : null; } catch { return null; } }
+const refuse = () => json({ ok: false, erreur: "Clé invalide." }, 401);
+function erreur(e) {
+  const st = e instanceof ErreurStripe && e.status >= 400 && e.status < 600 ? e.status : 500;
+  return json({ ok: false, erreur: e && e.message ? e.message : "Erreur inattendue." }, st);
+}
+
 async function liste(req, env) {
   if (!(await autorise(req, env))) return json({ ok: false, erreur: "Clé invalide." }, 401);
+  await assurerTables(env);
   const { results } = await env.DB.prepare("SELECT id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees FROM demandes ORDER BY recu DESC LIMIT 500").all();
-  return json({ ok: true, demandes: results.map(r => ({ ...r, donnees: JSON.parse(r.donnees || "{}") })) });
+  const { results: fs } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, cree FROM factures ORDER BY cree").all();
+  const parDemande = {};
+  for (const f of fs || []) (parDemande[f.demande] = parDemande[f.demande] || []).push(f);
+  return json({ ok: true, stripe: !!env.STRIPE_KEY, demandes: results.map(r => {
+    const donnees = JSON.parse(r.donnees || "{}");
+    let serveur = null;
+    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu) }); } catch (e) { serveur = { erreur: e.message }; }
+    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur };
+  }) });
 }
 async function statut(req, env) {
   if (!(await autorise(req, env))) return json({ ok: false, erreur: "Clé invalide." }, 401);
@@ -164,16 +492,103 @@ async function statut(req, env) {
   await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind(b.statut, b.id).run();
   return json({ ok: true });
 }
+async function adminSync(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  const b = (await corpsJson(req)) || {};
+  const depart = Number.isInteger(b.depart) && b.depart >= 0 ? b.depart : 0;
+  try { return json({ ok: true, ...(await synchroniser(env, catalogue, { depart })) }); } catch (e) { return erreur(e); }
+}
+async function adminFacturer(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  const b = await corpsJson(req);
+  if (!b || typeof b.id !== "string" || !["depot", "solde", "complet"].includes(b.type)) return json({ ok: false, erreur: "Demande ou type de facture invalide." }, 400);
+  await assurerTables(env);
+  const d = await lireDemande(env, b.id);
+  if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
+  const fs = await facturesDe(env, d.id);
+  const deja = fs.find(f => f.type === b.type && f.statut !== "void");
+  if (deja) return json({ ok: false, erreur: "Cette facture existe déjà.", facture: deja }, 409);
+  try {
+    const r = await facturer(env, catalogue, d, b.type, { client: (fs.find(f => f.client) || {}).client });
+    const f = r.facture;
+    await enregistrerFacture(env, { id: f.id, demande: d.id, type: b.type, statut: f.status || "open", montant: (f.total ?? f.amount_due ?? 0) / 100, url: f.hosted_invoice_url, numero: f.number, client: r.client });
+    const ecart = d.total != null && Math.abs(d.total - r.total_serveur) > 0.01 ? { site: d.total, serveur: r.total_serveur } : null;
+    return json({ ok: true, envoyee: r.envoyee, ecart, facture: { id: f.id, numero: f.number, montant: (f.total ?? 0) / 100, url: f.hosted_invoice_url, statut: f.status } });
+  } catch (e) { return erreur(e); }
+}
+async function adminAbonner(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  const b = await corpsJson(req);
+  if (!b || typeof b.id !== "string") return json({ ok: false, erreur: "Demande invalide." }, 400);
+  await assurerTables(env);
+  const d = await lireDemande(env, b.id);
+  if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
+  const fs = await facturesDe(env, d.id);
+  if (fs.some(f => f.type === "abonnement" && !["canceled", "incomplete_expired"].includes(f.statut))) return json({ ok: false, erreur: "Les forfaits mensuels sont déjà démarrés." }, 409);
+  try {
+    const r = await abonner(env, catalogue, d, { client: (fs.find(f => f.client) || {}).client });
+    const s = r.abonnement;
+    const mensuel = (s.items && s.items.data || []).reduce((t, i) => t + ((i.price && i.price.unit_amount) || 0) * (i.quantity || 1), 0) / 100;
+    await enregistrerFacture(env, { id: s.id, demande: d.id, type: "abonnement", statut: s.status || "active", montant: mensuel, client: r.client });
+    return json({ ok: true, abonnement: { id: s.id, statut: s.status, mensuel_avant_taxes: mensuel } });
+  } catch (e) { return erreur(e); }
+}
+
+const STATUT_FACTURE = { "invoice.finalized": "open", "invoice.sent": "open", "invoice.paid": "paid", "invoice.payment_failed": "echec", "invoice.voided": "void", "invoice.marked_uncollectible": "uncollectible" };
+async function webhook(req, env, ctx) {
+  const corps = await req.text();
+  if (!(await verifierSignature(env.STRIPE_WEBHOOK_SECRET, req.headers.get("Stripe-Signature"), corps))) return json({ ok: false, erreur: "Signature invalide." }, 400);
+  let ev; try { ev = JSON.parse(corps); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400); }
+  const o = (ev.data && ev.data.object) || {};
+  await assurerTables(env);
+  if (STATUT_FACTURE[ev.type]) {
+    const meta = o.metadata || {}, sub = (o.subscription_details && o.subscription_details.metadata) || {};
+    const demande = meta.demande || sub.demande;
+    const type = meta.type || (sub.demande ? "mensuel" : "autre");
+    if (demande) {
+      const montant = (o.total ?? o.amount_due ?? 0) / 100;
+      await enregistrerFacture(env, { id: o.id, demande, type, statut: STATUT_FACTURE[ev.type], montant, url: o.hosted_invoice_url, numero: o.number, client: o.customer, cree: o.created ? new Date(o.created * 1000).toISOString() : undefined });
+      if (ev.type === "invoice.paid") {
+        if (type === "depot" || type === "complet") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("client", demande).run();
+        ctx.waitUntil(envoyerCourriel(env, {
+          a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+          objet: `Paiement reçu · ${demande} · ${argent(montant)}`,
+          corps: [`Paiement reçu pour la demande ${demande}.`, `Type : ${type}`, `Montant : ${argent(montant)} (taxes incluses)`, o.number ? `Facture : ${o.number}` : ""].filter(Boolean).join("\n")
+        }).catch(() => {}));
+      }
+    }
+  } else if (ev.type && ev.type.startsWith("customer.subscription.") && o.metadata && o.metadata.demande) {
+    await enregistrerFacture(env, { id: o.id, demande: o.metadata.demande, type: "abonnement", statut: o.status || "active", client: o.customer });
+  }
+  return json({ ok: true });
+}
+
 const PAGE_ADMIN = `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Demandes · LMS Digital</title>
-<style>body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#F4F1EA;color:#121417}main{max-width:1100px;margin:0 auto;padding:24px}h1{font-size:26px;margin:0 0 16px}form{display:flex;gap:8px;margin-bottom:16px}input{flex:1;max-width:360px;height:40px;padding:0 10px;border:1px solid #DAD4C8;border-radius:8px;font-size:16px}button{height:40px;padding:0 14px;border:0;border-radius:8px;background:#121417;color:#fff;font-weight:600}.c{background:#fff;border:1px solid #DAD4C8;border-radius:12px;padding:14px;margin-bottom:10px}.c b{font-size:16px}.m{color:#5A5F67;font-size:13px}select{height:34px;border-radius:8px;border:1px solid #DAD4C8}pre{white-space:pre-wrap;font-size:12px;background:#F4F1EA;padding:8px;border-radius:8px;max-height:220px;overflow:auto}</style></head>
-<body><main><h1>Demandes reçues</h1><form id="f"><input id="k" type="password" placeholder="Clé d'administration" autocomplete="current-password"><button>Afficher</button></form><div id="l"></div></main>
+<style>body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#F4F1EA;color:#121417}main{max-width:1100px;margin:0 auto;padding:24px}h1{font-size:26px;margin:0 0 16px}form{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}input{flex:1;max-width:360px;height:40px;padding:0 10px;border:1px solid #DAD4C8;border-radius:8px;font-size:16px}button{height:40px;padding:0 14px;border:0;border-radius:8px;background:#121417;color:#fff;font-weight:600;cursor:pointer}button.s{background:#fff;color:#121417;border:1px solid #DAD4C8;height:34px;font-size:14px}button:disabled{opacity:.5;cursor:default}.c{background:#fff;border:1px solid #DAD4C8;border-radius:12px;padding:14px;margin-bottom:10px}.c b{font-size:16px}.m{color:#5A5F67;font-size:13px}select{height:34px;border-radius:8px;border:1px solid #DAD4C8}pre{white-space:pre-wrap;font-size:12px;background:#F4F1EA;padding:8px;border-radius:8px;max-height:220px;overflow:auto}.a{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.f{font-size:13px;margin:4px 0}.p{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:#EEE}.p.paid,.p.active{background:#DCF5E3;color:#14692F}.p.open{background:#FFF1D6;color:#7A4B00}.p.echec,.p.void,.p.uncollectible{background:#FBE0DE;color:#8F1D15}#z{font-size:13px;color:#5A5F67;margin:-8px 0 16px}.w{color:#8F1D15}</style></head>
+<body><main><h1>Demandes reçues</h1><form id="f"><input id="k" type="password" placeholder="Clé d'administration" autocomplete="current-password"><button>Afficher</button><button type="button" class="s" id="sy" hidden>Synchroniser le catalogue Stripe</button></form><p id="z"></p><div id="l"></div></main>
 <script>
-const S=["nouvelle","maquette","soumission","client","fermee"],e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const S=["nouvelle","maquette","soumission","client","fermee"],T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Forfaits mensuels",mensuel:"Mensualité"},e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),$=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 let K=sessionStorage.getItem("k")||"";k.value=K;
-async function charger(){const r=await fetch("/admin/demandes",{headers:{Authorization:"Bearer "+K}});const j=await r.json();if(!j.ok){l.textContent=j.erreur;return}
-l.innerHTML=j.demandes.map(d=>'<div class="c"><b>'+e(d.entreprise)+'</b> · '+e(d.nom)+' · '+e(d.contact)+'<div class="m">'+e(d.id)+' · '+e(new Date(d.recu).toLocaleString("fr-CA"))+' · '+e(d.region)+' · '+(d.total!=null?e(d.total.toFixed(2))+' $ avant taxes':'')+(d.mensuel?' · '+e(d.mensuel)+' $/mois':'')+'</div><p>Statut : <select data-id="'+e(d.id)+'">'+S.map(s=>'<option'+(s===d.statut?' selected':'')+'>'+s+'</option>').join("")+'</select></p><details><summary>Détails</summary><pre>'+e(JSON.stringify(d.donnees,null,2))+'</pre></details></div>').join("")||"Aucune demande pour l'instant."}
+const api=(u,b)=>fetch(u,{method:b?"POST":"GET",headers:{Authorization:"Bearer "+K,...(b?{"Content-Type":"application/json"}:{})},body:b?JSON.stringify(b):undefined}).then(r=>r.json());
+function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&f.statut!=="void"),c=d.calcul||{},site=c.site,m=(c.mensuels||[]).length;
+const b=[];if(site){b.push('<button class="s" data-f="depot" '+(a("depot")?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="s" data-f="solde" '+(a("solde")||!a("depot")?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="s" data-f="complet" '+(a("complet")?"disabled":"")+'>Facturer la commande</button>')}
+if(m)b.push('<button class="s" data-ab '+(a("abonnement")?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
+const ecart=c.total!=null&&d.total!=null&&Math.abs(c.total-d.total)>.01?'<p class="f w">Attention : le site a affiché '+$(d.total)+' mais le catalogue donne '+$(c.total)+' avant taxes. La facture utilisera '+$(c.total)+'.</p>':"";
+return '<div class="c" data-id="'+e(d.id)+'"><b>'+e(d.entreprise)+'</b> · '+e(d.nom)+' · '+e(d.contact)+'<div class="m">'+e(d.id)+' · '+e(new Date(d.recu).toLocaleString("fr-CA"))+' · '+e(d.region)+' · '+(c.total!=null?e($(c.total))+' avant taxes':'')+(d.mensuel?' · '+e($(d.mensuel))+'/mois':'')+'</div>'+(c.erreur?'<p class="f w">'+e(c.erreur)+'</p>':'')+ecart+
+'<p>Statut : <select data-st>'+S.map(s=>'<option'+(s===d.statut?' selected':'')+'>'+s+'</option>').join("")+'</select></p>'+
+(fs.length?fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(f.statut)+'</span> '+e(T[f.type]||f.type)+' · '+e($(f.montant))+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join(""):"")+
+'<div class="a">'+b.join("")+'</div><details><summary>Détails</summary><pre>'+e(JSON.stringify(d.donnees,null,2))+'</pre></details></div>'}
+async function charger(){const j=await api("/admin/demandes");if(!j.ok){l.textContent=j.erreur;return}
+sy.hidden=!j.stripe;z.textContent=j.stripe?"":"Stripe n'est pas encore branché : ajoutez le secret STRIPE_KEY dans Cloudflare pour activer la facturation.";
+l.innerHTML=j.demandes.map(carte).join("")||"Aucune demande pour l'instant.";if(!j.stripe)l.querySelectorAll("[data-f],[data-ab]").forEach(b=>b.disabled=true)}
 f.onsubmit=ev=>{ev.preventDefault();K=k.value;sessionStorage.setItem("k",K);charger()};
-l.onchange=async ev=>{const s=ev.target.closest("select");if(!s)return;await fetch("/admin/statut",{method:"POST",headers:{Authorization:"Bearer "+K,"Content-Type":"application/json"},body:JSON.stringify({id:s.dataset.id,statut:s.value})})};
+l.onchange=async ev=>{const s=ev.target.closest("[data-st]");if(!s)return;await api("/admin/statut",{id:s.closest(".c").dataset.id,statut:s.value})};
+l.onclick=async ev=>{const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id;
+const q=bt.dataset.ab!==undefined?"Démarrer les forfaits mensuels de "+id+" ? Stripe enverra une facture au client chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
+bt.disabled=true;const j=bt.dataset.ab!==undefined?await api("/admin/abonner",{id}):await api("/admin/facturer",{id,type:bt.dataset.f});
+if(!j.ok){alert(j.erreur||"Erreur");bt.disabled=false;return}
+if(j.facture&&!j.envoyee)alert("Facture créée. Le contact n'est pas un courriel : envoyez ce lien au client par texto :\\n"+j.facture.url);charger()};
+sy.onclick=async()=>{sy.disabled=true;let d=0,n=0;try{while(d!==null){z.textContent="Synchronisation… "+n+" articles";const j=await api("/admin/stripe/sync",{depart:d});if(!j.ok)throw new Error(j.erreur);n+=j.traites.length;d=j.suivant}z.textContent="Catalogue synchronisé : "+n+" articles."}catch(x){z.textContent="Erreur : "+x.message}sy.disabled=false};
 if(K)charger();
 </script></body></html>`;
 
@@ -188,6 +603,10 @@ export default {
     if (req.method === "GET" && url.pathname === "/admin") return new Response(PAGE_ADMIN, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" } });
     if (req.method === "GET" && url.pathname === "/admin/demandes") return liste(req, env);
     if (req.method === "POST" && url.pathname === "/admin/statut") return statut(req, env);
+    if (req.method === "POST" && url.pathname === "/admin/stripe/sync") return adminSync(req, env);
+    if (req.method === "POST" && url.pathname === "/admin/facturer") return adminFacturer(req, env);
+    if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
+    if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     return json({ ok: false, erreur: "Introuvable." }, 404);
   },

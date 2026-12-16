@@ -1,31 +1,123 @@
-// Tests locaux du Worker avec une base D1 simulée : node worker/test.mjs
+// Tests locaux du Worker avec une base D1 et un Stripe simulés : node worker/test.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const src = readFileSync(new URL("./src/index.js", import.meta.url), "utf8")
-  .replace('import courriels from "../../data/courriels.json";', "const courriels = " + readFileSync(new URL("../data/courriels.json", import.meta.url), "utf8") + ";");
-const mod = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
-const W = mod.default;
+import { assembler } from "./assembler.mjs";
 
-const rows = [];
+const W = (await import("data:text/javascript;base64," + Buffer.from(assembler()).toString("base64"))).default;
+const S = await import(new URL("./src/stripe.js", import.meta.url).href);
+const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
+
+/* ------------------------------------------------------------------ D1 simulée */
+const rows = [], factures = [];
 const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
-  async first() { if (sql.startsWith("SELECT COUNT")) return { n: rows.filter(r => r.ip_hash === this._a[0] && r.recu > this._a[1]).length }; },
-  async run() { if (sql.startsWith("INSERT")) { if (rows.some(r => r.id === this._a[0])) return { meta: { changes: 0 } }; rows.push({ id: this._a[0], recu: this._a[1], statut: "nouvelle", entreprise: this._a[2], nom: this._a[3], contact: this._a[4], region: this._a[5], total: this._a[6], mensuel: this._a[7], donnees: this._a[8], ip_hash: this._a[9] }); return { meta: { changes: 1 } }; }
-    if (sql.startsWith("UPDATE")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
-    if (sql.startsWith("DELETE")) { return { meta: {} }; } },
-  async all() { return { results: [...rows].sort((a, b) => b.recu.localeCompare(a.recu)) }; } }; } };
+  async first() {
+    if (sql.startsWith("SELECT COUNT")) return { n: rows.filter(r => r.ip_hash === this._a[0] && r.recu > this._a[1]).length };
+    if (/FROM demandes WHERE id = \?1/.test(sql)) return rows.find(r => r.id === this._a[0]) || null;
+    throw new Error("SQL non simulé (first) : " + sql);
+  },
+  async run() {
+    if (sql.startsWith("CREATE")) return { meta: {} };
+    if (sql.startsWith("INSERT OR IGNORE INTO demandes")) { if (rows.some(r => r.id === this._a[0])) return { meta: { changes: 0 } }; rows.push({ id: this._a[0], recu: this._a[1], statut: "nouvelle", entreprise: this._a[2], nom: this._a[3], contact: this._a[4], region: this._a[5], total: this._a[6], mensuel: this._a[7], donnees: this._a[8], ip_hash: this._a[9] }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO factures")) {
+      const [id, demande, type, statut, montant, url, numero, client, cree] = this._a;
+      const f = factures.find(x => x.id === id);
+      if (f) Object.assign(f, { statut, montant: montant ?? f.montant, url: url ?? f.url, numero: numero ?? f.numero });
+      else factures.push({ id, demande, type, statut, montant, url, numero, client, cree });
+      return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
+    if (sql.startsWith("DELETE")) return { meta: {} };
+    throw new Error("SQL non simulé (run) : " + sql);
+  },
+  async all() {
+    if (/FROM factures WHERE demande/.test(sql)) return { results: factures.filter(f => f.demande === this._a[0]) };
+    if (/FROM factures/.test(sql)) return { results: [...factures] };
+    return { results: [...rows].sort((a, b) => b.recu.localeCompare(a.recu)) };
+  } }; } };
+
+/* ------------------------------------------------------------------ Stripe simulé */
+const st = { products: new Map(), prices: [], customers: [], invoices: new Map(), items: [], subs: [], appels: 0,
+  taxes: [{ id: "txr_tps", display_name: "TPS", percentage: 5, inclusive: false, active: true },
+          { id: "txr_tvq", display_name: "TVQ", percentage: 9.975, inclusive: false, active: true },
+          { id: "txr_tvh", display_name: "TVH", percentage: 13, inclusive: false, active: true }] };
+let n = 0; const nid = p => `${p}_${++n}`;
+const liste = (p, pre) => [...p.entries()].filter(([k]) => k.startsWith(pre + "[")).map(([, v]) => v);
+const erreurStripe = (m, s = 400) => new Response(JSON.stringify({ error: { message: m } }), { status: s });
+function totalFacture(f) {
+  const lignes = st.items.filter(i => i.invoice === f.id), sous = lignes.reduce((t, i) => t + i.amount, 0);
+  const taxes = f.default_tax_rates.map(id => st.taxes.find(t => t.id === id));
+  return { sous, taxe: taxes.reduce((t, x) => t + Math.round(sous * x.percentage / 100), 0) };
+}
+async function stripe(url, o) {
+  st.appels++;
+  const u = new URL(url), chemin = u.pathname.replace("/v1/", ""), m = o.method;
+  assert.match(o.headers.Authorization, /^Bearer sk_test_/); assert.equal(o.headers["Stripe-Version"], S.STRIPE_VERSION);
+  const p = m === "GET" ? u.searchParams : new URLSearchParams(o.body);
+  const [res, id, action] = chemin.split("/");
+  if (res === "products" && m === "GET") { const ids = liste(p, "ids"); return Response.json({ data: ids.map(i => st.products.get(i)).filter(Boolean) }); }
+  if (res === "products" && !id) {
+    if (st.products.has(p.get("id"))) return erreurStripe("resource_already_exists");
+    const pr = { id: p.get("id"), name: p.get("name"), description: p.get("description"), active: true, default_price: null, metadata: { catalogue: p.get("metadata[catalogue]") } };
+    st.products.set(pr.id, pr); return Response.json(pr);
+  }
+  if (res === "products" && id) {
+    const pr = st.products.get(id); if (!pr) return erreurStripe("no such product", 404);
+    for (const k of ["name", "description", "default_price"]) if (p.has(k)) pr[k] = p.get(k);
+    if (p.has("active")) pr.active = p.get("active") === "true";
+    return Response.json(pr);
+  }
+  if (res === "prices" && m === "GET") {
+    const cles = liste(p, "lookup_keys"); assert.ok(cles.length <= 10, "10 clés au maximum par requête");
+    return Response.json({ data: st.prices.filter(x => cles.includes(x.lookup_key) && (p.get("active") !== "true" || x.active)) });
+  }
+  if (res === "prices" && !id) {
+    const cle = p.get("lookup_key"), autre = st.prices.find(x => x.lookup_key === cle);
+    if (autre && p.get("transfer_lookup_key") !== "true") return erreurStripe("lookup_key déjà utilisée");
+    if (autre) autre.lookup_key = null;
+    const pr = { id: nid("price"), product: p.get("product"), currency: p.get("currency"), unit_amount: Number(p.get("unit_amount")), lookup_key: cle, active: true,
+      recurring: p.get("recurring[interval]") ? { interval: p.get("recurring[interval]") } : null, tax_behavior: p.get("tax_behavior") };
+    st.prices.push(pr); return Response.json(pr);
+  }
+  if (res === "prices" && id) { const pr = st.prices.find(x => x.id === id); pr.active = p.get("active") !== "false"; return Response.json(pr); }
+  if (res === "tax_rates") return Response.json({ data: st.taxes });
+  if (res === "customers") { const c = { id: nid("cus"), name: p.get("name"), email: p.get("email"), phone: p.get("phone"), state: p.get("address[state]") }; st.customers.push(c); return Response.json(c); }
+  if (res === "invoices" && !id) {
+    const f = { id: nid("in"), status: "draft", customer: p.get("customer"), default_tax_rates: liste(p, "default_tax_rates"), metadata: { demande: p.get("metadata[demande]"), type: p.get("metadata[type]") },
+      collection_method: p.get("collection_method"), footer: p.get("footer"), description: p.get("description"), envoyee: false };
+    assert.equal(p.get("pending_invoice_items_behavior"), "exclude");
+    st.invoices.set(f.id, f); return Response.json(f);
+  }
+  if (res === "invoiceitems") { const i = { invoice: p.get("invoice"), amount: Number(p.get("amount")), description: p.get("description"), currency: p.get("currency") }; st.items.push(i); return Response.json({ id: nid("ii"), ...i }); }
+  if (res === "invoices" && id && (action === "send" || action === "finalize")) {
+    const f = st.invoices.get(id); const t = totalFacture(f);
+    Object.assign(f, { status: "open", number: "LMS-" + String(st.invoices.size).padStart(4, "0"), total: t.sous + t.taxe, sous_total: t.sous, hosted_invoice_url: "https://invoice.stripe.com/i/" + id, envoyee: action === "send" });
+    return Response.json(f);
+  }
+  if (res === "subscriptions") {
+    const items = [0, 1, 2, 3].map(i => p.get(`items[${i}][price]`)).filter(Boolean).map(pid => ({ price: st.prices.find(x => x.id === pid), quantity: 1 }));
+    const s = { id: nid("sub"), status: "active", customer: p.get("customer"), items: { data: items }, default_tax_rates: liste(p, "default_tax_rates"), metadata: { demande: p.get("metadata[demande]") } };
+    st.subs.push(s); return Response.json(s);
+  }
+  throw new Error("Route Stripe non simulée : " + m + " " + chemin);
+}
+
 const sent = [];
-globalThis.fetch = async (u, o) => { sent.push(JSON.parse(o.body)); return new Response("{}", { status: 201 }); };
+globalThis.fetch = async (u, o) => {
+  if (String(u).startsWith("https://api.stripe.com/")) return stripe(String(u), o);
+  sent.push(JSON.parse(o.body)); return new Response("{}", { status: 201 });
+};
 const env = { DB, ALLOWED_ORIGINS: "https://lmsdigital.ca,https://bigyeo.github.io", ADMIN_KEY: "cle-test-123456", SEL_IP: "sel", NOTIFIER: "info@lmsdigital.ca" };
 const waits = []; const ctx = { waitUntil: p => waits.push(p) };
 const req = (body, o = {}) => new Request("https://api.lmsdigital.ca/demande", { method: "POST", headers: { "Content-Type": "application/json", "Origin": "https://lmsdigital.ca", "CF-Connecting-IP": "1.2.3.4", ...(o.h || {}) }, body: typeof body === "string" ? body : JSON.stringify(body) });
+const admin = (chemin, corps, e = env) => W.fetch(new Request("https://api.lmsdigital.ca" + chemin, { method: corps ? "POST" : "GET", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
 const bonne = { entreprise: "Toitures Gagnon", nom: "Marc Gagnon", contact: "marc@exemple.ca", metier: "Toiture : Site vitrine", message: "Bonjour", options: "Galerie",
   projet: { ref: "LMS-261216-AB12", region: "QC", totaux: { avant_taxes: 128, economie: 200, mensuel: 15 } } };
 
+/* ------------------------------------------------------------------ réception des demandes (inchangé) */
 let r = await W.fetch(req(bonne), env, ctx); let j = await r.json();
 assert.equal(r.status, 201); assert.equal(j.ref, "LMS-261216-AB12"); assert.equal(rows.length, 1);
 assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://lmsdigital.ca");
 await Promise.all(waits); assert.equal(sent.length, 0, "sans ZEPTO_TOKEN, aucun courriel");
-
 r = await W.fetch(req(bonne), env, ctx); j = await r.json(); assert.equal(j.doublon, true);
 r = await W.fetch(req(bonne, { h: { Origin: "https://malveillant.example" } }), env, ctx); assert.equal(r.status, 403);
 r = await W.fetch(req({ ...bonne, nom: "" }), env, ctx); assert.equal(r.status, 400);
@@ -36,19 +128,140 @@ for (let i = 0; i < 6; i++) { r = await W.fetch(req({ ...bonne, projet: { ref: "
 assert.equal(r.status, 429, "limite par IP");
 r = await W.fetch(new Request("https://api.lmsdigital.ca/demande", { method: "OPTIONS", headers: { Origin: "https://bigyeo.github.io" } }), env, ctx); assert.equal(r.status, 204);
 
-// Courriels avec ZeptoMail
 const env2 = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" }; waits.length = 0;
 r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-ZEP1", totaux: { avant_taxes: 79 } } }, { h: { "CF-Connecting-IP": "5.6.7.8" } }), env2, ctx);
 await Promise.all(waits); assert.equal(sent.length, 2);
 assert.match(sent[0].subject, /LMS-261216-ZEP1/); assert.match(sent[0].textbody, /Bonjour Marc/); assert.match(sent[0].textbody, /13952983 Canada inc\./);
 assert.equal(sent[1].to[0].email_address.address, "info@lmsdigital.ca");
 
-// Administration
 r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/demandes"), env, ctx); assert.equal(r.status, 401);
-r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/demandes", { headers: { Authorization: "Bearer cle-test-123456" } }), env, ctx); j = await r.json();
-assert.equal(j.demandes.length, rows.length); assert.equal(typeof j.demandes[0].donnees, "object");
-r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/statut", { method: "POST", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: JSON.stringify({ id: "LMS-261216-AB12", statut: "maquette" }) }), env, ctx);
+r = await admin("/admin/demandes"); j = await r.json();
+assert.equal(j.demandes.length, rows.length); assert.equal(typeof j.demandes[0].donnees, "object"); assert.equal(j.stripe, false);
+r = await admin("/admin/statut", { id: "LMS-261216-AB12", statut: "maquette" });
 assert.equal(r.status, 200); assert.equal(rows.find(x => x.id === "LMS-261216-AB12").statut, "maquette");
-r = await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx); assert.match(await r.text(), /Demandes reçues/);
+r = await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx); const page = await r.text(); assert.match(page, /Demandes reçues/);
+for (const s of page.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));   // le script de la page se lit sans erreur
 assert.ok(!rows.some(x => "ip" in x) && rows.every(x => /^[0-9a-f]{64}$/.test(x.ip_hash)), "jamais d'IP en clair");
-console.log("Tous les tests passent :", rows.length, "demandes,", sent.length, "courriels simulés");
+
+/* ------------------------------------------------------------------ catalogue → Stripe */
+const arts = S.articles(CAT);
+assert.equal(new Set(arts.map(a => a.cle)).size, arts.length, "clés uniques");
+assert.ok(arts.every(a => /^lms_[a-z0-9_-]+$/.test(S.idProduit(a.cle))));
+const nbPrix = arts.reduce((t, a) => t + S.prixVoulus(a).length, 0);
+
+r = await admin("/admin/stripe/sync", { depart: 0 }); j = await r.json();
+assert.equal(r.status, 503, "sans STRIPE_KEY : refus clair"); assert.match(j.erreur, /STRIPE_KEY/);
+
+const envS = { ...env, STRIPE_KEY: "sk_test_simule", STRIPE_WEBHOOK_SECRET: "whsec_test", TPS_NO: "123456789 RT0001", TVQ_NO: "1234567890 TQ0001" };
+let depart = 0, tours = 0;
+while (depart !== null) {
+  const avant = st.appels;
+  r = await admin("/admin/stripe/sync", { depart }, envS); j = await r.json();
+  assert.equal(j.ok, true, j.erreur); assert.ok(st.appels - avant <= 45, "sous la limite de 50 sous-requêtes : " + (st.appels - avant));
+  depart = j.suivant; tours++;
+}
+assert.equal(st.products.size, arts.length); assert.equal(st.prices.length, nbPrix);
+const pEss = st.products.get("lms_gamme_essentiel");
+assert.equal(st.prices.find(x => x.id === pEss.default_price).unit_amount, 7900, "prix par défaut = lancement avant le 31 mars 2027");
+assert.equal(st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_regulier").unit_amount, 19900);
+assert.deepEqual(st.prices.find(x => x.lookup_key === "lms_forfait_hebergement_lancement").recurring, { interval: "month" });
+assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_mensuel_lancement").unit_amount, 1500);
+assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_lancement").recurring, null);
+
+// Deuxième passage : rien à créer
+let crees = 0; depart = 0;
+while (depart !== null) { j = await (await admin("/admin/stripe/sync", { depart }, envS)).json(); crees += j.prix_crees + j.produits_crees; depart = j.suivant; }
+assert.equal(crees, 0, "synchronisation idempotente");
+
+// Prix modifié dans le catalogue : nouveau prix, clé transférée, ancien retiré
+const cat2 = structuredClone(CAT); cat2.gammes[0].prix = 89; cat2.version = "test-2";
+j = await S.synchroniser(envS, cat2, { depart: 0 });
+assert.equal(j.prix_crees, 1); assert.equal(j.prix_retires, 1);
+const neuf = st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_lancement");
+assert.equal(neuf.unit_amount, 8900); assert.equal(st.products.get("lms_gamme_essentiel").default_price, neuf.id);
+await S.synchroniser(envS, CAT, { depart: 0 });                                  // on revient au vrai catalogue
+// Après le 31 mars 2027, le prix par défaut devient le prix régulier
+await S.synchroniser(envS, CAT, { depart: 0, maintenant: new Date("2027-04-01T12:00:00Z") });
+assert.equal(st.prices.find(x => x.id === st.products.get("lms_gamme_essentiel").default_price).unit_amount, 19900);
+await S.synchroniser(envS, CAT, { depart: 0 });
+
+/* ------------------------------------------------------------------ lignes et parts */
+const projet = { depart: "toiture-soumission", gamme: "essentiel", options: ["page", "chat"], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"], marque: null, region: "QC" };
+const calc = S.lignesProjet(CAT, projet);
+assert.deepEqual(calc.lignes.map(l => l.montant), [79, 39, 99, 149]); assert.equal(calc.total, 366);
+assert.deepEqual(calc.mensuels.map(m => m.cle), ["lms_opt_chat_mensuel_lancement", "lms_forfait_hebergement_lancement"]);
+assert.equal(S.lignesProjet(CAT, projet, { prixRegulier: true }).total, 199 + 79 + 199 + 349);
+for (const v of [79, 39.99, 0.01, 149, 1299]) assert.equal(S.part(v, "depot") + S.part(v, "solde"), Math.round(v * 100), "dépôt + solde = total au cent près");
+assert.throws(() => S.lignesProjet(CAT, { ...projet, options: ["inexistante"] }), /Article inconnu/);
+const marqueSeule = S.lignesProjet(CAT, { depart: "marque", marque: { forfait: "kit" } });
+assert.equal(marqueSeule.site, false); assert.equal(marqueSeule.total, 35);
+
+/* ------------------------------------------------------------------ facturation */
+waits.length = 0;
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-FAC1", ...projet, totaux: { avant_taxes: 366, mensuel: 30 } } }, { h: { "CF-Connecting-IP": "9.9.9.9" } }), envS, ctx);
+assert.equal(r.status, 201);
+r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "depot" }, envS); j = await r.json();
+assert.equal(j.ok, true, j.erreur); assert.equal(j.envoyee, true); assert.equal(j.ecart, null);
+const fDepot = st.invoices.get(j.facture.id);
+assert.deepEqual(fDepot.default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(fDepot.collection_method, "send_invoice"); assert.equal(fDepot.envoyee, true);
+assert.match(fDepot.footer, /NEQ 1177624757/); assert.match(fDepot.footer, /TPS : 123456789 RT0001/); assert.match(fDepot.footer, /TVQ : 1234567890 TQ0001/);
+assert.equal(fDepot.sous_total, 18300, "dépôt = 50 % de 366 $");
+assert.equal(fDepot.total, 18300 + 915 + 1825, "TPS 5 % + TVQ 9,975 %");
+assert.equal(st.customers.at(-1).email, "marc@exemple.ca");
+r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "depot" }, envS); assert.equal(r.status, 409, "pas de double facture");
+r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "solde" }, envS); j = await r.json(); assert.equal(j.ok, true, j.erreur);
+const fSolde = st.invoices.get(j.facture.id);
+assert.equal(fSolde.customer, fDepot.customer, "même client Stripe pour le solde");
+assert.equal(fSolde.sous_total + fDepot.sous_total, 36600, "dépôt + solde = total");
+r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "pirate" }, envS); assert.equal(r.status, 400);
+r = await admin("/admin/facturer", { id: "LMS-000000-NOPE", type: "depot" }, envS); assert.equal(r.status, 404);
+r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/facturer", { method: "POST", body: "{}" }), envS, ctx); assert.equal(r.status, 401);
+
+// Ontario : TVH ; contact par téléphone : facture finalisée, lien à envoyer par texto ; écart signalé
+r = await W.fetch(req({ ...bonne, contact: "819 555-1234", projet: { ref: "LMS-261216-ONT1", ...projet, region: "ON", totaux: { avant_taxes: 300 } } }, { h: { "CF-Connecting-IP": "9.9.9.8" } }), envS, ctx);
+r = await admin("/admin/facturer", { id: "LMS-261216-ONT1", type: "depot" }, envS); j = await r.json();
+assert.equal(j.ok, true, j.erreur); assert.equal(j.envoyee, false); assert.match(j.facture.url, /^https:\/\/invoice\.stripe\.com\//);
+assert.deepEqual(st.invoices.get(j.facture.id).default_tax_rates, ["txr_tvh"]); assert.deepEqual(j.ecart, { site: 300, serveur: 366 });
+assert.equal(st.customers.at(-1).phone, "819 555-1234");
+
+// Marque seule : un seul paiement
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ1", depart: "marque", marque: { forfait: "logo" }, region: "QC", totaux: { avant_taxes: 79 } } }, { h: { "CF-Connecting-IP": "9.9.9.7" } }), envS, ctx);
+r = await admin("/admin/facturer", { id: "LMS-261216-MRQ1", type: "depot" }, envS); assert.equal(r.status, 400);
+r = await admin("/admin/facturer", { id: "LMS-261216-MRQ1", type: "complet" }, envS); j = await r.json(); assert.equal(j.ok, true, j.erreur);
+assert.equal(st.invoices.get(j.facture.id).sous_total, 7900);
+
+// Forfaits mensuels
+r = await admin("/admin/abonner", { id: "LMS-261216-FAC1" }, envS); j = await r.json();
+assert.equal(j.ok, true, j.erreur); assert.equal(j.abonnement.mensuel_avant_taxes, 30);
+assert.deepEqual(st.subs.at(-1).default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(st.subs.at(-1).customer, fDepot.customer);
+r = await admin("/admin/abonner", { id: "LMS-261216-FAC1" }, envS); assert.equal(r.status, 409);
+
+// La liste montre les factures et le calcul du serveur
+j = await (await admin("/admin/demandes", null, envS)).json();
+const dFac = j.demandes.find(d => d.id === "LMS-261216-FAC1");
+assert.equal(j.stripe, true); assert.equal(dFac.factures.length, 3); assert.equal(dFac.calcul.total, 366);
+
+/* ------------------------------------------------------------------ webhook Stripe */
+const signer = async (corps, t = Math.floor(Date.now() / 1000), secret = "whsec_test") => {
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const s = [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${t}.${corps}`)))].map(b => b.toString(16).padStart(2, "0")).join("");
+  return `t=${t},v1=${s}`;
+};
+const hook = async (ev, sig) => { const corps = JSON.stringify(ev); return W.fetch(new Request("https://api.lmsdigital.ca/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": sig ?? await signer(corps) }, body: corps }), { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" }, ctx); };
+const payee = { id: "evt_1", type: "invoice.paid", data: { object: { id: fDepot.id, total: fDepot.total, number: fDepot.number, customer: fDepot.customer, hosted_invoice_url: fDepot.hosted_invoice_url, metadata: { demande: "LMS-261216-FAC1", type: "depot" } } } };
+r = await hook(payee, "t=1,v1=faux"); assert.equal(r.status, 400, "signature refusée");
+r = await hook(payee, await signer(JSON.stringify(payee), Math.floor(Date.now() / 1000) - 3600)); assert.equal(r.status, 400, "signature trop vieille");
+r = await hook(payee, await signer(JSON.stringify(payee), undefined, "whsec_autre")); assert.equal(r.status, 400, "mauvais secret");
+waits.length = 0; sent.length = 0;
+r = await hook(payee); assert.equal(r.status, 200);
+await Promise.all(waits);
+assert.equal(factures.find(f => f.id === fDepot.id).statut, "paid");
+assert.equal(rows.find(x => x.id === "LMS-261216-FAC1").statut, "client", "dépôt payé : la demande devient client");
+assert.equal(sent.length, 1); assert.match(sent[0].subject, /Paiement reçu · LMS-261216-FAC1/);
+r = await hook({ id: "evt_2", type: "invoice.payment_failed", data: { object: { id: fSolde.id, total: fSolde.total, metadata: { demande: "LMS-261216-FAC1", type: "solde" } } } });
+assert.equal(factures.find(f => f.id === fSolde.id).statut, "echec");
+r = await hook({ id: "evt_3", type: "invoice.paid", data: { object: { id: "in_mensuel_1", total: 3449, subscription_details: { metadata: { demande: "LMS-261216-FAC1" } }, metadata: {} } } });
+assert.equal(factures.find(f => f.id === "in_mensuel_1").type, "mensuel");
+r = await hook({ id: "evt_4", type: "charge.refunded", data: { object: {} } }); assert.equal(r.status, 200, "événement ignoré sans erreur");
+
+console.log(`Tous les tests passent : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);

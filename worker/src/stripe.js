@@ -1,0 +1,283 @@
+/**
+ * LMS Digital — Stripe : catalogue, factures, abonnements et webhook.
+ *
+ * Tout part de data/catalogue.json (la même source que le site) :
+ *   - synchroniser()  crée ou met à jour les produits et les prix Stripe (prix de lancement et prix régulier),
+ *                     repérés par des clés stables (« lookup keys ») : lms_<article>_lancement / _regulier.
+ *   - lignesProjet()  recalcule côté serveur les lignes d'une demande (jamais les montants envoyés par le navigateur).
+ *   - facturer()      crée la facture Stripe (dépôt 50 %, solde ou paiement complet) avec TPS/TVQ ou TVH ;
+ *                     Stripe l'envoie par courriel au client avec un lien de paiement.
+ *   - abonner()       démarre les forfaits mensuels (facture envoyée chaque mois par Stripe).
+ *   - verifierSignature() valide les événements reçus de Stripe (webhook).
+ *
+ * Secrets (jamais dans le code) : STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
+ */
+export const STRIPE_VERSION = "2024-06-20";
+const API = "https://api.stripe.com/v1/";
+const TAXES = { QC: ["TPS", "TVQ"], ON: ["TVH"] };
+
+export class ErreurStripe extends Error {
+  constructor(message, status = 0, code = "") { super(message); this.status = status; this.code = code; }
+}
+
+/* ------------------------------------------------------------------ appels à l'API */
+function aplatir(params, prefixe, out) {
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v === undefined || v === null) continue;
+    const cle = prefixe ? `${prefixe}[${k}]` : k;
+    if (Array.isArray(v)) v.forEach((x, i) => (x && typeof x === "object" ? aplatir(x, `${cle}[${i}]`, out) : out.push([`${cle}[${i}]`, String(x)])));
+    else if (typeof v === "object") aplatir(v, cle, out);
+    else out.push([cle, String(v)]);
+  }
+  return out;
+}
+export const formulaire = params => new URLSearchParams(aplatir(params, "", [])).toString();
+
+export async function appel(env, methode, chemin, params, { idem } = {}) {
+  if (!env.STRIPE_KEY) throw new ErreurStripe("La clé Stripe (STRIPE_KEY) n'est pas configurée.", 503, "sans_cle");
+  const corps = params ? formulaire(params) : "";
+  const h = { Authorization: "Bearer " + env.STRIPE_KEY, "Stripe-Version": STRIPE_VERSION };
+  if (methode !== "GET") { h["Content-Type"] = "application/x-www-form-urlencoded"; if (idem) h["Idempotency-Key"] = idem; }
+  const r = await fetch(API + chemin + (methode === "GET" && corps ? "?" + corps : ""), { method: methode, headers: h, body: methode === "GET" ? undefined : corps });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ErreurStripe((j.error && j.error.message) || "Erreur Stripe " + r.status, r.status, (j.error && j.error.code) || "");
+  return j;
+}
+
+/* ------------------------------------------------------------------ catalogue */
+const cents = x => Math.round(Number(x) * 100);
+const nombre = x => typeof x === "number" && isFinite(x) && x >= 0;
+export const idProduit = cle => "lms_" + cle.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+
+/** Tous les articles vendables du catalogue, avec une clé stable. */
+export function articles(cat) {
+  const a = [];
+  for (const g of cat.gammes) a.push({ cle: "gamme_" + g.id, nom: "Site " + g.nom, desc: g.pour, prix: g.prix, regulier: g.regulier });
+  for (const grp of cat.options) for (const o of grp.items) {
+    a.push({ cle: "opt_" + o.id, nom: o.nom, desc: o.desc, prix: o.prix, regulier: o.regulier, mensuel: o.mensuel, mensuel_regulier: o.mensuel_regulier });
+  }
+  for (const m of cat.mise_en_ligne.forfaits) a.push({ cle: "mel_" + m.id, nom: m.nom, desc: m.texte, prix: m.prix, regulier: m.regulier });
+  for (const f of cat.createur_marque.forfaits) if (!f.option) a.push({ cle: "marque_" + f.id, nom: "Marque : " + f.nom, desc: f.texte, prix: f.prix, regulier: f.regulier });
+  for (const f of cat.forfaits) a.push({ cle: "forfait_" + f.id, nom: "Forfait " + f.nom, desc: f.texte, recurrent: true, prix: f.prix, regulier: f.regulier });
+  return a;
+}
+
+/** Les prix voulus pour un article : lancement et régulier, ponctuels ou mensuels. */
+export function prixVoulus(a) {
+  const p = [];
+  const ajouter = (suffixe, montant, mensuel, libelle) => {
+    if (!nombre(montant)) return;
+    p.push({ cle: `lms_${a.cle}${suffixe}`, montant: cents(montant), mensuel, libelle });
+  };
+  ajouter("_lancement", a.prix, !!a.recurrent, "Prix de lancement");
+  ajouter("_regulier", nombre(a.regulier) ? a.regulier : a.prix, !!a.recurrent, "Prix régulier");
+  if (nombre(a.mensuel)) {
+    ajouter("_mensuel_lancement", a.mensuel, true, "Mensuel, prix de lancement");
+    ajouter("_mensuel_regulier", nombre(a.mensuel_regulier) ? a.mensuel_regulier : a.mensuel, true, "Mensuel, prix régulier");
+  }
+  return p;
+}
+
+export const enSolde = (cat, quand) => String(quand || new Date().toISOString()).slice(0, 10) <= cat.solde.fin;
+
+/**
+ * Synchronise un lot d'articles (4 par appel : reste sous la limite de 50 sous-requêtes du plan gratuit).
+ * Retourne { suivant } : rappeler avec depart = suivant jusqu'à ce que suivant soit null.
+ */
+export async function synchroniser(env, cat, { depart = 0, taille = 4, maintenant = new Date() } = {}) {
+  const tous = articles(cat);
+  const lot = tous.slice(depart, depart + taille);
+  const solde = enSolde(cat, maintenant.toISOString());
+  const bilan = { total: tous.length, traites: lot.map(a => a.cle), produits_crees: 0, produits_maj: 0, prix_crees: 0, prix_retires: 0 };
+  if (!lot.length) return { ...bilan, suivant: null };
+
+  const existants = new Map();
+  const l = await appel(env, "GET", "products", { ids: lot.map(a => idProduit(a.cle)), limit: 100 });
+  for (const p of l.data || []) existants.set(p.id, p);
+
+  const voulus = lot.flatMap(a => prixVoulus(a));
+  const parCle = new Map();
+  for (let i = 0; i < voulus.length; i += 10) {
+    const r = await appel(env, "GET", "prices", { lookup_keys: voulus.slice(i, i + 10).map(p => p.cle), limit: 100 });
+    for (const p of r.data || []) parCle.set(p.lookup_key, p);
+  }
+
+  for (const a of lot) {
+    const id = idProduit(a.cle);
+    const champs = { name: a.nom.slice(0, 250), description: a.desc ? String(a.desc).slice(0, 1000) : undefined };
+    let produit = existants.get(id);
+    if (!produit) {
+      produit = await appel(env, "POST", "products", { id, ...champs, metadata: { catalogue: a.cle, source: "catalogue.json" } }, { idem: "lms-prod-" + id });
+      bilan.produits_crees++;
+    } else if (produit.name !== champs.name || (champs.description && produit.description !== champs.description) || !produit.active) {
+      produit = await appel(env, "POST", "products/" + id, { ...champs, active: "true" });
+      bilan.produits_maj++;
+    }
+    const ids = {};
+    for (const v of prixVoulus(a)) {
+      const e = parCle.get(v.cle);
+      const ok = e && e.active && e.product === id && e.currency === "cad" && e.unit_amount === v.montant &&
+        (v.mensuel ? e.recurring && e.recurring.interval === "month" : !e.recurring);
+      if (ok) { ids[v.cle] = e.id; continue; }
+      const n = await appel(env, "POST", "prices", {
+        product: id, currency: "cad", unit_amount: v.montant, lookup_key: v.cle, transfer_lookup_key: "true",
+        nickname: v.libelle, tax_behavior: "exclusive", recurring: v.mensuel ? { interval: "month" } : undefined,
+        metadata: { catalogue: a.cle }
+      }, { idem: `lms-prix-${v.cle}-${v.montant}-${v.mensuel ? "m" : "u"}-${cat.version}` });
+      ids[v.cle] = n.id; bilan.prix_crees++;
+      if (e && e.active && e.id !== n.id) { await appel(env, "POST", "prices/" + e.id, { active: "false" }); bilan.prix_retires++; }
+    }
+    const defaut = ids[`lms_${a.cle}_${solde ? "lancement" : "regulier"}`];
+    const actuel = produit.default_price && typeof produit.default_price === "object" ? produit.default_price.id : produit.default_price;
+    if (defaut && actuel !== defaut) await appel(env, "POST", "products/" + id, { default_price: defaut });
+  }
+  const suivant = depart + taille < tous.length ? depart + taille : null;
+  return { ...bilan, suivant };
+}
+
+/* ------------------------------------------------------------------ lignes d'un projet */
+/**
+ * Recalcule les lignes d'une demande à partir du catalogue, comme le configurateur du site.
+ * prixRegulier : vrai si la demande est arrivée après la fin des prix de lancement.
+ */
+export function lignesProjet(cat, projet, { prixRegulier = false } = {}) {
+  const p = projet || {};
+  const GAM = Object.fromEntries(cat.gammes.map(g => [g.id, g]));
+  const OPT = {}; cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+  const MEL = Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f]));
+  const FM = Object.fromEntries(cat.createur_marque.forfaits.map(f => [f.id, f]));
+  const PL = Object.fromEntries(cat.forfaits.map(f => [f.id, f]));
+  const px = o => (prixRegulier && nombre(o.regulier) ? o.regulier : o.prix);
+  const inconnu = quoi => { throw new ErreurStripe("Article inconnu dans la demande : " + quoi, 400, "article_inconnu"); };
+  const lignes = [], mensuels = [];
+  const site = p.depart && p.depart !== "marque";
+  if (site) {
+    const g = GAM[p.gamme] || inconnu("gamme " + p.gamme);
+    lignes.push({ cle: "gamme_" + g.id, nom: `Design : gamme ${g.nom}`, montant: px(g) });
+    for (const id of Array.isArray(p.options) ? p.options : []) {
+      const o = OPT[id] || inconnu("option " + id);
+      lignes.push({ cle: "opt_" + o.id, nom: o.nom + (o.des ? " (prix de départ)" : ""), montant: px(o) });
+      if (nombre(o.mensuel)) mensuels.push({ cle: `lms_opt_${o.id}_mensuel_${prixRegulier ? "regulier" : "lancement"}`, nom: o.nom + " (mensuel)", montant: prixRegulier && nombre(o.mensuel_regulier) ? o.mensuel_regulier : o.mensuel });
+    }
+    if (p.mise_en_ligne) { const m = MEL[p.mise_en_ligne] || inconnu("mise en ligne " + p.mise_en_ligne); lignes.push({ cle: "mel_" + m.id, nom: m.nom, montant: px(m) }); }
+    for (const id of Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : []) {
+      const f = PL[id] || inconnu("forfait " + id);
+      mensuels.push({ cle: `lms_forfait_${f.id}_${prixRegulier ? "regulier" : "lancement"}`, nom: "Forfait " + f.nom, montant: px(f) });
+    }
+  }
+  if (p.marque && p.marque.forfait) {
+    const f = FM[p.marque.forfait] || inconnu("forfait de marque " + p.marque.forfait);
+    lignes.push({ cle: f.option ? "opt_" + f.option : "marque_" + f.id, nom: `Marque : ${f.nom}`, montant: px(f) });
+  }
+  const total = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100;
+  return { lignes, mensuels, total, site: !!site };
+}
+
+/** Part d'une ligne, en cents, selon le type de facture. Dépôt + solde = total exact, au cent près. */
+export function part(montant, type) {
+  const c = cents(montant), depot = Math.round(c / 2);
+  return type === "depot" ? depot : type === "solde" ? c - depot : c;
+}
+
+/* ------------------------------------------------------------------ factures */
+export async function tauxTaxes(env, region) {
+  const voulus = TAXES[region] || TAXES.QC;
+  const r = await appel(env, "GET", "tax_rates", { active: "true", limit: 100 });
+  const ids = voulus.map(n => (r.data || []).find(t => t.display_name === n && !t.inclusive));
+  if (ids.some(t => !t)) throw new ErreurStripe("Taux de taxes introuvables dans Stripe : " + voulus.join(", "), 500, "taxes");
+  return ids.map(t => t.id);
+}
+
+const courrielValide = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(String(s || ""));
+
+export async function creerClient(env, d) {
+  return appel(env, "POST", "customers", {
+    name: d.nom || d.entreprise, email: courrielValide(d.contact) ? d.contact : undefined,
+    phone: courrielValide(d.contact) ? undefined : d.contact,
+    description: d.entreprise, preferred_locales: ["fr-CA"],
+    address: { country: "CA", state: d.region === "ON" ? "ON" : "QC" },
+    metadata: { demande: d.id, entreprise: d.entreprise }
+  }, { idem: "lms-client-" + d.id });
+}
+
+const TITRES = {
+  depot: "Dépôt de 50 % pour démarrer votre projet",
+  solde: "Solde de votre projet, payable avant la mise en ligne",
+  complet: "Paiement de votre commande"
+};
+
+/**
+ * Crée et envoie une facture. d = ligne de la table demandes avec donnees (objet) et client (id Stripe, facultatif).
+ * Retourne { facture, client, envoyee }.
+ */
+export async function facturer(env, cat, d, type, { client } = {}) {
+  if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
+  if (type !== "complet" && !calc.site) throw new ErreurStripe("Une commande de marque seule se facture en un seul paiement (complet).", 400, "type");
+  const taxes = await tauxTaxes(env, d.region);
+  const cl = client || (await creerClient(env, d)).id;
+  const e = cat.entreprise;
+  const pied = [
+    `${e.raison_sociale} (${e.nom_commercial}) · NEQ ${e.neq} · ${e.adresse}, ${e.ville} (${e.province_code}) ${e.code_postal}`,
+    env.TPS_NO ? `TPS : ${env.TPS_NO}` : "", env.TVQ_NO ? `TVQ : ${env.TVQ_NO}` : "",
+    `Conditions : ${"https://lmsdigital.ca/conditions.html"}`
+  ].filter(Boolean).join("\n");
+  const f = await appel(env, "POST", "invoices", {
+    customer: cl, collection_method: "send_invoice", days_until_due: 7, currency: "cad", auto_advance: "true",
+    pending_invoice_items_behavior: "exclude", default_tax_rates: taxes,
+    description: `${TITRES[type]} · ${d.entreprise}`, footer: pied,
+    custom_fields: [{ name: "Projet", value: d.id }],
+    metadata: { demande: d.id, type }
+  }, { idem: `lms-facture-${d.id}-${type}` });
+  for (const l of calc.lignes) {
+    const montant = part(l.montant, type);
+    if (montant <= 0) continue;
+    const suffixe = type === "depot" ? " · dépôt 50 %" : type === "solde" ? " · solde 50 %" : "";
+    await appel(env, "POST", "invoiceitems", {
+      customer: cl, invoice: f.id, currency: "cad", amount: montant, description: l.nom + suffixe,
+      metadata: { demande: d.id, catalogue: l.cle }
+    }, { idem: `lms-ligne-${d.id}-${type}-${l.cle}` });
+  }
+  const envoyee = courrielValide(d.contact);
+  const fin = await appel(env, "POST", `invoices/${f.id}/${envoyee ? "send" : "finalize"}`, {}, { idem: `lms-envoi-${f.id}` });
+  return { facture: fin, client: cl, envoyee, total_serveur: calc.total };
+}
+
+/** Démarre les forfaits mensuels de la demande (prix repérés par leurs clés). */
+export async function abonner(env, cat, d, { client } = {}) {
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  if (!calc.mensuels.length) throw new ErreurStripe("Aucun forfait mensuel dans cette demande.", 400, "vide");
+  const r = await appel(env, "GET", "prices", { lookup_keys: calc.mensuels.map(m => m.cle), active: "true", limit: 100 });
+  const parCle = new Map((r.data || []).map(p => [p.lookup_key, p]));
+  const manquants = calc.mensuels.filter(m => !parCle.has(m.cle)).map(m => m.cle);
+  if (manquants.length) throw new ErreurStripe("Prix introuvables : synchronisez d'abord le catalogue (" + manquants.join(", ") + ").", 409, "sync");
+  const taxes = await tauxTaxes(env, d.region);
+  const cl = client || (await creerClient(env, d)).id;
+  const s = await appel(env, "POST", "subscriptions", {
+    customer: cl, collection_method: "send_invoice", days_until_due: 7,
+    items: calc.mensuels.map(m => ({ price: parCle.get(m.cle).id })),
+    default_tax_rates: taxes, description: `Forfaits mensuels · ${d.entreprise}`,
+    metadata: { demande: d.id, type: "abonnement" }
+  }, { idem: `lms-abonnement-${d.id}` });
+  return { abonnement: s, client: cl };
+}
+
+/* ------------------------------------------------------------------ webhook */
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+function egal(a, b) {
+  if (a.length !== b.length) return false;
+  let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return x === 0;
+}
+/** Vérifie l'en-tête Stripe-Signature (HMAC SHA-256, tolérance de 5 minutes). */
+export async function verifierSignature(secret, entete, corps, maintenant = Date.now()) {
+  if (!secret || !entete) return false;
+  const morceaux = String(entete).split(",").map(s => s.trim().split("="));
+  const t = Number((morceaux.find(([k]) => k === "t") || [])[1]);
+  const v1 = morceaux.filter(([k]) => k === "v1").map(([, v]) => v);
+  if (!t || !v1.length || Math.abs(maintenant / 1000 - t) > 300) return false;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const attendu = hex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${t}.${corps}`)));
+  return v1.some(v => egal(v, attendu));
+}
