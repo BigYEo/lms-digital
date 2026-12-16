@@ -1,0 +1,26 @@
+# LMS Digital — Worker de réception des demandes
+name = "lms-demandes"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Adresse publique : api.lmsdigital.ca (domaine géré par Cloudflare)
+routes = [{ pattern = "api.lmsdigital.ca", custom_domain = true }]
+
+[vars]
+ALLOWED_ORIGINS = "https://lmsdigital.ca,https://www.lmsdigital.ca,https://bigyeo.github.io"
+NOTIFIER = "info@lmsdigital.ca"
+# ZEPTO_API = "https://api.zeptomail.com/v1.1/email"   # à confirmer selon le centre de données ZeptoMail
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lms-demandes"
+database_id = "A_REMPLIR_APRES_CREATION"
+
+# Nettoyage quotidien (rétention de 12 mois, voir la politique de confidentialité)
+[triggers]
+crons = ["17 7 * * *"]
+
+# Secrets à créer avec « wrangler secret put » ou dans le tableau de bord Cloudflare :
+#   ADMIN_KEY    clé longue et aléatoire pour la page /admin
+#   SEL_IP       texte aléatoire pour l'empreinte des adresses IP
+#   ZEPTO_TOKEN  (optionnel) « Zoho-enczapikey … » pour envoyer les courriels

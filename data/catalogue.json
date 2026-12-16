@@ -23,7 +23,8 @@
     "courriel": "info@lmsdigital.ca",
     "telephone": "819 921-2085",
     "telephone_lien": "+18199212085",
-    "ville": "Gatineau, Québec"
+    "ville": "Gatineau, Québec",
+    "endpoint": ""
   },
   "entreprise": {
     "nom_commercial": "LMS Digital",

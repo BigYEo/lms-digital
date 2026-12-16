@@ -475,6 +475,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 .cfg-brand a,.cfg-brand button{font:600 14px var(--fs);color:var(--sigd);background:none;border:0;cursor:pointer;padding:0;text-decoration:underline;text-underline-offset:3px}
 .legal{margin:16px 0 0;font-size:13px;color:var(--mut)}
 .legal a{color:var(--sigd)}
+.hp{position:absolute!important;left:-10000px;width:1px;height:1px;overflow:hidden}
 .cfg-nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:30px;padding-top:20px;border-top:1px solid var(--line)}
 .cfg-nav #cfgNext{margin-left:auto}
 .cfg-nav [disabled]{opacity:.35;pointer-events:none}

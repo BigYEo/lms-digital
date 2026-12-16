@@ -163,11 +163,13 @@ ADRESSE = f'{ENT["adresse"]}, {ENT["ville"]} ({ENT["province"]}) {ENT["code_post
 R.update({"NOM": E(ENT["nom_commercial"]), "RAISON": E(ENT["raison_sociale"]), "NEQ": E(ENT["neq"]), "ADRESSE_COMPLETE": E(ADRESSE),
           "RUE": E(ENT["adresse"]), "VILLE": E(ENT["ville"]), "PROV": E(ENT["province_code"]), "CP": E(ENT["code_postal"]),
           "TEL": E(CON["telephone"]), "TEL_LIEN": E(CON["telephone_lien"]), "RESPONSABLE": E(ENT["responsable_rp"])})
+_ep = cat["contact"].get("endpoint") or ""
+ENDPOINT_CSP = (" " + re.match(r"https://[^/]+", _ep).group(0)) if re.match(r"https://[^/\s]+", _ep) else ""
 # Politique de sécurité du contenu : seuls nos scripts, et le petit script en ligne par son empreinte
 inline = [m for m in re.findall(r"<script>(.*?)</script>", src, re.S)]
 hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(x.encode("utf-8")).digest()).decode() + "'" for x in inline)
 R["CSP"] = ("default-src 'self'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com; "
-            "font-src 'self'; connect-src 'self' https://rdap.ca.fury.ca https://rdap.verisign.com; base-uri 'self'; form-action 'self'; "
+            "font-src 'self'; connect-src 'self' https://rdap.ca.fury.ca https://rdap.verisign.com" + ENDPOINT_CSP + "; base-uri 'self'; form-action 'self'; "
             "object-src 'none'; frame-src 'none'; manifest-src 'self'; upgrade-insecure-requests")
 out = src
 for k, v in R.items():

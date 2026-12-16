@@ -11,6 +11,7 @@
 
   const CAT = JSON.parse(document.getElementById("catalogue").textContent);
   CONFIG.courriel = CAT.contact.courriel;
+  CONFIG.endpoint = /^https:\/\//.test(CAT.contact.endpoint || "") ? CAT.contact.endpoint : "";
   const T = Object.fromEntries(CAT.templates.map(t => [t.id, t]));
   const OPT = {}; CAT.options.forEach(g => g.items.forEach(o => { OPT[o.id] = { ...o, groupe: g.groupe }; }));
   const GAM = Object.fromEntries(CAT.gammes.map(g => [g.id, g]));
@@ -701,7 +702,7 @@
       ].filter(x => x !== "");
       const texte = lignes.join("\n");
       const donnees = {
-        entreprise: v("entreprise"), nom: v("nom"), contact: v("contact"), metier: depart, message: v("message"), options: s.opts.map(o => OPT[o].nom).join(", "),
+        entreprise: v("entreprise"), nom: v("nom"), contact: v("contact"), site_web: v("site_web"), metier: depart, message: v("message"), options: s.opts.map(o => OPT[o].nom).join(", "),
         projet: { ref: code, version: CAT.version, date: new Date().toISOString(), depart: s.depart, gamme: site ? s.gamme : null, options: s.opts, mise_en_ligne: site ? s.mel : null, domaine: site ? s.domaine : null, forfaits_mensuels: site ? s.plans : [], marque: s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: Math.round(k.tx * 100) / 100, total: Math.round(k.total * 100) / 100, mensuel: k.mens } }
       };
       let envoye = false;
