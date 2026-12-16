@@ -162,11 +162,12 @@
     H.since = performance.now();
     setTimeout(() => H.foot.style.transition = "none", 2200);
   }
-  function heroMonterSuivants() {
-    let k = 1;
-    const un = () => { if (k >= H.seq.length) return; const id = H.seq[k++]; if (!H.L[id]) { const m = monter(H.D, T[id], "d"); m.layer.style.visibility = "hidden"; H.L[id] = m; } idle(un); };
-    idle(un);
+  // un seul aperçu d'avance : les photos des autres templates ne se chargent qu'au moment voulu
+  function heroPrep(k) {
+    const id = H.seq[k % H.seq.length];
+    if (!H.L[id]) idle(() => { if (!H.L[id]) { const m = monter(H.D, T[id], "d"); m.layer.style.visibility = "hidden"; H.L[id] = m; } });
   }
+  function heroMonterSuivants() { heroPrep(1); }
   function heroLayout() {
     H.desk = desk() && !RM;
     H.top = docTop(H.el); H.h = H.el.offsetHeight;
@@ -204,6 +205,7 @@
     m.layer.classList.remove("enter"); void m.layer.offsetWidth; m.layer.classList.add("enter");
     const t = T[id];
     H.lbl.textContent = t.type; H.bw = H.badge.offsetWidth; if (!NOM) H.url.textContent = H.url.dataset.def = $(`.chap[data-id="${id}"]`)?.dataset.url || LMSMarque.slug(t.apercu.marque);
+    heroPrep(n + 1);
     setTimeout(() => { Object.values(H.L).forEach(o => { if (o !== m) o.layer.style.visibility = "hidden"; }); }, 1100);
   }
   function heroUpdate(S) {
