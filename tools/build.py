@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Génère index.html à partir de src/index.html et data/catalogue.json.
-Usage : python3 tools/build.py"""
+Usage : python3 tools/build.py
+Chaque prix du catalogue a un prix de lancement (« prix ») et un prix régulier (« regulier »)."""
 import json, html, re, time, pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -8,17 +9,27 @@ cat = json.loads((ROOT / "data/catalogue.json").read_text(encoding="utf-8"))
 src = (ROOT / "src/index.html").read_text(encoding="utf-8")
 
 E = lambda s: html.escape(str(s), quote=True)
-NB = "\u00a0"
+NB = " "
 
 def prix(n, des=False):
-    s = f"{n:,}".replace(",", NB) + " $"
-    return ("dès " + s) if des else s
+    s = f"{n:,}".replace(",", NB) + NB + "$"
+    return ("dès" + NB + s) if des else s
+
+def pct(p, r):
+    return round((1 - p / r) * 100) if r else 0
+
+def solde(p, r, des=False, cls="px", suf=""):
+    """Prix de lancement, prix régulier barré et pastille de rabais."""
+    return (f'<span class="{cls}"><b>{prix(p, des)}{suf}</b><s aria-label="Prix régulier">{prix(r)}{suf}</s>'
+            f'<em class="off">−{pct(p, r)}{NB}%</em></span>')
 
 OPT = {o["id"]: o for g in cat["options"] for o in g["items"]}
 GAM = {g["id"]: g for g in cat["gammes"]}
+SOLDE = cat["solde"]
 
-def total_template(t):
-    return GAM[t["gamme"]]["prix"] + sum(OPT[o]["prix"] for o in t["inclus"])
+def tpl_prix(t):
+    g = GAM[t["gamme"]]
+    return g["prix"] + sum(OPT[o]["prix"] for o in t["inclus"]), g["regulier"] + sum(OPT[o]["regulier"] for o in t["inclus"])
 
 def slug_url(nom):
     s = nom.lower()
@@ -26,15 +37,21 @@ def slug_url(nom):
         s = s.replace(a, b)
     return re.sub(r"[^a-z0-9]+", "", s) + ".ca"
 
-ARW = '<svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>'
 CHK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 
 show = [t for t in cat["templates"] if not t.get("vedette")]
 shops = [t for t in cat["templates"] if t.get("vedette")]
 
+# rabais maximal affiché (« jusqu'à −X % »)
+tous = [(g["prix"], g["regulier"]) for g in cat["gammes"]] + [(o["prix"], o["regulier"]) for o in OPT.values()] \
+     + [(f["prix"], f["regulier"]) for f in cat["forfaits"]] + [(f["prix"], f["regulier"]) for f in cat["createur_marque"]["forfaits"]] \
+     + [(f["prix"], f["regulier"]) for f in cat["mise_en_ligne"]["forfaits"]]
+MAX_OFF = max(pct(p, r) for p, r in tous)
+ESS = GAM["essentiel"]
+
 # ---------------------------------------------------------------- bandeau
 metiers = ["Construction", "Toiture", "Électricité", "Plomberie", "Finition", "Design intérieur", "Paysagement", "Immobilier", "Déneigement", "Restaurants", "Services à domicile", "Boutiques en ligne", "Commerces locaux"]
-types = ["Portfolio", "Générateur de soumissions", "SEO local", "Landing page", "Page de vente", "Réservation", "Pages de propriétés", "Contrats en ligne", "Portail client", "Boutique 1 produit", "Cueillette en magasin", "Créateur de logo"]
+types = ["Prix de lancement", "Portfolio", "Générateur de soumissions", "SEO local", "Landing page", "Page de vente", "Réservation", "Contrats en ligne", "Portail client", "Boutique 1 produit", "Créateur de logo", "Mise en ligne légale"]
 mq = lambda arr: "".join(f"<span>{E(x)}</span><i aria-hidden=\"true\"></i>" for x in arr) * 2
 
 # ---------------------------------------------------------------- vitrine
@@ -42,9 +59,10 @@ rail, chaps = [], []
 for i, t in enumerate(show, 1):
     n = f"{i:02d}"
     g = GAM[t["gamme"]]
+    p, r = tpl_prix(t)
     rail.append(f'<li><a href="#t-{t["id"]}" data-id="{t["id"]}" data-cat="{t["categorie"]}"><span>{n}</span>{E(t["metier"])}</a></li>')
     incl = " + ".join([g["nom"]] + [OPT[o]["nom"] for o in t["inclus"]])
-    opts = "".join(f'<li><span>{E(OPT[o]["nom"])}</span><b>{prix(OPT[o]["prix"], OPT[o].get("des"))}</b></li>' for o in t["recommandees"])
+    opts = "".join(f'<li><span>{E(OPT[o]["nom"])}</span><b>{prix(OPT[o]["prix"], OPT[o].get("des"))}</b><s>{prix(OPT[o]["regulier"])}</s></li>' for o in t["recommandees"])
     chaps.append(f'''<article class="chap" id="t-{t["id"]}" data-id="{t["id"]}" data-cat="{t["categorie"]}" data-url="{slug_url(t["apercu"]["marque"])}">
   <div class="chap-top"><span class="chap-n">{n} / {len(show):02d}</span><span class="chap-type">{E(t["type"])}</span></div>
   <h3 class="chap-m">{E(t["metier"])}</h3>
@@ -57,7 +75,7 @@ for i, t in enumerate(show, 1):
   </div>
   <div class="chap-opts"><h4>Options recommandées</h4><ul>{opts}</ul></div>
   <div class="chap-foot">
-    <div class="chap-price"><span>Template dès</span><b>{prix(total_template(t))}</b><small>{E(incl)} · avant taxes</small></div>
+    <div class="chap-price"><span>Design du site dès</span>{solde(p, r)}<small>{E(incl)} · avant taxes</small></div>
     <div class="chap-ctas"><a class="btn" href="#demarrer" data-pick="{t["id"]}">Choisir ce template</a><button type="button" class="btn btn-o" data-voir="{t["id"]}">Aperçu plein écran</button></div>
   </div>
 </article>''')
@@ -65,6 +83,7 @@ for i, t in enumerate(show, 1):
 # ---------------------------------------------------------------- boutiques
 bout = []
 for k, t in enumerate(shops):
+    p, r = tpl_prix(t)
     feats = "".join(f"<li>{CHK}{E(s)}</li>" for s in t["sections"])
     tag = "Dropshipping" if t["apercu"]["mise"] == "dropship" else "Commerce local"
     bout.append(f'''<div class="panel p-shop" data-id="{t["id"]}">
@@ -74,7 +93,7 @@ for k, t in enumerate(shops):
     <p class="shop-hook">{E(t["accroche"])}</p>
     <p>{E(t["texte"])}</p>
     <ul class="shop-feats">{feats}</ul>
-    <div class="shop-foot"><div class="chap-price"><span>Boutique dès</span><b>{prix(total_template(t))}</b><small>{E(GAM[t["gamme"]]["nom"])} + Boutique en ligne</small></div>
+    <div class="shop-foot"><div class="chap-price"><span>Boutique dès</span>{solde(p, r)}<small>{E(GAM[t["gamme"]]["nom"])} + Boutique en ligne</small></div>
     <div class="chap-ctas"><a class="btn btn-light" href="#demarrer" data-pick="{t["id"]}">Choisir</a><button type="button" class="btn btn-ghost" data-voir="{t["id"]}">Aperçu</button></div></div>
   </div>
   <div class="shop-stage"><div class="frame frame-d"><div class="bar"><i></i><i></i><i></i><span class="url">{slug_url(t["apercu"]["marque"])}</span></div><div class="vp" data-tpl="{t["id"]}" data-dev="d"></div></div></div>
@@ -84,48 +103,63 @@ for k, t in enumerate(shops):
   <div class="phones">{"".join(f'<figure><div class="frame frame-p"><div class="vp" data-tpl="{t["id"]}" data-dev="p" data-cible="{off}"></div></div><figcaption>{cap}</figcaption></figure>' for off, cap in ((".bundles", "Offres groupées"), (".express", "Paiement en deux touches"), (".ugc", "Avis avec photos")))}</div>
 </div>''')
 
-# ---------------------------------------------------------------- créateur de marque : forfaits
-fm = []
-for f in cat["createur_marque"]["forfaits"]:
-    pop = f["id"] == "logo"
-    fm.append(f'''<article class="tier{" pop" if pop else ""}">{'<span class="tier-pop">Le plus choisi</span>' if pop else ""}
-  <h3>{E(f["nom"])}</h3><b class="tier-p">{prix(f["prix"])}</b><span class="tier-d">{E(f["delai"])}</span>
+# ---------------------------------------------------------------- forfaits à cartes (marque, mise en ligne)
+def tiers(liste, attr, pop_id):
+    out = []
+    for f in liste:
+        pop = f["id"] == pop_id or f.get("pop")
+        out.append(f'''<article class="tier{" pop" if pop else ""}">{'<span class="tier-pop">Le plus choisi</span>' if pop else ""}
+  <h3>{E(f["nom"])}</h3>{solde(f["prix"], f["regulier"], cls="px tier-px")}<span class="tier-d">{E(f["delai"])}</span>
   <p>{E(f["texte"])}</p><ul>{"".join(f"<li>{CHK}{E(x)}</li>" for x in f["inclus"])}</ul>
-  <button type="button" class="btn{"" if pop else " btn-o"}" data-marque="{f["id"]}">Commander · {prix(f["prix"])}</button>
+  <button type="button" class="btn{"" if pop else " btn-o"}" {attr}="{f["id"]}">Commander · {prix(f["prix"])}</button>
 </article>''')
+    return "".join(out)
+
+fm = tiers(cat["createur_marque"]["forfaits"], "data-marque", "logo")
+mel = tiers(cat["mise_en_ligne"]["forfaits"], "data-mel", "")
 
 # ---------------------------------------------------------------- prix
 gm = []
 for g in cat["gammes"]:
     pop = g["id"] == "minimaliste"
     gm.append(f'''<article class="gamme{" pop" if pop else ""}" data-rv="up">
-  <h3>{E(g["nom"])}</h3><b class="g-p">{prix(g["prix"])}{"+" if g.get("plus") else ""}</b>
-  <span class="g-l">{prix(g["lancement"])} pour nos 10 premiers clients</span>
+  <h3>{E(g["nom"])}</h3>{solde(g["prix"], g["regulier"], g.get("plus"), "px g-px", "+" if g.get("plus") else "")}
+  <span class="g-l">Prix de lancement jusqu'au {E(SOLDE["fin_texte"])}</span>
   <p>{E(g["pour"])}</p><ul>{"".join(f"<li>{CHK}{E(x)}</li>" for x in g["inclus"])}</ul>
-  <span class="g-d">{E(g["delai"])} · {g["corrections"]} ronde{"s" if g["corrections"] > 1 else ""} de corrections</span>
+  <span class="g-d">{E(g["delai"])} · {g["corrections"]} ronde{"s" if g["corrections"] > 1 else ""} de corrections · mise en ligne en sus</span>
   <a class="btn{"" if pop else " btn-o"}" href="#demarrer" data-gamme="{g["id"]}">Choisir {E(g["nom"])}</a>
 </article>''')
+
+def mens(o):
+    return f" + {o['mensuel']}{NB}$/mois" if o.get("mensuel") else ""
 
 ol = []
 for grp in cat["options"]:
     ol.append(f'<div class="ol-g"><h4>{E(grp["groupe"])}</h4><ul>' + "".join(
-        f'<li><span>{E(o["nom"])}{" <em>nouveau</em>" if o.get("nouveau") else ""}</span><b>{prix(o["prix"], o.get("des"))}{f" + {o["mensuel"]}{NB}$/mois" if o.get("mensuel") else ""}</b></li>' for o in grp["items"]) + "</ul></div>")
+        f'<li><span>{E(o["nom"])}</span><span class="ol-p"><s>{prix(o["regulier"])}</s><b>{prix(o["prix"], o.get("des"))}{mens(o)}</b></span></li>' for o in grp["items"]) + "</ul></div>")
 
-fo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["texte"])}</span></div><strong>{p["prix"]}{NB}$<small>/mois</small></strong></li>' for p in cat["forfaits"]) + "</ul>"
+fo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["texte"])}</span></div><strong><s>{p["regulier"]}{NB}$</s>{p["prix"]}{NB}$<small>/mois</small></strong></li>' for p in cat["forfaits"]) + "</ul>"
+mo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["delai"])} · {E(p["texte"])}</span></div><strong><s>{p["regulier"]}{NB}$</s>{p["prix"]}{NB}$</strong></li>' for p in cat["mise_en_ligne"]["forfaits"]) + "</ul>"
 
 refs = "".join(f'<label class="cfg-f ref-f"><span class="sr">Référence {i}</span><b>{i}</b><input type="url" name="ref{i}" inputmode="url" placeholder="https://un-site-que-jaime.com"></label>' for i in (1, 2, 3))
 
 catjson = json.dumps(cat, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
-out = (src.replace("{{MARQUEE}}", mq(metiers)).replace("{{MARQUEE2}}", mq(types))
-          .replace("{{RAIL}}", "".join(rail)).replace("{{CHAPITRES}}", "\n".join(chaps))
-          .replace("{{BOUTIQUES}}", "\n".join(bout)).replace("{{FORFAITS_MARQUE}}", "".join(fm))
-          .replace("{{GAMMES}}", "".join(gm)).replace("{{OPTIONS}}", '<div class="ol">' + "".join(ol) + "</div>")
-          .replace("{{FORFAITS}}", fo).replace("{{REFS}}", refs)
-          .replace("{{CATALOGUE}}", catjson)
-          .replace("{{N_TEMPLATES}}", str(len(cat["templates"]))).replace("{{N_SHOW}}", f"{len(show):02d}")
-          .replace("{{BUILD}}", time.strftime("%y%m%d%H%M")))
+R = {
+    "MARQUEE": mq(metiers), "MARQUEE2": mq(types),
+    "RAIL": "".join(rail), "CHAPITRES": "\n".join(chaps), "BOUTIQUES": "\n".join(bout),
+    "FORFAITS_MARQUE": fm, "MISE_EN_LIGNE": mel, "MEL_TEXTE": E(cat["mise_en_ligne"]["texte"]), "MEL_AVERT": E(cat["mise_en_ligne"]["avertissement"]),
+    "GAMMES": "".join(gm), "OPTIONS": '<div class="ol">' + "".join(ol) + "</div>", "FORFAITS": fo, "MEL_LISTE": mo, "REFS": refs,
+    "CATALOGUE": catjson, "N_TEMPLATES": str(len(cat["templates"])), "N_SHOW": f"{len(show):02d}",
+    "MAX_OFF": f"{MAX_OFF}{NB}%", "SOLDE_FIN": E(SOLDE["fin_texte"]), "SOLDE_TEXTE": E(SOLDE["texte"]),
+    "DES_MIN": prix(ESS["prix"]), "DES_MIN_REG": prix(ESS["regulier"]), "MEL_MIN": prix(min(f["prix"] for f in cat["mise_en_ligne"]["forfaits"])),
+    "KIT_MIN": prix(min(f["prix"] for f in cat["createur_marque"]["forfaits"])),
+    "BUILD": time.strftime("%y%m%d%H%M"),
+}
+out = src
+for k, v in R.items():
+    out = out.replace("{{" + k + "}}", v)
 left = re.findall(r"\{\{[A-Z_0-9]+\}\}", out)
 assert not left, left
 (ROOT / "index.html").write_text(out, encoding="utf-8")
-print("index.html :", len(out), "octets ·", len(show), "templates métier ·", len(shops), "boutiques")
+print("index.html :", len(out), "octets ·", len(show), "templates métier ·", len(shops), "boutiques · rabais max", MAX_OFF, "%")

@@ -33,13 +33,14 @@
     <span>LMS <b>Digital</b></span>
   </a>
   <nav class="hd-nav" aria-label="Principal">
-    <a href="#templates">Templates</a><a href="#boutiques">Boutiques</a><a href="#marque">Créateur de marque</a><a href="#prix">Prix</a><a href="#faq">FAQ</a>
+    <a href="#templates">Templates</a><a href="#boutiques">Boutiques</a><a href="#marque">Créateur de marque</a><a href="#mise-en-ligne">Mise en ligne</a><a href="#prix">Prix</a><a href="#faq">FAQ</a>
   </nav>
+  <a class="promo" href="#prix"><i aria-hidden="true"></i><span>Lancement · jusqu'à −{{MAX_OFF}}</span><b id="promoJ"></b></a>
   <a class="btn btn-sm hd-cta" href="#demarrer">Démarrer mon projet</a>
   <button class="burger" type="button" aria-expanded="false" aria-controls="mnav"><span></span><span></span><span class="sr">Menu</span></button>
 </header>
 <div class="mnav" id="mnav" hidden>
-  <nav aria-label="Menu mobile"><a href="#templates">Templates</a><a href="#boutiques">Boutiques</a><a href="#marque">Créateur de marque</a><a href="#prix">Prix</a><a href="#faq">FAQ</a><a href="#demarrer" class="mnav-cta">Démarrer mon projet</a></nav>
+  <nav aria-label="Menu mobile"><a href="#templates">Templates</a><a href="#boutiques">Boutiques</a><a href="#marque">Créateur de marque</a><a href="#mise-en-ligne">Mise en ligne</a><a href="#prix">Prix</a><a href="#faq">FAQ</a><a href="#demarrer" class="mnav-cta">Démarrer mon projet</a></nav>
 </div>
 
 <main id="main">
@@ -47,16 +48,16 @@
 <!-- HÉROS -->
 <section class="hero" id="top">
   <div class="hero-pin">
-    <div class="hero-meta"><span>Agence web · Gatineau, QC</span><span>{{N_TEMPLATES}} templates · 2026</span></div>
+    <div class="hero-meta"><span>Agence web · Gatineau, QC</span><span class="hm-promo">Prix de lancement jusqu'au {{SOLDE_FIN}}</span></div>
     <h1 class="hero-t" aria-label="Le bon site web pour votre métier, en ligne en 7 jours.">
       <span class="ln" aria-hidden="true"><span>Le bon site web</span></span>
       <span class="ln" aria-hidden="true"><span>pour votre <em>métier</em>,</span></span>
       <span class="ln" aria-hidden="true"><span>en ligne en 7 jours.</span></span>
     </h1>
     <div class="hero-foot">
-      <p>Des templates pensés pour chaque métier, des boutiques en ligne et un créateur de logo. Ou du sur mesure, à partir des sites que vous aimez.</p>
+      <p>Des templates pensés pour chaque métier, des boutiques en ligne et un créateur de logo. Tout est automatisé, alors les prix sont bas : jusqu'à −{{MAX_OFF}} au lancement.</p>
       <div class="ctas"><a class="btn" href="#templates">Voir les templates <svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a><a class="btn btn-o" href="#demarrer">Démarrer mon projet</a></div>
-      <dl class="kpis"><div><dt>dès 750 $</dt><dd>prix affiché</dd></div><div><dt>48 h</dt><dd>maquette gratuite</dd></div><div><dt>7 jours</dt><dd>pour être en ligne</dd></div></dl>
+      <dl class="kpis"><div><dt>dès {{DES_MIN}} <s>{{DES_MIN_REG}}</s></dt><dd>prix de lancement</dd></div><div><dt>48 h</dt><dd>maquette gratuite</dd></div><div><dt>7 jours</dt><dd>pour être en ligne</dd></div></dl>
     </div>
     <div class="hero-stage" aria-hidden="true">
       <div class="frame frame-d hero-frame"><div class="bar"><i></i><i></i><i></i><span class="url">charpenteboreal.ca</span></div><div class="vp" id="heroD"></div></div>
@@ -131,7 +132,7 @@
 <section class="bc" id="marque">
   <header class="sec-head wrap">
     <span class="kicker" data-rv>03 — Créateur de marque</span>
-    <h2 data-rv="words">Créez votre logo en deux minutes. Payez seulement s'il vous plaît.</h2>
+    <h2 data-rv="words">Créez votre logo en deux minutes. Les fichiers dès {{KIT_MIN}}.</h2>
     <p class="sec-sub" data-rv>Essayez gratuitement à l'écran : nom, style, symbole, couleurs. Vous voyez votre marque sur une carte d'affaires, une publication et votre futur site. Pour recevoir les fichiers, choisissez un forfait.</p>
   </header>
   <div class="bc-grid wrap">
@@ -168,10 +169,37 @@
   <div class="bc-buy wrap" id="bcBuy">{{FORFAITS_MARQUE}}</div>
 </section>
 
+<!-- MISE EN LIGNE -->
+<section class="mel" id="mise-en-ligne">
+  <header class="sec-head wrap">
+    <span class="kicker" data-rv>04 — Mise en ligne</span>
+    <h2 data-rv="words">Votre site en ligne, à votre nom, dans les règles.</h2>
+    <p class="sec-sub" data-rv>{{MEL_TEXTE}} Domaine, certificat de sécurité, Loi 25, français, taxes : on s'occupe de tout, dès {{MEL_MIN}}.</p>
+  </header>
+  <div class="mel-grid wrap">
+    <div class="dom" data-rv="clip">
+      <label class="dom-l" for="domIn">Votre nom de domaine est-il libre ?</label>
+      <form class="dom-f" id="domForm" onsubmit="return false"><input id="domIn" placeholder="Ex. : toituresgagnon" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="60"><button class="btn" type="submit" id="domBtn">Vérifier</button></form>
+      <ul class="dom-r" id="domR" aria-live="polite"></ul>
+      <p class="dom-n">Vérification en direct auprès des registres officiels du .ca et du .com.</p>
+    </div>
+    <ul class="mel-check" data-rv>
+      <li><b>Domaine à votre nom</b><span>.ca ou .com, 1re année incluse, renouvelé avec l'hébergement</span></li>
+      <li><b>Cadenas HTTPS</b><span>Certificat SSL installé et renouvelé automatiquement</span></li>
+      <li><b>Loi 25</b><span>Politique de confidentialité, responsable désigné, témoins désactivés par défaut</span></li>
+      <li><b>Site en français</b><span>Conforme à la Charte de la langue française</span></li>
+      <li><b>Vente en ligne</b><span>Mentions obligatoires, retours, TPS et TVQ sur les reçus</span></li>
+      <li><b>Trouvé sur Google</b><span>Search Console, plan du site et fiche Google Business</span></li>
+    </ul>
+  </div>
+  <div class="mel-tiers wrap">{{MISE_EN_LIGNE}}</div>
+  <p class="mel-note wrap">{{MEL_AVERT}}</p>
+</section>
+
 <!-- TEMPLATE OU SUR MESURE -->
 <section class="paths" id="processus">
   <header class="sec-head wrap">
-    <span class="kicker" data-rv>04 — Deux façons de commencer</span>
+    <span class="kicker" data-rv>05 — Deux façons de commencer</span>
     <h2 data-rv="words">Un template éprouvé, ou du sur mesure à partir de vos références.</h2>
   </header>
   <div class="paths-grid wrap">
@@ -203,23 +231,28 @@
 <!-- CONFIGURATEUR -->
 <section class="cfg" id="demarrer">
   <header class="sec-head wrap">
-    <span class="kicker" data-rv>05 — Démarrer mon projet</span>
+    <span class="kicker" data-rv>06 — Démarrer mon projet</span>
     <h2 data-rv="words">Composez votre site, voyez le prix tout de suite.</h2>
-    <p class="sec-sub" data-rv>Aucun paiement maintenant. Vous recevez votre maquette gratuite et une soumission écrite.</p>
+    <p class="sec-sub" data-rv>Aucun paiement maintenant. Vous voyez le prix de lancement et ce que vous économisez, puis vous recevez votre maquette gratuite.</p>
   </header>
   <div class="cfg-grid wrap">
     <form class="cfg-form" id="cfgForm" novalidate>
-      <ol class="cfg-steps" id="cfgSteps"><li class="on">Départ</li><li>Gamme et options</li><li>Références</li><li>Coordonnées</li></ol>
+      <ol class="cfg-steps" id="cfgSteps"><li class="on">Départ</li><li>Gamme et options</li><li>Mise en ligne</li><li>Références</li><li>Coordonnées</li></ol>
       <div class="cfg-pane on" data-step="0"><div class="cfg-filters" id="cfgFilters"></div><div class="cfg-tpls" id="cfgTpls"></div></div>
       <div class="cfg-pane" data-step="1"><h3>Gamme</h3><div class="cfg-gammes" id="cfgGammes"></div><h3>Options</h3><div id="cfgOpts"></div><h3>Après la mise en ligne <span>(par mois)</span></h3><div class="cfg-plans" id="cfgPlans"></div></div>
       <div class="cfg-pane" data-step="2">
+        <h3>Forfait de mise en ligne</h3><div class="cfg-gammes" id="cfgMel"></div>
+        <h3>Votre nom de domaine</h3><p class="hint">Tapez le nom voulu : on vérifie s'il est libre. Vous pourrez le changer avant la mise en ligne.</p>
+        <div class="dom dom-in"><div class="dom-f"><input id="cfgDomIn" name="domaine" placeholder="Ex. : toituresgagnon" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="60"><button class="btn btn-sm" type="button" id="cfgDomBtn">Vérifier</button></div><ul class="dom-r" id="cfgDomR" aria-live="polite"></ul></div>
+      </div>
+      <div class="cfg-pane" data-step="3">
         <h3>Sites que vous aimez</h3><p class="hint" id="refHint">Optionnel pour un template. Collez l'adresse de sites dont vous aimez le style.</p>
         <div class="cfg-refs">{{REFS}}</div>
         <h3>Ce que vous aimez</h3><div class="cfg-likes" id="cfgLikes"></div>
         <label class="cfg-f"><span>Précisions</span><textarea name="aime" rows="3" maxlength="800" placeholder="Ex. : les grandes photos, le bouton d'appel toujours visible, les couleurs sobres."></textarea></label>
         <div class="cfg-brand" id="cfgBrand"></div>
       </div>
-      <div class="cfg-pane" data-step="3">
+      <div class="cfg-pane" data-step="4">
         <div class="cfg-cols">
           <label class="cfg-f"><span>Nom de l'entreprise *</span><input name="entreprise" required maxlength="160" autocomplete="organization"></label>
           <label class="cfg-f"><span>Votre nom *</span><input name="nom" required maxlength="120" autocomplete="name"></label>
@@ -239,14 +272,15 @@
 <!-- PRIX -->
 <section class="prix" id="prix">
   <header class="sec-head wrap">
-    <span class="kicker" data-rv>06 — Prix</span>
-    <h2 data-rv="words">Trois gammes. Des options à la carte. Aucun prix caché.</h2>
+    <span class="kicker" data-rv>07 — Prix</span>
+    <h2 data-rv="words">Prix de lancement : jusqu'à −{{MAX_OFF}} sur tout.</h2>
+    <p class="sec-sub" data-rv>{{SOLDE_TEXTE}} Prix de lancement en vigueur jusqu'au {{SOLDE_FIN}}.</p>
   </header>
   <div class="gammes wrap">{{GAMMES}}</div>
-  <p class="taxes wrap">Prix avant taxes. TPS et TVQ au Québec, TVH en Ontario. Prix de lancement réservés à nos 10 premiers clients.</p>
+  <p class="taxes wrap">Prix avant taxes. TPS et TVQ au Québec, TVH en Ontario. Le design du site et la mise en ligne se paient séparément : vous voyez chaque montant avant de commander.</p>
   <div class="prix-cols wrap">
     <div><h3>Options à la carte</h3>{{OPTIONS}}</div>
-    <div><h3>Forfaits mensuels</h3><p class="sub">Sans contrat à long terme. Votre domaine reste à votre nom.</p>{{FORFAITS}}</div>
+    <div><h3>Mise en ligne</h3><p class="sub">Une seule fois, au lancement du site.</p>{{MEL_LISTE}}<h3 class="h3-2">Forfaits mensuels</h3><p class="sub">Sans contrat à long terme. Votre domaine reste à votre nom.</p>{{FORFAITS}}</div>
   </div>
 </section>
 
@@ -265,13 +299,15 @@
 
 <!-- FAQ -->
 <section class="faq" id="faq">
-  <header class="sec-head wrap"><span class="kicker" data-rv>07 — Questions</span><h2 data-rv="words">Ce qu'on nous demande souvent.</h2></header>
+  <header class="sec-head wrap"><span class="kicker" data-rv>08 — Questions</span><h2 data-rv="words">Ce qu'on nous demande souvent.</h2></header>
   <div class="faq-l wrap">
     <details><summary>Est-ce que je peux modifier un template ?</summary><p>Oui. Couleurs, textes, photos et sections s'adaptent à votre marque. Le template est un point de départ éprouvé, pas une contrainte.</p></details>
     <details><summary>Quelle différence entre un template et le sur mesure ?</summary><p>Le template part d'une structure déjà optimisée pour votre métier : c'est plus rapide et moins cher. Le sur mesure part des sites que vous aimez et on dessine une structure pour vous, dès la gamme Minimaliste.</p></details>
-    <details><summary>Pourquoi vos prix sont-ils plus bas que ceux des agences ?</summary><p>On travaille avec des templates éprouvés et des outils modernes qui accélèrent la production. Vous payez le résultat, pas des semaines de réunions. Le design reste fait pour vous, à vos couleurs.</p></details>
-    <details><summary>Une boutique en ligne, ça coûte combien par mois ?</summary><p>Le forfait Hébergement (25 $ par mois) couvre le site et la boutique. Le fournisseur de paiement prélève ses frais sur chaque vente, comme partout. Nous n'ajoutons aucune commission sur vos ventes.</p></details>
-    <details><summary>Comment fonctionne le créateur de marque ?</summary><p>Vous créez votre logo gratuitement à l'écran. Quand il vous plaît, vous choisissez un forfait : le Kit autonome vous livre les fichiers, le Logo express et l'Image de marque complète ajoutent le travail d'un designer.</p></details>
+    <details><summary>Pourquoi vos prix sont-ils si bas ?</summary><p>Tout est automatisé : templates éprouvés, créateur de marque, configurateur et mise en ligne outillée. Vous payez le résultat, pas des heures de réunion. Le design reste fait pour vous, à vos couleurs.</p></details>
+    <details><summary>Jusqu'à quand durent les prix de lancement ?</summary><p>Jusqu'au {{SOLDE_FIN}}. Votre prix est garanti dès que votre soumission est acceptée, même si le projet se termine après cette date.</p></details>
+    <details><summary>Qu'est-ce que la mise en ligne légale ?</summary><p>C'est tout ce qu'il faut pour publier votre site : domaine à votre nom, certificat de sécurité, hébergement, courriel, Google, plus les documents demandés au Québec (politique de confidentialité selon la Loi 25, consentement aux témoins, site en français, mentions légales). Le forfait boutique ajoute les conditions de vente, les retours et les taxes.</p></details>
+    <details><summary>Une boutique en ligne, ça coûte combien par mois ?</summary><p>Le forfait Hébergement (15 $ par mois au lancement) couvre le site et la boutique. Le fournisseur de paiement prélève ses frais sur chaque vente, comme partout. Nous n'ajoutons aucune commission sur vos ventes.</p></details>
+    <details><summary>Comment fonctionne le créateur de marque ?</summary><p>Vous créez votre logo gratuitement à l'écran. Quand il vous plaît, vous choisissez un forfait : le Kit autonome ({{KIT_MIN}}) vous livre les fichiers, le Logo express et l'Image de marque complète ajoutent le travail d'un designer.</p></details>
     <details><summary>La maquette gratuite m'engage-t-elle à quelque chose ?</summary><p>Non. Si elle ne vous plaît pas, on en reste là. Si elle vous plaît, vous recevez une soumission écrite avec le prix exact.</p></details>
     <details><summary>Je n'ai pas de photos ni de textes.</summary><p>On rédige vos textes (option Rédaction) et on utilise des photos libres de droits de qualité en attendant les vôtres.</p></details>
     <details><summary>Est-ce que le site m'appartient ?</summary><p>Oui. Une fois le solde payé, le site et son contenu sont à vous, et votre domaine est enregistré à votre nom.</p></details>
@@ -283,7 +319,7 @@
 <!-- APPEL FINAL -->
 <section class="final">
   <div class="wrap">
-    <p class="final-t" data-rv="words">Votre site, en ligne dans 7 jours.</p>
+    <p class="final-t" data-rv="words">Votre site dès {{DES_MIN}}, en ligne dans 7 jours.</p>
     <div class="final-c" data-rv><a class="btn btn-light" href="#demarrer">Démarrer mon projet</a><a class="link" href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a></div>
   </div>
 </section>
@@ -292,7 +328,7 @@
 <footer class="ft">
   <div class="wrap ft-in">
     <div class="ft-b"><svg viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" rx="22" fill="#F4F1EA"/><g transform="translate(12 12) scale(0.75)"><path d="M19 10h16a9 9 0 0 1 9 9v33h33a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19a9 9 0 0 1-9-9V19a9 9 0 0 1 9-9z" fill="#14161A"/><rect x="54" y="8" width="34" height="34" rx="9" fill="#FF5B23"/></g></svg><span>LMS <b>Digital</b></span><p>Le web à la carte, de Gatineau.</p></div>
-    <nav class="ft-n" aria-label="Pied de page"><a href="#templates">Templates</a><a href="#boutiques">Boutiques</a><a href="#marque">Créateur de marque</a><a href="#prix">Prix</a><a href="#faq">FAQ</a></nav>
+    <nav class="ft-n" aria-label="Pied de page"><a href="#templates">Templates</a><a href="#boutiques">Boutiques</a><a href="#marque">Créateur de marque</a><a href="#mise-en-ligne">Mise en ligne</a><a href="#prix">Prix</a><a href="#faq">FAQ</a></nav>
     <div class="ft-c"><a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a><span>Gatineau, Québec</span></div>
     <small>© 2026 LMS Digital · Photos des templates : Unsplash</small>
   </div>

@@ -15,6 +15,7 @@
   const GAM = Object.fromEntries(CAT.gammes.map(g => [g.id, g]));
   const PL = Object.fromEntries(CAT.forfaits.map(p => [p.id, p]));
   const FM = Object.fromEntries(CAT.createur_marque.forfaits.map(f => [f.id, f]));
+  const MEL = Object.fromEntries(CAT.mise_en_ligne.forfaits.map(f => [f.id, f]));
   const RANG = { essentiel: 0, minimaliste: 1, haut: 2 };
   const RM = document.documentElement.classList.contains("rm");
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -29,6 +30,8 @@
   const idle = f => (window.requestIdleCallback || (cb => setTimeout(cb, 60)))(f);
   const docTop = el => el.getBoundingClientRect().top + scrollY;
   const prixTpl = t => GAM[t.gamme].prix + t.inclus.reduce((a, o) => a + OPT[o].prix, 0);
+  const regTpl = t => GAM[t.gamme].regulier + t.inclus.reduce((a, o) => a + OPT[o].regulier, 0);
+  const pct = (p, r) => r ? Math.round((1 - p / r) * 100) : 0;
   const U = LMSApercus.U;
 
   /* ------------------------------------------------------------ boucle de défilement */
@@ -94,6 +97,7 @@
     const pn = $(".perso-n"); if (pn) pn.textContent = NOM ? `Aperçus personnalisés pour ${NOM}.` : "Tous les aperçus s'affichent à votre nom.";
     const fe = $('#cfgForm [name="entreprise"]');
     if (fe && (!fe.value || fe.dataset.auto === "1")) { fe.value = NOM; fe.dataset.auto = "1"; }
+    const di = $("#domIn"); if (di && (!di.value || di.dataset.auto === "1")) { di.value = NOM ? (DOMS.candidats(NOM)[0] || "").replace(/\.ca$/, "") : ""; di.dataset.auto = "1"; }
     document.dispatchEvent(new CustomEvent("lms:nom", { detail: NOM }));
   }
 
@@ -394,7 +398,7 @@
   function mdOuvrir(id) {
     const t = T[id]; MD.id = id;
     $("#mTitle").textContent = t.metier;
-    $("#mType").textContent = `${t.type} · dès ${fmt(prixTpl(t))}`;
+    $("#mType").textContent = `${t.type} · dès ${fmt(prixTpl(t))} au lieu de ${fmt(regTpl(t))}`;
     mdDev("d");
     document.documentElement.style.overflow = "hidden";
     MD.d.showModal();
@@ -407,48 +411,120 @@
     MD.b.scrollTop = 0;
   }
 
+  /* ------------------------------------------------------------ vérification de domaine (RDAP, registres officiels) */
+  const DOMS = {
+    norm(v) { return (v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""); },
+    candidats(v) {
+      const n = this.norm(v); if (!n) return [];
+      if (/\.[a-z]{2,}$/.test(n)) return [n.replace(/[^a-z0-9.-]/g, "")];
+      const mots = n.replace(/[^a-z0-9\s-]/g, " ").split(/[\s-]+/).filter(Boolean);
+      if (!mots.length) return [];
+      const colle = mots.join(""), tiret = mots.join("-");
+      const l = [colle + ".ca", colle + ".com"];
+      if (mots.length > 1) l.push(tiret + ".ca");
+      if (!colle.includes("gatineau")) l.push(colle + "gatineau.ca");
+      return [...new Set(l)].filter(d => d.split(".")[0].length >= 2 && d.split(".")[0].length <= 63);
+    },
+    url(d) {
+      const tld = d.split(".").pop();
+      if (tld === "ca") return `https://rdap.ca.fury.ca/rdap/domain/${d}`;
+      if (tld === "com" || tld === "net") return `https://rdap.verisign.com/${tld}/v1/domain/${d}`;
+      return `https://rdap.org/domain/${d}`;
+    },
+    cache: {},
+    async etat(d) {
+      if (this.cache[d]) return this.cache[d];
+      let e = "inconnu";
+      try {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 7000);
+        const r = await fetch(this.url(d), { headers: { Accept: "application/rdap+json" }, signal: ctl.signal });
+        clearTimeout(to);
+        e = r.status === 404 ? "libre" : r.ok ? "pris" : "inconnu";
+      } catch (err) { e = "inconnu"; }
+      if (e !== "inconnu") this.cache[d] = e;
+      return e;
+    },
+    async verifier(v, liste, choisi) {
+      const ds = this.candidats(v);
+      if (!ds.length) { liste.innerHTML = `<li class="dom-vide">Tapez le nom de votre entreprise ou le domaine voulu.</li>`; return; }
+      liste.innerHTML = ds.map(d => `<li data-d="${esc(d)}"><span class="dn">${esc(d)}</span><span class="st wait">Vérification…</span></li>`).join("");
+      await Promise.all(ds.map(async d => {
+        const e = await this.etat(d), li = liste.querySelector(`li[data-d="${CSS.escape(d)}"]`); if (!li) return;
+        const txt = { libre: "Disponible", pris: "Déjà pris", inconnu: "À vérifier" }[e];
+        li.className = e;
+        li.innerHTML = `<span class="dn">${esc(d)}</span><span class="st ${e}">${txt}</span>${e === "libre" ? `<button type="button" class="dom-ok" data-dom="${esc(d)}">${CF.st.domaine === d ? "Choisi ✓" : "Choisir"}</button>` : ""}`;
+      }));
+      liste.onclick = ev => { const b = ev.target.closest("[data-dom]"); if (b) { choisi(b.dataset.dom); $$("[data-dom]").forEach(x => x.textContent = x.dataset.dom === b.dataset.dom ? "Choisi ✓" : "Choisir"); } };
+    },
+    brancher(form, input, bouton, liste, choisi) {
+      if (!input) return;
+      const go = () => this.verifier(input.value, liste, choisi);
+      (form || bouton).addEventListener(form ? "submit" : "click", e => { e.preventDefault(); go(); });
+      input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    }
+  };
+
   /* ------------------------------------------------------------ configurateur */
   const LIKES = ["Couleurs", "Mise en page", "Animations", "Photos", "Textes", "Simplicité", "Boutique", "Réservation"];
+  const DERNIER = 4;
   const CF = {
-    st: { step: 0, depart: null, gamme: "essentiel", opts: [], plans: ["hebergement"], likes: [], marque: null, region: "QC", fil: "tous" },
+    st: { step: 0, depart: null, gamme: "essentiel", opts: [], plans: ["hebergement"], likes: [], marque: null, mel: "legale", domaine: "", region: "QC", fil: "tous" },
     init() {
       this.form = $("#cfgForm"); if (!this.form) return;
       this.sum = $("#cfgSum"); this.err = $("#cfgErr"); this.next = $("#cfgNext"); this.prev = $("#cfgPrev");
       try { const s = JSON.parse(localStorage.getItem("lms-projet") || "null"); if (s && s.v === CAT.version) Object.assign(this.st, s.st, { step: 0 }); } catch (e) { /* stockage indisponible */ }
       this.mini = document.createElement("span"); this.mini.className = "cfg-mini"; this.next.before(this.mini);
+      const tag = (p, r) => `<em>dès ${fmt(p)} <s>${fmt(r)}</s></em>`;
       $("#cfgFilters").innerHTML = [["tous", "Tous"], ...CAT.categories.map(c => [c.id, c.nom])].map(([id, n]) => `<button type="button" data-f="${id}" class="${id === "tous" ? "on" : ""}">${esc(n)}</button>`).join("");
-      $("#cfgTpls").innerHTML = CAT.templates.map(t => `<button type="button" class="tc" data-id="${t.id}" data-cat="${t.categorie}" aria-pressed="false"><img src="${U(t.apercu.photos[0], 480)}" alt="" loading="lazy" decoding="async"><span class="tc-i"><b>${esc(t.metier)}</b><span>${esc(t.type)}</span><em>dès ${fmt(prixTpl(t))}</em></span></button>`).join("")
-        + `<button type="button" class="tc" data-id="sur-mesure" data-cat="tous" aria-pressed="false"><span class="tc-v">Sur mesure</span><span class="tc-i"><b>Sur mesure</b><span>À partir de vos références</span><em>dès ${fmt(GAM.minimaliste.prix)}</em></span></button>`
-        + `<button type="button" class="tc" data-id="marque" data-cat="tous" aria-pressed="false"><span class="tc-v acc">Ma marque</span><span class="tc-i"><b>Seulement ma marque</b><span>Logo et image de marque</span><em>dès ${fmt(FM.kit.prix)}</em></span></button>`;
+      $("#cfgTpls").innerHTML = CAT.templates.map(t => `<button type="button" class="tc" data-id="${t.id}" data-cat="${t.categorie}" aria-pressed="false"><img src="${U(t.apercu.photos[0], 480)}" alt="" loading="lazy" decoding="async"><span class="tc-off">−${pct(prixTpl(t), regTpl(t))} %</span><span class="tc-i"><b>${esc(t.metier)}</b><span>${esc(t.type)}</span>${tag(prixTpl(t), regTpl(t))}</span></button>`).join("")
+        + `<button type="button" class="tc" data-id="sur-mesure" data-cat="tous" aria-pressed="false"><span class="tc-v">Sur mesure</span><span class="tc-i"><b>Sur mesure</b><span>À partir de vos références</span>${tag(GAM.minimaliste.prix, GAM.minimaliste.regulier)}</span></button>`
+        + `<button type="button" class="tc" data-id="marque" data-cat="tous" aria-pressed="false"><span class="tc-v acc">Ma marque</span><span class="tc-i"><b>Seulement ma marque</b><span>Logo et image de marque</span>${tag(FM.kit.prix, FM.kit.regulier)}</span></button>`;
       $("#cfgLikes").innerHTML = LIKES.map(l => `<button type="button" data-l="${l}" aria-pressed="false">${l}</button>`).join("");
       $("#cfgFilters").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; this.st.fil = b.dataset.f; $$("#cfgFilters button").forEach(x => x.classList.toggle("on", x === b)); $$("#cfgTpls .tc").forEach(c => c.hidden = !(b.dataset.f === "tous" || c.dataset.cat === b.dataset.f || c.dataset.cat === "tous")); });
       $("#cfgTpls").addEventListener("click", e => { const b = e.target.closest(".tc"); if (b) this.choisir(b.dataset.id); });
       $("#cfgLikes").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const l = b.dataset.l, L = this.st.likes; const i = L.indexOf(l); i < 0 ? L.push(l) : L.splice(i, 1); this.maj(); });
       this.form.addEventListener("click", e => {
         const g = e.target.closest(".gc[data-g]"); if (g) { this.st.gamme = g.dataset.g; this.maj(); }
+        const mg = e.target.closest(".gc[data-m]"); if (mg) { this.st.mel = mg.dataset.m; this.maj(); }
         const fmq = e.target.closest(".gc[data-fm]"); if (fmq) { this.marque(fmq.dataset.fm, false); }
-        const o = e.target.closest(".oc[data-o]"); if (o && !o.classList.contains("lock")) { const L = this.st.opts, i = L.indexOf(o.dataset.o); i < 0 ? L.push(o.dataset.o) : L.splice(i, 1); this.maj(); }
+        const o = e.target.closest(".oc[data-o]");
+        if (o && !o.classList.contains("lock")) {
+          const L = this.st.opts, i = L.indexOf(o.dataset.o); i < 0 ? L.push(o.dataset.o) : L.splice(i, 1);
+          if (o.dataset.o === "boutique") this.st.mel = i < 0 ? "boutique" : (this.st.mel === "boutique" ? "legale" : this.st.mel);
+          this.maj();
+        }
         const om = e.target.closest(".oc[data-fm]"); if (om) { this.st.marque && this.st.marque.forfait === om.dataset.fm ? (this.st.marque = null) : this.marque(om.dataset.fm, false); this.maj(); }
         const pl = e.target.closest(".oc[data-p]"); if (pl) { const L = this.st.plans, i = L.indexOf(pl.dataset.p); i < 0 ? L.push(pl.dataset.p) : L.splice(i, 1); this.maj(); }
         if (e.target.closest("[data-retirer]")) { this.st.marque = null; this.maj(); }
       });
       $$("#cfgSteps li").forEach((li, i) => li.addEventListener("click", () => { if (i < this.st.step) this.aller(i); }));
       this.next.addEventListener("click", () => this.suivant());
-      this.prev.addEventListener("click", () => this.aller(this.st.step - 1));
+      this.prev.addEventListener("click", () => this.aller(this.st.step - (this.st.step === 3 && this.st.depart === "marque" ? 2 : 1)));
       this.form.addEventListener("input", e => { if (e.target.name === "entreprise") e.target.dataset.auto = "0"; e.target.classList.remove("bad"); this.err.textContent = ""; if (e.target.name === "region") { this.st.region = e.target.value; this.resume(); } });
       this.form.addEventListener("change", e => { if (e.target.name === "region") { this.st.region = e.target.value; this.resume(); } });
       document.addEventListener("lms:marque", e => { if (this.st.marque) { this.st.marque.design = e.detail; this.marqueBoite(); } });
+      DOMS.brancher(null, $("#cfgDomIn"), $("#cfgDomBtn"), $("#cfgDomR"), d => this.domaine(d));
+      if (this.st.domaine) $("#cfgDomIn").value = this.st.domaine;
       this.maj(); this.aller(0, true);
     },
     choisir(id, aller) {
       const s = this.st; s.depart = id;
-      if (T[id]) { const t = T[id]; if (RANG[t.gamme] > RANG[s.gamme] || !s.gammeFixe) s.gamme = t.gamme; s.opts = [...t.inclus]; }
+      if (T[id]) { const t = T[id]; if (RANG[t.gamme] > RANG[s.gamme] || !s.gammeFixe) s.gamme = t.gamme; s.opts = [...t.inclus]; s.mel = t.inclus.includes("boutique") ? "boutique" : (s.mel === "boutique" ? "legale" : s.mel); }
       else if (id === "sur-mesure") { if (RANG[s.gamme] < 1) s.gamme = "minimaliste"; s.opts = []; }
       else if (id === "marque") { s.opts = []; if (!s.marque) this.marque("kit", false); }
       this.maj();
       if (aller) this.aller(Math.max(this.st.step, aller));
     },
     gamme(id) { this.st.gamme = id; this.st.gammeFixe = true; this.maj(); },
+    melChoisir(id) {
+      this.st.mel = id; this.maj();
+      if (this.st.depart && this.st.depart !== "marque") this.aller(Math.max(this.st.step, 2));
+    },
+    domaine(d) {
+      this.st.domaine = d; const i = $("#cfgDomIn"); if (i) i.value = d;
+      const n = $(".mel .dom-n"); if (n) n.textContent = `${d} est ajouté à votre projet. On le réserve à votre nom à la mise en ligne.`;
+      this.resume(); this.sauver();
+    },
     marque(f, defil = true) {
       this.st.marque = { forfait: f, design: window.LMSMarque ? LMSMarque.etat() : null };
       if (!this.st.depart) this.st.depart = "marque";
@@ -456,14 +532,16 @@
       if (defil) { this.aller(Math.max(this.st.step, 1)); document.getElementById("demarrer").scrollIntoView({ behavior: RM ? "auto" : "smooth" }); }
     },
     aller(i, init) {
-      if (i < 0 || i > 3) return;
+      if (i < 0 || i > DERNIER) return;
+      if (i === 2 && this.st.depart === "marque") i = this.st.step > 2 ? 1 : 3;
       this.st.step = i;
       $$(".cfg-pane").forEach(p => p.classList.toggle("on", +p.dataset.step === i));
-      $$("#cfgSteps li").forEach((li, j) => { li.classList.toggle("on", j === i); li.classList.toggle("done", j < i); });
+      $$("#cfgSteps li").forEach((li, j) => { li.classList.toggle("on", j === i); li.classList.toggle("done", j < i); li.classList.toggle("skip", j === 2 && this.st.depart === "marque"); });
       this.prev.disabled = i === 0;
-      this.next.textContent = i === 3 ? "Envoyer ma demande" : "Continuer";
+      this.next.textContent = i === DERNIER ? "Envoyer ma demande" : "Continuer";
       this.err.textContent = "";
       $("#refHint").textContent = this.st.depart === "sur-mesure" ? "Requis pour le sur mesure : au moins un site que vous aimez." : "Optionnel pour un template. Collez l'adresse de sites dont vous aimez le style.";
+      if (i === 2) { const di = $("#cfgDomIn"); if (di && !di.value && NOM) di.value = DOMS.candidats(NOM)[0] || ""; }
       if (!init && desk()) { const r = this.form.getBoundingClientRect(); if (r.top < 0) scrollTo({ top: scrollY + r.top - 90, behavior: RM ? "auto" : "smooth" }); }
       this.sauver();
     },
@@ -472,13 +550,14 @@
       const s = this.st, f = this.form, err = m => { this.err.textContent = m; return false; };
       if (s.step === 0 && !s.depart) return err("Choisissez un point de départ.");
       if (s.step === 1 && s.depart === "marque" && !s.marque) return err("Choisissez un forfait de marque.");
-      if (s.step === 2) {
+      if (s.step === 2 && !s.domaine) { const v = DOMS.norm($("#cfgDomIn").value); if (v) s.domaine = DOMS.candidats(v)[0] || ""; }
+      if (s.step === 3) {
         let ok = 0, bad = false;
         [1, 2, 3].forEach(i => { const el = f["ref" + i], u = this.url(el.value); if (u === null) { el.classList.add("bad"); bad = true; } else if (u) ok++; });
         if (bad) return err("Vérifiez l'adresse des sites (ex. : monsite.ca).");
         if (s.depart === "sur-mesure" && !ok) return err("Ajoutez au moins un site que vous aimez.");
       }
-      if (s.step === 3) {
+      if (s.step === DERNIER) {
         let bad = false;
         ["entreprise", "nom", "contact"].forEach(n => { const el = f[n]; if (!el.value.trim()) { el.classList.add("bad"); bad = true; } });
         const c = f.contact.value.trim();
@@ -490,33 +569,41 @@
     },
     totaux() {
       const s = this.st, site = s.depart && s.depart !== "marque", g = site ? GAM[s.gamme] : null;
-      const lignes = []; let sub = 0;
-      if (g) { lignes.push([`Gamme ${g.nom}`, g.prix]); sub += g.prix; s.opts.forEach(o => { lignes.push([OPT[o].nom + (OPT[o].des ? " (dès)" : ""), OPT[o].prix]); sub += OPT[o].prix; }); }
-      if (s.marque) { const f = FM[s.marque.forfait]; lignes.push([`Marque : ${f.nom}`, f.prix]); sub += f.prix; }
-      const rabais = g ? g.prix - g.lancement : 0, base = sub - rabais;
+      const lignes = [];
+      if (g) {
+        lignes.push([`Design : gamme ${g.nom}`, g.prix, g.regulier]);
+        s.opts.forEach(o => lignes.push([OPT[o].nom + (OPT[o].des ? " (dès)" : ""), OPT[o].prix, OPT[o].regulier]));
+        const m = MEL[s.mel]; if (m) lignes.push([m.nom, m.prix, m.regulier]);
+      }
+      if (s.marque) { const f = FM[s.marque.forfait]; lignes.push([`Marque : ${f.nom}`, f.prix, f.regulier]); }
+      const base = lignes.reduce((a, l) => a + l[1], 0), reg = lignes.reduce((a, l) => a + l[2], 0);
       const taux = s.region === "ON" ? .13 : .14975, tx = base * taux;
-      const mens = (site ? s.plans.reduce((a, p) => a + PL[p].prix, 0) : 0) + (site ? s.opts.reduce((a, o) => a + (OPT[o].mensuel || 0), 0) : 0);
-      return { lignes, sub, rabais, base, tx, total: base + tx, mens, taux };
+      const mens = site ? s.plans.reduce((a, p) => a + PL[p].prix, 0) + s.opts.reduce((a, o) => a + (OPT[o].mensuel || 0), 0) : 0;
+      return { lignes, base, reg, eco: reg - base, tx, total: base + tx, mens, taux };
     },
     maj() {
       const s = this.st, t = T[s.depart];
       $$("#cfgTpls .tc").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.id === s.depart)));
-      // étape 2 : gamme et options
-      const fmBtns = sel => CAT.createur_marque.forfaits.map(f => `<button type="button" class="${sel}" data-fm="${f.id}" aria-pressed="${s.marque && s.marque.forfait === f.id}">${sel === "gc" ? `<b>${esc(f.nom)}</b><strong>${fmt(f.prix)}</strong><small>${esc(f.delai)}</small>` : `${esc(f.nom)}<span class="p">${fmt(f.prix)}</span>`}</button>`).join("");
+      const carte = (attr, id, on, nom, p, r, sous, plus = "") => `<button type="button" class="gc" ${attr}="${id}" aria-pressed="${on}"><b>${esc(nom)}</b><strong>${fmt(p)}${plus} <s>${fmt(r)}${plus}</s></strong><small>${esc(sous)}</small><span class="gc-off">−${pct(p, r)} %</span></button>`;
+      const puce = (attr, id, on, nom, p, r, extra = "") => `<button type="button" class="oc" ${attr}="${id}" aria-pressed="${on}">${esc(nom)}<span class="p">${p} <s>${r}</s></span>${extra}</button>`;
+      const fmBtns = sel => CAT.createur_marque.forfaits.map(f => sel === "gc"
+        ? carte("data-fm", f.id, !!(s.marque && s.marque.forfait === f.id), f.nom, f.prix, f.regulier, f.delai)
+        : puce("data-fm", f.id, !!(s.marque && s.marque.forfait === f.id), f.nom, fmt(f.prix), fmt(f.regulier))).join("");
       if (s.depart === "marque") {
         $("#cfgGammes").innerHTML = fmBtns("gc");
         $("#cfgGammes").previousElementSibling.textContent = "Forfait de marque";
         $("#cfgOpts").innerHTML = ""; $("#cfgPlans").innerHTML = "";
         $("#cfgOpts").previousElementSibling.hidden = $("#cfgPlans").previousElementSibling.hidden = true;
       } else {
-        $("#cfgGammes").previousElementSibling.textContent = "Gamme";
+        $("#cfgGammes").previousElementSibling.textContent = "Design du site";
         $("#cfgOpts").previousElementSibling.hidden = $("#cfgPlans").previousElementSibling.hidden = false;
-        $("#cfgGammes").innerHTML = CAT.gammes.map(g => `<button type="button" class="gc" data-g="${g.id}" aria-pressed="${s.gamme === g.id}"><b>${esc(g.nom)}</b><strong>${fmt(g.prix)}${g.plus ? "+" : ""}</strong><small>${esc(g.delai)} · ${fmt(g.lancement)} au lancement</small></button>`).join("");
+        $("#cfgGammes").innerHTML = CAT.gammes.map(g => carte("data-g", g.id, s.gamme === g.id, g.nom, g.prix, g.regulier, g.delai, g.plus ? "+" : "")).join("");
         const inc = t ? t.inclus : [], rec = t ? t.recommandees : [];
-        $("#cfgOpts").innerHTML = CAT.options.filter(g => g.groupe !== "Marque").map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="chips2">${g.items.map(o => `<button type="button" class="oc${inc.includes(o.id) ? " lock" : ""}" data-o="${o.id}" aria-pressed="${s.opts.includes(o.id)}">${esc(o.nom)}<span class="p">${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? ` + ${o.mensuel}${NB}$/mois` : ""}</span>${rec.includes(o.id) && !inc.includes(o.id) ? '<span class="rec">recommandé</span>' : ""}</button>`).join("")}</div></div>`).join("")
+        $("#cfgOpts").innerHTML = CAT.options.filter(g => g.groupe !== "Marque").map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="chips2">${g.items.map(o => `<button type="button" class="oc${inc.includes(o.id) ? " lock" : ""}" data-o="${o.id}" aria-pressed="${s.opts.includes(o.id)}">${esc(o.nom)}<span class="p">${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? ` + ${o.mensuel}${NB}$/mois` : ""} <s>${fmt(o.regulier)}</s></span>${rec.includes(o.id) && !inc.includes(o.id) ? '<span class="rec">recommandé</span>' : ""}</button>`).join("")}</div></div>`).join("")
           + `<div class="og"><h4>Marque</h4><div class="chips2">${fmBtns("oc")}</div></div>`;
-        $("#cfgPlans").innerHTML = `<div class="chips2">${CAT.forfaits.map(p => `<button type="button" class="oc" data-p="${p.id}" aria-pressed="${s.plans.includes(p.id)}" title="${esc(p.texte)}">${esc(p.nom)}<span class="p">${p.prix}${NB}$/mois</span></button>`).join("")}</div>`;
+        $("#cfgPlans").innerHTML = `<div class="chips2">${CAT.forfaits.map(p => puce("data-p", p.id, s.plans.includes(p.id), p.nom, `${p.prix}${NB}$/mois`, `${p.regulier}${NB}$`)).join("")}</div>`;
       }
+      $("#cfgMel").innerHTML = CAT.mise_en_ligne.forfaits.map(m => carte("data-m", m.id, s.mel === m.id, m.nom, m.prix, m.regulier, m.delai)).join("");
       $$("#cfgLikes button").forEach(b => b.setAttribute("aria-pressed", String(s.likes.includes(b.dataset.l))));
       this.marqueBoite();
       this.resume();
@@ -528,23 +615,24 @@
         const f = FM[s.marque.forfait];
         el.innerHTML = `${LMSMarque.logo(s.marque.design, "clair", { slogan: false })}<p>Votre logo du créateur de marque · <b>${esc(f.nom)}</b> (${fmt(f.prix)})</p><a href="#marque">Modifier</a><button type="button" data-retirer>Retirer</button>`;
       } else {
-        el.innerHTML = `<p>Pas encore de logo ? Créez-le gratuitement dans le créateur de marque, puis ajoutez-le à votre projet.</p><a href="#marque">Ouvrir le créateur</a>`;
+        el.innerHTML = `<p>Pas encore de logo ? Créez-le à l'écran dans le créateur de marque. Les fichiers sont offerts dès ${fmt(FM.kit.prix)}.</p><a href="#marque">Ouvrir le créateur</a>`;
       }
     },
     resume() {
       const s = this.st, k = this.totaux(), t = T[s.depart];
-      if (!s.depart) { this.sum.innerHTML = `<span class="kicker">Votre projet</span><p class="sum-n" style="font-size:15px">Choisissez un template, le sur mesure ou seulement votre marque : le prix s'affiche ici, en direct.</p>`; this.mini.textContent = ""; return; }
+      if (!s.depart) { this.sum.innerHTML = `<span class="kicker">Votre projet</span><p class="sum-n" style="font-size:15px">Choisissez un template, le sur mesure ou seulement votre marque : le prix de lancement s'affiche ici, en direct.</p>`; this.mini.textContent = ""; return; }
       const vig = t ? `<img src="${U(t.apercu.photos[0], 200)}" alt="">` : `<span class="ph0"></span>`;
       const titre = t ? t.metier : s.depart === "sur-mesure" ? "Site sur mesure" : "Image de marque";
       const sous = t ? t.type : s.depart === "sur-mesure" ? "À partir de vos références" : "Créateur de marque";
       this.sum.innerHTML = `<span class="kicker">Votre projet</span>
         <div class="sum-t">${vig}<div><b>${esc(titre)}</b><span>${esc(sous)}</span></div></div>
-        <ul class="sum-l">${k.lignes.map(([n, p]) => `<li><span>${esc(n)}</span><span>${fmt(p)}</span></li>`).join("")}${k.rabais ? `<li class="disc"><span>Rabais de lancement*</span><span>−${fmt(k.rabais)}</span></li>` : ""}</ul>
+        <ul class="sum-l">${k.lignes.map(([n, p, r]) => `<li><span>${esc(n)}</span><span><s>${fmt(r)}</s> ${fmt(p)}</span></li>`).join("")}${s.domaine && s.depart !== "marque" ? `<li><span>Domaine : ${esc(s.domaine)}</span><span>inclus</span></li>` : ""}</ul>
         <div class="sum-sep"></div>
-        <div class="sum-tot"><span>Total avant taxes</span><b id="sumTot">${fmt(this.affiche ?? k.base)}</b></div>
+        ${k.eco ? `<div class="sum-eco"><span>Vous économisez</span><b>${fmt(k.eco)}</b><em>−${pct(k.base, k.reg)} %</em></div>` : ""}
+        <div class="sum-tot"><span>Total avant taxes<s>${fmt(k.reg)}</s></span><b id="sumTot">${fmt(this.affiche ?? k.base)}</b></div>
         <p class="sum-n">${s.region === "ON" ? "TVH" : "TPS + TVQ"} estimées : ${fmt(k.tx)} · Total avec taxes : ${fmt(k.total)}</p>
         ${k.mens ? `<div class="sum-m"><span>Ensuite, par mois</span><b>${fmt(k.mens)}</b></div>` : ""}
-        <p class="sum-n">*Prix de lancement réservé à nos 10 premiers clients. Les options « dès » sont confirmées dans la soumission. Aucun paiement maintenant.</p>`;
+        <p class="sum-n">Prix de lancement en vigueur jusqu'au ${esc(CAT.solde.fin_texte)}. Les options « dès » sont confirmées dans la soumission. Aucun paiement maintenant.</p>`;
       this.compter(k.base);
       this.mini.textContent = `Total : ${fmt(k.base)}`;
     },
@@ -557,7 +645,7 @@
     },
     sauver() { try { const { step, ...st } = this.st; localStorage.setItem("lms-projet", JSON.stringify({ v: CAT.version, st })); } catch (e) { /* stockage indisponible */ } },
     async envoyer() {
-      const s = this.st, f = this.form, k = this.totaux(), t = T[s.depart];
+      const s = this.st, f = this.form, k = this.totaux(), t = T[s.depart], site = s.depart !== "marque";
       const v = n => (f[n] ? f[n].value.trim() : "");
       const code = "LMS-" + new Date().toISOString().slice(2, 10).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
       const refs = [1, 2, 3].map(i => this.url(v("ref" + i))).filter(Boolean);
@@ -568,20 +656,22 @@
         `Demande ${code}`, "",
         `Entreprise : ${v("entreprise")}`, `Nom : ${v("nom")}`, `Contact : ${v("contact")}`, `Région : ${s.region === "ON" ? "Ontario" : "Québec"}`, "",
         `Point de départ : ${depart}`,
-        s.depart !== "marque" ? `Gamme : ${GAM[s.gamme].nom} (${fmt(GAM[s.gamme].prix)})` : "",
-        s.depart !== "marque" ? `Options : ${s.opts.map(o => OPT[o].nom).join(", ") || "aucune"}` : "",
-        s.depart !== "marque" ? `Forfaits mensuels : ${s.plans.map(p => PL[p].nom).join(", ") || "aucun"}` : "",
+        site ? `Design : gamme ${GAM[s.gamme].nom} (${fmt(GAM[s.gamme].prix)})` : "",
+        site ? `Options : ${s.opts.map(o => OPT[o].nom).join(", ") || "aucune"}` : "",
+        site ? `Mise en ligne : ${MEL[s.mel].nom} (${fmt(MEL[s.mel].prix)})` : "",
+        site ? `Domaine souhaité : ${s.domaine || "à choisir"}` : "",
+        site ? `Forfaits mensuels : ${s.plans.map(p => PL[p].nom).join(", ") || "aucun"}` : "",
         `Marque : ${marqueTxt}`,
         `Références : ${refs.join("  ") || "aucune"}`,
         `Ce que j'aime : ${[...s.likes, v("aime")].filter(Boolean).join(" · ") || "-"}`,
         `Message : ${v("message") || "-"}`, "",
-        `Total avant taxes : ${fmt(k.base)}${k.rabais ? ` (rabais de lancement de ${fmt(k.rabais)} inclus)` : ""}`,
+        `Total avant taxes : ${fmt(k.base)} (prix régulier ${fmt(k.reg)}, économie ${fmt(k.eco)})`,
         k.mens ? `Ensuite : ${fmt(k.mens)} par mois` : ""
       ].filter(x => x !== "");
       const texte = lignes.join("\n");
       const donnees = {
         entreprise: v("entreprise"), nom: v("nom"), contact: v("contact"), metier: depart, message: v("message"), options: s.opts.map(o => OPT[o].nom).join(", "),
-        projet: { ref: code, version: CAT.version, date: new Date().toISOString(), depart: s.depart, gamme: s.depart !== "marque" ? s.gamme : null, options: s.opts, forfaits_mensuels: s.plans, marque: s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, totaux: { avant_taxes: k.base, rabais: k.rabais, taxes: Math.round(k.tx * 100) / 100, total: Math.round(k.total * 100) / 100, mensuel: k.mens } }
+        projet: { ref: code, version: CAT.version, date: new Date().toISOString(), depart: s.depart, gamme: site ? s.gamme : null, options: s.opts, mise_en_ligne: site ? s.mel : null, domaine: site ? s.domaine : null, forfaits_mensuels: site ? s.plans : [], marque: s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: Math.round(k.tx * 100) / 100, total: Math.round(k.total * 100) / 100, mensuel: k.mens } }
       };
       let envoye = false;
       if (CONFIG.endpoint) {
@@ -594,11 +684,11 @@
       $$(".cfg-pane, .cfg-nav, #cfgSteps").forEach(x => x.hidden = true);
       const done = $("#cfgDone"); done.hidden = false;
       done.innerHTML = `<span class="kicker">${envoye ? "Demande envoyée" : "Demande prête"}</span><h3>Merci, ${esc(v("nom").split(" ")[0])} !</h3>
-        <p>${envoye ? "Nous avons bien reçu votre projet." : "Votre logiciel de courriel s'est ouvert avec le résumé de votre projet. Envoyez-le, c'est tout."} Vous recevez votre maquette et votre soumission écrite en moins de 48 h.</p>
+        <p>${envoye ? "Nous avons bien reçu votre projet." : "Votre logiciel de courriel s'est ouvert avec le résumé de votre projet. Envoyez-le, c'est tout."} Vous recevez votre maquette et votre soumission écrite en moins de 48 h, au prix de lancement.</p>
         <span class="code">${code}</span>
         <div class="ctas">${envoye ? "" : `<a class="btn" href="${mailto}">Ouvrir le courriel à nouveau</a>`}<button type="button" class="btn btn-o" id="cfgCopy">Copier le résumé</button><button type="button" class="btn btn-o" id="cfgEdit">Modifier ma demande</button></div>`;
       $("#cfgCopy").addEventListener("click", e => { navigator.clipboard && navigator.clipboard.writeText(texte).then(() => { e.target.textContent = "Résumé copié"; }); });
-      $("#cfgEdit").addEventListener("click", () => { done.hidden = true; $$(".cfg-nav, #cfgSteps").forEach(x => x.hidden = false); $$(".cfg-pane").forEach(x => x.hidden = false); this.aller(3); });
+      $("#cfgEdit").addEventListener("click", () => { done.hidden = true; $$(".cfg-nav, #cfgSteps").forEach(x => x.hidden = false); $$(".cfg-pane").forEach(x => x.hidden = false); this.aller(DERNIER); });
     }
   };
 
@@ -608,8 +698,12 @@
       const v = e.target.closest("[data-voir]"); if (v) { e.preventDefault(); mdOuvrir(v.dataset.voir); return; }
       const p = e.target.closest("[data-pick]"); if (p) { CF.choisir(p.dataset.pick, 1); return; }
       const g = e.target.closest("[data-gamme]"); if (g) { CF.gamme(g.dataset.gamme); return; }
-      const m = e.target.closest("[data-marque]"); if (m) { CF.marque(m.dataset.marque); }
+      const m = e.target.closest("[data-marque]"); if (m) { CF.marque(m.dataset.marque); return; }
+      const ml = e.target.closest("[data-mel]"); if (ml) { CF.melChoisir(ml.dataset.mel); document.getElementById("demarrer").scrollIntoView({ behavior: RM ? "auto" : "smooth" }); }
     });
+    DOMS.brancher($("#domForm"), $("#domIn"), $("#domBtn"), $("#domR"), d => CF.domaine(d));
+    const pj = $("#promoJ");
+    if (pj) { const j = Math.ceil((new Date(CAT.solde.fin + "T23:59:59") - new Date()) / 864e5); pj.textContent = j > 0 ? `${j} jours` : ""; if (j <= 0) $(".promo").hidden = true; }
     const pi = $("#persoNom");
     if (pi) { let to; pi.addEventListener("input", () => { clearTimeout(to); to = setTimeout(() => personnaliser(pi.value), 280); }); }
   }
