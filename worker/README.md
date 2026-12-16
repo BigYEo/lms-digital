@@ -9,6 +9,9 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 - **Page privée** `https://api.lmsdigital.ca/admin` (clé `ADMIN_KEY`) pour voir les demandes et changer leur statut ;
 - **Détruit** chaque jour les demandes non retenues de plus de 12 mois (politique de confidentialité).
 
+## État
+Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur `main` : dossier `/worker`, commande `npx wrangler deploy`. Base D1 `lms-demandes` reliée.
+
 ## Tester
 `node worker/test.mjs`
 
