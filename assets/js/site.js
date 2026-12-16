@@ -6,10 +6,11 @@
 
   const CONFIG = {
     endpoint: "",                 // URL qui recevra les demandes (POST JSON). Vide = envoi par courriel.
-    courriel: "info@lmsdigital.ca"
+    courriel: ""                  // rempli depuis data/catalogue.json (contact.courriel)
   };
 
   const CAT = JSON.parse(document.getElementById("catalogue").textContent);
+  CONFIG.courriel = CAT.contact.courriel;
   const T = Object.fromEntries(CAT.templates.map(t => [t.id, t]));
   const OPT = {}; CAT.options.forEach(g => g.items.forEach(o => { OPT[o.id] = { ...o, groupe: g.groupe }; }));
   const GAM = Object.fromEntries(CAT.gammes.map(g => [g.id, g]));

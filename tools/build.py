@@ -154,6 +154,7 @@ R = {
     "MAX_OFF": f"{MAX_OFF}{NB}%", "SOLDE_FIN": E(SOLDE["fin_texte"]), "SOLDE_TEXTE": E(SOLDE["texte"]),
     "DES_MIN": prix(ESS["prix"]), "DES_MIN_REG": prix(ESS["regulier"]), "MEL_MIN": prix(min(f["prix"] for f in cat["mise_en_ligne"]["forfaits"])),
     "KIT_MIN": prix(min(f["prix"] for f in cat["createur_marque"]["forfaits"])),
+    "COURRIEL": E(cat["contact"]["courriel"]),
     "BUILD": time.strftime("%y%m%d%H%M"),
 }
 # Politique de sécurité du contenu : seuls nos scripts, et le petit script en ligne par son empreinte

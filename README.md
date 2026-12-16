@@ -11,6 +11,15 @@ Site statique (GitHub Pages). Aucune étape de compilation obligatoire : `index.
 2. `python3 tools/build.py`
 3. Commit et push : GitHub Pages publie automatiquement.
 
+## Sécurité et vie privée
+- Politique de sécurité du contenu (CSP) générée par `tools/build.py` : seuls nos scripts s'exécutent ; le petit script en ligne est autorisé par son empreinte.
+- Polices auto-hébergées dans `assets/fonts` (licences OFL dans `assets/fonts/licences`) : aucune requête vers Google.
+- Seuls tiers contactés : images.unsplash.com (photos des aperçus) et les registres de domaines (.ca : rdap.ca.fury.ca, .com/.net : rdap.verisign.com) pour la vérification de disponibilité.
+- Les données du configurateur restent dans le navigateur du visiteur (localStorage) et sont validées à la relecture.
+
+## Courriel de contact
+Une seule source : `data/catalogue.json` → `contact.courriel`, puis `python3 tools/build.py`.
+
 ## Avant le lancement
 - Retirer `<meta name="robots" content="noindex">` dans `src/index.html`.
 - Brancher `CONFIG.endpoint` (assets/js/site.js) sur le service qui recevra les demandes (Firebase, paiement, assistant).
