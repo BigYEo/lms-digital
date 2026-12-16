@@ -966,6 +966,10 @@ const LIMITE_MESSAGES = 5;            // par adresse IP et par site, sur 10 minu
 const MAX_OCTETS_MESSAGE = 20000;
 
 const ID_SITE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+/** Les aperçus de tous les sites clients sont servis ici avant la mise en ligne. */
+const APERCU = "https://apercu.lmsdigital.ca";
+/** Identifiant du site d'une demande : stable, connu de la production (ex. LMS-261216-AB12 → lms-261216-ab12). */
+const idSiteDe = demande => String(demande).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 41);
 const DOMAINE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
 const COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const t = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
@@ -988,7 +992,7 @@ function validerSite(b) {
 /** Origines permises : chaque domaine, avec et sans www, en HTTPS seulement. */
 function originesSite(site) {
   const ds = Array.isArray(site.domaines) ? site.domaines : JSON.parse(site.domaines || "[]");
-  return new Set(ds.flatMap(d => ["https://" + d, "https://www." + d]));
+  return new Set([...ds.flatMap(d => ["https://" + d, "https://www." + d]), APERCU]);
 }
 
 /** Champs d'un message. Les champs inconnus sont gardés (10 au plus) pour les formulaires sur mesure. */
@@ -1473,6 +1477,11 @@ async function departClient(req, env, ctx, jeton, action) {
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
   if (b.final) {
     const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille })) };
+    // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
+    const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire });
+    if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand).run();
+    fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/" } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
     ctx.waitUntil(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
       corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.\nLa production peut commencer : tout est dans la file de production.` }).catch(() => {}));

@@ -464,6 +464,9 @@ j = await (await dep("POST", JSON.stringify({ donnees: reponses, final: true }),
 const q = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261216-DEP1/questionnaire.json").contenu, "base64").toString());
 assert.equal(q.questionnaire.services.length, 1, "service vide ignoré"); assert.deepEqual(q.questionnaire.reseaux, ["https://facebook.com/toituresdemo"], "lien dangereux retiré");
 assert.deepEqual(q.fichiers.map(f => f.nom), ["02-camion.jpg", "logo.svg", "03-equipe.jpg"]);
+assert.equal(q.site.id, "lms-261216-dep1"); assert.equal(q.site.formulaire, "https://api.lmsdigital.ca/f/lms-261216-dep1");
+assert.deepEqual(JSON.parse(sitesT.get("lms-261216-dep1").domaines), ["toituresdemo.ca"], "fiche du formulaire créée toute seule");
+r = await W.fetch(new Request("https://api.lmsdigital.ca/f/lms-261216-dep1", { method: "OPTIONS", headers: { Origin: "https://apercu.lmsdigital.ca" } }), envSZ, ctx); assert.equal(r.status, 204, "le formulaire marche aussi dans l'aperçu");
 assert.ok(sent.some(m => /Questionnaire reçu/.test(m.subject)), "LMS est avisée");
 j = await (await admin("/admin/demandes", null, envSZ)).json(); const dDep = j.demandes.find(x => x.id === "LMS-261216-DEP1");
 assert.ok(dDep.depart.soumis); assert.equal(dDep.depart.photos, 2); assert.equal(j.production.branche, false); assert.ok(j.production.en_attente >= 5);

@@ -14,6 +14,10 @@ export const LIMITE_MESSAGES = 5;            // par adresse IP et par site, sur 
 export const MAX_OCTETS_MESSAGE = 20000;
 
 export const ID_SITE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+/** Les aperçus de tous les sites clients sont servis ici avant la mise en ligne. */
+export const APERCU = "https://apercu.lmsdigital.ca";
+/** Identifiant du site d'une demande : stable, connu de la production (ex. LMS-261216-AB12 → lms-261216-ab12). */
+export const idSiteDe = demande => String(demande).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 41);
 const DOMAINE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
 const COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const t = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
@@ -36,7 +40,7 @@ export function validerSite(b) {
 /** Origines permises : chaque domaine, avec et sans www, en HTTPS seulement. */
 export function originesSite(site) {
   const ds = Array.isArray(site.domaines) ? site.domaines : JSON.parse(site.domaines || "[]");
-  return new Set(ds.flatMap(d => ["https://" + d, "https://www." + d]));
+  return new Set([...ds.flatMap(d => ["https://" + d, "https://www." + d]), APERCU]);
 }
 
 /** Champs d'un message. Les champs inconnus sont gardés (10 au plus) pour les formulaires sur mesure. */

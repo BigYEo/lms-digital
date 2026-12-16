@@ -34,7 +34,7 @@ import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
 import { SQL_DEPART, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, validerDepart, manquants, cheminClient, nomFichier, typeReel, enBase64, texteBase64, pageDepart, pousserSortie } from "./depart.js";
-import { SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
+import { APERCU, idSiteDe, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -462,6 +462,11 @@ async function departClient(req, env, ctx, jeton, action) {
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
   if (b.final) {
     const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille })) };
+    // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
+    const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire });
+    if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand).run();
+    fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/" } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
     ctx.waitUntil(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
       corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.\nLa production peut commencer : tout est dans la file de production.` }).catch(() => {}));
