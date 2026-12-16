@@ -14,7 +14,7 @@ NOTIFIER = "info@lmsdigital.ca"
 [[d1_databases]]
 binding = "DB"
 database_name = "lms-demandes"
-database_id = "A_REMPLIR_APRES_CREATION"
+database_id = "b268ed99-dcc7-43e8-9a55-3148ab83d5e0"
 
 # Nettoyage quotidien (rétention de 12 mois, voir la politique de confidentialité)
 [triggers]
