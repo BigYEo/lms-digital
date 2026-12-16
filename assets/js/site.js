@@ -227,7 +227,7 @@
     H.foot.style.visibility = f >= 1 ? "hidden" : "";
     H.meta.style.opacity = (1 - f).toFixed(3);
     H.hint.style.opacity = (1 - clamp(p / .06)).toFixed(3);
-    H.badge.style.transform = `translate3d(${x - H.bw - 18}px,${y + 8}px,0)`; H.badge.style.opacity = (1 - clamp(p / .16)).toFixed(3);
+    H.badge.style.transform = `translate3d(${x + G.W1 * s + 18}px,${y + 8}px,0)`; H.badge.style.opacity = (1 - clamp(p / .16)).toFixed(3);
     const pe = E.out(clamp((p - .34) / .56));
     const ax = G.x1 - H.pw * .28, ay = G.y1 + G.H1 - H.phh * .8, bx = G.x1 + G.W1 - H.pw * .72, by = G.y1 + G.H1 * .16;
     H.pa.style.transform = `translate3d(${ax}px,${ay + (1 - pe) * S.vh * .55}px,0) rotate(${(1 - pe) * -9}deg)`; H.pa.style.opacity = pe.toFixed(3);
