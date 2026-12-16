@@ -109,16 +109,21 @@
     return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${r2(VW)} ${r2(VH)}" width="${r2(VW)}" height="${r2(VH)}">${fond}${pl}<g transform="translate(${r2(m + ox)} ${r2(m + oy)})">${corps}</g></svg>`, largeur: VW, hauteur: VH };
   }
 
-  /* Icône carrée (profil Facebook et Instagram, favicon) : symbole centré, ou initiales pour « Mot seul ». */
+  /* Icône carrée (profil Facebook et Instagram, favicon), comme l'icône d'application du créateur (.appic) :
+     fond couleur principale, symbole en version foncée (58/92), ou initiales + point d'accent (34/92) pour « Mot seul ». */
   async function iconeSVG(s, taille = 512) {
-    const N = LMSMarque.noyau, k = LMSMarque.couleurs(s), c = taille;
+    const N = LMSMarque.noyau, k = LMSMarque.couleurs(s), c = taille, fond = `<rect width="${c}" height="${c}" fill="${k.ink}"/>`;
+    const ouvre = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c} ${c}" width="${c}" height="${c}">`;
     if (s.sym !== "mot") {
-      const S = c * .72, o = (c - S) / 2;
-      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c} ${c}" width="${c}" height="${c}"><rect width="${c}" height="${c}" fill="${k.paper}"/><g transform="translate(${o} ${o}) scale(${S / 64})">${await symboleVectoriel(s, "clair", k.ink)}</g></svg>`;
+      const S = c * 58 / 92, o = (c - S) / 2;
+      return `${ouvre}${fond}<g transform="translate(${r2(o)} ${r2(o)}) scale(${S / 64})">${await symboleVectoriel(s, "fonce", k.paper)}</g></svg>`;
     }
-    const f = await police(TITRE[s.perso]), y = N.STY[s.perso], ini = N.parts(s.nom).init, fs = c * (ini.length > 1 ? .42 : .55);
-    const l = ligne(f, ini, fs, em(y.ls) * fs);
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c} ${c}" width="${c}" height="${c}"><rect width="${c}" height="${c}" fill="${k.ac}"/><path d="${l.trace((c - l.largeur) / 2, c / 2 + (l.A - l.D) / 2)}" fill="${k.surAc}"/></svg>`;
+    const f = await police(TITRE[s.perso]), ini = N.parts(s.nom).init;
+    let fs = c * 34 / 92, l = ligne(f, ini, fs, -.02 * fs), p = ligne(f, ".", fs, -.02 * fs);
+    const max = c * .8, w = l.largeur + p.largeur;
+    if (w > max) { fs *= max / w; l = ligne(f, ini, fs, -.02 * fs); p = ligne(f, ".", fs, -.02 * fs); }
+    const x = (c - l.largeur - p.largeur) / 2, y = c / 2 + (l.A - l.D) / 2;
+    return `${ouvre}${fond}<path d="${l.trace(x, y)}" fill="${k.paper}"/><path d="${p.trace(x + l.largeur, y)}" fill="${k.ac}"/></svg>`;
   }
 
   /* SVG → PNG (largeur en pixels), dans un canevas. */
@@ -184,7 +189,9 @@
   async function kit(design, avance = () => {}) {
     const s = LMSMarque.valider(design);
     if (!s) throw new Error("Design de marque illisible.");
-    const zip = new JSZip(), slug = s.domaine.replace(/\.ca$/, ""), k = s.couleurs;
+    const zip = new JSZip(), k = s.couleurs;
+    // noms de fichiers : lettres sans accents, chiffres et traits d'union (« Polaire Déneigement » → polaire-deneigement)
+    const slug = (s.nom || "marque").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "marque";
     const L = {};
     for (const [nom, v] of [["couleur", "clair"], ["blanc", "fonce"]]) {
       avance("Logo " + nom + "…");
