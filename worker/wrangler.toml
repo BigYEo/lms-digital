@@ -11,6 +11,8 @@ ALLOWED_ORIGINS = "https://lmsdigital.ca,https://www.lmsdigital.ca,https://bigye
 NOTIFIER = "info@lmsdigital.ca"
 # ZeptoMail : compte au centre de données du Canada (zohocloud.ca), donc l'API .ca
 ZEPTO_API = "https://api.zeptomail.ca/v1.1/email"
+# File de production : dépôt GitHub privé où arrivent commandes payées, questionnaires et photos (jeton : secret GITHUB_TOKEN)
+GITHUB_DEPOT = "BigYEo/lms-production"
 # Numéros de taxes imprimés au bas des factures Stripe (publics, pas des secrets)
 TPS_NO = "732314604 RT0001"
 TVQ_NO = "1229579556 TQ0001"
