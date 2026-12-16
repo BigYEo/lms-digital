@@ -14,6 +14,10 @@ NOTIFIER = "info@lmsdigital.ca"
 TPS_NO = "732314604 RT0001"
 TVQ_NO = "1229579556 TQ0001"
 
+# Journaux du Worker (gratuits) : Cloudflare › Workers › lms-demandes › Observability
+[observability]
+enabled = true
+
 [[d1_databases]]
 binding = "DB"
 database_name = "lms-demandes"

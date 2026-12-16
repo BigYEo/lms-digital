@@ -4,7 +4,7 @@
  *
  * POST /demande              reçoit la demande du site (JSON), la valide, l'enregistre (D1),
  *                            puis envoie les courriels (ZeptoMail) si ZEPTO_TOKEN est configuré.
- * GET  /admin                page privée : demandes, factures, boutons de facturation (clé ADMIN_KEY).
+ * GET  /admin                page privée (src/admin.js) : demandes, factures, boutons de facturation (clé ADMIN_KEY).
  * GET  /admin/demandes       même liste en JSON, avec les factures (en-tête Authorization: Bearer <ADMIN_KEY>).
  * POST /admin/statut         change le statut d'une demande (nouvelle, maquette, soumission, client, fermee).
  * POST /admin/stripe/sync    synchronise le catalogue (data/catalogue.json) vers Stripe, par lots.
@@ -311,6 +311,141 @@ async function verifierSignature(secret, entete, corps, maintenant = Date.now())
 }
 
 /* ---- fin de stripe.js ---- */
+/* ---- admin.js (intégré) ---- */
+/**
+ * Page privée https://api.lmsdigital.ca/admin : demandes du site, factures et paiements Stripe.
+ * Même apparence que le Centre de commande. Aucune donnée dans la page : tout arrive par /admin/demandes,
+ * avec la clé ADMIN_KEY (gardée sur l'appareil seulement si on coche « Se souvenir »).
+ * Écrit en String.raw : ni accent grave ni « dollar-accolade » dans ce texte.
+ */
+const URL_CENTRE = "https://claude.ai/artifact/WydCzFEwZm4Qv9ZsxYy79g";
+
+const BRUT = String.raw`<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Demandes du site · LMS Digital</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F7F7F5,#0F0F11);--side:light-dark(#F0EFEC,#151517);--card:light-dark(#FFFFFF,#1B1B1E);--hov:light-dark(#F3F2EF,#232327);--ink:light-dark(#18181B,#EDEDEF);--mut:light-dark(#6B6B73,#9C9CA5);--line:light-dark(#E6E4DF,#2A2A2F);--ac:#FF5B23;--acd:light-dark(#C2410C,#FF7A4D);--acs:light-dark(#FFF1EB,#2A1A14);--p1:#E5484D;--p3:#3E63DD;--ok:light-dark(#18794E,#3DD68C);--oks:light-dark(#E9F6EF,#132A1F);--warn:light-dark(#AD5700,#FFB224);--sh:0 1px 2px rgba(0,0,0,.05),0 6px 24px -10px rgba(0,0,0,.18)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--acd)}button,input,select{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px clamp(16px,4vw,32px);border-bottom:1px solid var(--line);background:var(--side)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;text-decoration:none;color:var(--ink)}.logo i{width:26px;height:26px;border-radius:7px;background:var(--ac);display:inline-block}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;font-size:14px;text-decoration:none;cursor:pointer}
+.btn:hover{background:var(--hov)}.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+main{max-width:1180px;margin:0 auto;padding:24px clamp(16px,4vw,32px) 60px}
+h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{color:var(--mut);margin:0 0 20px}
+</style></head><body>
+<header><a class="logo" href="__URL_CENTRE__"><i></i>LMS Digital</a><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" id="retour" href="#">← Centre de commande</a><button class="btn" id="out" hidden>Se déconnecter</button></div></header>
+<main>
+<style>
+#login{max-width:440px;margin:8vh auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:var(--sh)}
+#login h1{font-size:24px}#login label{display:block;font-weight:600;margin:14px 0 6px}#login input[type=password]{width:100%;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);font-size:16px}
+#login .mem{display:flex;align-items:center;gap:8px;font-weight:400;color:var(--mut)}#err{color:var(--p1);min-height:1.4em;margin:8px 0 0}
+</style>
+<form id="login"><h1>Demandes du site</h1><p class="sub">Entre ta clé d'administration (ADMIN_KEY) pour voir les demandes, facturer et suivre les paiements.</p>
+<label for="k">Clé d'administration</label><input id="k" type="password" autocomplete="current-password" required>
+<label class="mem"><input id="mem" type="checkbox" checked> Se souvenir sur cet appareil</label>
+<p id="err"></p><button class="btn pri" style="width:100%;justify-content:center;height:44px">Ouvrir</button></form>
+
+<div id="app" hidden>
+<style>
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:18px}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}.kpi b{display:block;font-size:24px;letter-spacing:-.01em}.kpi span{color:var(--mut);font-size:13px}
+.kpi .hl{background:var(--acs);border-color:transparent}.kpi .hl b{color:var(--acd)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.chip{min-height:36px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:14px;font-weight:500}.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}.chip small{opacity:.7;margin-left:4px}
+#q{flex:1;min-width:180px;max-width:320px;height:38px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);font-size:16px}
+#z{font-size:13px;color:var(--mut);margin:0 0 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}#z i{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--mut)}#z i.ok{background:var(--ok)}#z i.w{background:var(--warn)}
+</style>
+<h1>Demandes du site</h1><p class="sub" id="maj">Chargement…</p>
+<div class="kpi" id="kpi"></div>
+<p id="z"></p>
+<div class="bar"><div id="chips" style="display:flex;gap:6px;flex-wrap:wrap"></div><input id="q" type="search" placeholder="Chercher une entreprise, un nom, un code…" aria-label="Chercher"></div>
+<style>
+.c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:var(--sh)}
+.top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}.top b{font-size:17px}.amt{font-weight:700;font-size:17px;white-space:nowrap}.amt small{display:block;font-weight:500;font-size:12px;color:var(--mut);text-align:right}
+.st{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600;background:var(--hov);vertical-align:2px}.st.nouvelle{background:var(--acs);color:var(--acd)}.st.client{background:var(--oks);color:var(--ok)}
+.m{color:var(--mut);font-size:13px;margin:4px 0 10px;overflow-wrap:anywhere}
+.li{list-style:none;margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--bg);font-size:14px}.li li{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.li li.t{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:600}.li li span:last-child{white-space:nowrap}
+.f{font-size:13.5px;margin:4px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.p{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:var(--hov)}
+.p.paid,.p.active{background:var(--oks);color:var(--ok)}.p.open,.p.draft{background:var(--acs);color:var(--acd)}.p.echec,.p.void,.p.uncollectible,.p.past_due,.p.canceled{background:light-dark(#FDECEC,#2A1517);color:var(--p1)}
+.a{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}.a select{height:38px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:0 8px;font-size:15px}
+.w{color:var(--p1);font-size:13.5px;margin:6px 0}details{margin-top:10px;font-size:13.5px}summary{cursor:pointer;color:var(--mut)}pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:10px;border-radius:8px;max-height:260px;overflow:auto}
+.vide{text-align:center;color:var(--mut);padding:40px 10px;background:var(--card);border:1px dashed var(--line);border-radius:14px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(560px,92vw);box-shadow:var(--sh);visibility:hidden}#toast.on{visibility:visible}
+</style>
+<div id="l"></div>
+</div>
+<div id="toast" role="status"></div>
+</main>
+<script>
+{
+const S=["nouvelle","maquette","soumission","client","fermee"],SN={nouvelle:"Nouvelle",maquette:"Maquette",soumission:"Soumission",client:"Client",fermee:"Fermée"};
+const T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Forfaits mensuels",mensuel:"Mensualité",autre:"Facture"};
+const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée",uncollectible:"Irrécouvrable",active:"Actif",canceled:"Annulé",past_due:"En retard",draft:"Brouillon",incomplete:"Incomplet"};
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
+const el=id=>document.getElementById(id);
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null;
+try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
+el("retour").href="__URL_CENTRE__";
+function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
+function oublier(){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin")}catch(x){}}
+let tt=0;function toast(t){const b=el("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)}
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+K},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
+async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
+if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;montrer(true);rendre();return true}
+const actif=f=>f.statut!=="void";
+function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
+const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
+const ouvert=fs.filter(f=>(f.statut==="open"||f.statut==="echec")&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
+const mens=fs.filter(f=>f.type==="abonnement"&&(f.statut==="active"||f.statut==="past_due")).reduce((t,f)=>t+(+f.montant||0),0);
+const nv=D.filter(d=>d.statut==="nouvelle").length,cours=D.filter(d=>d.statut==="maquette"||d.statut==="soumission").length;
+return [["hl",nv,"Nouvelles à traiter"],["",cours,"En maquette ou soumission"],["",D.filter(d=>d.statut==="client").length,"Clients"],["",$m(ouvert),"Factures à payer"],["",$m(paye),"Encaissé (taxes incl.)"],["",$m(mens)+" /mois","Forfaits actifs (avant taxes)"]]}
+function filtre(d){if(F==="actives"&&d.statut==="fermee")return false;if(F!=="actives"&&F!=="toutes"&&d.statut!==F)return false;if(!Q)return true;const h=(d.entreprise+" "+d.nom+" "+d.contact+" "+d.id).toLowerCase();return h.includes(Q)}
+function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&actif(f)),c=d.calcul||{},site=c.site,ms=c.mensuels||[];
+const em=/@/.test(d.contact),ct=em?'<a href="mailto:'+e(d.contact)+'">'+e(d.contact)+'</a>':'<a href="tel:'+e(String(d.contact).replace(/[^\d+]/g,""))+'">'+e(d.contact)+'</a>';
+const lignes=(c.lignes||[]).map(l=>'<li><span>'+e(l.nom)+'</span><span>'+e($m(l.montant))+'</span></li>').join("")+(c.lignes&&c.lignes.length?'<li class="t"><span>Total avant taxes</span><span>'+e($m(c.total))+'</span></li>':"")+ms.map(x=>'<li><span>'+e(x.nom)+'</span><span>'+e($m(x.montant))+' /mois</span></li>').join("");
+const b=[];if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
+if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
+const ecart=c.total!=null&&d.total!=null&&Math.abs(c.total-d.total)>.01?'<p class="w">Le site a affiché '+e($m(d.total))+', le catalogue donne '+e($m(c.total))+' avant taxes : la facture utilisera '+e($m(c.total))+'.</p>':"";
+const p=d.donnees||{};
+return '<article class="c" data-id="'+e(d.id)+'"><div class="top"><div><b>'+e(d.entreprise)+'</b><span class="st '+e(d.statut)+'">'+e(SN[d.statut]||d.statut)+'</span></div><div class="amt">'+(c.total!=null?e($m(c.total)):"—")+'<small>avant taxes'+(d.mensuel?" · "+e($m(d.mensuel))+" /mois":"")+'</small></div></div>'+
+'<div class="m">'+e(d.nom)+' · '+ct+' · '+e(d.region==="ON"?"Ontario":"Québec")+' · reçue le '+e(new Date(d.recu).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"}))+' · '+e(d.id)+'</div>'+
+(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+
+fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(FS[f.statut]||f.statut)+'</span>'+e(T[f.type]||f.type)+' · '+e($m(f.montant))+(f.type==="abonnement"?" /mois avant taxes":" taxes incl.")+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join("")+
+'<div class="a"><select data-st aria-label="Statut de la demande">'+S.map(s=>'<option value="'+s+'"'+(s===d.statut?' selected':'')+'>'+SN[s]+'</option>').join("")+'</select>'+b.join("")+'</div>'+
+'<details><summary>Message et détails</summary>'+(p.metier?'<p><b>Point de départ :</b> '+e(p.metier)+'</p>':"")+(p.domaine?'<p><b>Domaine souhaité :</b> '+e(p.domaine)+'</p>':"")+(p.message?'<p><b>Message :</b> '+e(p.message)+'</p>':"")+'<pre>'+e(JSON.stringify(p,null,2))+'</pre></details></article>'}
+function rendre(){const fs=D.flatMap(d=>d.factures||[]);
+el("maj").textContent=D.length+" demande"+(D.length>1?"s":"")+" · mis à jour à "+new Date().toLocaleTimeString("fr-CA",{hour:"2-digit",minute:"2-digit"});
+el("kpi").innerHTML=stats().map(([c,v,t])=>'<div class="'+c+'"><b>'+e(v)+'</b><span>'+e(t)+'</span></div>').join("");
+const sy=!STRIPE?'<i class="w"></i>Stripe n\'est pas branché : ajoute STRIPE_KEY dans Cloudflare pour activer la facturation.':SYNC&&SYNC.a_jour?'<i class="ok"></i>Stripe branché · catalogue synchronisé':'<i class="w"></i>Stripe branché · synchronisation du catalogue en cours (automatique, aux 5 minutes)';
+el("z").innerHTML=sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"");
+const n=s=>D.filter(d=>d.statut===s).length;
+const CN={nouvelle:"Nouvelles",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
+el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
+const v=D.filter(filtre);el("l").innerHTML=v.map(carte).join("")||'<div class="vide">'+(D.length?"Aucune demande dans ce filtre.":"Aucune demande pour l'instant. Elles arrivent ici dès qu'un client envoie le configurateur du site.")+'</div>'}
+el("login").addEventListener("submit",async ev=>{ev.preventDefault();K=el("k").value.trim();el("err").textContent="";if(await charger()){garder(K,el("mem").checked);el("k").value=""}});
+el("out").addEventListener("click",()=>{oublier();K="";D=[];montrer(false);el("err").textContent=""});
+el("chips").addEventListener("click",ev=>{const c=ev.target.closest("[data-ch]");if(!c)return;F=c.dataset.ch;rendre()});
+el("q").addEventListener("input",ev=>{Q=ev.target.value.trim().toLowerCase();rendre()});
+el("l").addEventListener("change",async ev=>{const s=ev.target.closest("[data-st]");if(!s)return;const id=s.closest(".c").dataset.id;const j=await api("/admin/statut",{id,statut:s.value});if(!j.ok){toast(j.erreur||"Statut non enregistré.");return}const d=D.find(x=>x.id===id);if(d)d.statut=s.value;rendre();toast("Statut enregistré : "+SN[s.value]+".")});
+el("l").addEventListener("click",async ev=>{const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id,ab=bt.dataset.ab!==undefined;
+const q=ab?"Démarrer les forfaits mensuels de "+id+" ? Stripe enverra une facture au client chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
+bt.disabled=true;const j=ab?await api("/admin/abonner",{id}):await api("/admin/facturer",{id,type:bt.dataset.f});
+if(!j.ok){toast(j.erreur||"Erreur.");bt.disabled=false;return}
+if(j.facture&&!j.envoyee){try{await navigator.clipboard.writeText(j.facture.url)}catch(x){}alert("Facture créée. Le contact n'est pas un courriel : envoie ce lien au client par texto (copié si possible) :\n"+j.facture.url)}else toast(ab?"Forfaits mensuels démarrés.":"Facture envoyée au client par Stripe.");charger()});
+document.addEventListener("click",async ev=>{if(ev.target.id!=="sy")return;const b=ev.target;b.disabled=true;let d=0,n=0;try{while(d!==null){b.textContent="Synchronisation… "+n+" articles";const j=await api("/admin/stripe/sync",{depart:d});if(!j.ok)throw new Error(j.erreur);n+=j.traites.length;d=j.suivant}toast("Catalogue synchronisé : "+n+" articles.")}catch(x){toast("Erreur : "+x.message)}charger()});
+setInterval(()=>{if(K&&!el("app").hidden&&document.visibilityState==="visible")charger()},60000);
+if(K)charger();else montrer(false);
+}
+</script></body></html>`;
+
+const PAGE_ADMIN = BRUT.replace(/__URL_CENTRE__/g, URL_CENTRE);
+
+/* ---- fin de admin.js ---- */
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -484,7 +619,10 @@ async function liste(req, env) {
   const { results: fs } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, cree FROM factures ORDER BY cree").all();
   const parDemande = {};
   for (const f of fs || []) (parDemande[f.demande] = parDemande[f.demande] || []).push(f);
-  return json({ ok: true, stripe: !!env.STRIPE_KEY, demandes: results.map(r => {
+  const { results: et } = await env.DB.prepare("SELECT cle, valeur FROM etat WHERE cle IN ('sync_fait', 'sync_curseur')").all();
+  const E = Object.fromEntries((et || []).map(x => [x.cle, x.valeur]));
+  const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
+  return json({ ok: true, stripe: !!env.STRIPE_KEY, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu) }); } catch (e) { serveur = { erreur: e.message }; }
@@ -544,10 +682,11 @@ async function adminAbonner(req, env) {
  * Synchronisation automatique (tâche planifiée aux 5 minutes) : un lot par passage, seulement si le catalogue
  * a changé (version) ou si la période de prix a changé (lancement → régulier après solde.fin). Sinon, rien.
  */
+const signatureCatalogue = (maintenant = new Date()) => catalogue.version + "|" + (enSolde(catalogue, maintenant.toISOString()) ? "lancement" : "regulier");
 async function syncAuto(env, maintenant = new Date()) {
   if (!env.STRIPE_KEY) return { saute: "sans_cle" };
   await assurerTables(env);
-  const signature = catalogue.version + "|" + (enSolde(catalogue, maintenant.toISOString()) ? "lancement" : "regulier");
+  const signature = signatureCatalogue(maintenant);
   const lire = async k => { const r = await env.DB.prepare("SELECT valeur FROM etat WHERE cle = ?1").bind(k).first(); return r ? r.valeur : null; };
   const ecrire = (k, v) => env.DB.prepare("INSERT INTO etat (cle, valeur) VALUES (?1, ?2) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(k, v).run();
   if ((await lire("sync_fait")) === signature) return { a_jour: true, signature };
@@ -590,35 +729,6 @@ async function webhook(req, env, ctx) {
   }
   return json({ ok: true });
 }
-
-const PAGE_ADMIN = `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Demandes · LMS Digital</title>
-<style>body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#F4F1EA;color:#121417}main{max-width:1100px;margin:0 auto;padding:24px}h1{font-size:26px;margin:0 0 16px}form{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}input{flex:1;max-width:360px;height:40px;padding:0 10px;border:1px solid #DAD4C8;border-radius:8px;font-size:16px}button{height:40px;padding:0 14px;border:0;border-radius:8px;background:#121417;color:#fff;font-weight:600;cursor:pointer}button.s{background:#fff;color:#121417;border:1px solid #DAD4C8;height:34px;font-size:14px}button:disabled{opacity:.5;cursor:default}.c{background:#fff;border:1px solid #DAD4C8;border-radius:12px;padding:14px;margin-bottom:10px}.c b{font-size:16px}.m{color:#5A5F67;font-size:13px}select{height:34px;border-radius:8px;border:1px solid #DAD4C8}pre{white-space:pre-wrap;font-size:12px;background:#F4F1EA;padding:8px;border-radius:8px;max-height:220px;overflow:auto}.a{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.f{font-size:13px;margin:4px 0}.p{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:#EEE}.p.paid,.p.active{background:#DCF5E3;color:#14692F}.p.open{background:#FFF1D6;color:#7A4B00}.p.echec,.p.void,.p.uncollectible{background:#FBE0DE;color:#8F1D15}#z{font-size:13px;color:#5A5F67;margin:-8px 0 16px}.w{color:#8F1D15}</style></head>
-<body><main><h1>Demandes reçues</h1><form id="f"><input id="k" type="password" placeholder="Clé d'administration" autocomplete="current-password"><button>Afficher</button><button type="button" class="s" id="sy" hidden>Synchroniser le catalogue Stripe</button></form><p id="z"></p><div id="l"></div></main>
-<script>
-const S=["nouvelle","maquette","soumission","client","fermee"],T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Forfaits mensuels",mensuel:"Mensualité"},e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),$=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
-let K=sessionStorage.getItem("k")||"";k.value=K;
-const api=(u,b)=>fetch(u,{method:b?"POST":"GET",headers:{Authorization:"Bearer "+K,...(b?{"Content-Type":"application/json"}:{})},body:b?JSON.stringify(b):undefined}).then(r=>r.json());
-function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&f.statut!=="void"),c=d.calcul||{},site=c.site,m=(c.mensuels||[]).length;
-const b=[];if(site){b.push('<button class="s" data-f="depot" '+(a("depot")?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="s" data-f="solde" '+(a("solde")||!a("depot")?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="s" data-f="complet" '+(a("complet")?"disabled":"")+'>Facturer la commande</button>')}
-if(m)b.push('<button class="s" data-ab '+(a("abonnement")?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
-const ecart=c.total!=null&&d.total!=null&&Math.abs(c.total-d.total)>.01?'<p class="f w">Attention : le site a affiché '+$(d.total)+' mais le catalogue donne '+$(c.total)+' avant taxes. La facture utilisera '+$(c.total)+'.</p>':"";
-return '<div class="c" data-id="'+e(d.id)+'"><b>'+e(d.entreprise)+'</b> · '+e(d.nom)+' · '+e(d.contact)+'<div class="m">'+e(d.id)+' · '+e(new Date(d.recu).toLocaleString("fr-CA"))+' · '+e(d.region)+' · '+(c.total!=null?e($(c.total))+' avant taxes':'')+(d.mensuel?' · '+e($(d.mensuel))+'/mois':'')+'</div>'+(c.erreur?'<p class="f w">'+e(c.erreur)+'</p>':'')+ecart+
-'<p>Statut : <select data-st>'+S.map(s=>'<option'+(s===d.statut?' selected':'')+'>'+s+'</option>').join("")+'</select></p>'+
-(fs.length?fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(f.statut)+'</span> '+e(T[f.type]||f.type)+' · '+e($(f.montant))+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join(""):"")+
-'<div class="a">'+b.join("")+'</div><details><summary>Détails</summary><pre>'+e(JSON.stringify(d.donnees,null,2))+'</pre></details></div>'}
-async function charger(){const j=await api("/admin/demandes");if(!j.ok){l.textContent=j.erreur;return}
-sy.hidden=!j.stripe;z.textContent=j.stripe?"":"Stripe n'est pas encore branché : ajoutez le secret STRIPE_KEY dans Cloudflare pour activer la facturation.";
-l.innerHTML=j.demandes.map(carte).join("")||"Aucune demande pour l'instant.";if(!j.stripe)l.querySelectorAll("[data-f],[data-ab]").forEach(b=>b.disabled=true)}
-f.onsubmit=ev=>{ev.preventDefault();K=k.value;sessionStorage.setItem("k",K);charger()};
-l.onchange=async ev=>{const s=ev.target.closest("[data-st]");if(!s)return;await api("/admin/statut",{id:s.closest(".c").dataset.id,statut:s.value})};
-l.onclick=async ev=>{const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id;
-const q=bt.dataset.ab!==undefined?"Démarrer les forfaits mensuels de "+id+" ? Stripe enverra une facture au client chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
-bt.disabled=true;const j=bt.dataset.ab!==undefined?await api("/admin/abonner",{id}):await api("/admin/facturer",{id,type:bt.dataset.f});
-if(!j.ok){alert(j.erreur||"Erreur");bt.disabled=false;return}
-if(j.facture&&!j.envoyee)alert("Facture créée. Le contact n'est pas un courriel : envoyez ce lien au client par texto :\\n"+j.facture.url);charger()};
-sy.onclick=async()=>{sy.disabled=true;let d=0,n=0;try{while(d!==null){z.textContent="Synchronisation… "+n+" articles";const j=await api("/admin/stripe/sync",{depart:d});if(!j.ok)throw new Error(j.erreur);n+=j.traites.length;d=j.suivant}z.textContent="Catalogue synchronisé : "+n+" articles."}catch(x){z.textContent="Erreur : "+x.message}sy.disabled=false};
-if(K)charger();
-</script></body></html>`;
 
 export default {
   async fetch(req, env, ctx) {

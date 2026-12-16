@@ -3,7 +3,7 @@
  *
  * POST /demande              reçoit la demande du site (JSON), la valide, l'enregistre (D1),
  *                            puis envoie les courriels (ZeptoMail) si ZEPTO_TOKEN est configuré.
- * GET  /admin                page privée : demandes, factures, boutons de facturation (clé ADMIN_KEY).
+ * GET  /admin                page privée (src/admin.js) : demandes, factures, boutons de facturation (clé ADMIN_KEY).
  * GET  /admin/demandes       même liste en JSON, avec les factures (en-tête Authorization: Bearer <ADMIN_KEY>).
  * POST /admin/statut         change le statut d'une demande (nouvelle, maquette, soumission, client, fermee).
  * POST /admin/stripe/sync    synchronise le catalogue (data/catalogue.json) vers Stripe, par lots.
@@ -22,6 +22,7 @@
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
 import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe } from "./stripe.js";
+import { PAGE_ADMIN } from "./admin.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -195,7 +196,10 @@ async function liste(req, env) {
   const { results: fs } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, cree FROM factures ORDER BY cree").all();
   const parDemande = {};
   for (const f of fs || []) (parDemande[f.demande] = parDemande[f.demande] || []).push(f);
-  return json({ ok: true, stripe: !!env.STRIPE_KEY, demandes: results.map(r => {
+  const { results: et } = await env.DB.prepare("SELECT cle, valeur FROM etat WHERE cle IN ('sync_fait', 'sync_curseur')").all();
+  const E = Object.fromEntries((et || []).map(x => [x.cle, x.valeur]));
+  const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
+  return json({ ok: true, stripe: !!env.STRIPE_KEY, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu) }); } catch (e) { serveur = { erreur: e.message }; }
@@ -255,10 +259,11 @@ async function adminAbonner(req, env) {
  * Synchronisation automatique (tâche planifiée aux 5 minutes) : un lot par passage, seulement si le catalogue
  * a changé (version) ou si la période de prix a changé (lancement → régulier après solde.fin). Sinon, rien.
  */
+const signatureCatalogue = (maintenant = new Date()) => catalogue.version + "|" + (enSolde(catalogue, maintenant.toISOString()) ? "lancement" : "regulier");
 async function syncAuto(env, maintenant = new Date()) {
   if (!env.STRIPE_KEY) return { saute: "sans_cle" };
   await assurerTables(env);
-  const signature = catalogue.version + "|" + (enSolde(catalogue, maintenant.toISOString()) ? "lancement" : "regulier");
+  const signature = signatureCatalogue(maintenant);
   const lire = async k => { const r = await env.DB.prepare("SELECT valeur FROM etat WHERE cle = ?1").bind(k).first(); return r ? r.valeur : null; };
   const ecrire = (k, v) => env.DB.prepare("INSERT INTO etat (cle, valeur) VALUES (?1, ?2) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(k, v).run();
   if ((await lire("sync_fait")) === signature) return { a_jour: true, signature };
@@ -301,35 +306,6 @@ async function webhook(req, env, ctx) {
   }
   return json({ ok: true });
 }
-
-const PAGE_ADMIN = `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Demandes · LMS Digital</title>
-<style>body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#F4F1EA;color:#121417}main{max-width:1100px;margin:0 auto;padding:24px}h1{font-size:26px;margin:0 0 16px}form{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}input{flex:1;max-width:360px;height:40px;padding:0 10px;border:1px solid #DAD4C8;border-radius:8px;font-size:16px}button{height:40px;padding:0 14px;border:0;border-radius:8px;background:#121417;color:#fff;font-weight:600;cursor:pointer}button.s{background:#fff;color:#121417;border:1px solid #DAD4C8;height:34px;font-size:14px}button:disabled{opacity:.5;cursor:default}.c{background:#fff;border:1px solid #DAD4C8;border-radius:12px;padding:14px;margin-bottom:10px}.c b{font-size:16px}.m{color:#5A5F67;font-size:13px}select{height:34px;border-radius:8px;border:1px solid #DAD4C8}pre{white-space:pre-wrap;font-size:12px;background:#F4F1EA;padding:8px;border-radius:8px;max-height:220px;overflow:auto}.a{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.f{font-size:13px;margin:4px 0}.p{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:#EEE}.p.paid,.p.active{background:#DCF5E3;color:#14692F}.p.open{background:#FFF1D6;color:#7A4B00}.p.echec,.p.void,.p.uncollectible{background:#FBE0DE;color:#8F1D15}#z{font-size:13px;color:#5A5F67;margin:-8px 0 16px}.w{color:#8F1D15}</style></head>
-<body><main><h1>Demandes reçues</h1><form id="f"><input id="k" type="password" placeholder="Clé d'administration" autocomplete="current-password"><button>Afficher</button><button type="button" class="s" id="sy" hidden>Synchroniser le catalogue Stripe</button></form><p id="z"></p><div id="l"></div></main>
-<script>
-const S=["nouvelle","maquette","soumission","client","fermee"],T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Forfaits mensuels",mensuel:"Mensualité"},e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),$=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
-let K=sessionStorage.getItem("k")||"";k.value=K;
-const api=(u,b)=>fetch(u,{method:b?"POST":"GET",headers:{Authorization:"Bearer "+K,...(b?{"Content-Type":"application/json"}:{})},body:b?JSON.stringify(b):undefined}).then(r=>r.json());
-function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&f.statut!=="void"),c=d.calcul||{},site=c.site,m=(c.mensuels||[]).length;
-const b=[];if(site){b.push('<button class="s" data-f="depot" '+(a("depot")?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="s" data-f="solde" '+(a("solde")||!a("depot")?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="s" data-f="complet" '+(a("complet")?"disabled":"")+'>Facturer la commande</button>')}
-if(m)b.push('<button class="s" data-ab '+(a("abonnement")?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
-const ecart=c.total!=null&&d.total!=null&&Math.abs(c.total-d.total)>.01?'<p class="f w">Attention : le site a affiché '+$(d.total)+' mais le catalogue donne '+$(c.total)+' avant taxes. La facture utilisera '+$(c.total)+'.</p>':"";
-return '<div class="c" data-id="'+e(d.id)+'"><b>'+e(d.entreprise)+'</b> · '+e(d.nom)+' · '+e(d.contact)+'<div class="m">'+e(d.id)+' · '+e(new Date(d.recu).toLocaleString("fr-CA"))+' · '+e(d.region)+' · '+(c.total!=null?e($(c.total))+' avant taxes':'')+(d.mensuel?' · '+e($(d.mensuel))+'/mois':'')+'</div>'+(c.erreur?'<p class="f w">'+e(c.erreur)+'</p>':'')+ecart+
-'<p>Statut : <select data-st>'+S.map(s=>'<option'+(s===d.statut?' selected':'')+'>'+s+'</option>').join("")+'</select></p>'+
-(fs.length?fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(f.statut)+'</span> '+e(T[f.type]||f.type)+' · '+e($(f.montant))+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join(""):"")+
-'<div class="a">'+b.join("")+'</div><details><summary>Détails</summary><pre>'+e(JSON.stringify(d.donnees,null,2))+'</pre></details></div>'}
-async function charger(){const j=await api("/admin/demandes");if(!j.ok){l.textContent=j.erreur;return}
-sy.hidden=!j.stripe;z.textContent=j.stripe?"":"Stripe n'est pas encore branché : ajoutez le secret STRIPE_KEY dans Cloudflare pour activer la facturation.";
-l.innerHTML=j.demandes.map(carte).join("")||"Aucune demande pour l'instant.";if(!j.stripe)l.querySelectorAll("[data-f],[data-ab]").forEach(b=>b.disabled=true)}
-f.onsubmit=ev=>{ev.preventDefault();K=k.value;sessionStorage.setItem("k",K);charger()};
-l.onchange=async ev=>{const s=ev.target.closest("[data-st]");if(!s)return;await api("/admin/statut",{id:s.closest(".c").dataset.id,statut:s.value})};
-l.onclick=async ev=>{const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id;
-const q=bt.dataset.ab!==undefined?"Démarrer les forfaits mensuels de "+id+" ? Stripe enverra une facture au client chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
-bt.disabled=true;const j=bt.dataset.ab!==undefined?await api("/admin/abonner",{id}):await api("/admin/facturer",{id,type:bt.dataset.f});
-if(!j.ok){alert(j.erreur||"Erreur");bt.disabled=false;return}
-if(j.facture&&!j.envoyee)alert("Facture créée. Le contact n'est pas un courriel : envoyez ce lien au client par texto :\\n"+j.facture.url);charger()};
-sy.onclick=async()=>{sy.disabled=true;let d=0,n=0;try{while(d!==null){z.textContent="Synchronisation… "+n+" articles";const j=await api("/admin/stripe/sync",{depart:d});if(!j.ok)throw new Error(j.erreur);n+=j.traites.length;d=j.suivant}z.textContent="Catalogue synchronisé : "+n+" articles."}catch(x){z.textContent="Erreur : "+x.message}sy.disabled=false};
-if(K)charger();
-</script></body></html>`;
 
 export default {
   async fetch(req, env, ctx) {

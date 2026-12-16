@@ -34,6 +34,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
   async all() {
     if (/FROM factures WHERE demande/.test(sql)) return { results: factures.filter(f => f.demande === this._a[0]) };
     if (/FROM factures/.test(sql)) return { results: [...factures] };
+    if (/FROM etat/.test(sql)) return { results: [...etat].map(([cle, valeur]) => ({ cle, valeur })) };
     return { results: [...rows].sort((a, b) => b.recu.localeCompare(a.recu)) };
   } }; } };
 
@@ -141,7 +142,7 @@ r = await admin("/admin/demandes"); j = await r.json();
 assert.equal(j.demandes.length, rows.length); assert.equal(typeof j.demandes[0].donnees, "object"); assert.equal(j.stripe, false);
 r = await admin("/admin/statut", { id: "LMS-261216-AB12", statut: "maquette" });
 assert.equal(r.status, 200); assert.equal(rows.find(x => x.id === "LMS-261216-AB12").statut, "maquette");
-r = await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx); const page = await r.text(); assert.match(page, /Demandes reçues/);
+r = await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx); const page = await r.text(); assert.match(page, /Demandes du site/); assert.match(page, /href="https:\/\/claude\.ai\/artifact\//); assert.ok(!page.includes("__URL_CENTRE__"));
 for (const s of page.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));   // le script de la page se lit sans erreur
 assert.ok(!rows.some(x => "ip" in x) && rows.every(x => /^[0-9a-f]{64}$/.test(x.ip_hash)), "jamais d'IP en clair");
 
@@ -282,6 +283,7 @@ let passages = 0;
 while (etat.get("sync_fait") == null && passages < 20) { await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp }); passages++; }
 assert.equal(passages, tours, "un lot par passage"); assert.equal(st.products.size, arts.length); assert.equal(st.prices.length, nbPrix);
 assert.match(etat.get("sync_fait"), /\|lancement$/);
+j = await (await admin("/admin/demandes", null, envS)).json(); assert.equal(j.sync.a_jour, true, "la page /admin voit le catalogue à jour");
 const appelsAvant = st.appels;
 await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp });
 assert.equal(st.appels, appelsAvant, "à jour : aucun appel à Stripe");
