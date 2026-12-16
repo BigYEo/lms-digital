@@ -20,7 +20,7 @@ def pct(p, r):
 
 def solde(p, r, des=False, cls="px", suf=""):
     """Prix de lancement, prix régulier barré et pastille de rabais."""
-    return (f'<span class="{cls}"><b>{prix(p, des)}{suf}</b><s aria-label="Prix régulier">{prix(r)}{suf}</s>'
+    return (f'<span class="{cls}"><b>{"<small>dès</small> " if des else ""}{prix(p)}{suf}</b><s aria-label="Prix régulier">{prix(r)}{suf}</s>'
             f'<em class="off">−{pct(p, r)}{NB}%</em></span>')
 
 OPT = {o["id"]: o for g in cat["options"] for o in g["items"]}
