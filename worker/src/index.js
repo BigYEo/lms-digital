@@ -230,7 +230,7 @@ async function liste(req, env) {
   const { results: fs } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, cree FROM factures ORDER BY cree").all();
   const parDemande = {};
   for (const f of fs || []) (parDemande[f.demande] = parDemande[f.demande] || []).push(f);
-  const { results: et } = await env.DB.prepare("SELECT cle, valeur FROM etat WHERE cle IN ('sync_fait', 'sync_curseur')").all();
+  const { results: et } = await env.DB.prepare("SELECT cle, valeur FROM etat WHERE cle IN ('sync_fait', 'sync_curseur', 'courriel_verif')").all();
   const E = Object.fromEntries((et || []).map(x => [x.cle, x.valeur]));
   const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
   const { results: ss } = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions ORDER BY cree").all();
@@ -243,7 +243,8 @@ async function liste(req, env) {
   const origine = new URL(req.url).origin, soumDe = {};
   for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
   const s0 = (srt || [])[0] || {};
-  return json({ ok: true, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const cv = (et || []).find(x => x.cle === "courriel_verif");
+  return json({ ok: true, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
@@ -559,6 +560,33 @@ async function webhook(req, env, ctx) {
   return json({ ok: true });
 }
 
+/* ------------------------------------------------------------------ vérification automatique des branchements */
+/** Dès qu'un jeton est collé : un courriel de confirmation (une fois, nouvel essai aux 6 h si échec),
+ *  et chaque jour un fichier d'état dans le dépôt de production (preuve que la file fonctionne). */
+async function verifierBranchements(env, maintenant = new Date()) {
+  await assurerTables(env);
+  const lire = async k => { const r = await env.DB.prepare("SELECT valeur FROM etat WHERE cle = ?1").bind(k).first(); return r ? r.valeur : null; };
+  const ecrire = (k, v) => env.DB.prepare("INSERT INTO etat (cle, valeur) VALUES (?1, ?2) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur").bind(k, v).run();
+  if (env.ZEPTO_TOKEN) {
+    const v = JSON.parse((await lire("courriel_verif")) || "null");
+    if (!v || (!v.ok && maintenant - new Date(v.date) > 6 * 3600e3)) {
+      const r = await envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: "Courriels automatiques activés · LMS Digital",
+        corps: "Bonne nouvelle : les courriels automatiques de LMS Digital fonctionnent (ZeptoMail).\n\nÀ partir de maintenant, les clients reçoivent tout seuls leurs confirmations, le lien du questionnaire de démarrage après le dépôt, et les messages des formulaires de leurs sites.\n\n— Le serveur api.lmsdigital.ca" });
+      await ecrire("courriel_verif", JSON.stringify({ date: maintenant.toISOString(), ok: !!r.ok, status: r.status || null, detail: r.detail || "" }));
+      console.log("Courriel de vérification :", r.ok ? "envoyé" : "échec " + r.status + " " + (r.detail || ""));
+    }
+  }
+  if (env.GITHUB_TOKEN && env.GITHUB_DEPOT) {
+    const jour = maintenant.toISOString().slice(0, 10);
+    if ((await lire("battement_production")) !== jour) {
+      const { results } = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(pousse) AS p FROM sortie").all();
+      const x = (results || [])[0] || {};
+      await enFile(env, "etat/serveur.json", texteBase64(JSON.stringify({ serveur: "api.lmsdigital.ca", verifie: maintenant.toISOString(), fichiers_pousses: x.p || 0, en_attente: (x.n || 0) - (x.p || 0), courriels: !!env.ZEPTO_TOKEN, stripe: !!env.STRIPE_KEY }, null, 2)), "État quotidien du serveur");
+      await ecrire("battement_production", jour);
+    }
+  }
+}
+
 /* ------------------------------------------------------------------ formulaires des sites clients */
 async function contactSite(req, env, ctx, id) {
   if (!ID_SITE.test(id)) return json({ ok: false, erreur: "Formulaire introuvable." }, 404);
@@ -673,6 +701,7 @@ export default {
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
     }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
+    try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
   }
 };

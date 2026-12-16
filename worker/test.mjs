@@ -526,6 +526,17 @@ sent.length = 0; j = await (await admin("/admin/courriel-test", {}, envF)).json(
 assert.ok(j.ok); assert.equal(sent.at(-1).to[0].email_address.address, "info@lmsdigital.ca"); assert.match(sent.at(-1).subject, /Courriel test/);
 j = await (await admin("/admin/demandes", null, envF)).json(); assert.equal(j.courriel, true);
 
+/* ------------------------------------------------------------------ vérification automatique des branchements */
+sent.length = 0; etat.delete("courriel_verif"); etat.delete("battement_production");
+const envV = { ...envSZ, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" };
+await W.scheduled({ cron: "*/5 * * * *" }, envV);
+assert.equal(sent.filter(m => /Courriels automatiques activés/.test(m.subject)).length, 1, "courriel de confirmation envoyé une fois");
+assert.ok(gh.has("etat/serveur.json"), "état quotidien poussé dans le dépôt de production");
+assert.equal(JSON.parse(etat.get("courriel_verif")).ok, true);
+await W.scheduled({ cron: "*/5 * * * *" }, envV);
+assert.equal(sent.filter(m => /Courriels automatiques activés/.test(m.subject)).length, 1, "pas de deuxième courriel");
+j = await (await admin("/admin/demandes", null, envV)).json(); assert.equal(j.courriel_verif.ok, true);
+
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0;
 if (process.env.E2E_DIR) {
