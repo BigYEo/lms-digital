@@ -12,8 +12,8 @@
 <meta name="format-detection" content="telephone=no">
 <link rel="canonical" href="https://lmsdigital.ca/confidentialite.html">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect width='96' height='96' rx='20' fill='%2314161A'/%3E%3Cg transform='translate(12 12) scale(0.75)'%3E%3Cpath d='M19 10h16a9 9 0 0 1 9 9v33h33a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19a9 9 0 0 1-9-9V19a9 9 0 0 1 9-9z' fill='%23F6F3EC'/%3E%3Crect x='54' y='8' width='34' height='34' rx='9' fill='%23FF5B23'/%3E%3C/g%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/css/polices.css?v=2612161659">
-<link rel="stylesheet" href="assets/css/legal.css?v=2612161659">
+<link rel="stylesheet" href="assets/css/polices.css?v=2612161700">
+<link rel="stylesheet" href="assets/css/legal.css?v=2612161700">
 </head>
 <body>
 <a class="lg-skip" href="#contenu">Aller au contenu</a>
@@ -71,16 +71,20 @@
 <h2 id="temoins">5. Témoins, statistiques et mémoire du navigateur</h2>
 <p>Ce site n'utilise <b>aucun témoin (cookie)</b>, aucun outil de publicité et aucun outil de statistiques qui vous suit d'un site à l'autre. On ne fait pas de profilage.</p>
 <p>Pour que vous ne perdiez pas vos choix, le configurateur garde dans la mémoire de votre navigateur (stockage local, clé « lms-projet ») le template, la gamme, les options et le design de logo choisis. <b>Vos coordonnées n'y sont pas gardées.</b> Ces données restent sur votre appareil, on n'y a pas accès, et vous pouvez les effacer en tout temps dans les réglages de votre navigateur.</p>
-<p>Si on ajoute un outil de statistiques, ce sera un outil sans témoins, et cette politique sera mise à jour avant son ajout.</p>
+<p>Pour compter les visites, on utilise <b>Cloudflare Web Analytics</b>, un outil de statistiques <b>sans témoins</b> : il ne dépose rien sur votre appareil, ne vous suit pas d'un site à l'autre et ne sert pas à vous identifier. Il nous donne seulement des totaux, comme le nombre de pages vues, le pays et le type d'appareil.</p>
 
 <h2 id="tiers">6. Avec qui ils peuvent être partagés</h2>
 <p>On partage vos renseignements seulement avec les fournisseurs dont on a besoin pour vous servir, et seulement ce qui leur est nécessaire :</p>
 <ul>
   <li><b>Hébergement du site</b> (GitHub Pages, de GitHub) : comme tout hébergeur, il reçoit l'adresse IP des visiteurs pour afficher les pages.</li>
+  <li><b>Réception des demandes, soumissions en ligne et Kit de marque</b> (Cloudflare) : notre serveur api.lmsdigital.ca reçoit les renseignements que vous envoyez dans une demande. Votre adresse IP n'y est pas conservée telle quelle : seule une empreinte chiffrée sert à bloquer les envois abusifs. La page du Kit de marque charge aussi des outils de création de fichiers depuis cdnjs (Cloudflare) et jsDelivr, qui reçoivent votre adresse IP ; les fichiers sont fabriqués dans votre navigateur.</li>
+  <li><b>Statistiques de visite</b> (Cloudflare Web Analytics) : des totaux sans témoins, voir la section 5.</li>
   <li><b>Photos d'exemple des templates</b> (Unsplash) : les photos sont chargées depuis les serveurs d'Unsplash, qui reçoivent donc votre adresse IP.</li>
   <li><b>Vérification de nom de domaine</b> : le nom que vous tapez, et rien d'autre, est envoyé aux registres officiels, CIRA pour les .ca et Verisign pour les .com et .net, afin de savoir s'il est libre.</li>
-  <li><b>Courriel, nom de domaine et DNS</b> (fournisseurs de courriel et de domaines) : pour recevoir vos messages et mettre votre site en ligne. Pour enregistrer un domaine à votre nom, le registraire et le registre reçoivent les coordonnées du titulaire, comme l'exigent leurs règles.</li>
-  <li><b>Paiement et comptabilité</b> (fournisseur de paiement, logiciel comptable) : pour encaisser, émettre les reçus et déclarer les taxes.</li>
+  <li><b>Courriel</b> (Zoho Mail et Zoho ZeptoMail, centre de données au Canada) : pour recevoir vos messages et vous envoyer les courriels automatiques, comme la confirmation de votre demande.</li>
+  <li><b>Nom de domaine et DNS</b> (Cloudflare) : pour mettre votre site en ligne. Pour enregistrer un domaine à votre nom, le registraire et le registre reçoivent les coordonnées du titulaire, comme l'exigent leurs règles.</li>
+  <li><b>Paiement</b> (Stripe) : reçoit votre nom, votre courriel et les montants pour émettre les factures et encaisser. Vous entrez votre carte directement chez Stripe : on ne voit jamais vos numéros de carte.</li>
+  <li><b>Comptabilité</b> (logiciel comptable) : pour tenir les livres et déclarer les taxes.</li>
 </ul>
 <p>On peut aussi communiquer des renseignements lorsque la loi l'exige, par exemple à une autorité fiscale. Une liste à jour de nos fournisseurs est disponible sur demande auprès du responsable.</p>
 
