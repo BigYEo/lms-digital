@@ -207,9 +207,9 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 .chap-price b{display:block;margin-top:4px;font:700 42px/1.05 var(--fd);letter-spacing:-.035em}
 .chap-price small{color:var(--mut);font-size:13px}
 .chap-ctas{display:flex;flex-wrap:wrap;gap:10px}
-.chap-mob{position:relative;margin:28px 0 34px}
-.chap-mob .frame-d{width:100%;aspect-ratio:16/10.4}
-.chap-mob .frame-p{position:absolute;right:-2%;bottom:-14%;width:31%;aspect-ratio:9/19.5}
+.chap-mob{position:relative;aspect-ratio:16/10.4;margin:28px 0 calc(30px + 9%)}
+.chap-mob .frame-d{position:absolute;inset:0}
+.chap-mob .frame-p{position:absolute;right:1%;bottom:-14%;width:31%;aspect-ratio:9/19.5}
 @media (min-width:980px){
   .show-grid{grid-template-columns:minmax(0,.86fr) minmax(0,1.3fr);gap:clamp(32px,4vw,72px)}
   .show-stage{display:flex;position:sticky;top:0;height:100vh;height:100svh;align-items:center;grid-column:2;grid-row:1}
@@ -630,9 +630,10 @@ html:not(.js) .curtain,.rm .curtain{display:none}
   .burger{display:block}
   .hd{height:64px}
   .hero-t{text-align:left}
+  .hero-meta span:last-child{display:none}
   .hero-stage{margin:68px 0 64px}
   .hero-ph.ph-b{display:none}
-  .hero-ph.ph-a{width:34%;left:auto;right:-2%;bottom:-16%}
+  .hero-ph.ph-a{width:32%;left:auto;right:2%;bottom:-16%}
   .hero-badge{top:-44px}
   .chap-cols{grid-template-columns:1fr}
 }
