@@ -256,7 +256,7 @@ const TITRES = {
  * Crée et envoie une facture. d = ligne de la table demandes avec donnees (objet) et client (id Stripe, facultatif).
  * Retourne { facture, client, envoyee }.
  */
-async function facturer(env, cat, d, type, { client } = {}) {
+async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
   const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
   if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
@@ -273,7 +273,7 @@ async function facturer(env, cat, d, type, { client } = {}) {
   const f = await appel(env, "POST", "invoices", {
     customer: cl, collection_method: "send_invoice", days_until_due: 7, currency: "cad", auto_advance: "true",
     pending_invoice_items_behavior: "exclude", default_tax_rates: taxes,
-    description: `${TITRES[type]} · ${d.entreprise}`, footer: pied,
+    description: `${TITRES[type]} · ${d.entreprise}` + (note ? `\n\nAprès le paiement, téléchargez votre Kit de marque ici : ${note}` : ""), footer: pied,
     custom_fields: [{ name: "Projet", value: d.id }],
     metadata: { demande: d.id, type }
   }, { idem: `lms-facture-${d.id}-${type}` });
@@ -813,10 +813,24 @@ async function recevoir(req, env, ctx) {
     "INSERT OR IGNORE INTO demandes (id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees, ip_hash) VALUES (?1, ?2, 'nouvelle', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
   ).bind(ref, recu, demande.entreprise, demande.nom, demande.contact, demande.region, demande.total, demande.mensuel,
     JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options }), ipHash).run();
-  if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true }, 200, h);
+  // Kit de marque seul : soumission créée tout de suite, le client paie et télécharge sans attendre.
+  let soumission;
+  if (env.STRIPE_KEY) {
+    try {
+      // même appareil seulement : une référence devinée ne donne jamais accès à la soumission d'un autre
+      const proprio = await env.DB.prepare("SELECT ip_hash FROM demandes WHERE id = ?1").bind(ref).first();
+      const dd = proprio && proprio.ip_hash === ipHash ? await lireDemande(env, ref) : null;
+      if (dd && kitSeul(dd)) {
+        await assurerTables(env);
+        const so = await assurerSoumission(env, dd);
+        if (so.statut !== "acceptee") soumission = new URL(req.url).origin + "/s/" + so.jeton;
+      }
+    } catch (e) { console.log("Soumission automatique du kit :", e && e.message); }
+  }
+  if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true, ...(soumission ? { soumission } : {}) }, 200, h);
 
   ctx.waitUntil(notifier(env, { ...demande, ref }).catch(() => {}));
-  return json({ ok: true, ref }, 201, h);
+  return json({ ok: true, ref, ...(soumission ? { soumission } : {}) }, 201, h);
 }
 
 /* ------------------------------------------------------------------ administration */
@@ -905,7 +919,7 @@ async function adminFacturer(req, env) {
   const deja = fs.find(f => f.type === b.type && f.statut !== "void");
   if (deja) return json({ ok: false, erreur: "Cette facture existe déjà.", facture: deja }, 409);
   try {
-    const r = await facturer(env, catalogue, d, b.type, { client: (fs.find(f => f.client) || {}).client });
+    const r = await facturer(env, catalogue, d, b.type, { client: (fs.find(f => f.client) || {}).client, note: await lienKit(env, d, new URL(req.url).origin) });
     const f = r.facture;
     await enregistrerFacture(env, { id: f.id, demande: d.id, type: b.type, statut: f.status || "open", montant: (f.total ?? f.amount_due ?? 0) / 100, url: f.hosted_invoice_url, numero: f.number, client: r.client });
     const ajT = (d.ajustements || []).reduce((t, a) => t + a.montant, 0), base = Math.round((r.total_serveur - ajT) * 100) / 100;
@@ -972,14 +986,8 @@ async function adminAjustements(req, env) {
 }
 
 /* ------------------------------------------------------------------ soumission en ligne */
-async function adminSoumission(req, env) {
-  if (!(await autorise(req, env))) return refuse();
-  const b = await corpsJson(req);
-  if (!b || typeof b.id !== "string") return json({ ok: false, erreur: "Demande invalide." }, 400);
-  await assurerTables(env);
-  const d = await lireDemande(env, b.id);
-  if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
-  try { if (!chiffrer(catalogue, d).lignes.length) return json({ ok: false, erreur: "Aucun article à soumettre pour cette demande." }, 400); } catch (e) { return erreur(e); }
+/** Soumission en ligne de la demande : la dernière encore valide (ou acceptée), sinon une nouvelle. */
+async function assurerSoumission(env, d) {
   const maintenant = new Date();
   const ex = await env.DB.prepare("SELECT jeton, cree, expire, statut, accepte_le FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
   let so = ex && (ex.statut === "acceptee" || new Date(ex.expire) > maintenant) ? ex : null;
@@ -988,6 +996,26 @@ async function adminSoumission(req, env) {
     await env.DB.prepare("INSERT INTO soumissions (jeton, demande, cree, expire, statut) VALUES (?1, ?2, ?3, ?4, 'envoyee')").bind(so.jeton, d.id, so.cree, so.expire).run();
     if (d.statut === "nouvelle" || d.statut === "maquette") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
   }
+  return so;
+}
+/** Commande du Kit de marque seul (prix fixe, fichiers générés) : elle passe directement à la soumission et au paiement, sans intervention. */
+const kitSeul = d => avecKit(d) && d.donnees.depart === "marque" && !(d.donnees.options || []).length && !(d.donnees.forfaits_mensuels || []).length;
+/** Lien de téléchargement du kit (pour la note de la facture Stripe), s'il y a une soumission. */
+async function lienKit(env, d, origine) {
+  if (!avecKit(d)) return "";
+  const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+  return so ? origine + "/s/" + so.jeton + "/kit" : "";
+}
+
+async function adminSoumission(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  const b = await corpsJson(req);
+  if (!b || typeof b.id !== "string") return json({ ok: false, erreur: "Demande invalide." }, 400);
+  await assurerTables(env);
+  const d = await lireDemande(env, b.id);
+  if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
+  try { if (!chiffrer(catalogue, d).lignes.length) return json({ ok: false, erreur: "Aucun article à soumettre pour cette demande." }, 400); } catch (e) { return erreur(e); }
+  const so = await assurerSoumission(env, d);
   return json({ ok: true, url: new URL(req.url).origin + "/s/" + so.jeton, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
 }
 
@@ -1039,7 +1067,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
   }
   if (!f && env.STRIPE_KEY) {
     try {
-      const r = await facturer(env, catalogue, d, c.type, { client: (fs.find(x => x.client) || {}).client });
+      const r = await facturer(env, catalogue, d, c.type, { client: (fs.find(x => x.client) || {}).client, note: await lienKit(env, d, new URL(req.url).origin) });
       const fa = r.facture;
       await enregistrerFacture(env, { id: fa.id, demande: d.id, type: c.type, statut: fa.status || "open", montant: (fa.total ?? 0) / 100, url: fa.hosted_invoice_url, numero: fa.number, client: r.client });
       f = { url: fa.hosted_invoice_url, statut: fa.status || "open" };

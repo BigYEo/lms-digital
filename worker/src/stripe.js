@@ -226,7 +226,7 @@ const TITRES = {
  * Crée et envoie une facture. d = ligne de la table demandes avec donnees (objet) et client (id Stripe, facultatif).
  * Retourne { facture, client, envoyee }.
  */
-export async function facturer(env, cat, d, type, { client } = {}) {
+export async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
   const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
   if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
@@ -243,7 +243,7 @@ export async function facturer(env, cat, d, type, { client } = {}) {
   const f = await appel(env, "POST", "invoices", {
     customer: cl, collection_method: "send_invoice", days_until_due: 7, currency: "cad", auto_advance: "true",
     pending_invoice_items_behavior: "exclude", default_tax_rates: taxes,
-    description: `${TITRES[type]} · ${d.entreprise}`, footer: pied,
+    description: `${TITRES[type]} · ${d.entreprise}` + (note ? `\n\nAprès le paiement, téléchargez votre Kit de marque ici : ${note}` : ""), footer: pied,
     custom_fields: [{ name: "Projet", value: d.id }],
     metadata: { demande: d.id, type }
   }, { idem: `lms-facture-${d.id}-${type}` });

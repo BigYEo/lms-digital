@@ -715,10 +715,15 @@
         entreprise: v("entreprise"), nom: v("nom"), contact: v("contact"), site_web: v("site_web"), metier: depart, message: v("message"), options: s.opts.map(o => OPT[o].nom).join(", "),
         projet: { ref: code, version: CAT.version, date: new Date().toISOString(), depart: s.depart, gamme: site ? s.gamme : null, options: s.opts, mise_en_ligne: site ? s.mel : null, domaine: site ? s.domaine : null, forfaits_mensuels: site ? s.plans : [], marque: s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: Math.round(k.tx * 100) / 100, total: Math.round(k.total * 100) / 100, mensuel: k.mens } }
       };
-      let envoye = false;
+      let envoye = false, kitUrl = "";
       if (CONFIG.endpoint) {
         this.next.disabled = true; this.next.textContent = "Envoi…";
-        try { const r = await fetch(CONFIG.endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(donnees) }); envoye = r.ok; } catch (e) { envoye = false; }
+        try {
+          const r = await fetch(CONFIG.endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(donnees) }); envoye = r.ok;
+          const j = r.ok ? await r.json().catch(() => ({})) : {};
+          // Kit de marque seul : la soumission est prête, le client paie et télécharge tout de suite
+          if (typeof j.soumission === "string" && /^https:\/\/api\.lmsdigital\.ca\/s\/[a-f0-9]{40}$/.test(j.soumission)) kitUrl = j.soumission;
+        } catch (e) { envoye = false; }
         this.next.disabled = false; this.next.textContent = "Envoyer ma demande";
       }
       const mailto = `mailto:${CONFIG.courriel}?subject=${encodeURIComponent(`Demande ${code} · ${v("entreprise")}`)}&body=${encodeURIComponent(texte)}`;
@@ -726,9 +731,9 @@
       $$(".cfg-pane, .cfg-nav, #cfgSteps").forEach(x => x.hidden = true);
       const done = $("#cfgDone"); done.hidden = false;
       done.innerHTML = `<span class="kicker">${envoye ? "Demande envoyée" : "Demande prête"}</span><h3>Merci, ${esc(v("nom").split(" ")[0])} !</h3>
-        <p>${envoye ? "Nous avons bien reçu votre projet." : "Votre logiciel de courriel s'est ouvert avec le résumé de votre projet. Envoyez-le, c'est tout."} Vous recevez votre maquette et votre soumission écrite en moins de 48 h, au prix de lancement.</p>
+        <p>${kitUrl ? "Votre Kit de marque est prêt. Acceptez la soumission, payez en ligne par carte et téléchargez vos fichiers tout de suite." : (envoye ? "Nous avons bien reçu votre projet." : "Votre logiciel de courriel s'est ouvert avec le résumé de votre projet. Envoyez-le, c'est tout.") + ` Vous recevez votre maquette et votre soumission écrite en moins de 48 h${CAT.solde.termine ? "" : ", au prix de lancement"}.`}</p>
         <span class="code">${code}</span>
-        <div class="ctas">${envoye ? "" : `<a class="btn" href="${mailto}">Ouvrir le courriel à nouveau</a>`}<button type="button" class="btn btn-o" id="cfgCopy">Copier le résumé</button><button type="button" class="btn btn-o" id="cfgEdit">Modifier ma demande</button></div>`;
+        <div class="ctas">${kitUrl ? `<a class="btn" href="${esc(kitUrl)}">Payer et télécharger mon kit</a>` : ""}${envoye ? "" : `<a class="btn" href="${mailto}">Ouvrir le courriel à nouveau</a>`}<button type="button" class="btn btn-o" id="cfgCopy">Copier le résumé</button><button type="button" class="btn btn-o" id="cfgEdit">Modifier ma demande</button></div>`;
       $("#cfgCopy").addEventListener("click", e => { navigator.clipboard && navigator.clipboard.writeText(texte).then(() => { e.target.textContent = "Résumé copié"; }); });
       $("#cfgEdit").addEventListener("click", () => { done.hidden = true; $$(".cfg-nav, #cfgSteps").forEach(x => x.hidden = false); $$(".cfg-pane").forEach(x => x.hidden = false); this.aller(DERNIER); });
     }
