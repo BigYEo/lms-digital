@@ -1,0 +1,71 @@
+{
+  "version": "2026-12-16",
+  "note": "Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).",
+  "expediteur": { "nom": "LMS Digital", "adresse": "info@lmsdigital.ca", "repondre_a": "info@lmsdigital.ca" },
+  "pied": "—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html",
+  "modeles": [
+    {
+      "id": "accuse_reception",
+      "declencheur": "Demande reçue par le configurateur",
+      "delai": "Immédiat",
+      "objet": "Demande {code} reçue : votre maquette arrive d'ici 48 h",
+      "texte": "Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (prix de lancement, vous économisez {economie})\n\nLa suite :\n1. On prépare votre maquette gratuite, à vos couleurs.\n2. Vous la recevez d'ici 48 h avec une soumission écrite.\n3. Si elle vous plaît, vous payez le dépôt de 50 % et la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"
+    },
+    {
+      "id": "maquette_prete",
+      "declencheur": "Maquette publiée",
+      "delai": "48 h maximum après la demande",
+      "objet": "Votre maquette {entreprise} est prête",
+      "texte": "Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix de lancement : {total_avant_taxes} avant taxes, valide jusqu'au {date_validite}.\n\nElle vous plaît ? Payez le dépôt de 50 % ({montant_depot} taxes incluses) et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"
+    },
+    {
+      "id": "relance_maquette",
+      "declencheur": "Maquette sans réponse",
+      "delai": "3 jours après « maquette_prete », une seule fois",
+      "objet": "Votre maquette vous attend toujours",
+      "texte": "Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de lancement de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"
+    },
+    {
+      "id": "recu_depot",
+      "declencheur": "Paiement du dépôt confirmé",
+      "delai": "Immédiat",
+      "objet": "Reçu : dépôt de {montant_paye} pour {entreprise}",
+      "texte": "Bonjour {prenom},\n\nMerci, votre dépôt est reçu. La production de votre site commence aujourd'hui.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nPour respecter le délai de {delai}, envoyez-nous dès que possible :\n- vos textes (ou dites-nous si on les rédige),\n- vos photos et votre logo,\n- les accès dont on a besoin, s'il y a lieu.\n\nVotre site sera prêt vers le {date_livraison_prevue}.\n\nL'équipe LMS Digital"
+    },
+    {
+      "id": "site_pret",
+      "declencheur": "Site terminé, avant mise en ligne",
+      "delai": "À la fin de la production",
+      "objet": "Votre site est prêt : dernière étape avant la mise en ligne",
+      "texte": "Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine} :\n{lien_paiement_solde}\n\nIl reste une correction ? Répondez à ce courriel avec la liste. Il vous reste {rondes_restantes} ronde(s) de corrections incluse(s).\n\nL'équipe LMS Digital"
+    },
+    {
+      "id": "site_en_ligne",
+      "declencheur": "Mise en ligne terminée",
+      "delai": "Immédiat",
+      "objet": "{domaine} est en ligne !",
+      "texte": "Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"
+    },
+    {
+      "id": "kit_marque_livre",
+      "declencheur": "Achat du Kit de marque payé",
+      "delai": "Immédiat (au plus 24 h)",
+      "objet": "Vos fichiers de marque {nom_marque} sont prêts",
+      "texte": "Bonjour {prenom},\n\nMerci pour votre achat ! Voici votre Kit de marque, sans filigrane :\n{lien_telechargement}\n(Le lien est valide 30 jours. Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicon\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"
+    },
+    {
+      "id": "rappel_renouvellement",
+      "declencheur": "Renouvellement annuel à venir (domaine ou abonnement annuel)",
+      "delai": "30 jours avant",
+      "objet": "Renouvellement de {element} le {date_renouvellement}",
+      "texte": "Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"
+    },
+    {
+      "id": "echec_paiement",
+      "declencheur": "Paiement d'abonnement refusé",
+      "delai": "Immédiat, puis 3 et 7 jours après",
+      "objet": "Paiement refusé pour {element}",
+      "texte": "Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"
+    }
+  ]
+}
