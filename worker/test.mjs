@@ -9,12 +9,14 @@ const SO = await import(new URL("./src/soumission.js", import.meta.url).href);
 const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
 
 /* ------------------------------------------------------------------ D1 simulée */
-const rows = [], factures = [], etat = new Map(), soums = [];
+const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map();
 const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() {
     if (sql.startsWith("SELECT COUNT")) return { n: rows.filter(r => r.ip_hash === this._a[0] && r.recu > this._a[1]).length };
     if (/FROM demandes WHERE id = \?1/.test(sql)) return rows.find(r => r.id === this._a[0]) || null;
     if (/FROM etat WHERE cle/.test(sql)) return etat.has(this._a[0]) ? { valeur: etat.get(this._a[0]) } : null;
+    if (/FROM ajustements WHERE demande/.test(sql)) return ajusts.has(this._a[0]) ? { lignes: ajusts.get(this._a[0]) } : null;
+    if (/FROM soumissions WHERE demande = \?1 AND statut = 'acceptee'/.test(sql)) return soums.find(x => x.demande === this._a[0] && x.statut === "acceptee") || null;
     if (/FROM soumissions WHERE demande/.test(sql)) return [...soums].filter(x => x.demande === this._a[0]).sort((a, b) => b.cree.localeCompare(a.cree))[0] || null;
     if (/FROM soumissions WHERE jeton/.test(sql)) return soums.find(x => x.jeton === this._a[0]) || null;
     throw new Error("SQL non simulé (first) : " + sql);
@@ -29,6 +31,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
       else factures.push({ id, demande, type, statut, montant, url, numero, client, cree });
       return { meta: { changes: 1 } };
     }
+    if (sql.startsWith("INSERT INTO ajustements")) { ajusts.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO soumissions")) { soums.push({ jeton: this._a[0], demande: this._a[1], cree: this._a[2], expire: this._a[3], statut: "envoyee", accepte_le: null }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE soumissions")) { const x = soums.find(y => y.jeton === this._a[2] && y.statut !== "acceptee"); if (x) Object.assign(x, { statut: "acceptee", accepte_le: this._a[0], accepte_ip: this._a[1] }); return { meta: { changes: x ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
@@ -41,6 +44,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (/FROM factures/.test(sql)) return { results: [...factures] };
     if (/FROM etat/.test(sql)) return { results: [...etat].map(([cle, valeur]) => ({ cle, valeur })) };
     if (/FROM soumissions/.test(sql)) return { results: [...soums] };
+    if (/FROM ajustements/.test(sql)) return { results: [...ajusts].map(([demande, lignes]) => ({ demande, lignes })) };
     return { results: [...rows].sort((a, b) => b.recu.localeCompare(a.recu)) };
   } }; } };
 
@@ -300,6 +304,26 @@ assert.equal([...st.invoices.values()].at(-1).metadata.type, "complet"); assert.
 r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-NOS1", ...projet, totaux: { avant_taxes: 366 } } }, { h: { "CF-Connecting-IP": "9.9.9.3" } }), env, ctx);
 j = await (await admin("/admin/soumission", { id: "LMS-261216-NOS1" }, env)).json();
 r = await pub("POST", "accepte=1", { ...env }, j.url.split("/s/")[1]); assert.equal(r.status, 200); assert.match(await r.text(), /Votre facture vous sera envoyée/);
+
+/* ------------------------------------------------------------------ ajustements (options « dès », rabais) */
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU1", ...projet, options: ["page", "modele3d"], totaux: { avant_taxes: 516 } } }, { h: { "CF-Connecting-IP": "9.9.9.2" } }), envS, ctx);
+r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "Modèle 3D : deuxième objet", montant: 150 }, { nom: "Rabais de voisinage", montant: -16 }] }, envS); j = await r.json();
+assert.equal(j.ok, true, j.erreur); assert.equal(j.total, 79 + 39 + 249 + 149 + 150 - 16);
+r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "", montant: 10 }] }, envS); assert.equal(r.status, 400);
+r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "Rabais énorme", montant: -5000 }] }, envS); assert.equal(r.status, 400, "total négatif refusé");
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU2", ...projet, ajustements: [{ nom: "Rabais pirate", montant: -300 }], totaux: { avant_taxes: 66 } } }, { h: { "CF-Connecting-IP": "9.9.9.1" } }), envS, ctx);
+j = await (await admin("/admin/demandes", null, envS)).json();
+assert.equal(j.demandes.find(d => d.id === "LMS-261216-AJU2").calcul.total, 366, "un ajustement envoyé par le navigateur est ignoré");
+const dAj = j.demandes.find(d => d.id === "LMS-261216-AJU1");
+assert.equal(dAj.calcul.total, 650); assert.equal(dAj.ajustements.length, 2); assert.ok(dAj.calcul.lignes.some(l => l.nom === "Rabais de voisinage" && l.montant === -16));
+j = await (await admin("/admin/soumission", { id: "LMS-261216-AJU1" }, envS)).json();
+const jAj = j.url.split("/s/")[1];
+html = await (await pub("GET", null, envSZ, jAj)).text(); assert.match(html, /Modèle 3D : deuxième objet/); assert.match(html, /Rabais de voisinage/);
+r = await pub("POST", "accepte=1", envSZ, jAj); assert.equal(r.status, 303);
+const fAj = [...st.invoices.values()].at(-1); const dAj2 = { ...rows.find(x => x.id === "LMS-261216-AJU1") }; dAj2.donnees = JSON.parse(dAj2.donnees); dAj2.ajustements = JSON.parse(ajusts.get("LMS-261216-AJU1"));
+assert.equal(fAj.sous_total, 32500, "dépôt = 50 % de 650 $"); assert.equal(fAj.total, SO.chiffrer(CAT, dAj2).premier, "facture = soumission, ajustements compris");
+assert.ok(st.items.some(i => i.invoice === fAj.id && i.amount === -800), "rabais facturé en ligne négative");
+r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [] }, envS); assert.equal(r.status, 409, "prix verrouillé après acceptation");
 
 /* ------------------------------------------------------------------ webhook Stripe */
 const signer = async (corps, t = Math.floor(Date.now() / 1000), secret = "whsec_test") => {

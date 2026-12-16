@@ -142,7 +142,20 @@ export async function synchroniser(env, cat, { depart = 0, taille = 4, maintenan
  * Recalcule les lignes d'une demande à partir du catalogue, comme le configurateur du site.
  * prixRegulier : vrai si la demande est arrivée après la fin des prix de lancement.
  */
-export function lignesProjet(cat, projet, { prixRegulier = false } = {}) {
+/** Ajustements saisis dans /admin (supplément ou rabais) : [{ nom, montant }], montant en dollars, ± 100 000 $. */
+export function validerAjustements(liste) {
+  if (!Array.isArray(liste) || liste.length > 10) return null;
+  const out = [];
+  for (const a of liste) {
+    const nom = typeof a?.nom === "string" ? a.nom.trim().slice(0, 120) : "";
+    const m = typeof a?.montant === "number" ? Math.round(a.montant * 100) / 100 : NaN;
+    if (!nom || !isFinite(m) || m === 0 || Math.abs(m) > 100000) return null;
+    out.push({ nom, montant: m });
+  }
+  return out;
+}
+
+export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [] } = {}) {
   const p = projet || {};
   const GAM = Object.fromEntries(cat.gammes.map(g => [g.id, g]));
   const OPT = {}; cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
@@ -171,6 +184,7 @@ export function lignesProjet(cat, projet, { prixRegulier = false } = {}) {
     const f = FM[p.marque.forfait] || inconnu("forfait de marque " + p.marque.forfait);
     lignes.push({ cle: f.option ? "opt_" + f.option : "marque_" + f.id, nom: `Marque : ${f.nom}`, montant: px(f) });
   }
+  for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   const total = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100;
   return { lignes, mensuels, total, site: !!site };
 }
@@ -214,8 +228,9 @@ const TITRES = {
  */
 export async function facturer(env, cat, d, type, { client } = {}) {
   if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
   if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
+  if (calc.total <= 0) throw new ErreurStripe("Le total après ajustements doit être positif.", 400, "total");
   if (type !== "complet" && !calc.site) throw new ErreurStripe("Une commande de marque seule se facture en un seul paiement (complet).", 400, "type");
   const taxes = await tauxTaxes(env, d.region);
   const cl = client || (await creerClient(env, d)).id;
@@ -234,7 +249,7 @@ export async function facturer(env, cat, d, type, { client } = {}) {
   }, { idem: `lms-facture-${d.id}-${type}` });
   for (const l of calc.lignes) {
     const montant = part(l.montant, type);
-    if (montant <= 0) continue;
+    if (montant === 0) continue;                                   // un rabais (montant négatif) est une ligne normale
     const suffixe = type === "depot" ? " · dépôt 50 %" : type === "solde" ? " · solde 50 %" : "";
     await appel(env, "POST", "invoiceitems", {
       customer: cl, invoice: f.id, currency: "cad", amount: montant, description: l.nom + suffixe,

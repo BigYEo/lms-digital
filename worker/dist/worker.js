@@ -11,6 +11,7 @@
  * POST /admin/facturer       crée et envoie la facture Stripe d'une demande (depot, solde ou complet).
  * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
  * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours.
+ * POST /admin/ajustements    supplément ou rabais sur une demande (options « dès »), avant l'acceptation.
  * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
@@ -169,7 +170,20 @@ async function synchroniser(env, cat, { depart = 0, taille = 4, maintenant = new
  * Recalcule les lignes d'une demande à partir du catalogue, comme le configurateur du site.
  * prixRegulier : vrai si la demande est arrivée après la fin des prix de lancement.
  */
-function lignesProjet(cat, projet, { prixRegulier = false } = {}) {
+/** Ajustements saisis dans /admin (supplément ou rabais) : [{ nom, montant }], montant en dollars, ± 100 000 $. */
+function validerAjustements(liste) {
+  if (!Array.isArray(liste) || liste.length > 10) return null;
+  const out = [];
+  for (const a of liste) {
+    const nom = typeof a?.nom === "string" ? a.nom.trim().slice(0, 120) : "";
+    const m = typeof a?.montant === "number" ? Math.round(a.montant * 100) / 100 : NaN;
+    if (!nom || !isFinite(m) || m === 0 || Math.abs(m) > 100000) return null;
+    out.push({ nom, montant: m });
+  }
+  return out;
+}
+
+function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [] } = {}) {
   const p = projet || {};
   const GAM = Object.fromEntries(cat.gammes.map(g => [g.id, g]));
   const OPT = {}; cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
@@ -198,6 +212,7 @@ function lignesProjet(cat, projet, { prixRegulier = false } = {}) {
     const f = FM[p.marque.forfait] || inconnu("forfait de marque " + p.marque.forfait);
     lignes.push({ cle: f.option ? "opt_" + f.option : "marque_" + f.id, nom: `Marque : ${f.nom}`, montant: px(f) });
   }
+  for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   const total = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100;
   return { lignes, mensuels, total, site: !!site };
 }
@@ -241,8 +256,9 @@ const TITRES = {
  */
 async function facturer(env, cat, d, type, { client } = {}) {
   if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
   if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
+  if (calc.total <= 0) throw new ErreurStripe("Le total après ajustements doit être positif.", 400, "total");
   if (type !== "complet" && !calc.site) throw new ErreurStripe("Une commande de marque seule se facture en un seul paiement (complet).", 400, "type");
   const taxes = await tauxTaxes(env, d.region);
   const cl = client || (await creerClient(env, d)).id;
@@ -261,7 +277,7 @@ async function facturer(env, cat, d, type, { client } = {}) {
   }, { idem: `lms-facture-${d.id}-${type}` });
   for (const l of calc.lignes) {
     const montant = part(l.montant, type);
-    if (montant <= 0) continue;
+    if (montant === 0) continue;                                   // un rabais (montant négatif) est une ligne normale
     const suffixe = type === "depot" ? " · dépôt 50 %" : type === "solde" ? " · solde 50 %" : "";
     await appel(env, "POST", "invoiceitems", {
       customer: cl, invoice: f.id, currency: "cad", amount: montant, description: l.nom + suffixe,
@@ -373,6 +389,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 .p.paid,.p.active{background:var(--oks);color:var(--ok)}.p.open,.p.draft{background:var(--acs);color:var(--acd)}.p.echec,.p.void,.p.uncollectible,.p.past_due,.p.canceled{background:light-dark(#FDECEC,#2A1517);color:var(--p1)}
 .a{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}.a select{height:38px;border-radius:9px;border:1px solid var(--line);background:var(--card);padding:0 8px;font-size:15px}
 .w{color:var(--p1);font-size:13.5px;margin:6px 0}details{margin-top:10px;font-size:13.5px}summary{cursor:pointer;color:var(--mut)}pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:10px;border-radius:8px;max-height:260px;overflow:auto}
+.aj summary{color:var(--ink);font-weight:500}.ajl{display:flex;gap:6px;margin:6px 0;flex-wrap:wrap}.ajl input{height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px}.ajn{flex:1;min-width:180px}.ajm{width:130px}.small{font-size:12.5px}.mut{color:var(--mut)}
 .lien{background:none;border:0;color:var(--acd);text-decoration:underline;cursor:pointer;padding:0;font:inherit}.btn.so{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .vide{text-align:center;color:var(--mut);padding:40px 10px;background:var(--card);border:1px dashed var(--line);border-radius:14px}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(560px,92vw);box-shadow:var(--sh);visibility:hidden}#toast.on{visibility:visible}
@@ -413,13 +430,16 @@ const em=/@/.test(d.contact),ct=em?'<a href="mailto:'+e(d.contact)+'">'+e(d.cont
 const lignes=(c.lignes||[]).map(l=>'<li><span>'+e(l.nom)+'</span><span>'+e($m(l.montant))+'</span></li>').join("")+(c.lignes&&c.lignes.length?'<li class="t"><span>Total avant taxes</span><span>'+e($m(c.total))+'</span></li>':"")+ms.map(x=>'<li><span>'+e(x.nom)+'</span><span>'+e($m(x.montant))+' /mois</span></li>').join("");
 const so=d.soumission,dt=x=>new Date(x).toLocaleDateString("fr-CA",{dateStyle:"long"});
 const soTxt=so?'<p class="f"><span class="p '+(so.statut==="acceptee"?"paid":so.expiree?"void":"open")+'">'+(so.statut==="acceptee"?"Acceptée":so.expiree?"Expirée":"Envoyée")+'</span>Soumission en ligne · '+(so.statut==="acceptee"?"acceptée le "+e(dt(so.accepte_le)):"valide jusqu'au "+e(dt(so.expire)))+' · <a href="'+e(so.url)+'" target="_blank" rel="noopener">voir</a> · <button class="lien" data-copie="'+e(so.url)+'">copier le lien</button></p>':"";
+const verrou=fs.some(f=>f.type!=="abonnement"&&f.type!=="mensuel"&&f.statut!=="void")||(so&&so.statut==="acceptee"),aj=d.ajustements||[];
+const ajHtml=(c.lignes&&c.lignes.length)?'<details class="aj"'+(aj.length?' open':'')+'><summary>Ajuster le prix (option « dès », supplément ou rabais)'+(aj.length?' · '+aj.length+' ajustement'+(aj.length>1?'s':''):'')+'</summary>'+(verrou?'<p class="small mut">Prix verrouillé : la soumission est acceptée ou une facture existe.</p>':'<div data-aj>'+(aj.length?aj:[{nom:"",montant:""}]).map(x=>'<div class="ajl"><input class="ajn" placeholder="Ex. : Modèle 3D, deuxième objet" value="'+e(x.nom)+'" maxlength="120" aria-label="Description"><input class="ajm" type="number" step="0.01" placeholder="+ ou − $" value="'+e(x.montant)+'" aria-label="Montant avant taxes"><button class="lien" data-ajx>retirer</button></div>').join("")+'</div><div class="a"><button class="btn" data-ajplus>+ Ligne</button><button class="btn pri" data-ajok>Enregistrer</button></div><p class="small mut">Montant avant taxes, négatif pour un rabais. Repris dans la soumission en ligne et les factures.</p>')+'</details>':"";
 const b=[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push('<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
 if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
-const ecart=c.total!=null&&d.total!=null&&Math.abs(c.total-d.total)>.01?'<p class="w">Le site a affiché '+e($m(d.total))+', le catalogue donne '+e($m(c.total))+' avant taxes : la facture utilisera '+e($m(c.total))+'.</p>':"";
+const ajT=(c.lignes||[]).filter(l=>l.ajustement).reduce((t,l)=>t+l.montant,0),base=c.total!=null?Math.round((c.total-ajT)*100)/100:null;
+const ecart=base!=null&&d.total!=null&&Math.abs(base-d.total)>.01?'<p class="w">Le site a affiché '+e($m(d.total))+', le catalogue donne '+e($m(base))+' avant taxes : la facture utilisera le prix du catalogue.</p>':"";
 const p=d.donnees||{};
 return '<article class="c" data-id="'+e(d.id)+'"><div class="top"><div><b>'+e(d.entreprise)+'</b><span class="st '+e(d.statut)+'">'+e(SN[d.statut]||d.statut)+'</span></div><div class="amt">'+(c.total!=null?e($m(c.total)):"—")+'<small>avant taxes'+(d.mensuel?" · "+e($m(d.mensuel))+" /mois":"")+'</small></div></div>'+
 '<div class="m">'+e(d.nom)+' · '+ct+' · '+e(d.region==="ON"?"Ontario":"Québec")+' · reçue le '+e(new Date(d.recu).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"}))+' · '+e(d.id)+'</div>'+
-(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+soTxt+
+(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+
 fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(FS[f.statut]||f.statut)+'</span>'+e(T[f.type]||f.type)+' · '+e($m(f.montant))+(f.type==="abonnement"?" /mois avant taxes":" taxes incl.")+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join("")+
 '<div class="a"><select data-st aria-label="Statut de la demande">'+S.map(s=>'<option value="'+s+'"'+(s===d.statut?' selected':'')+'>'+SN[s]+'</option>').join("")+'</select>'+b.join("")+'</div>'+
 '<details><summary>Message et détails</summary>'+(p.metier?'<p><b>Point de départ :</b> '+e(p.metier)+'</p>':"")+(p.domaine?'<p><b>Domaine souhaité :</b> '+e(p.domaine)+'</p>':"")+(p.message?'<p><b>Message :</b> '+e(p.message)+'</p>':"")+'<pre>'+e(JSON.stringify(p,null,2))+'</pre></details></article>'}
@@ -437,7 +457,14 @@ el("out").addEventListener("click",()=>{oublier();K="";D=[];montrer(false);el("e
 el("chips").addEventListener("click",ev=>{const c=ev.target.closest("[data-ch]");if(!c)return;F=c.dataset.ch;rendre()});
 el("q").addEventListener("input",ev=>{Q=ev.target.value.trim().toLowerCase();rendre()});
 el("l").addEventListener("change",async ev=>{const s=ev.target.closest("[data-st]");if(!s)return;const id=s.closest(".c").dataset.id;const j=await api("/admin/statut",{id,statut:s.value});if(!j.ok){toast(j.erreur||"Statut non enregistré.");return}const d=D.find(x=>x.id===id);if(d)d.statut=s.value;rendre();toast("Statut enregistré : "+SN[s.value]+".")});
-el("l").addEventListener("click",async ev=>{const cp=ev.target.closest("[data-copie]");if(cp){try{await navigator.clipboard.writeText(cp.dataset.copie);toast("Lien copié : colle-le dans ton courriel ou ton texto au client.")}catch(x){prompt("Copie ce lien :",cp.dataset.copie)}return}
+let SALE=false;el("l").addEventListener("input",ev=>{if(ev.target.closest("[data-aj]"))SALE=true});
+el("l").addEventListener("click",async ev=>{
+const ap=ev.target.closest("[data-ajplus]");if(ap){const z=ap.closest(".aj").querySelector("[data-aj]");z.insertAdjacentHTML("beforeend",'<div class="ajl"><input class="ajn" placeholder="Description" maxlength="120" aria-label="Description"><input class="ajm" type="number" step="0.01" placeholder="+ ou − $" aria-label="Montant avant taxes"><button class="lien" data-ajx>retirer</button></div>');SALE=true;return}
+const ax=ev.target.closest("[data-ajx]");if(ax){ax.closest(".ajl").remove();SALE=true;return}
+const ao=ev.target.closest("[data-ajok]");if(ao){const id=ao.closest(".c").dataset.id;const lignes=[...ao.closest(".aj").querySelectorAll(".ajl")].map(r=>({nom:r.querySelector(".ajn").value.trim(),montant:parseFloat(String(r.querySelector(".ajm").value).replace(",","."))})).filter(x=>x.nom||!isNaN(x.montant));
+if(lignes.some(x=>!x.nom||isNaN(x.montant)||!x.montant)){toast("Chaque ligne a besoin d'une description et d'un montant non nul.");return}
+ao.disabled=true;const j=await api("/admin/ajustements",{id,lignes});ao.disabled=false;if(!j.ok){toast(j.erreur||"Erreur.");return}SALE=false;toast("Prix ajusté : nouveau total avant taxes "+$m(j.total)+".");charger();return}
+const cp=ev.target.closest("[data-copie]");if(cp){try{await navigator.clipboard.writeText(cp.dataset.copie);toast("Lien copié : colle-le dans ton courriel ou ton texto au client.")}catch(x){prompt("Copie ce lien :",cp.dataset.copie)}return}
 const sb=ev.target.closest("[data-so]");if(sb){sb.disabled=true;const id=sb.closest(".c").dataset.id;const j=await api("/admin/soumission",{id});if(!j.ok){toast(j.erreur||"Erreur.");sb.disabled=false;return}
 try{await navigator.clipboard.writeText(j.url);toast("Soumission créée et lien copié : envoie-le au client. Il l'accepte en ligne et paie le dépôt.")}catch(x){prompt("Soumission créée. Copie ce lien pour le client :",j.url)}charger();return}
 const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id,ab=bt.dataset.ab!==undefined;
@@ -446,7 +473,7 @@ bt.disabled=true;const j=ab?await api("/admin/abonner",{id}):await api("/admin/f
 if(!j.ok){toast(j.erreur||"Erreur.");bt.disabled=false;return}
 if(j.facture&&!j.envoyee){try{await navigator.clipboard.writeText(j.facture.url)}catch(x){}alert("Facture créée. Le contact n'est pas un courriel : envoie ce lien au client par texto (copié si possible) :\n"+j.facture.url)}else toast(ab?"Forfaits mensuels démarrés.":"Facture envoyée au client par Stripe.");charger()});
 document.addEventListener("click",async ev=>{if(ev.target.id!=="sy")return;const b=ev.target;b.disabled=true;let d=0,n=0;try{while(d!==null){b.textContent="Synchronisation… "+n+" articles";const j=await api("/admin/stripe/sync",{depart:d});if(!j.ok)throw new Error(j.erreur);n+=j.traites.length;d=j.suivant}toast("Catalogue synchronisé : "+n+" articles.")}catch(x){toast("Erreur : "+x.message)}charger()});
-setInterval(()=>{if(K&&!el("app").hidden&&document.visibilityState==="visible")charger()},60000);
+setInterval(()=>{if(K&&!SALE&&!el("app").hidden&&document.visibilityState==="visible"&&!(document.activeElement&&el("l").contains(document.activeElement)&&document.activeElement.tagName==="INPUT"))charger()},60000);
 if(K)charger();else montrer(false);
 }
 </script></body></html>`;
@@ -482,7 +509,7 @@ function taxes(cat, region, montantsCents) {
 
 /** Tout ce qu'affiche la soumission, en cents. */
 function chiffrer(cat, d) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
   const sous = lignes.reduce((t, l) => t + l.cents, 0);
@@ -724,6 +751,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS factures (id TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, statut TEXT NOT NULL, montant REAL, url TEXT, numero TEXT, client TEXT, cree TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_factures_demande ON factures (demande)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   tablesPretes = true;
 }
@@ -733,7 +761,10 @@ const enregistrerFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
   .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString()).run();
 async function lireDemande(env, id) {
   const r = await env.DB.prepare("SELECT id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees FROM demandes WHERE id = ?1").bind(id).first();
-  return r ? { ...r, donnees: JSON.parse(r.donnees || "{}") } : null;
+  if (!r) return null;
+  await assurerTables(env);
+  const a = await env.DB.prepare("SELECT lignes FROM ajustements WHERE demande = ?1").bind(id).first();
+  return { ...r, donnees: JSON.parse(r.donnees || "{}"), ajustements: a ? JSON.parse(a.lignes || "[]") : [] };
 }
 async function facturesDe(env, id) {
   const { results } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, client, cree FROM factures WHERE demande = ?1 ORDER BY cree").bind(id).all();
@@ -757,13 +788,15 @@ async function liste(req, env) {
   const E = Object.fromEntries((et || []).map(x => [x.cle, x.valeur]));
   const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
   const { results: ss } = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions ORDER BY cree").all();
+  const { results: aj } = await env.DB.prepare("SELECT demande, lignes FROM ajustements").all();
+  const ajDe = Object.fromEntries((aj || []).map(x => [x.demande, JSON.parse(x.lignes || "[]")]));
   const origine = new URL(req.url).origin, soumDe = {};
   for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
   return json({ ok: true, stripe: !!env.STRIPE_KEY, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
-    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu) }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null };
+    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
+    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [] };
   }) });
 }
 async function statut(req, env) {
@@ -793,7 +826,8 @@ async function adminFacturer(req, env) {
     const r = await facturer(env, catalogue, d, b.type, { client: (fs.find(f => f.client) || {}).client });
     const f = r.facture;
     await enregistrerFacture(env, { id: f.id, demande: d.id, type: b.type, statut: f.status || "open", montant: (f.total ?? f.amount_due ?? 0) / 100, url: f.hosted_invoice_url, numero: f.number, client: r.client });
-    const ecart = d.total != null && Math.abs(d.total - r.total_serveur) > 0.01 ? { site: d.total, serveur: r.total_serveur } : null;
+    const ajT = (d.ajustements || []).reduce((t, a) => t + a.montant, 0), base = Math.round((r.total_serveur - ajT) * 100) / 100;
+    const ecart = d.total != null && Math.abs(d.total - base) > 0.01 ? { site: d.total, serveur: base } : null;
     return json({ ok: true, envoyee: r.envoyee, ecart, facture: { id: f.id, numero: f.number, montant: (f.total ?? 0) / 100, url: f.hosted_invoice_url, statut: f.status } });
   } catch (e) { return erreur(e); }
 }
@@ -834,6 +868,25 @@ async function syncAuto(env, maintenant = new Date()) {
   if (r.suivant === null) { await ecrire("sync_fait", signature); await ecrire("sync_curseur", "0"); }
   else await ecrire("sync_curseur", String(r.suivant));
   return { ...r, signature };
+}
+
+async function adminAjustements(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  const b = await corpsJson(req);
+  const lignes = b && validerAjustements(b.lignes);
+  if (!b || typeof b.id !== "string" || !lignes) return json({ ok: false, erreur: "Ajustements invalides : une description et un montant non nul (± 100 000 $) par ligne, 10 lignes au plus." }, 400);
+  await assurerTables(env);
+  const d = await lireDemande(env, b.id);
+  if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
+  const fs = await facturesDe(env, d.id);
+  if (fs.some(f => f.type !== "abonnement" && f.type !== "mensuel" && f.statut !== "void")) return json({ ok: false, erreur: "Une facture existe déjà : le prix ne peut plus changer (annule-la dans Stripe d'abord)." }, 409);
+  const so = await env.DB.prepare("SELECT statut FROM soumissions WHERE demande = ?1 AND statut = 'acceptee' LIMIT 1").bind(d.id).first();
+  if (so) return json({ ok: false, erreur: "La soumission est déjà acceptée : le prix ne peut plus changer." }, 409);
+  let calc; try { calc = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: lignes }); } catch (e) { return erreur(e); }
+  if (calc.total <= 0) return json({ ok: false, erreur: "Le total après ajustements doit être positif." }, 400);
+  await env.DB.prepare("INSERT INTO ajustements (demande, lignes, maj) VALUES (?1, ?2, ?3) ON CONFLICT(demande) DO UPDATE SET lignes = excluded.lignes, maj = excluded.maj")
+    .bind(d.id, JSON.stringify(lignes), new Date().toISOString()).run();
+  return json({ ok: true, ajustements: lignes, total: calc.total });
 }
 
 /* ------------------------------------------------------------------ soumission en ligne */
@@ -943,6 +996,7 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/facturer") return adminFacturer(req, env);
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
     if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
+    if (req.method === "POST" && url.pathname === "/admin/ajustements") return adminAjustements(req, env);
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });

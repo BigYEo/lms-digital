@@ -26,7 +26,7 @@ export function taxes(cat, region, montantsCents) {
 
 /** Tout ce qu'affiche la soumission, en cents. */
 export function chiffrer(cat, d) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
   const sous = lignes.reduce((t, l) => t + l.cents, 0);

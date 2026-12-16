@@ -10,6 +10,7 @@
  * POST /admin/facturer       crée et envoie la facture Stripe d'une demande (depot, solde ou complet).
  * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
  * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours.
+ * POST /admin/ajustements    supplément ou rabais sur une demande (options « dès »), avant l'acceptation.
  * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
@@ -23,7 +24,7 @@
  */
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
-import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe } from "./stripe.js";
+import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 
@@ -171,6 +172,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS factures (id TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, statut TEXT NOT NULL, montant REAL, url TEXT, numero TEXT, client TEXT, cree TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_factures_demande ON factures (demande)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   tablesPretes = true;
 }
@@ -180,7 +182,10 @@ const enregistrerFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
   .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString()).run();
 async function lireDemande(env, id) {
   const r = await env.DB.prepare("SELECT id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees FROM demandes WHERE id = ?1").bind(id).first();
-  return r ? { ...r, donnees: JSON.parse(r.donnees || "{}") } : null;
+  if (!r) return null;
+  await assurerTables(env);
+  const a = await env.DB.prepare("SELECT lignes FROM ajustements WHERE demande = ?1").bind(id).first();
+  return { ...r, donnees: JSON.parse(r.donnees || "{}"), ajustements: a ? JSON.parse(a.lignes || "[]") : [] };
 }
 async function facturesDe(env, id) {
   const { results } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, client, cree FROM factures WHERE demande = ?1 ORDER BY cree").bind(id).all();
@@ -204,13 +209,15 @@ async function liste(req, env) {
   const E = Object.fromEntries((et || []).map(x => [x.cle, x.valeur]));
   const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
   const { results: ss } = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions ORDER BY cree").all();
+  const { results: aj } = await env.DB.prepare("SELECT demande, lignes FROM ajustements").all();
+  const ajDe = Object.fromEntries((aj || []).map(x => [x.demande, JSON.parse(x.lignes || "[]")]));
   const origine = new URL(req.url).origin, soumDe = {};
   for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
   return json({ ok: true, stripe: !!env.STRIPE_KEY, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
-    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu) }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null };
+    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
+    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [] };
   }) });
 }
 async function statut(req, env) {
@@ -240,7 +247,8 @@ async function adminFacturer(req, env) {
     const r = await facturer(env, catalogue, d, b.type, { client: (fs.find(f => f.client) || {}).client });
     const f = r.facture;
     await enregistrerFacture(env, { id: f.id, demande: d.id, type: b.type, statut: f.status || "open", montant: (f.total ?? f.amount_due ?? 0) / 100, url: f.hosted_invoice_url, numero: f.number, client: r.client });
-    const ecart = d.total != null && Math.abs(d.total - r.total_serveur) > 0.01 ? { site: d.total, serveur: r.total_serveur } : null;
+    const ajT = (d.ajustements || []).reduce((t, a) => t + a.montant, 0), base = Math.round((r.total_serveur - ajT) * 100) / 100;
+    const ecart = d.total != null && Math.abs(d.total - base) > 0.01 ? { site: d.total, serveur: base } : null;
     return json({ ok: true, envoyee: r.envoyee, ecart, facture: { id: f.id, numero: f.number, montant: (f.total ?? 0) / 100, url: f.hosted_invoice_url, statut: f.status } });
   } catch (e) { return erreur(e); }
 }
@@ -281,6 +289,25 @@ async function syncAuto(env, maintenant = new Date()) {
   if (r.suivant === null) { await ecrire("sync_fait", signature); await ecrire("sync_curseur", "0"); }
   else await ecrire("sync_curseur", String(r.suivant));
   return { ...r, signature };
+}
+
+async function adminAjustements(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  const b = await corpsJson(req);
+  const lignes = b && validerAjustements(b.lignes);
+  if (!b || typeof b.id !== "string" || !lignes) return json({ ok: false, erreur: "Ajustements invalides : une description et un montant non nul (± 100 000 $) par ligne, 10 lignes au plus." }, 400);
+  await assurerTables(env);
+  const d = await lireDemande(env, b.id);
+  if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
+  const fs = await facturesDe(env, d.id);
+  if (fs.some(f => f.type !== "abonnement" && f.type !== "mensuel" && f.statut !== "void")) return json({ ok: false, erreur: "Une facture existe déjà : le prix ne peut plus changer (annule-la dans Stripe d'abord)." }, 409);
+  const so = await env.DB.prepare("SELECT statut FROM soumissions WHERE demande = ?1 AND statut = 'acceptee' LIMIT 1").bind(d.id).first();
+  if (so) return json({ ok: false, erreur: "La soumission est déjà acceptée : le prix ne peut plus changer." }, 409);
+  let calc; try { calc = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: lignes }); } catch (e) { return erreur(e); }
+  if (calc.total <= 0) return json({ ok: false, erreur: "Le total après ajustements doit être positif." }, 400);
+  await env.DB.prepare("INSERT INTO ajustements (demande, lignes, maj) VALUES (?1, ?2, ?3) ON CONFLICT(demande) DO UPDATE SET lignes = excluded.lignes, maj = excluded.maj")
+    .bind(d.id, JSON.stringify(lignes), new Date().toISOString()).run();
+  return json({ ok: true, ajustements: lignes, total: calc.total });
 }
 
 /* ------------------------------------------------------------------ soumission en ligne */
@@ -390,6 +417,7 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/facturer") return adminFacturer(req, env);
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
     if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
+    if (req.method === "POST" && url.pathname === "/admin/ajustements") return adminAjustements(req, env);
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
