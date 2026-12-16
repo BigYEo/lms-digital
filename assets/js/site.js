@@ -1,0 +1,638 @@
+/* LMS Digital — page vitrine : défilement, parallaxe, vitrine des templates, boutiques,
+   configurateur. Sans bibliothèque. Les transformations suivent un défilement lissé
+   (constante de temps ~90 ms) pour un mouvement naturel, sans détourner le défilement natif. */
+(function () {
+  "use strict";
+
+  const CONFIG = {
+    endpoint: "",                 // URL qui recevra les demandes (POST JSON). Vide = envoi par courriel.
+    courriel: "info@lmsdigital.ca"
+  };
+
+  const CAT = JSON.parse(document.getElementById("catalogue").textContent);
+  const T = Object.fromEntries(CAT.templates.map(t => [t.id, t]));
+  const OPT = {}; CAT.options.forEach(g => g.items.forEach(o => { OPT[o.id] = { ...o, groupe: g.groupe }; }));
+  const GAM = Object.fromEntries(CAT.gammes.map(g => [g.id, g]));
+  const PL = Object.fromEntries(CAT.forfaits.map(p => [p.id, p]));
+  const FM = Object.fromEntries(CAT.createur_marque.forfaits.map(f => [f.id, f]));
+  const RANG = { essentiel: 0, minimaliste: 1, haut: 2 };
+  const RM = document.documentElement.classList.contains("rm");
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const E = { out: t => 1 - Math.pow(1 - t, 3), inout: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, smooth: t => t * t * (3 - 2 * t), expo: t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t) };
+  const NB = " ";
+  const fmt = n => Math.round(n).toLocaleString("fr-CA").replace(/\s/g, NB) + " $";
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const mqDesk = matchMedia("(min-width:980px)");
+  const desk = () => mqDesk.matches;
+  const idle = f => (window.requestIdleCallback || (cb => setTimeout(cb, 60)))(f);
+  const docTop = el => el.getBoundingClientRect().top + scrollY;
+  const prixTpl = t => GAM[t.gamme].prix + t.inclus.reduce((a, o) => a + OPT[o].prix, 0);
+  const U = LMSApercus.U;
+
+  /* ------------------------------------------------------------ boucle de défilement */
+  const S = { y: scrollY, ty: scrollY, vh: innerHeight, vw: innerWidth, t: performance.now(), dt: 16 };
+  const UPD = [];
+  addEventListener("scroll", () => { S.ty = scrollY; }, { passive: true });
+  let last = performance.now();
+  function loop(now) {
+    S.dt = Math.min(64, now - last); last = now; S.t = now;
+    const k = RM ? 1 : 1 - Math.exp(-S.dt / 90);
+    S.y += (S.ty - S.y) * k;
+    if (Math.abs(S.ty - S.y) < .25) S.y = S.ty;
+    for (const f of UPD) f(S);
+    requestAnimationFrame(loop);
+  }
+
+  /* ------------------------------------------------------------ mini-sites montés */
+  const TOUS = [];
+  let NOM = "";
+  function peindre(m) {
+    const o = m.opts.marque ? m.opts : (NOM ? { marque: { nom: NOM } } : {});
+    m.layer.innerHTML = LMSApercus.rendre(m.t, o);
+    m.ms = m.layer.firstElementChild;
+    m.ms.style.width = (m.dev === "p" ? 390 : 1280) + "px";
+    m.ms.querySelectorAll("img").forEach(i => { if (!i.complete) i.addEventListener("load", () => refit(m), { once: true }); });
+  }
+  function monter(vp, t, dev, opts = {}) {
+    const layer = document.createElement("div");
+    layer.className = "layer";
+    const m = { vp, t, dev, layer, ms: null, s: 1, max: 0, vh: 1, p: 0, y: -1, opts };
+    peindre(m);
+    vp.appendChild(layer);
+    ajuster(m);
+    TOUS.push(m);
+    return m;
+  }
+  function ajuster(m) {
+    const W = m.vp.clientWidth || 1, H = m.vp.clientHeight || 1;
+    m.s = W / (m.dev === "p" ? 390 : 1280);
+    m.vh = H / m.s;
+    m.max = Math.max(0, m.ms.offsetHeight - m.vh);
+    m.y = -1;
+    defiler(m, m.p);
+  }
+  function refit(m) { if (m.rf) return; m.rf = requestAnimationFrame(() => { m.rf = 0; ajuster(m); }); }
+  function defiler(m, p) {
+    m.p = p;
+    const y = Math.round(clamp(p) * m.max * 2) / 2;
+    if (y === m.y && m.ls === m.s) return;
+    m.y = y; m.ls = m.s;
+    m.ms.style.transform = `scale(${m.s}) translate3d(0,${-y}px,0)`;
+  }
+  function demonter(m) { const i = TOUS.indexOf(m); if (i >= 0) TOUS.splice(i, 1); m.layer.remove(); }
+  window.LMSCore = { monter, demonter, defiler, ajouter: f => UPD.push(f), S };
+
+  /* ------------------------------------------------------------ personnalisation au nom du visiteur */
+  function personnaliser(nom) {
+    NOM = nom.trim().slice(0, 30);
+    TOUS.forEach(m => { if (!m.opts.marque) { peindre(m); ajuster(m); } });
+    const dom = NOM ? LMSMarque.slug(NOM) : "";
+    $$(".show-stage .url, .hero-frame .url, .shop-stage .url").forEach(u => { u.dataset.def = u.dataset.def || u.textContent; u.textContent = dom || u.dataset.def; });
+    $(".perso") && $(".perso").classList.toggle("live", !!NOM);
+    const pn = $(".perso-n"); if (pn) pn.textContent = NOM ? `Aperçus personnalisés pour ${NOM}.` : "Tous les aperçus s'affichent à votre nom.";
+    const fe = $('#cfgForm [name="entreprise"]');
+    if (fe && (!fe.value || fe.dataset.auto === "1")) { fe.value = NOM; fe.dataset.auto = "1"; }
+    document.dispatchEvent(new CustomEvent("lms:nom", { detail: NOM }));
+  }
+
+  /* ------------------------------------------------------------ apparitions */
+  function couperMots(el) {
+    let i = 0;
+    const mot = (node) => { const w = document.createElement("span"); w.className = "wd"; const s = document.createElement("span"); s.style.setProperty("--i", i++); w.appendChild(s); s.appendChild(node); return w; };
+    [...el.childNodes].forEach(n => {
+      if (n.nodeType === 3) {
+        const f = document.createDocumentFragment();
+        n.textContent.split(/(\s+)/).forEach(p => { if (!p) return; f.appendChild(/^\s+$/.test(p) ? document.createTextNode(" ") : mot(document.createTextNode(p))); });
+        n.replaceWith(f);
+      } else if (n.nodeType === 1) { const ph = document.createComment(""); n.replaceWith(ph); ph.replaceWith(mot(n)); }
+    });
+  }
+  function apparitions() {
+    $$('[data-rv="words"]').forEach(couperMots);
+    const groupes = new Map();
+    $$("[data-rv]").forEach(el => { const p = el.parentElement; const n = groupes.get(p) || 0; groupes.set(p, n + 1); if (n) el.style.setProperty("--d", (n * .08).toFixed(2) + "s"); });
+    if (RM || !("IntersectionObserver" in window)) { $$("[data-rv]").forEach(el => el.classList.add("in")); return; }
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: .12, rootMargin: "0px 0px -6% 0px" });
+    $$("[data-rv]").forEach(el => io.observe(el));
+  }
+
+  /* ------------------------------------------------------------ en-tête, menu */
+  function entete() {
+    const hd = $("#hd"), bg = $(".burger"), mn = $("#mnav");
+    let lastY = scrollY, ouvert = false;
+    addEventListener("scroll", () => {
+      const y = scrollY;
+      hd.classList.toggle("solid", y > 24);
+      if (!ouvert) { if (y > 560 && y > lastY + 6) hd.classList.add("hide"); else if (y < lastY - 6 || y < 560) hd.classList.remove("hide"); }
+      lastY = y;
+    }, { passive: true });
+    const fermer = () => { ouvert = false; bg.setAttribute("aria-expanded", "false"); mn.classList.remove("open"); hd.classList.remove("menu"); document.documentElement.style.overflow = ""; setTimeout(() => { if (!ouvert) mn.hidden = true; }, 800); };
+    bg.addEventListener("click", () => {
+      if (ouvert) return fermer();
+      ouvert = true; mn.hidden = false; bg.setAttribute("aria-expanded", "true"); hd.classList.add("menu"); hd.classList.remove("hide");
+      document.documentElement.style.overflow = "hidden";
+      requestAnimationFrame(() => requestAnimationFrame(() => mn.classList.add("open")));
+    });
+    mn.addEventListener("click", e => { if (e.target.closest("a")) fermer(); });
+    addEventListener("keydown", e => { if (e.key === "Escape" && ouvert) fermer(); });
+    const liens = $$(".hd-nav a");
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) liens.forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id)); }), { rootMargin: "-45% 0px -50% 0px" });
+    ["templates", "boutiques", "marque", "prix", "faq"].forEach(id => { const s = document.getElementById(id); s && io.observe(s); });
+  }
+
+  /* ------------------------------------------------------------ héros */
+  const H = { seq: ["charpente-portfolio", "electricite-local", "design-luxe", "resto-reservation", "boutique-dropshipping", "paysagement-reservation"], L: {}, i: 0, since: 0, z: 1 };
+  function heroInit() {
+    H.el = $(".hero"); H.pin = $(".hero-pin"); H.fr = $(".hero-frame"); H.D = $("#heroD");
+    H.lines = $$(".hero-t .ln"); H.t = $(".hero-t"); H.foot = $(".hero-foot"); H.badge = $(".hero-badge"); H.lbl = $("#heroLbl");
+    H.url = $(".hero-frame .url"); H.pa = $(".ph-a"); H.pb = $(".ph-b"); H.hint = $(".scroll-hint"); H.meta = $(".hero-meta");
+    H.L[H.seq[0]] = monter(H.D, T[H.seq[0]], "d");
+    H.mpa = monter($("#heroPa"), T["boutique-dropshipping"], "p");
+    H.mpb = monter($("#heroPb"), T["resto-reservation"], "p");
+    H.since = performance.now();
+    setTimeout(() => H.foot.style.transition = "none", 2200);
+  }
+  function heroMonterSuivants() {
+    let k = 1;
+    const un = () => { if (k >= H.seq.length) return; const id = H.seq[k++]; if (!H.L[id]) { const m = monter(H.D, T[id], "d"); m.layer.style.visibility = "hidden"; H.L[id] = m; } idle(un); };
+    idle(un);
+  }
+  function heroLayout() {
+    H.desk = desk() && !RM;
+    H.top = docTop(H.el); H.h = H.el.offsetHeight;
+    const st = (el, v) => { el.style.transform = v; };
+    if (!H.desk) {
+      [H.fr, H.pa, H.pb, H.badge, H.foot, ...H.lines].forEach(el => { el.style.transform = ""; el.style.opacity = ""; });
+      H.fr.style.width = H.fr.style.height = ""; H.fr.style.removeProperty("--fs");
+      [H.pa, H.pb].forEach(p => p.style.removeProperty("--pw"));
+      return;
+    }
+    const vw = innerWidth, vh = innerHeight, g = clamp(vw * .044, 20, 64);
+    const hb = H.t.getBoundingClientRect().bottom - H.pin.getBoundingClientRect().top;
+    const W1 = Math.min(vw - 2 * g, (vh - 150) * 1.6), H1 = W1 / 1.6;
+    const x1 = (vw - W1) / 2, y1 = Math.max(88, (vh - H1) / 2 + 22);
+    const etroit = vw < 1280;
+    let H0 = Math.max(170, Math.min(vh - hb - 28 - 36, (etroit ? vw * .42 : vw * .36) / 1.6));
+    const W0 = H0 * 1.6;
+    const x0 = etroit ? vw - g - W0 : (vw - W0) / 2, y0 = hb + 28;
+    H.geo = { W1, H1, x1, y1, W0, H0, x0, y0, s0: W0 / W1 };
+    H.fr.style.width = W1 + "px"; H.fr.style.height = H1 + "px";
+    H.pin.style.setProperty("--footw", Math.max(250, x0 - g - 36) + "px");
+    H.pin.style.setProperty("--kpiw", Math.max(140, vw - (x0 + W0) - g - 36) + "px");
+    H.pin.classList.toggle("no-kpi", etroit);
+    const pw = clamp(W1 * .15, 150, 250); H.pw = pw; H.phh = pw * 19.5 / 9;
+    [H.pa, H.pb].forEach(p => p.style.setProperty("--pw", pw + "px"));
+    st(H.fr, `translate3d(${x0}px,${y0}px,0) scale(${H.geo.s0})`);
+  }
+  function heroBascule() {
+    const n = (H.i + 1) % H.seq.length, id = H.seq[n], m = H.L[id];
+    if (!m) return;
+    H.i = n; H.since = performance.now();
+    m.p = 0; defiler(m, 0);
+    m.layer.style.zIndex = ++H.z; m.layer.style.visibility = "visible";
+    m.layer.classList.remove("enter"); void m.layer.offsetWidth; m.layer.classList.add("enter");
+    const t = T[id];
+    H.lbl.textContent = t.type; if (!NOM) H.url.textContent = H.url.dataset.def = $(`.chap[data-id="${id}"]`)?.dataset.url || LMSMarque.slug(t.apercu.marque);
+    setTimeout(() => { Object.values(H.L).forEach(o => { if (o !== m) o.layer.style.visibility = "hidden"; }); }, 1100);
+  }
+  function heroUpdate(S) {
+    if (!H.el) return;
+    const visible = S.y < H.top + H.h;
+    if (!visible) return;
+    // vitrine automatique
+    const cur = H.L[H.seq[H.i]];
+    const dur = 3800, tt = clamp((S.t - H.since) / dur);
+    if (cur) defiler(cur, .04 + .2 * E.inout(tt));
+    if (!RM && tt >= 1 && !document.hidden) heroBascule();
+    const pp = ((S.t / 16000) % 2), pg = pp < 1 ? pp : 2 - pp;
+    defiler(H.mpa, E.inout(pg) * .5); defiler(H.mpb, .1 + E.inout(1 - pg) * .4);
+    if (!H.desk) return;
+    const G = H.geo, p = clamp((S.y - H.top) / Math.max(1, H.h - S.vh));
+    const e = E.inout(clamp(p / .8));
+    const s = lerp(G.s0, 1, e), x = lerp(G.x0, G.x1, e), y = lerp(G.y0, G.y1, e);
+    H.fr.style.transform = `translate3d(${x}px,${y}px,0) scale(${s})`;
+    H.fr.style.setProperty("--fs", s.toFixed(4));
+    const q = E.smooth(clamp(p / .42));
+    const dx = [-22, 17, -12];
+    H.lines.forEach((l, i) => { l.style.transform = `translate3d(${dx[i] * q}vw,0,0)`; l.style.opacity = (1 - q * 1.15).toFixed(3); });
+    const f = clamp(p / .2);
+    H.foot.style.opacity = (1 - f).toFixed(3); H.foot.style.transform = `translate3d(0,${f * 40}px,0)`;
+    H.foot.style.visibility = f >= 1 ? "hidden" : "";
+    H.meta.style.opacity = (1 - f).toFixed(3);
+    H.hint.style.opacity = (1 - clamp(p / .06)).toFixed(3);
+    H.badge.style.transform = `translate3d(${x}px,${y - 46}px,0)`; H.badge.style.opacity = (1 - clamp(p / .16)).toFixed(3);
+    const pe = E.out(clamp((p - .34) / .56));
+    const ax = G.x1 - H.pw * .28, ay = G.y1 + G.H1 - H.phh * .8, bx = G.x1 + G.W1 - H.pw * .72, by = G.y1 + G.H1 * .16;
+    H.pa.style.transform = `translate3d(${ax}px,${ay + (1 - pe) * S.vh * .55}px,0) rotate(${(1 - pe) * -9}deg)`; H.pa.style.opacity = pe.toFixed(3);
+    H.pb.style.transform = `translate3d(${bx}px,${by + (1 - pe) * S.vh * .7}px,0) rotate(${(1 - pe) * 9}deg)`; H.pb.style.opacity = pe.toFixed(3);
+  }
+
+  /* ------------------------------------------------------------ bandeau et manifeste */
+  const MQ = { t: [] };
+  function mqLayout() { MQ.el = $(".marquee"); MQ.t = $$(".mq-t").map(el => ({ el, half: el.scrollWidth / 2 })); MQ.top = docTop(MQ.el); MQ.h = MQ.el.offsetHeight; }
+  function mqUpdate(S) {
+    if (!MQ.el || RM) return;
+    if (S.y + S.vh < MQ.top - 50 || S.y > MQ.top + MQ.h + 50) return;
+    const b = S.t * .035 + S.y * .45;
+    MQ.t.forEach((o, i) => { const x = i ? -o.half + ((b * .8) % o.half) : -(b % o.half); o.el.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`; });
+  }
+  const MF = {};
+  function mfInit() {
+    MF.el = $(".manif-t"); if (!MF.el) return;
+    const cles = new Set(["appels", "soumissions", "réservations", "ventes"]);
+    MF.el.innerHTML = MF.el.textContent.trim().split(/\s+/).map(w => `<span class="w${cles.has(w.replace(/[^\p{L}]/gu, "").toLowerCase()) ? " k" : ""}">${esc(w)}</span>`).join(" ");
+    MF.w = $$(".w", MF.el); MF.n = -1;
+  }
+  function mfUpdate(S) {
+    if (!MF.el || RM) return;
+    const r = MF.el.getBoundingClientRect();
+    if (r.bottom < -100 || r.top > S.vh + 100) return;
+    const p = clamp((S.vh * .82 - r.top) / (r.height + S.vh * .28));
+    const n = Math.round(p * MF.w.length);
+    if (n === MF.n) return;
+    MF.w.forEach((w, i) => w.classList.toggle("on", i < n)); MF.n = n;
+  }
+
+  /* ------------------------------------------------------------ vitrine des templates */
+  const SH = { m: {}, act: -1, z: 1, mob: [] };
+  function shInit() {
+    SH.el = $("#templates"); SH.chaps = $$(".chap"); SH.rail = $$(".show-rail a");
+    SH.D = $("#stageD"); SH.P = $("#stageP"); SH.url = $("#stageUrl"); SH.n = $("#stageN"); SH.prog = $(".stage-prog");
+    $$(".filters button").forEach(b => b.addEventListener("click", () => {
+      $$(".filters button").forEach(x => x.classList.toggle("on", x === b));
+      const f = b.dataset.f;
+      SH.rail.forEach(a => a.classList.toggle("dim", f !== "tous" && a.dataset.cat !== f));
+      const c = SH.chaps.find(x => f === "tous" || x.dataset.cat === f);
+      if (c) scrollTo({ top: docTop(c) - (desk() ? 0 : 70), behavior: RM ? "auto" : "smooth" });
+    }));
+    // cellulaire : cadres intégrés à chaque chapitre
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      const c = e.target, mob = $(".chap-mob", c);
+      if (e.isIntersecting && !desk() && !mob.dataset.ok) {
+        mob.dataset.ok = "1";
+        mob.innerHTML = `<div class="frame frame-d"><div class="bar"><i></i><i></i><i></i><span class="url">${esc(NOM ? LMSMarque.slug(NOM) : c.dataset.url)}</span></div><div class="vp"></div></div><div class="frame frame-p"><div class="vp"></div></div>`;
+        const t = T[c.dataset.id];
+        SH.mob.push({ el: mob, d: monter($(".frame-d .vp", mob), t, "d"), p: monter($(".frame-p .vp", mob), t, "p") });
+      }
+    }), { rootMargin: "600px 0px" });
+    SH.chaps.forEach(c => io.observe(c));
+  }
+  function shMonter(i) {
+    const id = SH.chaps[i].dataset.id;
+    if (!SH.m[id]) {
+      const d = monter(SH.D, T[id], "d"), p = monter(SH.P, T[id], "p");
+      d.layer.style.visibility = p.layer.style.visibility = "hidden";
+      SH.m[id] = { d, p };
+    }
+    return SH.m[id];
+  }
+  function shActiver(i) {
+    if (i === SH.act) return;
+    const prev = SH.act, dir = i > prev ? 1 : -1;
+    SH.act = i;
+    const c = SH.chaps[i], m = shMonter(i), z = ++SH.z;
+    [m.d, m.p].forEach(L => {
+      L.layer.style.zIndex = z; L.layer.style.visibility = "visible";
+      L.layer.classList.remove("enter", "up"); void L.layer.offsetWidth;
+      if (prev >= 0) { L.layer.classList.add("enter"); if (dir < 0) L.layer.classList.add("up"); }
+    });
+    clearTimeout(SH.tm);
+    SH.tm = setTimeout(() => { for (const k in SH.m) if (k !== SH.chaps[SH.act].dataset.id) { SH.m[k].d.layer.style.visibility = SH.m[k].p.layer.style.visibility = "hidden"; } }, 1150);
+    SH.chaps.forEach((x, j) => x.classList.toggle("on", j === i));
+    SH.rail.forEach(a => a.classList.toggle("on", a.dataset.id === c.dataset.id));
+    SH.url.dataset.def = c.dataset.url; SH.url.textContent = NOM ? LMSMarque.slug(NOM) : c.dataset.url;
+    SH.n.textContent = String(i + 1).padStart(2, "0");
+    SH.prog.style.setProperty("--sp", ((i + 1) / SH.chaps.length).toFixed(3));
+    idle(() => { if (i + 1 < SH.chaps.length) shMonter(i + 1); if (i > 0) shMonter(i - 1); });
+  }
+  function shLayout() {
+    SH.top = docTop(SH.el); SH.h = SH.el.offsetHeight;
+    SH.tops = SH.chaps.map(docTop); SH.hs = SH.chaps.map(c => c.offsetHeight);
+  }
+  function shUpdate(S) {
+    if (!SH.el) return;
+    if (desk()) {
+      if (S.y + S.vh < SH.top - S.vh || S.y > SH.top + SH.h) return;
+      if (SH.act < 0) shActiver(0);
+      const ry = scrollY, mid = S.vh * .5;
+      let a = 0;
+      for (let i = 0; i < SH.tops.length; i++) if (SH.tops[i] - ry <= mid) a = i;
+      shActiver(a);
+      const lp = clamp((S.y + mid - SH.tops[a]) / SH.hs[a]);
+      const m = SH.m[SH.chaps[a].dataset.id];
+      defiler(m.d, E.smooth(lp)); defiler(m.p, E.smooth(lp));
+    } else {
+      SH.mob.forEach(o => {
+        const r = o.el.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > S.vh) return;
+        const lp = E.smooth(clamp((S.vh - r.top) / (S.vh + r.height)));
+        defiler(o.d, lp); defiler(o.p, lp);
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------ boutiques */
+  const SP = { m: [] };
+  function spInit() {
+    SP.el = $(".shops"); SP.tr = $(".shops-track");
+    const io = new IntersectionObserver(es => {
+      if (!es[0].isIntersecting) return; io.disconnect();
+      $$(".shops [data-tpl]").forEach(vp => { const m = monter(vp, T[vp.dataset.tpl], vp.dataset.dev); m.off = +(vp.dataset.off || 0); SP.m.push(m); defiler(m, m.off); });
+    }, { rootMargin: "1200px 0px" });
+    io.observe(SP.el);
+  }
+  function spLayout() {
+    SP.desk = desk() && !RM;
+    if (SP.desk) { SP.tw = SP.tr.scrollWidth; SP.el.style.height = Math.round(SP.tw - innerWidth + innerHeight * 1.15) + "px"; }
+    else { SP.el.style.height = ""; SP.tr.style.transform = ""; }
+    SP.top = docTop(SP.el); SP.h = SP.el.offsetHeight;
+  }
+  function spUpdate(S) {
+    if (!SP.el) return;
+    if (S.y + S.vh < SP.top - 40 || S.y > SP.top + SP.h) return;
+    const m = RM ? 0 : clamp((SP.top - S.y) / S.vh);
+    if (m !== SP.lm) { SP.el.style.setProperty("--m", m.toFixed(3)); SP.lm = m; }
+    if (SP.desk) {
+      const p = clamp((S.y - SP.top) / Math.max(1, SP.h - S.vh * 1.15));
+      SP.tr.style.transform = `translate3d(${(-p * (SP.tw - S.vw)).toFixed(1)}px,0,0)`;
+    }
+    SP.m.forEach(o => {
+      const r = o.vp.getBoundingClientRect();
+      if (r.right < 0 || r.left > S.vw || r.bottom < 0 || r.top > S.vh) return;
+      const lp = SP.desk ? clamp((S.vw - r.left) / (S.vw + r.width)) : clamp((S.vh - r.top) / (S.vh + r.height));
+      defiler(o, o.dev === "p" && o.off ? clamp(o.off + (lp - .5) * .1) : E.smooth(lp) * (o.dev === "p" ? .3 : .85));
+    });
+  }
+
+  /* ------------------------------------------------------------ échéancier */
+  function tlUpdate(S) {
+    const el = $(".tl"); if (!el || RM) return;
+    const r = el.getBoundingClientRect(); if (r.bottom < 0 || r.top > S.vh) return;
+    el.style.setProperty("--tl", clamp((S.vh * .92 - r.top) / (S.vh * .5)).toFixed(3));
+  }
+
+  /* ------------------------------------------------------------ aperçu plein écran */
+  const MD = {};
+  function mdInit() {
+    MD.d = $("#modal"); MD.b = $("#mBody");
+    $$(".modal-tg button").forEach(b => b.addEventListener("click", () => mdDev(b.dataset.dev)));
+    $("#mClose").addEventListener("click", () => MD.d.close());
+    MD.d.addEventListener("click", e => { if (e.target === MD.d) MD.d.close(); });
+    MD.d.addEventListener("close", () => { MD.b.innerHTML = ""; document.documentElement.style.overflow = ""; });
+    $("#mPick").addEventListener("click", () => { CF.choisir(MD.id, 1); MD.d.close(); });
+  }
+  function mdOuvrir(id) {
+    const t = T[id]; MD.id = id;
+    $("#mTitle").textContent = t.metier;
+    $("#mType").textContent = `${t.type} · dès ${fmt(prixTpl(t))}`;
+    mdDev("d");
+    document.documentElement.style.overflow = "hidden";
+    MD.d.showModal();
+  }
+  function mdDev(v) {
+    $$(".modal-tg button").forEach(b => b.classList.toggle("on", b.dataset.dev === v));
+    MD.b.classList.toggle("p", v === "p");
+    MD.b.innerHTML = `<div class="mwrap">${LMSApercus.rendre(T[MD.id], NOM ? { marque: { nom: NOM } } : {})}</div>`;
+    $(".ms", MD.b).style.width = "100%";
+    MD.b.scrollTop = 0;
+  }
+
+  /* ------------------------------------------------------------ configurateur */
+  const LIKES = ["Couleurs", "Mise en page", "Animations", "Photos", "Textes", "Simplicité", "Boutique", "Réservation"];
+  const CF = {
+    st: { step: 0, depart: null, gamme: "essentiel", opts: [], plans: ["hebergement"], likes: [], marque: null, region: "QC", fil: "tous" },
+    init() {
+      this.form = $("#cfgForm"); if (!this.form) return;
+      this.sum = $("#cfgSum"); this.err = $("#cfgErr"); this.next = $("#cfgNext"); this.prev = $("#cfgPrev");
+      try { const s = JSON.parse(localStorage.getItem("lms-projet") || "null"); if (s && s.v === CAT.version) Object.assign(this.st, s.st, { step: 0 }); } catch (e) { /* stockage indisponible */ }
+      this.mini = document.createElement("span"); this.mini.className = "cfg-mini"; this.next.before(this.mini);
+      $("#cfgFilters").innerHTML = [["tous", "Tous"], ...CAT.categories.map(c => [c.id, c.nom])].map(([id, n]) => `<button type="button" data-f="${id}" class="${id === "tous" ? "on" : ""}">${esc(n)}</button>`).join("");
+      $("#cfgTpls").innerHTML = CAT.templates.map(t => `<button type="button" class="tc" data-id="${t.id}" data-cat="${t.categorie}" aria-pressed="false"><img src="${U(t.apercu.photos[0], 480)}" alt="" loading="lazy" decoding="async"><span class="tc-i"><b>${esc(t.metier)}</b><span>${esc(t.type)}</span><em>dès ${fmt(prixTpl(t))}</em></span></button>`).join("")
+        + `<button type="button" class="tc" data-id="sur-mesure" data-cat="tous" aria-pressed="false"><span class="tc-v">Sur mesure</span><span class="tc-i"><b>Sur mesure</b><span>À partir de vos références</span><em>dès ${fmt(GAM.minimaliste.prix)}</em></span></button>`
+        + `<button type="button" class="tc" data-id="marque" data-cat="tous" aria-pressed="false"><span class="tc-v acc">Ma marque</span><span class="tc-i"><b>Seulement ma marque</b><span>Logo et image de marque</span><em>dès ${fmt(FM.kit.prix)}</em></span></button>`;
+      $("#cfgLikes").innerHTML = LIKES.map(l => `<button type="button" data-l="${l}" aria-pressed="false">${l}</button>`).join("");
+      $("#cfgFilters").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; this.st.fil = b.dataset.f; $$("#cfgFilters button").forEach(x => x.classList.toggle("on", x === b)); $$("#cfgTpls .tc").forEach(c => c.hidden = !(b.dataset.f === "tous" || c.dataset.cat === b.dataset.f || c.dataset.cat === "tous")); });
+      $("#cfgTpls").addEventListener("click", e => { const b = e.target.closest(".tc"); if (b) this.choisir(b.dataset.id); });
+      $("#cfgLikes").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const l = b.dataset.l, L = this.st.likes; const i = L.indexOf(l); i < 0 ? L.push(l) : L.splice(i, 1); this.maj(); });
+      this.form.addEventListener("click", e => {
+        const g = e.target.closest(".gc[data-g]"); if (g) { this.st.gamme = g.dataset.g; this.maj(); }
+        const fmq = e.target.closest(".gc[data-fm]"); if (fmq) { this.marque(fmq.dataset.fm, false); }
+        const o = e.target.closest(".oc[data-o]"); if (o && !o.classList.contains("lock")) { const L = this.st.opts, i = L.indexOf(o.dataset.o); i < 0 ? L.push(o.dataset.o) : L.splice(i, 1); this.maj(); }
+        const om = e.target.closest(".oc[data-fm]"); if (om) { this.st.marque && this.st.marque.forfait === om.dataset.fm ? (this.st.marque = null) : this.marque(om.dataset.fm, false); this.maj(); }
+        const pl = e.target.closest(".oc[data-p]"); if (pl) { const L = this.st.plans, i = L.indexOf(pl.dataset.p); i < 0 ? L.push(pl.dataset.p) : L.splice(i, 1); this.maj(); }
+        if (e.target.closest("[data-retirer]")) { this.st.marque = null; this.maj(); }
+      });
+      $$("#cfgSteps li").forEach((li, i) => li.addEventListener("click", () => { if (i < this.st.step) this.aller(i); }));
+      this.next.addEventListener("click", () => this.suivant());
+      this.prev.addEventListener("click", () => this.aller(this.st.step - 1));
+      this.form.addEventListener("input", e => { if (e.target.name === "entreprise") e.target.dataset.auto = "0"; e.target.classList.remove("bad"); this.err.textContent = ""; if (e.target.name === "region") { this.st.region = e.target.value; this.resume(); } });
+      this.form.addEventListener("change", e => { if (e.target.name === "region") { this.st.region = e.target.value; this.resume(); } });
+      document.addEventListener("lms:marque", e => { if (this.st.marque) { this.st.marque.design = e.detail; this.marqueBoite(); } });
+      this.maj(); this.aller(0, true);
+    },
+    choisir(id, aller) {
+      const s = this.st; s.depart = id;
+      if (T[id]) { const t = T[id]; if (RANG[t.gamme] > RANG[s.gamme] || !s.gammeFixe) s.gamme = t.gamme; s.opts = [...t.inclus]; }
+      else if (id === "sur-mesure") { if (RANG[s.gamme] < 1) s.gamme = "minimaliste"; s.opts = []; }
+      else if (id === "marque") { s.opts = []; if (!s.marque) this.marque("kit", false); }
+      this.maj();
+      if (aller) this.aller(Math.max(this.st.step, aller));
+    },
+    gamme(id) { this.st.gamme = id; this.st.gammeFixe = true; this.maj(); },
+    marque(f, defil = true) {
+      this.st.marque = { forfait: f, design: window.LMSMarque ? LMSMarque.etat() : null };
+      if (!this.st.depart) this.st.depart = "marque";
+      this.maj();
+      if (defil) { this.aller(Math.max(this.st.step, 1)); document.getElementById("demarrer").scrollIntoView({ behavior: RM ? "auto" : "smooth" }); }
+    },
+    aller(i, init) {
+      if (i < 0 || i > 3) return;
+      this.st.step = i;
+      $$(".cfg-pane").forEach(p => p.classList.toggle("on", +p.dataset.step === i));
+      $$("#cfgSteps li").forEach((li, j) => { li.classList.toggle("on", j === i); li.classList.toggle("done", j < i); });
+      this.prev.disabled = i === 0;
+      this.next.textContent = i === 3 ? "Envoyer ma demande" : "Continuer";
+      this.err.textContent = "";
+      $("#refHint").textContent = this.st.depart === "sur-mesure" ? "Requis pour le sur mesure : au moins un site que vous aimez." : "Optionnel pour un template. Collez l'adresse de sites dont vous aimez le style.";
+      if (!init && desk()) { const r = this.form.getBoundingClientRect(); if (r.top < 0) scrollTo({ top: scrollY + r.top - 90, behavior: RM ? "auto" : "smooth" }); }
+      this.sauver();
+    },
+    url(v) { v = (v || "").trim(); if (!v) return ""; if (!/^https?:\/\//i.test(v)) v = "https://" + v; try { const u = new URL(v); return /\./.test(u.hostname) ? u.href : null; } catch (e) { return null; } },
+    suivant() {
+      const s = this.st, f = this.form, err = m => { this.err.textContent = m; return false; };
+      if (s.step === 0 && !s.depart) return err("Choisissez un point de départ.");
+      if (s.step === 1 && s.depart === "marque" && !s.marque) return err("Choisissez un forfait de marque.");
+      if (s.step === 2) {
+        let ok = 0, bad = false;
+        [1, 2, 3].forEach(i => { const el = f["ref" + i], u = this.url(el.value); if (u === null) { el.classList.add("bad"); bad = true; } else if (u) ok++; });
+        if (bad) return err("Vérifiez l'adresse des sites (ex. : monsite.ca).");
+        if (s.depart === "sur-mesure" && !ok) return err("Ajoutez au moins un site que vous aimez.");
+      }
+      if (s.step === 3) {
+        let bad = false;
+        ["entreprise", "nom", "contact"].forEach(n => { const el = f[n]; if (!el.value.trim()) { el.classList.add("bad"); bad = true; } });
+        const c = f.contact.value.trim();
+        if (c && !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) || c.replace(/\D/g, "").length >= 10)) { f.contact.classList.add("bad"); return err("Entrez un courriel ou un numéro de téléphone valide."); }
+        if (bad) return err("Remplissez les champs marqués d'un astérisque.");
+        return this.envoyer();
+      }
+      this.aller(s.step + 1);
+    },
+    totaux() {
+      const s = this.st, site = s.depart && s.depart !== "marque", g = site ? GAM[s.gamme] : null;
+      const lignes = []; let sub = 0;
+      if (g) { lignes.push([`Gamme ${g.nom}`, g.prix]); sub += g.prix; s.opts.forEach(o => { lignes.push([OPT[o].nom + (OPT[o].des ? " (dès)" : ""), OPT[o].prix]); sub += OPT[o].prix; }); }
+      if (s.marque) { const f = FM[s.marque.forfait]; lignes.push([`Marque : ${f.nom}`, f.prix]); sub += f.prix; }
+      const rabais = g ? g.prix - g.lancement : 0, base = sub - rabais;
+      const taux = s.region === "ON" ? .13 : .14975, tx = base * taux;
+      const mens = (site ? s.plans.reduce((a, p) => a + PL[p].prix, 0) : 0) + (site ? s.opts.reduce((a, o) => a + (OPT[o].mensuel || 0), 0) : 0);
+      return { lignes, sub, rabais, base, tx, total: base + tx, mens, taux };
+    },
+    maj() {
+      const s = this.st, t = T[s.depart];
+      $$("#cfgTpls .tc").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.id === s.depart)));
+      // étape 2 : gamme et options
+      const fmBtns = sel => CAT.createur_marque.forfaits.map(f => `<button type="button" class="${sel}" data-fm="${f.id}" aria-pressed="${s.marque && s.marque.forfait === f.id}">${sel === "gc" ? `<b>${esc(f.nom)}</b><strong>${fmt(f.prix)}</strong><small>${esc(f.delai)}</small>` : `${esc(f.nom)}<span class="p">${fmt(f.prix)}</span>`}</button>`).join("");
+      if (s.depart === "marque") {
+        $("#cfgGammes").innerHTML = fmBtns("gc");
+        $("#cfgGammes").previousElementSibling.textContent = "Forfait de marque";
+        $("#cfgOpts").innerHTML = ""; $("#cfgPlans").innerHTML = "";
+        $("#cfgOpts").previousElementSibling.hidden = $("#cfgPlans").previousElementSibling.hidden = true;
+      } else {
+        $("#cfgGammes").previousElementSibling.textContent = "Gamme";
+        $("#cfgOpts").previousElementSibling.hidden = $("#cfgPlans").previousElementSibling.hidden = false;
+        $("#cfgGammes").innerHTML = CAT.gammes.map(g => `<button type="button" class="gc" data-g="${g.id}" aria-pressed="${s.gamme === g.id}"><b>${esc(g.nom)}</b><strong>${fmt(g.prix)}${g.plus ? "+" : ""}</strong><small>${esc(g.delai)} · ${fmt(g.lancement)} au lancement</small></button>`).join("");
+        const inc = t ? t.inclus : [], rec = t ? t.recommandees : [];
+        $("#cfgOpts").innerHTML = CAT.options.filter(g => g.groupe !== "Marque").map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="chips2">${g.items.map(o => `<button type="button" class="oc${inc.includes(o.id) ? " lock" : ""}" data-o="${o.id}" aria-pressed="${s.opts.includes(o.id)}">${esc(o.nom)}<span class="p">${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? ` + ${o.mensuel}${NB}$/mois` : ""}</span>${rec.includes(o.id) && !inc.includes(o.id) ? '<span class="rec">recommandé</span>' : ""}</button>`).join("")}</div></div>`).join("")
+          + `<div class="og"><h4>Marque</h4><div class="chips2">${fmBtns("oc")}</div></div>`;
+        $("#cfgPlans").innerHTML = `<div class="chips2">${CAT.forfaits.map(p => `<button type="button" class="oc" data-p="${p.id}" aria-pressed="${s.plans.includes(p.id)}" title="${esc(p.texte)}">${esc(p.nom)}<span class="p">${p.prix}${NB}$/mois</span></button>`).join("")}</div>`;
+      }
+      $$("#cfgLikes button").forEach(b => b.setAttribute("aria-pressed", String(s.likes.includes(b.dataset.l))));
+      this.marqueBoite();
+      this.resume();
+      this.sauver();
+    },
+    marqueBoite() {
+      const s = this.st, el = $("#cfgBrand");
+      if (s.marque && s.marque.design && window.LMSMarque) {
+        const f = FM[s.marque.forfait];
+        el.innerHTML = `${LMSMarque.logo(s.marque.design, "clair", { slogan: false })}<p>Votre logo du créateur de marque · <b>${esc(f.nom)}</b> (${fmt(f.prix)})</p><a href="#marque">Modifier</a><button type="button" data-retirer>Retirer</button>`;
+      } else {
+        el.innerHTML = `<p>Pas encore de logo ? Créez-le gratuitement dans le créateur de marque, puis ajoutez-le à votre projet.</p><a href="#marque">Ouvrir le créateur</a>`;
+      }
+    },
+    resume() {
+      const s = this.st, k = this.totaux(), t = T[s.depart];
+      if (!s.depart) { this.sum.innerHTML = `<span class="kicker">Votre projet</span><p class="sum-n" style="font-size:15px">Choisissez un template, le sur mesure ou seulement votre marque : le prix s'affiche ici, en direct.</p>`; this.mini.textContent = ""; return; }
+      const vig = t ? `<img src="${U(t.apercu.photos[0], 200)}" alt="">` : `<span class="ph0"></span>`;
+      const titre = t ? t.metier : s.depart === "sur-mesure" ? "Site sur mesure" : "Image de marque";
+      const sous = t ? t.type : s.depart === "sur-mesure" ? "À partir de vos références" : "Créateur de marque";
+      this.sum.innerHTML = `<span class="kicker">Votre projet</span>
+        <div class="sum-t">${vig}<div><b>${esc(titre)}</b><span>${esc(sous)}</span></div></div>
+        <ul class="sum-l">${k.lignes.map(([n, p]) => `<li><span>${esc(n)}</span><span>${fmt(p)}</span></li>`).join("")}${k.rabais ? `<li class="disc"><span>Rabais de lancement*</span><span>−${fmt(k.rabais)}</span></li>` : ""}</ul>
+        <div class="sum-sep"></div>
+        <div class="sum-tot"><span>Total avant taxes</span><b id="sumTot">${fmt(this.affiche ?? k.base)}</b></div>
+        <p class="sum-n">${s.region === "ON" ? "TVH" : "TPS + TVQ"} estimées : ${fmt(k.tx)} · Total avec taxes : ${fmt(k.total)}</p>
+        ${k.mens ? `<div class="sum-m"><span>Ensuite, par mois</span><b>${fmt(k.mens)}</b></div>` : ""}
+        <p class="sum-n">*Prix de lancement réservé à nos 10 premiers clients. Les options « dès » sont confirmées dans la soumission. Aucun paiement maintenant.</p>`;
+      this.compter(k.base);
+      this.mini.textContent = `Total : ${fmt(k.base)}`;
+    },
+    compter(v) {
+      const from = this.affiche ?? v, t0 = performance.now(), el = () => $("#sumTot");
+      this.affiche = from; cancelAnimationFrame(this.raf);
+      if (RM || from === v) { this.affiche = v; el() && (el().textContent = fmt(v)); return; }
+      const pas = now => { const p = clamp((now - t0) / 650), x = lerp(from, v, E.expo(p)); this.affiche = x; el() && (el().textContent = fmt(x)); if (p < 1) this.raf = requestAnimationFrame(pas); else this.affiche = v; };
+      this.raf = requestAnimationFrame(pas);
+    },
+    sauver() { try { const { step, ...st } = this.st; localStorage.setItem("lms-projet", JSON.stringify({ v: CAT.version, st })); } catch (e) { /* stockage indisponible */ } },
+    async envoyer() {
+      const s = this.st, f = this.form, k = this.totaux(), t = T[s.depart];
+      const v = n => (f[n] ? f[n].value.trim() : "");
+      const code = "LMS-" + new Date().toISOString().slice(2, 10).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+      const refs = [1, 2, 3].map(i => this.url(v("ref" + i))).filter(Boolean);
+      const depart = t ? `${t.metier} : ${t.type}` : s.depart === "sur-mesure" ? "Sur mesure" : "Seulement ma marque";
+      const d = s.marque && s.marque.design;
+      const marqueTxt = s.marque ? `${FM[s.marque.forfait].nom} (${fmt(FM[s.marque.forfait].prix)})` + (d ? ` · logo « ${d.nom} », style ${d.perso}, symbole ${d.sym}${d.sym === "icone" ? " " + d.ico : ""}, disposition ${d.lay}, couleurs ${d.couleurs.ink} / ${d.couleurs.ac} / ${d.couleurs.paper}` : "") : "Aucune";
+      const lignes = [
+        `Demande ${code}`, "",
+        `Entreprise : ${v("entreprise")}`, `Nom : ${v("nom")}`, `Contact : ${v("contact")}`, `Région : ${s.region === "ON" ? "Ontario" : "Québec"}`, "",
+        `Point de départ : ${depart}`,
+        s.depart !== "marque" ? `Gamme : ${GAM[s.gamme].nom} (${fmt(GAM[s.gamme].prix)})` : "",
+        s.depart !== "marque" ? `Options : ${s.opts.map(o => OPT[o].nom).join(", ") || "aucune"}` : "",
+        s.depart !== "marque" ? `Forfaits mensuels : ${s.plans.map(p => PL[p].nom).join(", ") || "aucun"}` : "",
+        `Marque : ${marqueTxt}`,
+        `Références : ${refs.join("  ") || "aucune"}`,
+        `Ce que j'aime : ${[...s.likes, v("aime")].filter(Boolean).join(" · ") || "-"}`,
+        `Message : ${v("message") || "-"}`, "",
+        `Total avant taxes : ${fmt(k.base)}${k.rabais ? ` (rabais de lancement de ${fmt(k.rabais)} inclus)` : ""}`,
+        k.mens ? `Ensuite : ${fmt(k.mens)} par mois` : ""
+      ].filter(x => x !== "");
+      const texte = lignes.join("\n");
+      const donnees = {
+        entreprise: v("entreprise"), nom: v("nom"), contact: v("contact"), metier: depart, message: v("message"), options: s.opts.map(o => OPT[o].nom).join(", "),
+        projet: { ref: code, version: CAT.version, date: new Date().toISOString(), depart: s.depart, gamme: s.depart !== "marque" ? s.gamme : null, options: s.opts, forfaits_mensuels: s.plans, marque: s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, totaux: { avant_taxes: k.base, rabais: k.rabais, taxes: Math.round(k.tx * 100) / 100, total: Math.round(k.total * 100) / 100, mensuel: k.mens } }
+      };
+      let envoye = false;
+      if (CONFIG.endpoint) {
+        this.next.disabled = true; this.next.textContent = "Envoi…";
+        try { const r = await fetch(CONFIG.endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(donnees) }); envoye = r.ok; } catch (e) { envoye = false; }
+        this.next.disabled = false; this.next.textContent = "Envoyer ma demande";
+      }
+      const mailto = `mailto:${CONFIG.courriel}?subject=${encodeURIComponent(`Demande ${code} · ${v("entreprise")}`)}&body=${encodeURIComponent(texte)}`;
+      if (!envoye) location.href = mailto;
+      $$(".cfg-pane, .cfg-nav, #cfgSteps").forEach(x => x.hidden = true);
+      const done = $("#cfgDone"); done.hidden = false;
+      done.innerHTML = `<span class="kicker">${envoye ? "Demande envoyée" : "Demande prête"}</span><h3>Merci, ${esc(v("nom").split(" ")[0])} !</h3>
+        <p>${envoye ? "Nous avons bien reçu votre projet." : "Votre logiciel de courriel s'est ouvert avec le résumé de votre projet. Envoyez-le, c'est tout."} Vous recevez votre maquette et votre soumission écrite en moins de 48 h.</p>
+        <span class="code">${code}</span>
+        <div class="ctas">${envoye ? "" : `<a class="btn" href="${mailto}">Ouvrir le courriel à nouveau</a>`}<button type="button" class="btn btn-o" id="cfgCopy">Copier le résumé</button><button type="button" class="btn btn-o" id="cfgEdit">Modifier ma demande</button></div>`;
+      $("#cfgCopy").addEventListener("click", e => { navigator.clipboard && navigator.clipboard.writeText(texte).then(() => { e.target.textContent = "Résumé copié"; }); });
+      $("#cfgEdit").addEventListener("click", () => { done.hidden = true; $$(".cfg-nav, #cfgSteps").forEach(x => x.hidden = false); $$(".cfg-pane").forEach(x => x.hidden = false); this.aller(3); });
+    }
+  };
+
+  /* ------------------------------------------------------------ liens d'action */
+  function actions() {
+    document.addEventListener("click", e => {
+      const v = e.target.closest("[data-voir]"); if (v) { e.preventDefault(); mdOuvrir(v.dataset.voir); return; }
+      const p = e.target.closest("[data-pick]"); if (p) { CF.choisir(p.dataset.pick, 1); return; }
+      const g = e.target.closest("[data-gamme]"); if (g) { CF.gamme(g.dataset.gamme); return; }
+      const m = e.target.closest("[data-marque]"); if (m) { CF.marque(m.dataset.marque); }
+    });
+    const pi = $("#persoNom");
+    if (pi) { let to; pi.addEventListener("input", () => { clearTimeout(to); to = setTimeout(() => personnaliser(pi.value), 280); }); }
+  }
+
+  /* ------------------------------------------------------------ mise en page */
+  let lt;
+  function layout() {
+    S.vh = innerHeight; S.vw = innerWidth;
+    heroLayout(); mqLayout(); shLayout(); spLayout();
+    TOUS.forEach(ajuster);
+    shLayout(); heroLayout();
+  }
+  const relayout = () => { clearTimeout(lt); lt = setTimeout(layout, 140); };
+
+  function rideau() {
+    const c = $(".curtain"), go = () => { document.documentElement.classList.add("ready"); if (c) { c.classList.add("done"); setTimeout(() => c.remove(), 1300); } heroMonterSuivants(); };
+    if (RM || !c) return go();
+    Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), new Promise(r => setTimeout(r, 1300))]).then(() => setTimeout(go, 200));
+  }
+
+  function init() {
+    mfInit(); apparitions(); entete(); heroInit(); shInit(); spInit(); mdInit(); CF.init(); actions();
+    layout();
+    UPD.push(heroUpdate, mqUpdate, mfUpdate, shUpdate, spUpdate, tlUpdate);
+    requestAnimationFrame(loop);
+    addEventListener("resize", relayout);
+    mqDesk.addEventListener("change", relayout);
+    if (document.fonts) document.fonts.ready.then(relayout);
+    if ("ResizeObserver" in window) { let h = 0; new ResizeObserver(() => { const nh = document.body.offsetHeight; if (Math.abs(nh - h) > 40) { h = nh; relayout(); } }).observe(document.body); }
+    addEventListener("load", relayout);
+    rideau();
+  }
+  init();
+})();

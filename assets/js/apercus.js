@@ -58,7 +58,7 @@
   }
 
   const img = (id, w, cls = "", eager = false) =>
-    `<div class="ph ${cls}"><img src="${U(id, w)}" alt="" ${eager ? "" : 'loading="lazy"'} decoding="async"></div>`;
+    `<div class="ph ${cls}"><img src="${U(id, w)}" alt="" decoding="async"${eager ? ' fetchpriority="high"' : ""}></div>`;
   const stars = (n = 5) => `<span class="stars" aria-hidden="true">${"★".repeat(n)}</span>`;
   const btn = (txt, o = "", icon = "") => `<span class="btn ${o}">${icon ? ico(icon, 18) : ""}${txt}</span>`;
   const chips = (arr, on = 0) => `<div class="chips">${arr.map((c, i) => `<span class="chip${i === on ? " on" : ""}">${c}</span>`).join("")}</div>`;
@@ -105,7 +105,7 @@
       </div></section>
       <section class="w"><span class="eb">Processus</span><h2>Quatre étapes, aucune surprise.</h2>
         <div class="steps">${["Visite gratuite", "Soumission détaillée", "Construction", "Inspection finale"].map((s, i) => `<div class="step"><b>0${i + 1}</b><h4>${s}</h4><p>${["On mesure, on écoute, on conseille.", "Prix ferme, échéancier écrit.", "Photos du chantier chaque semaine.", "On vérifie tout avec vous."][i]}</p></div>`).join("")}</div></section>
-      <section class="w grid2">${avis("Marc-André L.", "Équipe ponctuelle, travail impeccable. La charpente était prête deux jours avant la date prévue.")}${avis("Sophie T.", "On a choisi Charpente Boréal en voyant leurs projets sur le site. Aucun regret.")}</section>
+      <section class="w grid2">${avis("Marc-André L.", "Équipe ponctuelle, travail impeccable. La charpente était prête deux jours avant la date prévue.")}${avis("Sophie T.", `On a choisi ${esc(c.nom)} en voyant leurs projets sur le site. Aucun regret.`)}</section>
       <section class="cta-band"><div class="w split"><h2>Parlez-nous de votre projet.</h2><div class="form">${["Nom", "Téléphone", "Type de travaux"].map(f => `<span class="field">${f}</span>`).join("")}${btn("Recevoir ma soumission", "", "arrow")}</div></div></section>
       ${pied(c, ["819 555-0110", "Gatineau, QC", "Licence RBQ 0000-0000-00"])}`;
     },
