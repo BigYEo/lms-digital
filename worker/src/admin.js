@@ -74,7 +74,7 @@ const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 const el=id=>document.getElementById(id);
-let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false;
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null;
 try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
 el("retour").href="__URL_CENTRE__";
 function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
@@ -84,7 +84,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;montrer(true);rendre();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;PROD=j.production||null;montrer(true);rendre();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -102,6 +102,8 @@ const verrou=fs.some(f=>f.type!=="abonnement"&&f.type!=="mensuel"&&f.statut!=="v
 const ajHtml=(c.lignes&&c.lignes.length)?'<details class="aj"'+(aj.length?' open':'')+'><summary>Ajuster le prix (option « dès », supplément ou rabais)'+(aj.length?' · '+aj.length+' ajustement'+(aj.length>1?'s':''):'')+'</summary>'+(verrou?'<p class="small mut">Prix verrouillé : la soumission est acceptée ou une facture existe.</p>':'<div data-aj>'+(aj.length?aj:[{nom:"",montant:""}]).map(x=>'<div class="ajl"><input class="ajn" placeholder="Ex. : Modèle 3D, deuxième objet" value="'+e(x.nom)+'" maxlength="120" aria-label="Description"><input class="ajm" type="number" step="0.01" placeholder="+ ou − $" value="'+e(x.montant)+'" aria-label="Montant avant taxes"><button class="lien" data-ajx>retirer</button></div>').join("")+'</div><div class="a"><button class="btn" data-ajplus>+ Ligne</button><button class="btn pri" data-ajok>Enregistrer</button></div><p class="small mut">Montant avant taxes, négatif pour un rabais. Repris dans la soumission en ligne et les factures.</p>')+'</details>':"";
 const kitOk=p0=>p0&&p0.marque&&p0.marque.forfait==="kit"&&p0.marque.design,paye=fs.some(f=>(f.type==="depot"||f.type==="complet")&&f.statut==="paid");
 const kitTxt=kitOk(d.donnees)&&so?'<p class="f"><span class="p '+(paye?"paid":"open")+'">'+(paye?"Prêt":"Après paiement")+'</span>Kit de marque · <a href="'+e(so.url)+'/kit" target="_blank" rel="noopener">page de téléchargement</a> · <button class="lien" data-copie="'+e(so.url)+'/kit">copier le lien</button></p>':"";
+const dp=d.depart,estSite=d.donnees&&d.donnees.depart&&d.donnees.depart!=="marque";
+const depTxt=estSite&&so&&paye?'<p class="f"><span class="p '+(dp&&dp.soumis?"paid":"open")+'">'+(dp&&dp.soumis?"Reçu":dp?"Brouillon":"À remplir")+'</span>Questionnaire de démarrage'+(dp&&dp.soumis?' · '+e(new Date(dp.soumis).toLocaleDateString("fr-CA"))+' · '+(dp.photos||0)+' photo'+((dp.photos||0)>1?"s":""):"")+' · <a href="'+e(so.url)+'/depart" target="_blank" rel="noopener">ouvrir</a> · <button class="lien" data-copie="'+e(so.url)+'/depart">copier le lien</button></p>':"";
 const b=[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push('<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
 if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
 const ajT=(c.lignes||[]).filter(l=>l.ajustement).reduce((t,l)=>t+l.montant,0),base=c.total!=null?Math.round((c.total-ajT)*100)/100:null;
@@ -109,7 +111,7 @@ const ecart=base!=null&&d.total!=null&&Math.abs(base-d.total)>.01?'<p class="w">
 const p=d.donnees||{};
 return '<article class="c" data-id="'+e(d.id)+'"><div class="top"><div><b>'+e(d.entreprise)+'</b><span class="st '+e(d.statut)+'">'+e(SN[d.statut]||d.statut)+'</span></div><div class="amt">'+(c.total!=null?e($m(c.total)):"—")+'<small>avant taxes'+(d.mensuel?" · "+e($m(d.mensuel))+" /mois":"")+'</small></div></div>'+
 '<div class="m">'+e(d.nom)+' · '+ct+' · '+e(d.region==="ON"?"Ontario":"Québec")+' · reçue le '+e(new Date(d.recu).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"}))+' · '+e(d.id)+'</div>'+
-(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+kitTxt+
+(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+kitTxt+depTxt+
 fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(FS[f.statut]||f.statut)+'</span>'+e(T[f.type]||f.type)+' · '+e($m(f.montant))+(f.type==="abonnement"?" /mois avant taxes":" taxes incl.")+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join("")+
 '<div class="a"><select data-st aria-label="Statut de la demande">'+S.map(s=>'<option value="'+s+'"'+(s===d.statut?' selected':'')+'>'+SN[s]+'</option>').join("")+'</select>'+b.join("")+'</div>'+
 '<details><summary>Message et détails</summary>'+(p.metier?'<p><b>Point de départ :</b> '+e(p.metier)+'</p>':"")+(p.domaine?'<p><b>Domaine souhaité :</b> '+e(p.domaine)+'</p>':"")+(p.message?'<p><b>Message :</b> '+e(p.message)+'</p>':"")+'<pre>'+e(JSON.stringify(p,null,2))+'</pre></details></article>'}
@@ -118,7 +120,8 @@ el("maj").textContent=D.length+" demande"+(D.length>1?"s":"")+" · mis à jour �
 el("kpi").innerHTML=stats().map(([c,v,t])=>'<div class="'+c+'"><b>'+e(v)+'</b><span>'+e(t)+'</span></div>').join("");
 const sy=!STRIPE?'<i class="w"></i>Stripe n\'est pas branché : ajoute STRIPE_KEY dans Cloudflare pour activer la facturation.':SYNC&&SYNC.a_jour?'<i class="ok"></i>Stripe branché · catalogue synchronisé':'<i class="w"></i>Stripe branché · synchronisation du catalogue en cours (automatique, aux 5 minutes)';
 const ml=MAIL?' · <i class="ok"></i>Courriels automatiques branchés <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Envoyer un courriel test</button>':' · <i class="w"></i>Courriels automatiques pas encore branchés : colle ZEPTO_TOKEN dans Cloudflare';
-el("z").innerHTML=sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml;
+const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
+el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml;
 const n=s=>D.filter(d=>d.statut===s).length;
 const CN={nouvelle:"Nouvelles",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
