@@ -1592,12 +1592,13 @@ async function verifierBranchements(env, maintenant = new Date()) {
     }
   }
   if (env.GITHUB_TOKEN && env.GITHUB_DEPOT) {
-    const jour = maintenant.toISOString().slice(0, 10);
-    if ((await lire("battement_production")) !== jour) {
+    const cv = JSON.parse((await lire("courriel_verif")) || "null");
+    const cle = maintenant.toISOString().slice(0, 10) + (cv ? "|" + (cv.ok ? "ok" : "echec") : "");
+    if ((await lire("battement_production")) !== cle) {
       const { results } = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(pousse) AS p FROM sortie").all();
       const x = (results || [])[0] || {};
-      await enFile(env, "etat/serveur.json", texteBase64(JSON.stringify({ serveur: "api.lmsdigital.ca", verifie: maintenant.toISOString(), fichiers_pousses: x.p || 0, en_attente: (x.n || 0) - (x.p || 0), courriels: !!env.ZEPTO_TOKEN, stripe: !!env.STRIPE_KEY }, null, 2)), "État quotidien du serveur");
-      await ecrire("battement_production", jour);
+      await enFile(env, "etat/serveur.json", texteBase64(JSON.stringify({ serveur: "api.lmsdigital.ca", verifie: maintenant.toISOString(), fichiers_pousses: x.p || 0, en_attente: (x.n || 0) - (x.p || 0), courriels: !!env.ZEPTO_TOKEN, courriel_verifie: cv, stripe: !!env.STRIPE_KEY }, null, 2)), "État quotidien du serveur");
+      await ecrire("battement_production", cle);
     }
   }
 }
