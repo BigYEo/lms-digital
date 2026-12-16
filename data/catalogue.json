@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16d",
+  "version": "2026-12-16e",
   "devise": "CAD",
   "taxes": {
     "QC": [
@@ -24,7 +24,7 @@
     "telephone": "819 921-2085",
     "telephone_lien": "+18199212085",
     "ville": "Gatineau, Québec",
-    "endpoint": ""
+    "endpoint": "https://api.lmsdigital.ca/demande"
   },
   "entreprise": {
     "nom_commercial": "LMS Digital",
