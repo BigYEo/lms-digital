@@ -182,6 +182,7 @@
     H.pin.style.setProperty("--footw", Math.max(250, x0 - g - 36) + "px");
     H.pin.style.setProperty("--kpiw", Math.max(140, vw - (x0 + W0) - g - 36) + "px");
     H.pin.classList.toggle("no-kpi", etroit);
+    H.bw = H.badge.offsetWidth;
     const pw = clamp(W1 * .15, 150, 250); H.pw = pw; H.phh = pw * 19.5 / 9;
     [H.pa, H.pb].forEach(p => p.style.setProperty("--pw", pw + "px"));
     st(H.fr, `translate3d(${x0}px,${y0}px,0) scale(${H.geo.s0})`);
@@ -194,7 +195,7 @@
     m.layer.style.zIndex = ++H.z; m.layer.style.visibility = "visible";
     m.layer.classList.remove("enter"); void m.layer.offsetWidth; m.layer.classList.add("enter");
     const t = T[id];
-    H.lbl.textContent = t.type; if (!NOM) H.url.textContent = H.url.dataset.def = $(`.chap[data-id="${id}"]`)?.dataset.url || LMSMarque.slug(t.apercu.marque);
+    H.lbl.textContent = t.type; H.bw = H.badge.offsetWidth; if (!NOM) H.url.textContent = H.url.dataset.def = $(`.chap[data-id="${id}"]`)?.dataset.url || LMSMarque.slug(t.apercu.marque);
     setTimeout(() => { Object.values(H.L).forEach(o => { if (o !== m) o.layer.style.visibility = "hidden"; }); }, 1100);
   }
   function heroUpdate(S) {
@@ -222,7 +223,7 @@
     H.foot.style.visibility = f >= 1 ? "hidden" : "";
     H.meta.style.opacity = (1 - f).toFixed(3);
     H.hint.style.opacity = (1 - clamp(p / .06)).toFixed(3);
-    H.badge.style.transform = `translate3d(${x + 16}px,${y + G.H1 * s - 52}px,0)`; H.badge.style.opacity = (1 - clamp(p / .16)).toFixed(3);
+    H.badge.style.transform = `translate3d(${x - H.bw - 18}px,${y + 8}px,0)`; H.badge.style.opacity = (1 - clamp(p / .16)).toFixed(3);
     const pe = E.out(clamp((p - .34) / .56));
     const ax = G.x1 - H.pw * .28, ay = G.y1 + G.H1 - H.phh * .8, bx = G.x1 + G.W1 - H.pw * .72, by = G.y1 + G.H1 * .16;
     H.pa.style.transform = `translate3d(${ax}px,${ay + (1 - pe) * S.vh * .55}px,0) rotate(${(1 - pe) * -9}deg)`; H.pa.style.opacity = pe.toFixed(3);

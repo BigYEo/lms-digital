@@ -60,7 +60,7 @@
   const img = (id, w, cls = "", eager = false) =>
     `<div class="ph ${cls}"><img src="${U(id, w)}" alt="" decoding="async"${eager ? ' fetchpriority="high"' : ""}></div>`;
   const stars = (n = 5) => `<span class="stars" aria-hidden="true">${"★".repeat(n)}</span>`;
-  const btn = (txt, o = "", icon = "") => `<span class="btn ${o}">${icon ? ico(icon, 18) : ""}${txt}</span>`;
+  const btn = (txt, o = "", icon = "") => `<span class="mbtn ${o}">${icon ? ico(icon, 18) : ""}${txt}</span>`;
   const chips = (arr, on = 0) => `<div class="chips">${arr.map((c, i) => `<span class="chip${i === on ? " on" : ""}">${c}</span>`).join("")}</div>`;
 
   function logo(c) {
@@ -69,7 +69,7 @@
   }
   function nav(c, liens, cta, extra = "") {
     return `<header class="nav w">${logo(c)}<nav class="links">${liens.map(l => `<span>${l}</span>`).join("")}</nav>
-      <div class="nav-r">${extra}${cta ? btn(cta, "sm") : ""}<span class="burger">${ico("menu", 22)}</span></div></header>`;
+      <div class="nav-r">${extra}${cta ? btn(cta, "sm") : ""}<span class="mburger">${ico("menu", 22)}</span></div></header>`;
   }
   function avis(nom, txt, meta = "Avis Google") {
     return `<figure class="card avis">${stars()}<blockquote>« ${txt} »</blockquote><figcaption><b>${nom}</b><span>${meta}</span></figcaption></figure>`;
@@ -124,7 +124,7 @@
       </div></section>
       <section class="w trust">${["Assurance responsabilité 5 M$", "Membre APCHQ", "Garantie écrite", "Paiement à la fin des travaux"].map(x => `<span>${ico("shield")}${x}</span>`).join("")}</section>
       <section class="w"><div class="sec-h"><div><span class="eb">Réalisations</span><h2>Des toits faits pour l'hiver québécois.</h2></div></div>
-        <div class="grid3">${[p[1], p[2], p[3]].map((x, i) => `<figure class="tile">${img(x, 700)}<figcaption>${["Bardeaux architecturaux, Aylmer", "Tôle à joints debout, Chelsea", "Réfection complète, Hull"][i]}</figcaption></figure>`).join("")}</div></section>
+        <div class="grid3">${[p[1], p[2], p[3]].map((x, i) => `<figure class="mtile">${img(x, 700)}<figcaption>${["Bardeaux architecturaux, Aylmer", "Tôle à joints debout, Chelsea", "Réfection complète, Hull"][i]}</figcaption></figure>`).join("")}</div></section>
       <section class="w grid3">${avis("Louise P.", "J'ai eu mon prix en ligne un dimanche soir. L'équipe est venue le mardi.")}${avis("Karim B.", "Prix respecté au dollar près. Chantier propre.")}${avis("Chantal R.", "Très professionnels, je recommande.")}</section>
       <section class="w zone"><h3>Secteurs desservis</h3>${chips(villes, -1)}</section>
       ${pied(c, ["819 555-0126", "Lundi au samedi, 7 h à 19 h", "Licence RBQ 0000-0000-00"])}`;
@@ -155,7 +155,7 @@
         <div><span class="live"><i></i>Plombier disponible dans votre secteur : <b>42 min</b></span>
           <h1>Plombier d'urgence, chez vous en 60 minutes.</h1>
           <p class="lead">Un vrai plombier répond, jour et nuit. Prix du déplacement affiché d'avance.</p>
-          <span class="btn big">${ico("phone", 22)}Appeler le 819 555-0177</span>
+          <span class="mbtn big">${ico("phone", 22)}Appeler le 819 555-0177</span>
           <div class="row mini">${btn("Texto", "o sm", "chat")}<span class="muted">${stars()} 4,8 · 520 avis</span></div></div>
         <div class="hero-img">${img(p[0], 900, "", true)}</div></section>
       <section class="w price-strip"><span>${ico("truck")}Déplacement <b>89 $</b></span><span>${ico("shield")}Garantie <b>1 an</b></span><span>${ico("clock")}Moyenne d'arrivée <b>47 min</b></span><span>${ico("check")}Aucun frais caché</span></section>
@@ -182,7 +182,7 @@
     },
 
     luxe(t, c, p) {
-      return `<header class="nav w center">${logo(c)}<nav class="links"><span>Projets</span><span>Approche</span><span>Visite 3D</span><span>Contact</span></nav><div class="nav-r">${btn("Consultation", "o sm")}<span class="burger">${ico("menu", 22)}</span></div></header>
+      return `<header class="nav w center">${logo(c)}<nav class="links"><span>Projets</span><span>Approche</span><span>Visite 3D</span><span>Contact</span></nav><div class="nav-r">${btn("Consultation", "o sm")}<span class="mburger">${ico("menu", 22)}</span></div></header>
       <section class="w ed-hero"><span class="eb">Studio de design intérieur · Outaouais</span><h1>Des intérieurs qui vous <em>ressemblent</em>.</h1></section>
       <section class="w">${img(p[0], 1600, "wide", true)}<div class="caption"><span>Résidence du lac, Chelsea</span><span>Salon et salle à manger · 2025</span></div></section>
       <section class="w ed-grid"><div>${img(p[1], 900, "tall")}<p class="caption"><span>Condo, Vieux-Hull</span></p></div><div class="ed-txt"><span class="eb">Approche</span><h2>Chaque projet commence par une conversation.</h2><p class="lead">Matières naturelles, lumière, rangement intelligent. Nous dessinons, nous coordonnons, vous emménagez.</p>${btn("Réserver une consultation", "o")}</div></section>
@@ -203,7 +203,7 @@
           <div class="result"><span>Dépôt à la réservation</span><b>100 $</b></div>${btn("Réserver le 10 avril, 10 h 30", "full")}</div>
       </div></section>
       <section class="w"><div class="sec-h"><div><span class="eb">Réalisations</span><h2>Saison par saison.</h2></div>${chips(["Printemps", "Été", "Automne"])}</div>
-        <div class="grid3">${[p[1], p[2], p[3]].map((x, i) => `<figure class="tile">${img(x, 700)}<figcaption>${["Cour arrière, Aylmer", "Haies et allée, Chelsea", "Plates-bandes, Hull"][i]}</figcaption></figure>`).join("")}</div></section>
+        <div class="grid3">${[p[1], p[2], p[3]].map((x, i) => `<figure class="mtile">${img(x, 700)}<figcaption>${["Cour arrière, Aylmer", "Haies et allée, Chelsea", "Plates-bandes, Hull"][i]}</figcaption></figure>`).join("")}</div></section>
       <section class="soft"><div class="w"><span class="eb">Entretien</span><h2>Forfaits de saison</h2><div class="grid3 prices">${[["Tonte", "39 $", "par visite"], ["Entretien complet", "189 $", "par mois", 1], ["Ouverture et fermeture", "249 $", "2 visites"]].map(([h, pr, s, pop]) => `<div class="card price${pop ? " pop" : ""}"><h4>${h}</h4><b class="pp">${pr}</b><span class="muted">${s}</span>${btn("Choisir", pop ? "full" : "o full")}</div>`).join("")}</div></div></section>
       <section class="w grid3">${avis("Isabelle V.", "Réservé en ligne en février, notre cour était prête pour la Saint-Jean.")}${avis("David O.", "Super équipe, très bon goût.")}${avis("Rachel N.", "Ponctuels et soigneux.")}</section>
       ${pied(c, ["819 555-0188", "Avril à novembre", "Outaouais"])}`;
@@ -237,12 +237,12 @@
       <section class="w"><span class="eb">Comment ça marche</span><div class="steps">${["Choisissez votre entrée", "Signez en ligne", "Dormez tranquille"].map((s, i) => `<div class="step"><b>0${i + 1}</b><h4>${s}</h4><p>${["Prix affiché selon la taille.", "Contrat et paiement en 2 minutes.", "On passe dès 5 cm, jour et nuit."][i]}</p></div>`).join("")}</div></section>
       <section class="soft"><div class="w split"><div><span class="eb">Suivi en temps réel</span><h2>Sachez quand on est passé.</h2><p class="lead">Nos opérateurs suivent leur route sur l'app. Vous recevez un avis à chaque passage.</p></div>
         <div class="card track"><div class="track-map"><svg viewBox="0 0 300 160" aria-hidden="true"><path d="M10 140C60 120 70 60 130 70s90 50 160-50" stroke="var(--ac)" stroke-width="4" fill="none" stroke-dasharray="7 7"/>${[[10, 140], [130, 70], [210, 90], [290, 20]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6" fill="var(--ink)"/>`).join("")}</svg></div><div class="kv"><span>${ico("check", 16)} Passé chez vous</span><b>5 h 42</b></div><div class="kv"><span>Accumulation</span><b>12 cm</b></div></div></div></section>
-      <section class="w"><h3>Places par secteur</h3><div class="bars">${[["Aylmer", 62], ["Hull", 81], ["Gatineau", 47], ["Chelsea", 90]].map(([v, n]) => `<div class="bar"><span>${v}</span><i><b style="width:${n}%"></b></i><em>${n} %</em></div>`).join("")}</div></section>
+      <section class="w"><h3>Places par secteur</h3><div class="bars">${[["Aylmer", 62], ["Hull", 81], ["Gatineau", 47], ["Chelsea", 90]].map(([v, n]) => `<div class="mbar"><span>${v}</span><i><b style="width:${n}%"></b></i><em>${n} %</em></div>`).join("")}</div></section>
       ${pied(c, ["819 555-0164", "Novembre à avril", "Opérateurs suivis par GPS"])}`;
     },
 
     resto(t, c, p) {
-      return `<header class="nav w center">${logo(c)}<nav class="links"><span>Menu</span><span>Réserver</span><span>Cartes-cadeaux</span><span>Événements</span></nav><div class="nav-r">${btn("Réserver", "sm")}<span class="burger">${ico("menu", 22)}</span></div></header>
+      return `<header class="nav w center">${logo(c)}<nav class="links"><span>Menu</span><span>Réserver</span><span>Cartes-cadeaux</span><span>Événements</span></nav><div class="nav-r">${btn("Réserver", "sm")}<span class="mburger">${ico("menu", 22)}</span></div></header>
       <section class="hero-full resto-h">${img(p[0], 1600, "bg", true)}<div class="w hero-full-in"><span class="eb light">Bistro · Vieux-Hull</span><h1>Cuisine de saison, braise et vin nature.</h1>
         <div class="resa">${[["cal", "Samedi 18 janv."], ["clock", "19 h 30"], ["user", "2 personnes"]].map(([i, v]) => `<span>${ico(i, 18)}${v}</span>`).join("")}${btn("Trouver une table")}</div></div></section>
       <section class="w menu"><div class="sec-h"><div><span class="eb">Menu</span><h2>Ce soir</h2></div>${chips(["Souper", "Brunch", "Vins"])}</div>
@@ -289,7 +289,7 @@
     boutique(t, c, p) {
       const prods = [[p[1], "Tasses Grès, duo", "48 $"], [p[2], "Tasse émaillée rose", "32 $"], [p[3], "Service vert sauge", "86 $"], [p[4], "Bols de la côte", "28 $"], [p[5], "Bougie Argile", "26 $"], [p[0], "Vase lin", "64 $"]];
       return `<div class="topbar">${ico("bag", 16)} Cueillette gratuite en boutique · Livraison locale 7 $</div>
-      <header class="nav w center">${logo(c)}<nav class="links"><span>Boutique</span><span>Ateliers</span><span>Cartes-cadeaux</span><span>Notre histoire</span></nav><div class="nav-r"><span class="muted">${ico("search", 20)}</span><span class="cart">${ico("bag", 22)}<b>2</b></span><span class="burger">${ico("menu", 22)}</span></div></header>
+      <header class="nav w center">${logo(c)}<nav class="links"><span>Boutique</span><span>Ateliers</span><span>Cartes-cadeaux</span><span>Notre histoire</span></nav><div class="nav-r"><span class="muted">${ico("search", 20)}</span><span class="cart">${ico("bag", 22)}<b>2</b></span><span class="mburger">${ico("menu", 22)}</span></div></header>
       <section class="w split shop-hero"><div class="hero-img tall">${img(p[0], 1000, "", true)}</div><div><span class="eb">Boutique et atelier · Gatineau</span><h1>Céramique faite à la main, à deux pas de chez vous.</h1><p class="lead">Commandez en ligne, passez la chercher en boutique dès aujourd'hui.</p><div class="row">${btn("Magasiner", "", "arrow")}${btn("Nos ateliers", "o")}</div></div></section>
       <section class="w"><div class="sec-h"><div><span class="eb">Boutique</span><h2>Nouveautés de la semaine</h2></div>${chips(["Tout", "Tasses", "Bols", "Vases", "Bougies"])}</div>
         <div class="prods">${prods.map(([x, n, pr], i) => `<div class="prod">${img(x, 600)}${i < 3 ? '<span class="pill">Cueillette aujourd\'hui</span>' : ""}<div class="prod-i"><span>${n}</span><b>${pr}</b></div><span class="add">${ico("bag", 16)} Ajouter</span></div>`).join("")}</div></section>
