@@ -8,7 +8,7 @@ cat = json.loads((ROOT / "data/catalogue.json").read_text(encoding="utf-8"))
 src = (ROOT / "src/index.html").read_text(encoding="utf-8")
 
 E = lambda s: html.escape(str(s), quote=True)
-NB = " "
+NB = "\u00a0"
 
 def prix(n, des=False):
     s = f"{n:,}".replace(",", NB) + " $"
