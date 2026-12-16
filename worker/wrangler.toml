@@ -9,7 +9,8 @@ routes = [{ pattern = "api.lmsdigital.ca", custom_domain = true }]
 [vars]
 ALLOWED_ORIGINS = "https://lmsdigital.ca,https://www.lmsdigital.ca,https://bigyeo.github.io"
 NOTIFIER = "info@lmsdigital.ca"
-# ZEPTO_API = "https://api.zeptomail.com/v1.1/email"   # à confirmer selon le centre de données ZeptoMail
+# ZeptoMail : compte au centre de données du Canada (zohocloud.ca), donc l'API .ca
+ZEPTO_API = "https://api.zeptomail.ca/v1.1/email"
 # Numéros de taxes imprimés au bas des factures Stripe (publics, pas des secrets)
 TPS_NO = "732314604 RT0001"
 TVQ_NO = "1229579556 TQ0001"

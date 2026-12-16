@@ -74,7 +74,7 @@ const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 const el=id=>document.getElementById(id);
-let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null;
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false;
 try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
 el("retour").href="__URL_CENTRE__";
 function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
@@ -84,7 +84,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;montrer(true);rendre();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;montrer(true);rendre();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -117,7 +117,8 @@ function rendre(){const fs=D.flatMap(d=>d.factures||[]);
 el("maj").textContent=D.length+" demande"+(D.length>1?"s":"")+" · mis à jour à "+new Date().toLocaleTimeString("fr-CA",{hour:"2-digit",minute:"2-digit"});
 el("kpi").innerHTML=stats().map(([c,v,t])=>'<div class="'+c+'"><b>'+e(v)+'</b><span>'+e(t)+'</span></div>').join("");
 const sy=!STRIPE?'<i class="w"></i>Stripe n\'est pas branché : ajoute STRIPE_KEY dans Cloudflare pour activer la facturation.':SYNC&&SYNC.a_jour?'<i class="ok"></i>Stripe branché · catalogue synchronisé':'<i class="w"></i>Stripe branché · synchronisation du catalogue en cours (automatique, aux 5 minutes)';
-el("z").innerHTML=sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"");
+const ml=MAIL?' · <i class="ok"></i>Courriels automatiques branchés <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Envoyer un courriel test</button>':' · <i class="w"></i>Courriels automatiques pas encore branchés : colle ZEPTO_TOKEN dans Cloudflare';
+el("z").innerHTML=sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml;
 const n=s=>D.filter(d=>d.statut===s).length;
 const CN={nouvelle:"Nouvelles",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
@@ -142,6 +143,7 @@ const q=ab?"Démarrer les forfaits mensuels de "+id+" ? Stripe enverra une factu
 bt.disabled=true;const j=ab?await api("/admin/abonner",{id}):await api("/admin/facturer",{id,type:bt.dataset.f});
 if(!j.ok){toast(j.erreur||"Erreur.");bt.disabled=false;return}
 if(j.facture&&!j.envoyee){try{await navigator.clipboard.writeText(j.facture.url)}catch(x){}alert("Facture créée. Le contact n'est pas un courriel : envoie ce lien au client par texto (copié si possible) :\n"+j.facture.url)}else toast(ab?"Forfaits mensuels démarrés.":"Facture envoyée au client par Stripe.");charger()});
+document.addEventListener("click",async ev=>{if(ev.target.id!=="ct")return;const b=ev.target;b.disabled=true;b.textContent="Envoi…";try{const j=await api("/admin/courriel-test",{});b.textContent=j.ok?"Envoyé à "+j.a+" : vérifie ta boîte":"Échec : "+(j.erreur||"erreur")}catch(x){b.textContent="Échec : "+x.message}});
 document.addEventListener("click",async ev=>{if(ev.target.id!=="sy")return;const b=ev.target;b.disabled=true;let d=0,n=0;try{while(d!==null){b.textContent="Synchronisation… "+n+" articles";const j=await api("/admin/stripe/sync",{depart:d});if(!j.ok)throw new Error(j.erreur);n+=j.traites.length;d=j.suivant}toast("Catalogue synchronisé : "+n+" articles.")}catch(x){toast("Erreur : "+x.message)}charger()});
 setInterval(()=>{if(K&&!SALE&&!el("app").hidden&&document.visibilityState==="visible"&&!(document.activeElement&&el("l").contains(document.activeElement)&&document.activeElement.tagName==="INPUT"))charger()},60000);
 if(K)charger();else montrer(false);

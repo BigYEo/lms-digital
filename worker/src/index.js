@@ -109,7 +109,9 @@ async function envoyerCourriel(env, { a, nom, objet, corps, repondreA, repondreN
       textbody: corps
     })
   });
-  return { ok: r.ok, status: r.status };
+  let detail = "";
+  if (!r.ok) { try { const x = await r.json(); detail = (x.error && (x.error.details || []).map(d => d.message).join(" ")) || (x.error && x.error.message) || ""; } catch { /* réponse non JSON */ } }
+  return { ok: r.ok, status: r.status, detail };
 }
 
 async function notifier(env, d) {
@@ -234,7 +236,7 @@ async function liste(req, env) {
   const ajDe = Object.fromEntries((aj || []).map(x => [x.demande, JSON.parse(x.lignes || "[]")]));
   const origine = new URL(req.url).origin, soumDe = {};
   for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
-  return json({ ok: true, stripe: !!env.STRIPE_KEY, sync, demandes: results.map(r => {
+  return json({ ok: true, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
@@ -491,6 +493,14 @@ async function contactSite(req, env, ctx, id) {
     .catch(e => console.log("Formulaire " + id + " :", e && e.message)));
   return repondre(200, { ok: true, retour: o2._retour });
 }
+async function adminCourrielTest(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  if (!env.ZEPTO_TOKEN) return json({ ok: false, erreur: "ZEPTO_TOKEN n'est pas encore dans Cloudflare." }, 400);
+  const a = env.NOTIFIER || courriels.expediteur.adresse;
+  const r = await envoyerCourriel(env, { a, nom: "LMS Digital", objet: "Courriel test · LMS Digital",
+    corps: "Si tu lis ce courriel, les courriels automatiques de LMS Digital fonctionnent (ZeptoMail).\n\nEnvoyé depuis la page des demandes, " + new Date().toLocaleString("fr-CA", { timeZone: "America/Toronto" }) + "." });
+  return r.ok ? json({ ok: true, a }) : json({ ok: false, erreur: "ZeptoMail a répondu " + r.status + (r.detail ? " : " + r.detail : "") }, 502);
+}
 async function adminSites(req, env) {
   if (!(await autorise(req, env))) return refuse();
   await assurerTables(env);
@@ -525,6 +535,7 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
     if (req.method === "POST" && url.pathname === "/admin/ajustements") return adminAjustements(req, env);
     if ((req.method === "GET" || req.method === "POST") && url.pathname === "/admin/sites") return adminSites(req, env);
+    if (req.method === "POST" && url.pathname === "/admin/courriel-test") return adminCourrielTest(req, env);
     const mf = url.pathname.match(/^\/f\/([^/]+)(\/merci)?$/);
     if (mf && mf[2] && req.method === "GET") {
       await assurerTables(env);

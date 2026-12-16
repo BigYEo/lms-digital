@@ -446,6 +446,12 @@ msgs[0].recu = "2026-01-01T00:00:00Z"; const avantPurge = msgs.length;
 await W.scheduled({ cron: "17 7 * * *" }, { ...envF, STRIPE_KEY: "" });
 assert.equal(msgs.length, avantPurge - 1, "messages de plus de 90 jours effacés");
 
+/* ------------------------------------------------------------------ courriel test (page des demandes) */
+r = await admin("/admin/courriel-test", {}, env); assert.equal(r.status, 400, "sans jeton : message clair");
+sent.length = 0; j = await (await admin("/admin/courriel-test", {}, envF)).json();
+assert.ok(j.ok); assert.equal(sent.at(-1).to[0].email_address.address, "info@lmsdigital.ca"); assert.match(sent.at(-1).subject, /Courriel test/);
+j = await (await admin("/admin/demandes", null, envF)).json(); assert.equal(j.courriel, true);
+
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0;
 if (process.env.E2E_DIR) {
