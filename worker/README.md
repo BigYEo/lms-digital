@@ -43,3 +43,25 @@ Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur
    - déclencheur Cron : `17 7 * * *` ;
    - domaine personnalisé : `api.lmsdigital.ca`.
 4. Dans `data/catalogue.json`, mettre `contact.endpoint` à `https://api.lmsdigital.ca/demande`, puis `python3 tools/build.py` : le site l'utilise et la politique de sécurité (CSP) l'autorise.
+
+## Formulaires de contact des sites clients (`/f/<site>`)
+
+Un seul relais pour tous les sites livrés. Le formulaire du site client envoie au serveur, qui vérifie l'origine (domaines de la fiche, avec et sans `www`, HTTPS seulement), filtre les robots (champ piège `site_web`, 5 messages par 10 minutes et par adresse IP), garde une copie 90 jours et transmet au courriel du client par ZeptoMail. Le client répond directement au visiteur (« Répondre » = courriel du visiteur).
+
+1. Créer la fiche (clé d'administration) :
+   `POST /admin/sites` avec `{ "id": "toitures-gagnon", "nom": "Toitures Gagnon", "domaines": ["toituresgagnon.ca"], "courriel": "marc@toituresgagnon.ca" }`.
+   `GET /admin/sites` liste les fiches et le nombre de messages des 30 derniers jours.
+2. Dans le site client, sans JavaScript :
+
+```html
+<form action="https://api.lmsdigital.ca/f/toitures-gagnon" method="post">
+  <input name="nom" required> <input name="courriel" type="email"> <input name="telephone">
+  <textarea name="message" required></textarea>
+  <input name="site_web" tabindex="-1" autocomplete="off" hidden>  <!-- piège à robots -->
+  <button>Envoyer</button>
+</form>
+```
+
+   Après l'envoi, le visiteur revient sur la même page avec `?envoye=1#contact` (afficher un message de remerciement). Avec JavaScript, envoyer en JSON avec `Accept: application/json` pour recevoir `{ ok }` ou `{ ok: false, erreur }`.
+   Les champs inconnus (ex. « Type de toit ») sont transmis tels quels, 10 au plus.
+3. La politique de confidentialité du site client doit mentionner que les messages passent par LMS Digital (gabarit de la Mise en ligne légale).

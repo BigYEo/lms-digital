@@ -9,9 +9,12 @@ const SO = await import(new URL("./src/soumission.js", import.meta.url).href);
 const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
 
 /* ------------------------------------------------------------------ D1 simulée */
-const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map();
+const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [];
 const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() {
+    if (/COUNT\(\*\) AS n FROM messages/.test(sql)) return { n: msgs.filter(m => m.site === this._a[0] && m.ip_hash === this._a[1] && m.recu > this._a[2]).length };
+    if (/FROM sites WHERE id = \?1 AND actif = 1/.test(sql)) { const x = sitesT.get(this._a[0]); return x && x.actif ? x : null; }
+    if (/FROM sites WHERE id = \?1/.test(sql)) return sitesT.get(this._a[0]) || null;
     if (sql.startsWith("SELECT COUNT")) return { n: rows.filter(r => r.ip_hash === this._a[0] && r.recu > this._a[1]).length };
     if (/FROM demandes WHERE id = \?1/.test(sql)) return rows.find(r => r.id === this._a[0]) || null;
     if (/FROM etat WHERE cle/.test(sql)) return etat.has(this._a[0]) ? { valeur: etat.get(this._a[0]) } : null;
@@ -36,10 +39,16 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("UPDATE soumissions")) { const x = soums.find(y => y.jeton === this._a[2] && y.statut !== "acceptee"); if (x) Object.assign(x, { statut: "acceptee", accepte_le: this._a[0], accepte_ip: this._a[1] }); return { meta: { changes: x ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
+    if (sql.startsWith("INSERT INTO sites")) { const [id, nom, domaines, courriel, actif, cree] = this._a; sitesT.set(id, { id, nom, domaines, courriel, actif, cree: (sitesT.get(id) || {}).cree || cree }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO messages")) { msgs.push({ id: msgs.length + 1, site: this._a[0], recu: this._a[1], donnees: this._a[2], ip_hash: this._a[3], envoye: 0 }); return { meta: { changes: 1, last_row_id: msgs.length } }; }
+    if (sql.startsWith("UPDATE messages SET envoye")) { const m = msgs.find(x => x.id === this._a[0]); if (m) m.envoye = 1; return { meta: { changes: m ? 1 : 0 } }; }
+    if (sql.startsWith("DELETE FROM messages")) { for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].recu < this._a[0]) msgs.splice(i, 1); return { meta: {} }; }
     if (sql.startsWith("DELETE")) return { meta: {} };
     throw new Error("SQL non simulé (run) : " + sql);
   },
   async all() {
+    if (/FROM sites ORDER BY/.test(sql)) return { results: [...sitesT.values()] };
+    if (/FROM messages WHERE recu > \?1 GROUP BY site/.test(sql)) { const g = {}; for (const m of msgs) if (m.recu > this._a[0]) { g[m.site] = g[m.site] || { site: m.site, n: 0, envoyes: 0 }; g[m.site].n++; g[m.site].envoyes += m.envoye; } return { results: Object.values(g) }; }
     if (/FROM factures WHERE demande/.test(sql)) return { results: factures.filter(f => f.demande === this._a[0]) };
     if (/FROM factures/.test(sql)) return { results: [...factures] };
     if (/FROM etat/.test(sql)) return { results: [...etat].map(([cle, valeur]) => ({ cle, valeur })) };
@@ -386,7 +395,7 @@ const purges = [];
 const DBp = { prepare(sql) { const q = DB.prepare(sql); if (sql.startsWith("DELETE")) purges.push(sql); return q; } };
 await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBp });
 assert.equal(etat.size, 0, "sans STRIPE_KEY : rien"); assert.equal(purges.length, 0, "pas de purge aux 5 minutes");
-await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBp }); assert.equal(purges.length, 1, "purge quotidienne");
+await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBp }); assert.equal(purges.length, 2, "purge quotidienne : demandes et messages des formulaires"); assert.ok(purges.some(q => q.includes("FROM messages")));
 st.products.clear(); st.prices.length = 0;                                       // Stripe vide : premier passage complet
 let passages = 0;
 while (etat.get("sync_fait") == null && passages < 20) { await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp }); passages++; }
@@ -398,6 +407,44 @@ await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp });
 assert.equal(st.appels, appelsAvant, "à jour : aucun appel à Stripe");
 assert.equal(S.enSolde(CAT, "2027-04-01T03:59:00Z"), true, "31 mars, 23 h 59 au Québec : encore les prix de lancement");
 assert.equal(S.enSolde(CAT, "2027-04-01T04:01:00Z"), false, "1er avril, 0 h 01 au Québec : prix réguliers");
+
+/* ------------------------------------------------------------------ formulaires des sites clients */
+const envF = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/sites", { method: "POST", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: JSON.stringify({ id: "Toitures Gagnon", nom: "x", domaines: "x.ca", courriel: "a@b.ca" }) }), envF, ctx);
+assert.equal(r.status, 400, "identifiant invalide refusé");
+r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/sites", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), envF, ctx);
+assert.equal(r.status, 401, "fiches des sites : clé requise");
+j = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin/sites", { method: "POST", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: JSON.stringify({ id: "toitures-gagnon", nom: "Toitures Gagnon", domaines: ["https://www.ToituresGagnon.ca/", "gagnon.com"], courriel: "marc@toituresgagnon.ca" }) }), envF, ctx)).json();
+assert.deepEqual(j.site.domaines, ["toituresgagnon.ca", "gagnon.com"]); assert.equal(j.formulaire, "https://api.lmsdigital.ca/f/toitures-gagnon");
+const formu = (corps, o = {}) => W.fetch(new Request("https://api.lmsdigital.ca/f/" + (o.id || "toitures-gagnon"), { method: o.m || "POST", headers: { "Origin": o.origin ?? "https://www.toituresgagnon.ca", "CF-Connecting-IP": o.ip || "8.8.8.8", "Content-Type": o.json ? "application/json" : "application/x-www-form-urlencoded", ...(o.json ? { Accept: "application/json" } : {}), ...(o.ref ? { Referer: o.ref } : {}) }, body: o.m === "OPTIONS" ? undefined : (o.json ? JSON.stringify(corps) : new URLSearchParams(corps).toString()) }), envF, ctx);
+r = await formu(null, { m: "OPTIONS" }); assert.equal(r.status, 204); assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://www.toituresgagnon.ca");
+r = await formu(null, { m: "OPTIONS", origin: "https://pirate.ca" }); assert.equal(r.status, 403, "préflight d'une autre origine refusé");
+r = await formu({ nom: "A", courriel: "a@b.ca", message: "Salut" }, { origin: "https://pirate.ca", json: true }); assert.equal(r.status, 403, "autre origine refusée");
+r = await formu({ nom: "A", courriel: "a@b.ca", message: "Salut" }, { origin: "" }); assert.equal(r.status, 403, "sans origine : refusé");
+r = await formu({ nom: "A", courriel: "a@b.ca", message: "x" }, { id: "inconnu", json: true }); assert.equal(r.status, 404);
+r = await formu({ nom: "A", message: "Rappelez-moi" }, { json: true }); assert.equal(r.status, 400, "sans moyen de répondre : refusé");
+sent.length = 0; waits.length = 0;
+r = await formu({ nom: "Julie Roy", courriel: "julie@exemple.ca", telephone: "819 555-0142", message: "Bonjour, soumission pour ma toiture ?", "Type de toit": "Bardeaux" }, { json: true });
+j = await r.json(); assert.equal(r.status, 200); assert.ok(j.ok); await Promise.all(waits);
+assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "marc@toituresgagnon.ca", "transmis au client");
+assert.equal(sent[0].reply_to[0].address, "julie@exemple.ca", "le client répond directement au visiteur");
+assert.match(sent[0].textbody, /Type de toit : Bardeaux/); assert.match(sent[0].subject, /Julie Roy/);
+assert.equal(msgs.at(-1).envoye, 1, "envoi confirmé en base");
+r = await formu({ nom: "Robot", courriel: "r@b.ca", message: "promo", site_web: "http://spam" }, { json: true }); await Promise.all(waits);
+assert.equal(r.status, 200); assert.equal(sent.length, 1, "robot : faux succès, rien envoyé");
+// sans JavaScript : redirection vers la page du site, jamais ailleurs
+r = await formu({ nom: "Marc", telephone: "819 555 0199", message: "Allo" }, { ref: "https://toituresgagnon.ca/contact.html" });
+assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "https://toituresgagnon.ca/contact.html?envoye=1#contact");
+r = await formu({ nom: "Marc", telephone: "819 555 0199", message: "Allo", _retour: "https://pirate.ca/" }, { ref: "https://pirate.ca/x" });
+assert.equal(r.headers.get("Location"), "https://api.lmsdigital.ca/f/toitures-gagnon/merci", "retour hors du site : page de remerciement neutre");
+r = await formu({ nom: "Marc", message: "Allo" }); assert.equal(r.status, 400); assert.match(await r.text(), /Message non envoyé/);
+html = await (await W.fetch(new Request("https://api.lmsdigital.ca/f/toitures-gagnon/merci"), envF, ctx)).text(); assert.match(html, /Toitures Gagnon vous répondra/);
+for (let i = 0; i < 6; i++) r = await formu({ nom: "Flood", courriel: "f@b.ca", message: "x" + i }, { json: true, ip: "9.9.9.9" });
+assert.equal(r.status, 429, "plus de 5 messages en 10 minutes : bloqué");
+j = await (await admin("/admin/sites", null, envF)).json(); assert.equal(j.sites[0].messages_30j >= 7, true);
+msgs[0].recu = "2026-01-01T00:00:00Z"; const avantPurge = msgs.length;
+await W.scheduled({ cron: "17 7 * * *" }, { ...envF, STRIPE_KEY: "" });
+assert.equal(msgs.length, avantPurge - 1, "messages de plus de 90 jours effacés");
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0;

@@ -14,6 +14,8 @@
  * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
  * GET  /s/<jeton>/kit        Kit de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
  * GET  /kit/exemple          exemple public du Kit de marque (marque fictive).
+ * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
+ * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
@@ -30,6 +32,7 @@ import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSol
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
+import { SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -93,14 +96,14 @@ function remplir(modele, vars) {
   return modele.replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars && vars[k] != null && vars[k] !== "" ? String(vars[k]) : m));
 }
 
-async function envoyerCourriel(env, { a, nom, objet, corps }) {
+async function envoyerCourriel(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": env.ZEPTO_TOKEN },
     body: JSON.stringify({
       from: { address: courriels.expediteur.adresse, name: courriels.expediteur.nom },
-      reply_to: [{ address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
+      reply_to: [repondreA ? { address: repondreA, name: repondreNom || repondreA } : { address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
       to: [{ email_address: { address: a, name: nom || a } }],
       subject: objet,
       textbody: corps
@@ -191,6 +194,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
+  for (const q of SQL_SITES) await env.DB.prepare(q).run();
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -450,6 +454,61 @@ async function webhook(req, env, ctx) {
   return json({ ok: true });
 }
 
+/* ------------------------------------------------------------------ formulaires des sites clients */
+async function contactSite(req, env, ctx, id) {
+  if (!ID_SITE.test(id)) return json({ ok: false, erreur: "Formulaire introuvable." }, 404);
+  await assurerTables(env);
+  const site = await env.DB.prepare("SELECT id, nom, domaines, courriel, actif FROM sites WHERE id = ?1 AND actif = 1").bind(id).first();
+  const o = req.headers.get("Origin") || "";
+  const permis = site ? originesSite(site) : new Set();
+  const h = permis.has(o) ? { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept", "Access-Control-Max-Age": "86400", "Vary": "Origin" } : null;
+  if (req.method === "OPTIONS") return h ? new Response(null, { status: 204, headers: h }) : new Response(null, { status: 403 });
+  if (!site) return json({ ok: false, erreur: "Formulaire introuvable." }, 404);
+  // Les navigateurs envoient Origin pour tout formulaire POST : sans origine permise, on refuse.
+  if (!h) return json({ ok: false, erreur: "Origine non autorisée." }, 403);
+  const enJson = (req.headers.get("Accept") || "").includes("application/json") || (req.headers.get("Content-Type") || "").includes("application/json");
+  const repondre = (statut, corps) => enJson ? json(corps, statut, h)
+    : corps.ok ? Response.redirect(retourSur(site, corps.retour, req.headers.get("Referer") || "") || new URL(req.url).origin + "/f/" + id + "/merci", 303)
+      : new Response(pageMerci(site, corps.erreur), { status: statut, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  const brut = await req.text();
+  if (brut.length > MAX_OCTETS_MESSAGE) return repondre(413, { ok: false, erreur: "Message trop long." });
+  let o2;
+  try { o2 = (req.headers.get("Content-Type") || "").includes("application/json") ? JSON.parse(brut) : Object.fromEntries(new URLSearchParams(brut)); }
+  catch { return repondre(400, { ok: false, erreur: "Formulaire invalide." }); }
+  const { donnees, piege, erreur } = champsMessage(o2);
+  if (erreur) return repondre(400, { ok: false, erreur });
+  if (piege) return repondre(200, { ok: true, retour: o2._retour });     // robot : on fait semblant
+  const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const depuis = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?3").bind(id, ipHash, depuis).first();
+  if (n >= LIMITE_MESSAGES) return repondre(429, { ok: false, erreur: "Trop de messages. Réessayez dans quelques minutes." });
+  const quand = new Date();
+  const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
+  const idm = res.meta && res.meta.last_row_id;
+  const c = courrielClient(site, donnees, quand);
+  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom })
+    .then(r => r && r.ok && idm ? env.DB.prepare("UPDATE messages SET envoye = 1 WHERE id = ?1").bind(idm).run() : null)
+    .catch(e => console.log("Formulaire " + id + " :", e && e.message)));
+  return repondre(200, { ok: true, retour: o2._retour });
+}
+async function adminSites(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  await assurerTables(env);
+  if (req.method === "POST") {
+    const { site, erreur: er } = validerSite(await corpsJson(req));
+    if (er) return json({ ok: false, erreur: er }, 400);
+    const quand = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, actif = excluded.actif, maj = excluded.maj")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, site.actif, quand).run();
+    return json({ ok: true, site, formulaire: new URL(req.url).origin + "/f/" + site.id });
+  }
+  const { results } = await env.DB.prepare("SELECT id, nom, domaines, courriel, actif, cree FROM sites ORDER BY cree DESC").all();
+  const depuis = new Date(Date.now() - 30 * 864e5).toISOString();
+  const { results: cpt } = await env.DB.prepare("SELECT site, COUNT(*) AS n, SUM(envoye) AS envoyes FROM messages WHERE recu > ?1 GROUP BY site").bind(depuis).all();
+  const par = Object.fromEntries((cpt || []).map(x => [x.site, x]));
+  return json({ ok: true, sites: (results || []).map(x => ({ ...x, domaines: JSON.parse(x.domaines || "[]"), messages_30j: (par[x.id] || {}).n || 0, envoyes_30j: (par[x.id] || {}).envoyes || 0 })) });
+}
+
 async function router(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS" && url.pathname === "/demande") {
@@ -465,6 +524,14 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
     if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
     if (req.method === "POST" && url.pathname === "/admin/ajustements") return adminAjustements(req, env);
+    if ((req.method === "GET" || req.method === "POST") && url.pathname === "/admin/sites") return adminSites(req, env);
+    const mf = url.pathname.match(/^\/f\/([^/]+)(\/merci)?$/);
+    if (mf && mf[2] && req.method === "GET") {
+      await assurerTables(env);
+      const si = ID_SITE.test(mf[1]) && await env.DB.prepare("SELECT id, nom, domaines FROM sites WHERE id = ?1").bind(mf[1]).first();
+      return si ? pageHtml(pageMerci(si)) : json({ ok: false, erreur: "Introuvable." }, 404);
+    }
+    if (mf && !mf[2] && (req.method === "POST" || req.method === "OPTIONS")) return contactSite(req, env, ctx, mf[1]);
     const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
     if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
     if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
@@ -486,6 +553,8 @@ export default {
     if (evt.cron === "17 7 * * *") {
       const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
       await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
+      await assurerTables(env);
+      await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
     }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
   }

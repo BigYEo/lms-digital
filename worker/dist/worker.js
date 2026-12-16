@@ -15,6 +15,8 @@
  * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
  * GET  /s/<jeton>/kit        Kit de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
  * GET  /kit/exemple          exemple public du Kit de marque (marque fictive).
+ * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
+ * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
@@ -688,6 +690,103 @@ ${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}<
 }
 
 /* ---- fin de kitpage.js ---- */
+/* ---- sites.js (intégré) ---- */
+/**
+ * Formulaires de contact des sites clients : un seul relais pour tous les sites livrés par LMS Digital.
+ * Le formulaire du site client envoie à https://api.lmsdigital.ca/f/<id> ; le serveur vérifie l'origine,
+ * filtre les robots, garde une copie 90 jours et transmet le message au courriel du client (ZeptoMail).
+ * Fonctionne avec ou sans JavaScript (formulaire HTML classique → redirection vers la page du site).
+ */
+const SQL_SITES = [
+  "CREATE TABLE IF NOT EXISTS sites (id TEXT PRIMARY KEY, nom TEXT NOT NULL, domaines TEXT NOT NULL, courriel TEXT NOT NULL, actif INTEGER NOT NULL DEFAULT 1, cree TEXT NOT NULL, maj TEXT)",
+  "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, site TEXT NOT NULL, recu TEXT NOT NULL, donnees TEXT NOT NULL, ip_hash TEXT, envoye INTEGER NOT NULL DEFAULT 0)",
+  "CREATE INDEX IF NOT EXISTS idx_messages_site ON messages (site, recu)"
+];
+const MESSAGES_JOURS = 90;
+const LIMITE_MESSAGES = 5;            // par adresse IP et par site, sur 10 minutes
+const MAX_OCTETS_MESSAGE = 20000;
+
+const ID_SITE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+const DOMAINE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+const COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
+const t = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
+
+/** Valide la fiche d'un site client (route d'administration). */
+function validerSite(b) {
+  if (!b || typeof b !== "object") return { erreur: "Fiche invalide." };
+  const id = t(b.id, 41).toLowerCase();
+  if (!ID_SITE.test(id)) return { erreur: "Identifiant invalide : lettres minuscules, chiffres et traits d'union (ex. toitures-gagnon)." };
+  const nom = t(b.nom, 120);
+  if (!nom) return { erreur: "Nom de l'entreprise manquant." };
+  const brut = Array.isArray(b.domaines) ? b.domaines : String(b.domaines || "").split(/[\s,]+/);
+  const domaines = [...new Set(brut.map(d => t(String(d), 253).toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "")).filter(Boolean))];
+  if (!domaines.length || domaines.length > 10 || !domaines.every(d => DOMAINE.test(d))) return { erreur: "Domaine invalide (ex. toituresgagnon.ca)." };
+  const courriel = t(b.courriel, 254);
+  if (!COURRIEL.test(courriel)) return { erreur: "Courriel du client invalide." };
+  return { site: { id, nom, domaines, courriel, actif: b.actif === false || b.actif === 0 ? 0 : 1 } };
+}
+
+/** Origines permises : chaque domaine, avec et sans www, en HTTPS seulement. */
+function originesSite(site) {
+  const ds = Array.isArray(site.domaines) ? site.domaines : JSON.parse(site.domaines || "[]");
+  return new Set(ds.flatMap(d => ["https://" + d, "https://www." + d]));
+}
+
+/** Champs d'un message. Les champs inconnus sont gardés (10 au plus) pour les formulaires sur mesure. */
+function champsMessage(o) {
+  if (!o || typeof o !== "object") return { erreur: "Formulaire invalide." };
+  const piege = !!(t(o.site_web, 200) || t(o._piege, 200));
+  const d = {
+    nom: t(o.nom, 120), courriel: t(o.courriel || o.email, 160), telephone: t(o.telephone || o.tel, 40),
+    sujet: t(o.sujet, 160), message: t(o.message, 4000)
+  };
+  const connus = new Set(["nom", "courriel", "email", "telephone", "tel", "sujet", "message", "site_web", "_piege", "_retour"]);
+  const autres = Object.entries(o).filter(([k, v]) => !connus.has(k) && typeof v === "string" && /^[\p{L}\p{N} _-]{1,40}$/u.test(k)).slice(0, 10);
+  if (autres.length) d.autres = Object.fromEntries(autres.map(([k, v]) => [k, t(v, 500)]).filter(([, v]) => v));
+  if (d.courriel && !COURRIEL.test(d.courriel)) return { erreur: "Le courriel n'est pas valide." };
+  if (!d.courriel && d.telephone.replace(/\D/g, "").length < 10) return { erreur: "Laissez un courriel ou un numéro de téléphone pour qu'on puisse vous répondre." };
+  if (!d.message && !d.autres) return { erreur: "Le message est vide." };
+  return { donnees: d, piege };
+}
+
+/** Adresse de retour pour un formulaire sans JavaScript : seulement sur un domaine du site. */
+function retourSur(site, ...candidats) {
+  const ok = originesSite(site);
+  for (const c of candidats) {
+    try {
+      const u = new URL(c);
+      if (ok.has(u.origin)) { u.searchParams.set("envoye", "1"); u.hash = "contact"; return u.href; }
+    } catch { /* adresse invalide : candidat suivant */ }
+  }
+  return "";
+}
+
+/** Le courriel envoyé au client. */
+function courrielClient(site, d, quand) {
+  const qui = d.nom || d.courriel || d.telephone;
+  const lignes = [
+    `Nouveau message reçu par le formulaire de ${JSON.parse(site.domaines || "[]")[0] || site.nom}.`, "",
+    d.nom ? `Nom : ${d.nom}` : "", d.courriel ? `Courriel : ${d.courriel}` : "", d.telephone ? `Téléphone : ${d.telephone}` : "",
+    d.sujet ? `Sujet : ${d.sujet}` : "",
+    ...Object.entries(d.autres || {}).map(([k, v]) => `${k} : ${v}`),
+    "", d.message ? "Message :\n" + d.message : "", "",
+    d.courriel ? `Répondez directement à ce courriel pour écrire à ${qui}.` : `Pour répondre, appelez ou textez ${qui}.`,
+    `Reçu le ${new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeStyle: "short", timeZone: "America/Toronto" }).format(quand)}.`,
+    "", "Transmis par LMS Digital · lmsdigital.ca · Une copie est gardée 90 jours, puis effacée."
+  ].filter((x, i, a) => x !== "" || (a[i - 1] !== "" && i > 0));
+  return { objet: `Nouveau message de votre site${qui ? " · " + qui : ""}`.slice(0, 200), corps: lignes.join("\n") };
+}
+
+/** Petite page quand le formulaire est envoyé sans JavaScript et qu'on ne peut pas revenir au site. */
+function pageMerci(site, erreur = "") {
+  const e = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const d = JSON.parse(site.domaines || "[]")[0] || "";
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${erreur ? "Message non envoyé" : "Message envoyé"} · ${e(site.nom)}</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F7F7F5;color:#18181B;font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;padding:20px}main{max-width:460px;background:#fff;border:1px solid #E6E4DF;border-radius:16px;padding:32px}h1{font-size:24px;margin:0 0 8px}a{color:#C2410C}</style></head>
+<body><main><h1>${erreur ? "Message non envoyé" : "Merci, votre message est envoyé."}</h1><p>${erreur ? e(erreur) : `${e(site.nom)} vous répondra rapidement.`}</p>${d ? `<p><a href="https://${e(d)}">Retour au site</a></p>` : ""}</main></body></html>`;
+}
+
+/* ---- fin de sites.js ---- */
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -751,14 +850,14 @@ function remplir(modele, vars) {
   return modele.replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars && vars[k] != null && vars[k] !== "" ? String(vars[k]) : m));
 }
 
-async function envoyerCourriel(env, { a, nom, objet, corps }) {
+async function envoyerCourriel(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": env.ZEPTO_TOKEN },
     body: JSON.stringify({
       from: { address: courriels.expediteur.adresse, name: courriels.expediteur.nom },
-      reply_to: [{ address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
+      reply_to: [repondreA ? { address: repondreA, name: repondreNom || repondreA } : { address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
       to: [{ email_address: { address: a, name: nom || a } }],
       subject: objet,
       textbody: corps
@@ -849,6 +948,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
+  for (const q of SQL_SITES) await env.DB.prepare(q).run();
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -1108,6 +1208,61 @@ async function webhook(req, env, ctx) {
   return json({ ok: true });
 }
 
+/* ------------------------------------------------------------------ formulaires des sites clients */
+async function contactSite(req, env, ctx, id) {
+  if (!ID_SITE.test(id)) return json({ ok: false, erreur: "Formulaire introuvable." }, 404);
+  await assurerTables(env);
+  const site = await env.DB.prepare("SELECT id, nom, domaines, courriel, actif FROM sites WHERE id = ?1 AND actif = 1").bind(id).first();
+  const o = req.headers.get("Origin") || "";
+  const permis = site ? originesSite(site) : new Set();
+  const h = permis.has(o) ? { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept", "Access-Control-Max-Age": "86400", "Vary": "Origin" } : null;
+  if (req.method === "OPTIONS") return h ? new Response(null, { status: 204, headers: h }) : new Response(null, { status: 403 });
+  if (!site) return json({ ok: false, erreur: "Formulaire introuvable." }, 404);
+  // Les navigateurs envoient Origin pour tout formulaire POST : sans origine permise, on refuse.
+  if (!h) return json({ ok: false, erreur: "Origine non autorisée." }, 403);
+  const enJson = (req.headers.get("Accept") || "").includes("application/json") || (req.headers.get("Content-Type") || "").includes("application/json");
+  const repondre = (statut, corps) => enJson ? json(corps, statut, h)
+    : corps.ok ? Response.redirect(retourSur(site, corps.retour, req.headers.get("Referer") || "") || new URL(req.url).origin + "/f/" + id + "/merci", 303)
+      : new Response(pageMerci(site, corps.erreur), { status: statut, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  const brut = await req.text();
+  if (brut.length > MAX_OCTETS_MESSAGE) return repondre(413, { ok: false, erreur: "Message trop long." });
+  let o2;
+  try { o2 = (req.headers.get("Content-Type") || "").includes("application/json") ? JSON.parse(brut) : Object.fromEntries(new URLSearchParams(brut)); }
+  catch { return repondre(400, { ok: false, erreur: "Formulaire invalide." }); }
+  const { donnees, piege, erreur } = champsMessage(o2);
+  if (erreur) return repondre(400, { ok: false, erreur });
+  if (piege) return repondre(200, { ok: true, retour: o2._retour });     // robot : on fait semblant
+  const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const depuis = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?3").bind(id, ipHash, depuis).first();
+  if (n >= LIMITE_MESSAGES) return repondre(429, { ok: false, erreur: "Trop de messages. Réessayez dans quelques minutes." });
+  const quand = new Date();
+  const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
+  const idm = res.meta && res.meta.last_row_id;
+  const c = courrielClient(site, donnees, quand);
+  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom })
+    .then(r => r && r.ok && idm ? env.DB.prepare("UPDATE messages SET envoye = 1 WHERE id = ?1").bind(idm).run() : null)
+    .catch(e => console.log("Formulaire " + id + " :", e && e.message)));
+  return repondre(200, { ok: true, retour: o2._retour });
+}
+async function adminSites(req, env) {
+  if (!(await autorise(req, env))) return refuse();
+  await assurerTables(env);
+  if (req.method === "POST") {
+    const { site, erreur: er } = validerSite(await corpsJson(req));
+    if (er) return json({ ok: false, erreur: er }, 400);
+    const quand = new Date().toISOString();
+    await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, actif = excluded.actif, maj = excluded.maj")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, site.actif, quand).run();
+    return json({ ok: true, site, formulaire: new URL(req.url).origin + "/f/" + site.id });
+  }
+  const { results } = await env.DB.prepare("SELECT id, nom, domaines, courriel, actif, cree FROM sites ORDER BY cree DESC").all();
+  const depuis = new Date(Date.now() - 30 * 864e5).toISOString();
+  const { results: cpt } = await env.DB.prepare("SELECT site, COUNT(*) AS n, SUM(envoye) AS envoyes FROM messages WHERE recu > ?1 GROUP BY site").bind(depuis).all();
+  const par = Object.fromEntries((cpt || []).map(x => [x.site, x]));
+  return json({ ok: true, sites: (results || []).map(x => ({ ...x, domaines: JSON.parse(x.domaines || "[]"), messages_30j: (par[x.id] || {}).n || 0, envoyes_30j: (par[x.id] || {}).envoyes || 0 })) });
+}
+
 async function router(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS" && url.pathname === "/demande") {
@@ -1123,6 +1278,14 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/abonner") return adminAbonner(req, env);
     if (req.method === "POST" && url.pathname === "/admin/soumission") return adminSoumission(req, env);
     if (req.method === "POST" && url.pathname === "/admin/ajustements") return adminAjustements(req, env);
+    if ((req.method === "GET" || req.method === "POST") && url.pathname === "/admin/sites") return adminSites(req, env);
+    const mf = url.pathname.match(/^\/f\/([^/]+)(\/merci)?$/);
+    if (mf && mf[2] && req.method === "GET") {
+      await assurerTables(env);
+      const si = ID_SITE.test(mf[1]) && await env.DB.prepare("SELECT id, nom, domaines FROM sites WHERE id = ?1").bind(mf[1]).first();
+      return si ? pageHtml(pageMerci(si)) : json({ ok: false, erreur: "Introuvable." }, 404);
+    }
+    if (mf && !mf[2] && (req.method === "POST" || req.method === "OPTIONS")) return contactSite(req, env, ctx, mf[1]);
     const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
     if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
     if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
@@ -1144,6 +1307,8 @@ export default {
     if (evt.cron === "17 7 * * *") {
       const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
       await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
+      await assurerTables(env);
+      await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
     }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
   }
