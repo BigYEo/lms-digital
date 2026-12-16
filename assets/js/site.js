@@ -476,9 +476,9 @@
       this.mini = document.createElement("span"); this.mini.className = "cfg-mini"; this.next.before(this.mini);
       const tag = (p, r) => `<em>dès ${fmt(p)} <s>${fmt(r)}</s></em>`;
       $("#cfgFilters").innerHTML = [["tous", "Tous"], ...CAT.categories.map(c => [c.id, c.nom])].map(([id, n]) => `<button type="button" data-f="${id}" class="${id === "tous" ? "on" : ""}">${esc(n)}</button>`).join("");
-      $("#cfgTpls").innerHTML = CAT.templates.map(t => `<button type="button" class="tc" data-id="${t.id}" data-cat="${t.categorie}" aria-pressed="false"><img src="${U(t.apercu.photos[0], 480)}" alt="" loading="lazy" decoding="async"><span class="tc-off">−${pct(prixTpl(t), regTpl(t))} %</span><span class="tc-i"><b>${esc(t.metier)}</b><span>${esc(t.type)}</span>${tag(prixTpl(t), regTpl(t))}</span></button>`).join("")
-        + `<button type="button" class="tc" data-id="sur-mesure" data-cat="tous" aria-pressed="false"><span class="tc-v">Sur mesure</span><span class="tc-i"><b>Sur mesure</b><span>À partir de vos références</span>${tag(GAM.minimaliste.prix, GAM.minimaliste.regulier)}</span></button>`
-        + `<button type="button" class="tc" data-id="marque" data-cat="tous" aria-pressed="false"><span class="tc-v acc">Ma marque</span><span class="tc-i"><b>Seulement ma marque</b><span>Logo et image de marque</span>${tag(FM.kit.prix, FM.kit.regulier)}</span></button>`;
+      $("#cfgTpls").innerHTML = CAT.templates.map(t => `<button type="button" class="tc" data-id="${t.id}" data-cat="${t.categorie}" aria-pressed="false"><img src="${U(t.apercu.photos[0], 480)}" alt="" loading="lazy" decoding="async"><span class="tc-off">−${pct(prixTpl(t), regTpl(t))} %</span><span class="tc-i"><b>${esc(t.metier)}</b><span>${esc(t.type)}</span><small>${esc(t.accroche)}</small>${tag(prixTpl(t), regTpl(t))}</span></button>`).join("")
+        + `<button type="button" class="tc" data-id="sur-mesure" data-cat="tous" aria-pressed="false"><span class="tc-v">Sur mesure</span><span class="tc-i"><b>Sur mesure</b><span>À partir de vos références</span><small>Collez jusqu'à 3 sites que vous aimez, on dessine le vôtre.</small>${tag(GAM.minimaliste.prix, GAM.minimaliste.regulier)}</span></button>`
+        + `<button type="button" class="tc" data-id="marque" data-cat="tous" aria-pressed="false"><span class="tc-v acc">Ma marque</span><span class="tc-i"><b>Seulement ma marque</b><span>Logo et image de marque</span><small>Le logo créé dans le créateur de marque, en fichiers prêts à utiliser.</small>${tag(FM.kit.prix, FM.kit.regulier)}</span></button>`;
       $("#cfgLikes").innerHTML = LIKES.map(l => `<button type="button" data-l="${l}" aria-pressed="false">${l}</button>`).join("");
       $("#cfgFilters").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; this.st.fil = b.dataset.f; $$("#cfgFilters button").forEach(x => x.classList.toggle("on", x === b)); $$("#cfgTpls .tc").forEach(c => c.hidden = !(b.dataset.f === "tous" || c.dataset.cat === b.dataset.f || c.dataset.cat === "tous")); });
       $("#cfgTpls").addEventListener("click", e => { const b = e.target.closest(".tc"); if (b) this.choisir(b.dataset.id); });
@@ -536,7 +536,7 @@
       if (i === 2 && this.st.depart === "marque") i = this.st.step > 2 ? 1 : 3;
       this.st.step = i;
       $$(".cfg-pane").forEach(p => p.classList.toggle("on", +p.dataset.step === i));
-      $$("#cfgSteps li").forEach((li, j) => { li.classList.toggle("on", j === i); li.classList.toggle("done", j < i); li.classList.toggle("skip", j === 2 && this.st.depart === "marque"); });
+      $$("#cfgSteps li").forEach((li, j) => { li.classList.toggle("on", j === i); li.classList.toggle("done", j < i); li.classList.toggle("saut", j === 2 && this.st.depart === "marque"); });
       this.prev.disabled = i === 0;
       this.next.textContent = i === DERNIER ? "Envoyer ma demande" : "Continuer";
       this.err.textContent = "";
@@ -584,26 +584,35 @@
     maj() {
       const s = this.st, t = T[s.depart];
       $$("#cfgTpls .tc").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.id === s.depart)));
-      const carte = (attr, id, on, nom, p, r, sous, plus = "") => `<button type="button" class="gc" ${attr}="${id}" aria-pressed="${on}"><b>${esc(nom)}</b><strong>${fmt(p)}${plus} <s>${fmt(r)}${plus}</s></strong><small>${esc(sous)}</small><span class="gc-off">−${pct(p, r)} %</span></button>`;
-      const puce = (attr, id, on, nom, p, r, extra = "") => `<button type="button" class="oc" ${attr}="${id}" aria-pressed="${on}">${esc(nom)}<span class="p">${p} <s>${r}</s></span>${extra}</button>`;
-      const fmBtns = sel => CAT.createur_marque.forfaits.map(f => sel === "gc"
-        ? carte("data-fm", f.id, !!(s.marque && s.marque.forfait === f.id), f.nom, f.prix, f.regulier, f.delai)
-        : puce("data-fm", f.id, !!(s.marque && s.marque.forfait === f.id), f.nom, fmt(f.prix), fmt(f.regulier))).join("");
+      const CK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+      const carte = (attr, id, on, o) => `<button type="button" class="gc gc-r" ${attr}="${id}" aria-pressed="${on}">
+        <span class="gc-h"><b>${esc(o.nom)}</b><span class="gc-off">−${pct(o.prix, o.regulier)} %</span></span>
+        <strong>${o.plus ? "<small>dès</small> " : ""}${fmt(o.prix)}${o.plus ? "+" : ""} <s>${fmt(o.regulier)}${o.plus ? "+" : ""}</s></strong>
+        <small class="gc-d">${esc(o.delai || "")}</small>
+        ${o.texte || o.pour ? `<span class="gc-t">${esc(o.texte || o.pour)}</span>` : ""}
+        ${o.inclus ? `<span class="gc-l">${o.inclus.map(x => `<span>${CK}${esc(x)}</span>`).join("")}</span>` : ""}
+        <span class="gc-sel">${on ? "Choisi" : "Choisir"}</span></button>`;
+      const ligne = (attr, id, on, nom, desc, px, reg, extra = "", cls = "") => `<button type="button" class="oc orow${cls}" ${attr}="${id}" aria-pressed="${on}"><span class="ck" aria-hidden="true"></span><span class="ot"><b>${esc(nom)}${extra}</b><small>${esc(desc)}</small></span><span class="op">${px}${reg ? `<s>${reg}</s>` : ""}</span></button>`;
+      const aMarque = f => !!(s.marque && s.marque.forfait === f);
       if (s.depart === "marque") {
-        $("#cfgGammes").innerHTML = fmBtns("gc");
+        $("#cfgGammes").innerHTML = CAT.createur_marque.forfaits.map(f => carte("data-fm", f.id, aMarque(f.id), f)).join("");
         $("#cfgGammes").previousElementSibling.textContent = "Forfait de marque";
         $("#cfgOpts").innerHTML = ""; $("#cfgPlans").innerHTML = "";
         $("#cfgOpts").previousElementSibling.hidden = $("#cfgPlans").previousElementSibling.hidden = true;
       } else {
         $("#cfgGammes").previousElementSibling.textContent = "Design du site";
         $("#cfgOpts").previousElementSibling.hidden = $("#cfgPlans").previousElementSibling.hidden = false;
-        $("#cfgGammes").innerHTML = CAT.gammes.map(g => carte("data-g", g.id, s.gamme === g.id, g.nom, g.prix, g.regulier, g.delai, g.plus ? "+" : "")).join("");
+        $("#cfgGammes").innerHTML = CAT.gammes.map(g => carte("data-g", g.id, s.gamme === g.id, g)).join("");
         const inc = t ? t.inclus : [], rec = t ? t.recommandees : [];
-        $("#cfgOpts").innerHTML = CAT.options.filter(g => g.groupe !== "Marque").map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="chips2">${g.items.map(o => `<button type="button" class="oc${inc.includes(o.id) ? " lock" : ""}" data-o="${o.id}" aria-pressed="${s.opts.includes(o.id)}">${esc(o.nom)}<span class="p">${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? ` + ${o.mensuel}${NB}$/mois` : ""} <s>${fmt(o.regulier)}</s></span>${rec.includes(o.id) && !inc.includes(o.id) ? '<span class="rec">recommandé</span>' : ""}</button>`).join("")}</div></div>`).join("")
-          + `<div class="og"><h4>Marque</h4><div class="chips2">${fmBtns("oc")}</div></div>`;
-        $("#cfgPlans").innerHTML = `<div class="chips2">${CAT.forfaits.map(p => puce("data-p", p.id, s.plans.includes(p.id), p.nom, `${p.prix}${NB}$/mois`, `${p.regulier}${NB}$`)).join("")}</div>`;
+        $("#cfgOpts").innerHTML = CAT.options.filter(g => g.groupe !== "Marque").map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="orows">${g.items.map(o => {
+            const lock = inc.includes(o.id);
+            const px = lock ? "inclus" : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
+            return ligne("data-o", o.id, s.opts.includes(o.id), o.nom, o.desc, px, lock ? "" : fmt(o.regulier), rec.includes(o.id) && !lock ? '<span class="rec">recommandé</span>' : "", lock ? " lock" : "");
+          }).join("")}</div></div>`).join("")
+          + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix), fmt(f.regulier))).join("")}</div></div>`;
+        $("#cfgPlans").innerHTML = `<div class="orows">${CAT.forfaits.map(p => ligne("data-p", p.id, s.plans.includes(p.id), p.nom, p.texte, `${p.prix}${NB}$<em>/mois</em>`, `${p.regulier}${NB}$`)).join("")}</div>`;
       }
-      $("#cfgMel").innerHTML = CAT.mise_en_ligne.forfaits.map(m => carte("data-m", m.id, s.mel === m.id, m.nom, m.prix, m.regulier, m.delai)).join("");
+      $("#cfgMel").innerHTML = CAT.mise_en_ligne.forfaits.map(m => carte("data-m", m.id, s.mel === m.id, m)).join("");
       $$("#cfgLikes button").forEach(b => b.setAttribute("aria-pressed", String(s.likes.includes(b.dataset.l))));
       this.marqueBoite();
       this.resume();
@@ -621,7 +630,8 @@
     resume() {
       const s = this.st, k = this.totaux(), t = T[s.depart];
       if (!s.depart) { this.sum.innerHTML = `<span class="kicker">Votre projet</span><p class="sum-n" style="font-size:15px">Choisissez un template, le sur mesure ou seulement votre marque : le prix de lancement s'affiche ici, en direct.</p>`; this.mini.textContent = ""; return; }
-      const vig = t ? `<img src="${U(t.apercu.photos[0], 200)}" alt="">` : `<span class="ph0"></span>`;
+      const d0 = s.marque && s.marque.design && window.LMSMarque;
+      const vig = t ? `<img src="${U(t.apercu.photos[0], 200)}" alt="">` : d0 ? `<span class="ph0 ph-logo">${LMSMarque.logo(s.marque.design, "fonce", { slogan: false })}</span>` : `<span class="ph0"></span>`;
       const titre = t ? t.metier : s.depart === "sur-mesure" ? "Site sur mesure" : "Image de marque";
       const sous = t ? t.type : s.depart === "sur-mesure" ? "À partir de vos références" : "Créateur de marque";
       this.sum.innerHTML = `<span class="kicker">Votre projet</span>

@@ -82,31 +82,36 @@
           "id": "page",
           "nom": "Page supplémentaire",
           "prix": 39,
-          "regulier": 79
+          "regulier": 79,
+          "desc": "Une page de plus : un service, un secteur desservi ou un projet."
         },
         {
           "id": "anglais",
           "nom": "Version anglaise",
           "prix": 69,
-          "regulier": 149
+          "regulier": 149,
+          "desc": "Tout le site traduit en anglais, avec un bouton FR / EN."
         },
         {
           "id": "redaction",
           "nom": "Rédaction des textes",
           "prix": 19,
-          "regulier": 39
+          "regulier": 39,
+          "desc": "On écrit les textes d'une page pour vous, pensés pour Google."
         },
         {
           "id": "galerie",
           "nom": "Galerie avant/après",
           "prix": 49,
-          "regulier": 99
+          "regulier": 99,
+          "desc": "Vos réalisations en photos, avec un curseur avant / après."
         },
         {
           "id": "migration",
           "nom": "Migration d'un ancien site",
           "prix": 79,
-          "regulier": 159
+          "regulier": 159,
+          "desc": "On récupère les textes et les photos de votre ancien site."
         }
       ]
     },
@@ -117,13 +122,15 @@
           "id": "rdv",
           "nom": "Rendez-vous en ligne",
           "prix": 59,
-          "regulier": 129
+          "regulier": 129,
+          "desc": "Vos clients réservent un créneau en ligne et reçoivent un rappel."
         },
         {
           "id": "evenements",
           "nom": "Calendrier d'événements",
           "prix": 69,
-          "regulier": 149
+          "regulier": 149,
+          "desc": "Un calendrier public de vos activités, cours ou événements."
         }
       ]
     },
@@ -134,31 +141,36 @@
           "id": "soumission",
           "nom": "Soumission avec calcul",
           "prix": 89,
-          "regulier": 179
+          "regulier": 179,
+          "desc": "Le client entre ses mesures et voit tout de suite une fourchette de prix."
         },
         {
           "id": "paiements",
           "nom": "Paiements et dépôts",
           "prix": 79,
-          "regulier": 159
+          "regulier": 159,
+          "desc": "Dépôts et paiements par carte, Apple Pay et Google Pay."
         },
         {
           "id": "boutique",
           "nom": "Boutique en ligne",
           "prix": 249,
-          "regulier": 499
+          "regulier": 499,
+          "desc": "Catalogue, panier, paiement sécurisé et gestion des commandes."
         },
         {
           "id": "import",
           "nom": "Import de produits (jusqu'à 50)",
           "prix": 49,
-          "regulier": 99
+          "regulier": 99,
+          "desc": "On ajoute jusqu'à 50 produits : photos, prix et descriptions."
         },
         {
           "id": "fournisseur",
           "nom": "Connexion fournisseur dropshipping",
           "prix": 79,
-          "regulier": 159
+          "regulier": 159,
+          "desc": "Produits, stocks et commandes synchronisés avec votre fournisseur."
         }
       ]
     },
@@ -169,21 +181,24 @@
           "id": "anim2d",
           "nom": "Animations 2D",
           "prix": 99,
-          "regulier": 199
+          "regulier": 199,
+          "desc": "Apparitions et mouvements au défilement, comme sur ce site."
         },
         {
           "id": "modele3d",
           "nom": "Modèle 3D interactif",
           "prix": 249,
           "des": true,
-          "regulier": 499
+          "regulier": 499,
+          "desc": "Un objet ou une pièce en 3D que le visiteur fait tourner."
         },
         {
           "id": "config3d",
           "nom": "Configurateur 3D",
           "prix": 499,
           "des": true,
-          "regulier": 999
+          "regulier": 999,
+          "desc": "Le client choisit couleurs et matériaux et voit le résultat en 3D."
         }
       ]
     },
@@ -196,13 +211,15 @@
           "prix": 99,
           "mensuel": 15,
           "regulier": 199,
-          "mensuel_regulier": 25
+          "mensuel_regulier": 25,
+          "desc": "Un assistant qui répond à vos clients jour et nuit, à votre image."
         },
         {
           "id": "app",
           "nom": "Intégration d'une app",
           "prix": 59,
-          "regulier": 119
+          "regulier": 119,
+          "desc": "On branche votre outil : agenda, CRM, infolettre, comptabilité."
         },
         {
           "id": "portail",
@@ -211,7 +228,8 @@
           "des": true,
           "mensuel": 15,
           "regulier": 799,
-          "mensuel_regulier": 20
+          "mensuel_regulier": 20,
+          "desc": "Un espace client sécurisé : factures, historique, documents."
         },
         {
           "id": "gestion",
@@ -220,7 +238,8 @@
           "des": true,
           "mensuel": 29,
           "regulier": 1599,
-          "mensuel_regulier": 49
+          "mensuel_regulier": 49,
+          "desc": "Une app faite pour vos opérations, comme LMStrack pour le déneigement."
         }
       ]
     },
@@ -231,13 +250,15 @@
           "id": "logo",
           "nom": "Logo express",
           "prix": 79,
-          "regulier": 199
+          "regulier": 199,
+          "desc": "Un designer peaufine votre logo : 3 propositions, 2 rondes de corrections."
         },
         {
           "id": "marque",
           "nom": "Image de marque complète",
           "prix": 199,
-          "regulier": 449
+          "regulier": 449,
+          "desc": "Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."
         }
       ]
     }

@@ -62,7 +62,7 @@ for i, t in enumerate(show, 1):
     p, r = tpl_prix(t)
     rail.append(f'<li><a href="#t-{t["id"]}" data-id="{t["id"]}" data-cat="{t["categorie"]}"><span>{n}</span>{E(t["metier"])}</a></li>')
     incl = " + ".join([g["nom"]] + [OPT[o]["nom"] for o in t["inclus"]])
-    opts = "".join(f'<li><span>{E(OPT[o]["nom"])}</span><b>{prix(OPT[o]["prix"], OPT[o].get("des"))}</b><s>{prix(OPT[o]["regulier"])}</s></li>' for o in t["recommandees"])
+    opts = "".join(f'<li title="{E(OPT[o]["desc"])}"><span>{E(OPT[o]["nom"])}</span><b>{prix(OPT[o]["prix"], OPT[o].get("des"))}</b><s>{prix(OPT[o]["regulier"])}</s></li>' for o in t["recommandees"])
     chaps.append(f'''<article class="chap" id="t-{t["id"]}" data-id="{t["id"]}" data-cat="{t["categorie"]}" data-url="{slug_url(t["apercu"]["marque"])}">
   <div class="chap-top"><span class="chap-n">{n} / {len(show):02d}</span><span class="chap-type">{E(t["type"])}</span></div>
   <h3 class="chap-m">{E(t["metier"])}</h3>
@@ -136,7 +136,7 @@ def mens(o):
 ol = []
 for grp in cat["options"]:
     ol.append(f'<div class="ol-g"><h4>{E(grp["groupe"])}</h4><ul>' + "".join(
-        f'<li><span>{E(o["nom"])}</span><span class="ol-p"><s>{prix(o["regulier"])}</s><b>{prix(o["prix"], o.get("des"))}{mens(o)}</b></span></li>' for o in grp["items"]) + "</ul></div>")
+        f'<li><span>{E(o["nom"])}<small>{E(o["desc"])}</small></span><span class="ol-p"><s>{prix(o["regulier"])}</s><b>{prix(o["prix"], o.get("des"))}{mens(o)}</b></span></li>' for o in grp["items"]) + "</ul></div>")
 
 fo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["texte"])}</span></div><strong><s>{p["regulier"]}{NB}$</s>{p["prix"]}{NB}$<small>/mois</small></strong></li>' for p in cat["forfaits"]) + "</ul>"
 mo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["delai"])} · {E(p["texte"])}</span></div><strong><s>{p["regulier"]}{NB}$</s>{p["prix"]}{NB}$</strong></li>' for p in cat["mise_en_ligne"]["forfaits"]) + "</ul>"
