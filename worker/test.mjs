@@ -515,7 +515,7 @@ r = await formu({ nom: "Marc", message: "Allo" }); assert.equal(r.status, 400); 
 html = await (await W.fetch(new Request("https://api.lmsdigital.ca/f/toitures-gagnon/merci"), envF, ctx)).text(); assert.match(html, /Toitures Gagnon vous répondra/);
 for (let i = 0; i < 6; i++) r = await formu({ nom: "Flood", courriel: "f@b.ca", message: "x" + i }, { json: true, ip: "9.9.9.9" });
 assert.equal(r.status, 429, "plus de 5 messages en 10 minutes : bloqué");
-j = await (await admin("/admin/sites", null, envF)).json(); assert.equal(j.sites[0].messages_30j >= 7, true);
+j = await (await admin("/admin/sites", null, envF)).json(); assert.equal(j.sites.find(x => x.id === "toitures-gagnon").messages_30j >= 7, true);
 msgs[0].recu = "2026-01-01T00:00:00Z"; const avantPurge = msgs.length;
 await W.scheduled({ cron: "17 7 * * *" }, { ...envF, STRIPE_KEY: "" });
 assert.equal(msgs.length, avantPurge - 1, "messages de plus de 90 jours effacés");
