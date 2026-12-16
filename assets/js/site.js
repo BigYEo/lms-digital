@@ -22,7 +22,7 @@
   const lerp = (a, b, t) => a + (b - a) * t;
   const E = { out: t => 1 - Math.pow(1 - t, 3), inout: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, smooth: t => t * t * (3 - 2 * t), expo: t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t) };
   const NB = " ";
-  const fmt = n => Math.round(n).toLocaleString("fr-CA").replace(/\s/g, NB) + " $";
+  const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, NB) + "\u00a0$";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const mqDesk = matchMedia("(min-width:980px)");
   const desk = () => mqDesk.matches;
