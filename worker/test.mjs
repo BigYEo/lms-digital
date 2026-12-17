@@ -703,8 +703,38 @@ r = await hook({ id: "evt_4", type: "charge.refunded", data: { object: {} } }); 
   assert.equal(r.status, 200, "secret copié avec un espace et un saut de ligne : accepté"); }
 
 /* ------------------------------------------------------------------ Trousse de marque */
+/* Bibliothèques auto-hébergées (assets/vendor, sur lmsdigital.ca) : aucun CDN tiers sur cette page, qui partage l'origine de /admin ;
+   chaque <script> tiers porte l'empreinte sha384 du fichier du dépôt (recalculée ici), notée aussi dans assets/vendor/SOURCES.md,
+   avec la licence à côté. CSP stricte : nos scripts (assets/js, assets/vendor) et l'empreinte du script en ligne, rien d'autre. */
+const { createHash: hKit } = await import("node:crypto"), { readdirSync: lsKit } = await import("node:fs");
+const VENDOR_DIR = new URL("../assets/vendor/", import.meta.url), SOURCES_V = readFileSync(new URL("SOURCES.md", VENDOR_DIR), "utf8");
+const KITP = await import(new URL("./src/kitpage.js", import.meta.url).href);
+assert.equal(KITP.KIT_LIBS.length, 4, "opentype.js, JSZip, jsPDF, svg2pdf.js");
+function verifKit(r, html, quoi, avecScripts = true) {
+  const csp = r.headers.get("Content-Security-Policy") || "", scriptSrc = ((csp.match(/script-src ([^;]*)/) || [])[1] || "").trim().split(/\s+/);
+  assert.ok(!/cdnjs|jsdelivr|unpkg|googleapis|cloudflare\.com/i.test(html + csp), quoi + " : aucun CDN tiers");
+  const enLigne = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => "'sha256-" + hKit("sha256").update(m[1]).digest("base64") + "'");
+  assert.equal(enLigne.length, avecScripts ? 1 : 0, quoi + " : scripts en ligne");
+  assert.deepEqual(scriptSrc.slice(0, 2), ["https://lmsdigital.ca/assets/js/", "https://lmsdigital.ca/assets/vendor/"], quoi + " : script-src");
+  assert.equal(scriptSrc.length, 3, quoi + " : script-src = nos deux dossiers et le script en ligne"); if (avecScripts) assert.equal(scriptSrc[2], enLigne[0], quoi + " : empreinte du script en ligne");
+  assert.ok(!/unsafe-inline|unsafe-eval|\*/.test(scriptSrc.join(" ")), quoi + " : aucun script injecté");
+  for (const d of ["default-src 'none'", "connect-src https://lmsdigital.ca/assets/fonts/kit/", "img-src blob:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"]) assert.ok(csp.includes(d), quoi + " : " + d);
+  assert.equal(r.headers.get("Referrer-Policy"), "no-referrer"); assert.equal(r.headers.get("X-Frame-Options"), "DENY");
+  const ext = [...html.matchAll(/<script src="([^"]+)"([^>]*)><\/script>/g)];
+  assert.equal(ext.length, avecScripts ? 8 : 0, quoi + " : 4 bibliothèques et 4 scripts du site");
+  for (const [, src, attr] of ext) {
+    assert.ok(src.startsWith("https://lmsdigital.ca/assets/js/") || src.startsWith(KITP.KIT_VENDOR), quoi + " : script servi par lmsdigital.ca : " + src);
+    if (!src.startsWith(KITP.KIT_VENDOR)) continue;
+    const f = src.slice(KITP.KIT_VENDOR.length), octets = readFileSync(new URL(f, VENDOR_DIR)), sri = "sha384-" + hKit("sha384").update(octets).digest("base64");
+    assert.equal((attr.match(/integrity="([^"]+)"/) || [])[1], sri, quoi + " : integrity = sha384 du fichier du dépôt : " + f);
+    assert.match(attr, /crossorigin="anonymous"/, quoi + " : crossorigin (vérification de l'empreinte)");
+    assert.ok(SOURCES_V.includes(f) && SOURCES_V.includes(sri), "SOURCES.md : " + f + " et son empreinte");
+    assert.ok(lsKit(new URL(f.split("/")[0] + "/", VENDOR_DIR)).some(n => /^LICEN[CS]E/i.test(n)), "licence à côté de " + f);
+  }
+}
 r = await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx); html = await r.text();
 assert.equal(r.status, 200); assert.match(html, /Exemple de Trousse de marque/); assert.match(html, /assets\/js\/kit\.js/); assert.match(html, /id="design"/);
+verifKit(r, html, "exemple");
 assert.ok(!/<\/script><script>alert/.test(html)); assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow");
 const design = { nom: "Bistro </script> Roy", slogan: "", perso: "artisan", sym: "mono", ico: "tasse", pal: 3, ac: "", lay: "v" };
 const commandeKit = { ...bonne, projet: { ref: "LMS-261216-KIT1", depart: "marque", marque: { forfait: "kit", design }, region: "QC", totaux: { avant_taxes: 35 } } };
@@ -723,11 +753,13 @@ j = await (await W.fetch(req({ ...commandeKit, projet: { ...commandeKit.projet, 
 assert.ok(j.ok && !j.soumission, "sans Stripe : pas de soumission automatique");
 r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/kit"), envS, ctx); html = await r.text();
 assert.match(html, /disponible ici dès que nous aurons reçu votre paiement/, "avant paiement : en attente"); assert.ok(!/kit\.js/.test(html));
+verifKit(r, html, "kit en attente", false);
 r = await pub("POST", "accepte=1", envSZ, jKit); const fKit = [...st.invoices.values()].at(-1);
 assert.ok(String(fKit.description || "").includes("/s/" + jKit + "/kit"), "la facture Stripe donne le lien du kit");
 r = await hook({ id: "evt_k", type: "invoice.paid", data: { object: { id: fKit.id, total: fKit.total, metadata: { demande: "LMS-261216-KIT1", type: "complet" } } } });
 r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/kit"), envS, ctx); html = await r.text();
 assert.match(html, /Votre Trousse de marque/); assert.match(html, /kit\.js/); assert.ok(!html.includes("Bistro </script>"), "le nom est échappé dans le JSON du design");
+verifKit(r, html, "kit payé");
 html = await (await pub("GET", null, envSZ, jKit)).text(); assert.match(html, /Télécharger votre Trousse de marque/);
 r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jeton + "/kit"), envS, ctx); assert.equal(r.status, 404, "pas de kit pour une demande sans kit");
 

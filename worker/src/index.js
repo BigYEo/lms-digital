@@ -41,7 +41,7 @@ import { typoTexte, typoHtml } from "./typo.js";
 import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
-import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
+import { pageKit, cspKit, DESIGN_EXEMPLE } from "./kitpage.js";
 import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, MAX_OCTETS_SVG, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, svgActif, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, LIMITE_MESSAGES_JOUR, LIMITE_MESSAGES_SITE_JOUR, SQL_LIMITES_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
@@ -513,6 +513,8 @@ function entetesSurete(h) {
   if (/^text\/html/i.test(h.get("Content-Type") || "") && !h.has("X-Frame-Options") && !/frame-ancestors/i.test(h.get("Content-Security-Policy") || "")) h.set("X-Frame-Options", "DENY");
 }
 const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
+/** Page de la Trousse (/s/<jeton>/kit, /kit/exemple) : même origine que /admin, donc sa propre CSP stricte (kitpage.js › cspKit). */
+const pageKitRep = async html => new Response(html, { headers: { ...ENTETES_PAGE, "Content-Security-Policy": await cspKit() } });
 
 async function kitClient(req, env, jeton) {
   const introuvable = () => pageHtml(pageMessage("Trousse introuvable", "Ce lien n'est pas valide."), 404);
@@ -522,7 +524,7 @@ async function kitClient(req, env, jeton) {
   const d = so && await lireDemande(env, so.demande);
   if (!d || !avecKit(d)) return introuvable();
   const fs = await facturesDe(env, d.id);
-  return pageHtml(pageKit(catalogue, d.donnees.marque.design, { attente: !kitPaye(fs), nomClient: d.entreprise }));
+  return pageKitRep(pageKit(catalogue, d.donnees.marque.design, { attente: !kitPaye(fs), nomClient: d.entreprise }));
 }
 
 /* ------------------------------------------------------------------ questionnaire de démarrage */
@@ -859,7 +861,7 @@ async function router(req, env, ctx) {
     if (url.pathname === "/admin/acces" || /^\/s\/[^/]+\/acces$/.test(url.pathname)) { const ac = await accRouter(req, env, ctx, OUTILS_ACC); if (ac) return ac; }
     const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
     if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
-    if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
+    if (req.method === "GET" && url.pathname === "/kit/exemple") return pageKitRep(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
