@@ -67,7 +67,10 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
   async first() {
     { const x = rvSim(sql, this._a, "first"); if (x !== undefined) return x; }
     if (/FROM departs WHERE demande/.test(sql)) return departsT.get(this._a[0]) || null;
-    if (/COUNT\(\*\) AS n FROM messages/.test(sql)) return { n: msgs.filter(m => m.site === this._a[0] && m.ip_hash === this._a[1] && m.recu > this._a[2]).length };
+    if (/^SELECT \(SELECT COUNT\(\*\) FROM messages WHERE site = \?1 AND ip_hash = \?2 AND recu > \?3\) AS n, /.test(sql)) {   // limites du formulaire (sites.js)
+      const [site, ip, depuis10, depuis24h] = this._a, duSite = msgs.filter(m => m.site === site);
+      return { n: duSite.filter(m => m.ip_hash === ip && m.recu > depuis10).length, jour: duSite.filter(m => m.ip_hash === ip && m.recu > depuis24h).length, site_jour: duSite.filter(m => m.recu > depuis24h).length };
+    }
     if (/FROM sites WHERE id = \?1 AND actif = 1/.test(sql)) { const x = sitesT.get(this._a[0]); return x && x.actif ? x : null; }
     if (/FROM sites WHERE id = \?1/.test(sql)) return sitesT.get(this._a[0]) || null;
     if (sql.startsWith("SELECT COUNT")) return { n: rows.filter(r => r.ip_hash === this._a[0] && r.recu > this._a[1]).length };
@@ -2737,7 +2740,8 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
 { // bout en bout : un seul compteur pour tous les modules, lien magique jamais différé, file envoyée le lendemain, /admin, rappels, vérification
   crVider(); const B = crBD(); sent.length = 0; waits.length = 0;
   const API = "https://api.lmsdigital.ca", jour = E.envoisJour(new Date());
-  const envQ = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test", COURRIELS_JOUR: "6", COURRIELS_SEUIL_ALERTE: "100" };   // critique 6, normal 5, bas 4
+  // COURRIELS_SEUIL_PUBLIC 100 : la part des visiteurs anonymes (testée à part, section « sécurité ») n'intervient pas ici
+  const envQ = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test", COURRIELS_JOUR: "6", COURRIELS_SEUIL_ALERTE: "100", COURRIELS_SEUIL_PUBLIC: "100" };   // critique 6, normal 5, bas 4
   const attendre = async () => { await Promise.all(waits); waits.length = 0; };
   const n = () => (B.jours.get(jour) || { n: 0 }).n;
   let j = await (await admin("/admin/sites", { id: "plafond-test", nom: "Plafond Test", domaines: ["plafondtest.ca"], courriel: "proprio@plafondtest.ca" }, envQ)).json(); assert.ok(j.ok);
@@ -2990,6 +2994,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.equal((await acc({ type: "meta", etat: "recu" })).status, 400, "le client ne confirme pas à la place de LMS");
   assert.equal((await acc({ type: "tiktok", etat: "envoye" })).status, 400);
   assert.equal((await acc({ type: "meta", etat: "envoye" }, envSZ, { Origin: "https://pirate.example" })).status, 403, "autre origine refusée");
+  r = await acc({ type: "meta", etat: "attente" }, envSZ, { Origin: "null" }); assert.equal(r.status, 200, "« Origin: null » (formulaire d'une page no-referrer, norme Fetch) : accepté, comme la page de suivi");
   r = await W.fetch(new Request(urlAcc, { method: "POST", headers: { "Content-Type": "application/json" }, body: "x".repeat(3000) }), envSZ, ctx); assert.equal(r.status, 413);
   assert.equal((await W.fetch(new Request("https://api.lmsdigital.ca/s/" + "0".repeat(40) + "/acces"), envSZ, ctx)).status, 404, "lien inconnu");
   assert.equal((await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jDep + "/acces"), envSZ, ctx)).status, 404, "projet sans forfait à accès : rien à faire");
@@ -4349,10 +4354,10 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   async first() {
     if (sql.startsWith("SELECT valeur FROM meta ")) { if (!meta.existe) throw new Error("D1_ERROR: no such table: meta: SQLITE_ERROR"); return meta.v.has("schema") ? { valeur: meta.v.get("schema") } : null; }
     if (sql.startsWith("SELECT (SELECT COUNT(*) FROM demandes WHERE ip_hash")) {
-      assert.match(sql, /^SELECT \(SELECT COUNT\(\*\) FROM demandes WHERE ip_hash = \?1 AND recu > \?2\) AS n, \(SELECT id FROM demandes WHERE ip_hash = \?1 AND recu > \?3 AND .*json_extract\(donnees, '\$\.ref'\).* = \?4 ORDER BY recu DESC LIMIT 1\) AS deja$/, "une seule requête, sur l'index (ip_hash, recu)");
-      const [ip, depuis10, depuis30, ref] = this._a, miens = rows.filter(x => x.ip_hash === ip);
+      assert.match(sql, /^SELECT \(SELECT COUNT\(\*\) FROM demandes WHERE ip_hash = \?1 AND recu > \?2\) AS n, \(SELECT id FROM demandes WHERE ip_hash = \?1 AND recu > \?3 AND .*json_extract\(donnees, '\$\.ref'\).* = \?4 ORDER BY recu DESC LIMIT 1\) AS deja, \(SELECT COUNT\(\*\) FROM demandes WHERE ip_hash = \?1 AND recu > \?5\) AS jour$/, "une seule requête, sur l'index (ip_hash, recu)");
+      const [ip, depuis10, depuis30, ref, depuis24h] = this._a, miens = rows.filter(x => x.ip_hash === ip);
       const deja = ref == null ? null : miens.filter(x => x.recu > depuis30 && JSON.parse(x.donnees).ref === ref).sort((a, b) => b.recu.localeCompare(a.recu))[0];
-      return { n: miens.filter(x => x.recu > depuis10).length, deja: deja ? deja.id : null };
+      return { n: miens.filter(x => x.recu > depuis10).length, deja: deja ? deja.id : null, jour: miens.filter(x => x.recu > depuis24h).length };
     }
     throw new Error("SQL non simulé (fiabilité, first) : " + sql);
   },
@@ -5705,6 +5710,115 @@ function csRequete(sql) {
     assert.ok(ms < 0.5, `page /v : ${ms.toFixed(3)} ms de calcul`);
     console.log(`Liens de partage (/v) : balises Open Graph au nom du prospect, image du modèle, redirection vers lmsdigital.ca (meta refresh, script, lien), robots d'aperçu sans redirection, nom hostile échappé, aucune redirection ouverte, ${CAT.templates.length} images vérifiées ; 0 sous-requête, ${(ms * 1000).toFixed(0)} µs de calcul par page`);
   } finally { globalThis.fetch = f0; }
+}
+
+/* ------------------------------------------------------------------ sécurité : revue avant le lancement (branche securite) */
+{
+  const { createHash } = await import("node:crypto");
+  const API = "https://api.lmsdigital.ca", empreinteIp = ip => createHash("sha256").update("sel|" + ip).digest("hex");
+  const attendre = async () => { while (waits.length) { const w = waits.splice(0); await Promise.allSettled(w); } };
+
+  // 1. Part des visiteurs anonymes du plafond commun : un robot qui remplit un formulaire (IP différente à chaque envoi) ne bloque
+  //    jamais les courriels des vrais clients. COURRIELS_JOUR 10 → part des visiteurs 5 (COURRIELS_SEUIL_PUBLIC 50 % par défaut).
+  crVider(); const B = crBD(); sent.length = 0; waits.length = 0;
+  const jour = E.envoisJour(new Date()), envP = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test", COURRIELS_JOUR: "10" };
+  assert.equal(E.envoisLimitePublic(envP), 5); assert.equal(E.envoisLimitePublic({ ...envP, COURRIELS_SEUIL_PUBLIC: "30" }), 3); assert.equal(E.envoisLimitePublic({ ...envP, COURRIELS_SEUIL_PUBLIC: "abc" }), 5);
+  let j = await (await admin("/admin/sites", { id: "secu-robot", nom: "Robot Test", domaines: ["robottest.ca"], courriel: "proprio@robottest.ca" }, envP)).json(); assert.ok(j.ok);
+  const robot = i => W.fetch(new Request(API + "/f/secu-robot", { method: "POST", headers: { Origin: "https://robottest.ca", "CF-Connecting-IP": "66.6.6." + i, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ nom: "Robot " + i, courriel: `robot${i}@exemple.ca`, message: "Pourriel " + i }) }), envP, ctx);
+  for (let i = 1; i <= 8; i++) { const r = await robot(i); assert.equal(r.status, 200, "le visiteur ne voit rien"); await attendre(); }
+  assert.equal(sent.length, 5, "5 courriels de formulaire au plus (part des visiteurs), pas 8");
+  assert.equal(B.jours.get(jour + "|public").n, 5); assert.equal(B.jours.get(jour).n, 5, "le plafond commun garde 5 places");
+  assert.equal(B.attente.length, 0, "part des visiteurs atteinte : rien en file (sinon le robot prendrait aussi les places de demain)");
+  assert.equal(msgs.filter(m => m.site === "secu-robot").length, 8, "les messages restent gardés (90 jours) : visibles dans /admin/sites");
+  j = await (await admin("/admin/modif-lien", { site_id: "secu-robot" }, envP)).json(); assert.ok(j.envoye, "un vrai client (lien privé, critique) passe toujours");
+  j = await (await admin("/admin/courriel-test", {}, envP)).json(); assert.ok(j.ok, "courriel normal de LMS : passe aussi");
+  assert.equal(B.jours.get(jour).n, 7); assert.equal(sent.length, 7);
+  r = await W.fetch(req({ ...bonne, contact: "victime@exemple.ca", projet: { ref: "LMS-261216-SEC1", totaux: { avant_taxes: 79 } } }, { h: { "CF-Connecting-IP": "66.6.7.1" } }), envP, ctx); assert.equal(r.status, 201); await attendre();
+  assert.equal(sent.length, 7, "demande du site (accusé à une adresse jamais vérifiée, avis à LMS) : aussi dans la part des visiteurs");
+  for (let i = 1; i <= 8; i++) msgs.splice(msgs.findIndex(m => m.site === "secu-robot"), 1);
+  crVider(); sent.length = 0;
+
+  // 2. Limites par jour : un robot ne remplit ni la base (quotas D1 du jour : 100 000 lignes écrites) ni les courriels.
+  //    /demande : 20 par appareil sur 24 h (en plus de 5 par 10 minutes). Rangées simulées vieilles de 2 h (hors fenêtre de 10 minutes).
+  const ipD = "77.7.7.7", hD = empreinteIp(ipD), il2h = new Date(Date.now() - 2 * 3600e3).toISOString(), il25h = new Date(Date.now() - 25 * 3600e3).toISOString();
+  const faux = [];
+  for (let i = 0; i < 20; i++) faux.push({ id: "LMS-261216-F" + String(i).padStart(3, "0"), recu: i < 19 ? il2h : il25h, statut: "fermee", entreprise: "x", nom: "x", contact: "x", region: "QC", total: null, mensuel: null, donnees: "{}", ip_hash: hD });
+  rows.push(...faux);
+  r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-SEC2" } }, { h: { "CF-Connecting-IP": ipD } }), env, ctx); assert.equal(r.status, 201, "19 demandes en 24 h (la 20e a 25 h) : acceptée");
+  r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-SEC3" } }, { h: { "CF-Connecting-IP": ipD } }), env, ctx); assert.equal(r.status, 429, "20 demandes en 24 h : refusée");
+  for (const x of [...faux, ...rows.filter(x => /^LMS-261216-SEC/.test(x.id))]) rows.splice(rows.indexOf(x), 1);
+  //    IPv6 : un /64 compte pour un seul appareil (sinon une adresse neuve à chaque envoi contournerait toutes les limites)
+  for (let i = 1; i <= 5; i++) { r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-V6A" + i } }, { h: { "CF-Connecting-IP": "2001:db8:1:2::" + i } }), env, ctx); assert.equal(r.status, 201); }
+  r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-V6B1" } }, { h: { "CF-Connecting-IP": "2001:DB8:1:2:ffff:0:0:9" } }), env, ctx); assert.equal(r.status, 429, "même /64, autre adresse : même limite");
+  r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-V6C1" } }, { h: { "CF-Connecting-IP": "2001:db8:1:3::1" } }), env, ctx); assert.equal(r.status, 201, "autre /64 : autre appareil");
+  r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-V6D1" } }, { h: { "CF-Connecting-IP": "::ffff:77.7.7.8" } }), env, ctx); assert.equal(r.status, 201);
+  assert.equal(rows.find(x => x.id === "LMS-261216-V6D1").ip_hash, empreinteIp("77.7.7.8"), "IPv4 dans IPv6 : l'adresse IPv4");
+  for (const x of rows.filter(x => /^LMS-261216-V6/.test(x.id))) rows.splice(rows.indexOf(x), 1);
+  //    /f/<site> : 15 par appareil et par site sur 24 h, 100 par site sur 24 h (tous appareils)
+  const ipF = "88.8.8.8", hF = empreinteIp(ipF), fauxM = [];
+  const form = ip => W.fetch(new Request(API + "/f/secu-robot", { method: "POST", headers: { Origin: "https://robottest.ca", "CF-Connecting-IP": ip, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ nom: "A", courriel: "a@exemple.ca", message: "Bonjour" }) }), env, ctx);
+  for (let i = 0; i < 15; i++) fauxM.push({ id: 90000 + i, site: "secu-robot", recu: il2h, donnees: "{}", ip_hash: hF, envoye: 1 });
+  msgs.push(...fauxM);
+  r = await form(ipF); assert.equal(r.status, 429); assert.match((await r.json()).erreur, /Réessayez demain/, "15 messages en 24 h depuis cet appareil");
+  for (let i = 0; i < 85; i++) fauxM.push({ id: 91000 + i, site: "secu-robot", recu: il2h, donnees: "{}", ip_hash: "autre" + i, envoye: 1 });
+  msgs.push(...fauxM.slice(15));
+  r = await form("88.8.8.9"); assert.equal(r.status, 429, "100 messages en 24 h pour ce site : refusé, même d'un nouvel appareil");
+  for (const x of fauxM) msgs.splice(msgs.indexOf(x), 1);
+  r = await form("88.8.8.9"); assert.equal(r.status, 200); await attendre(); msgs.splice(msgs.findIndex(m => m.site === "secu-robot"), 1);
+
+  // 3. Corps énormes : lus avec une borne (fiabilite.js), jamais chargés en entier (128 Mo de mémoire, 10 ms de CPU).
+  //    Corps de 10 Mo envoyé en morceaux, sans Content-Length : la lecture s'arrête après la borne.
+  const flot = (total = 10 * 1024 * 1024) => { const st = { lus: 0 }, morceau = new Uint8Array(65536).fill(32);
+    st.body = new ReadableStream({ pull(c) { if (st.lus >= total) { c.close(); return; } st.lus += morceau.length; c.enqueue(morceau); } }, { highWaterMark: 0 }); return st; };
+  const gros = async (chemin, h = {}, e = env) => { const f = flot(); const rr = await W.fetch(new Request(API + chemin, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "CF-Connecting-IP": "99.9.9.9", ...h }, body: f.body, duplex: "half" }), e, ctx); return { r: rr, lus: f.lus }; };
+  for (const [chemin, h, borne] of [["/demande", { Origin: "https://lmsdigital.ca" }, 3 * 64 * 1024], ["/f/secu-robot", { Origin: "https://robottest.ca" }, 60000], ["/r/demo-toiture", { Origin: API }, 24000],
+    ["/stripe/webhook", { "Stripe-Signature": "t=1,v1=x" }, 1024 * 1024]]) {
+    const { r: rr, lus } = await gros(chemin, h);
+    assert.equal(rr.status, 413, chemin + " : 10 Mo refusés");
+    assert.ok(lus <= borne + 3 * 65536, `${chemin} : lecture arrêtée à la borne (${lus} octets lus sur 10 Mo)`);
+  }
+  r = await W.fetch(new Request(API + "/demande", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://lmsdigital.ca", "Content-Length": String(50 * 1024 * 1024) }, body: "{}" }), env, ctx);
+  assert.equal(r.status, 413, "Content-Length annoncé trop grand : refusé avant toute lecture");
+
+  // 4. /admin : CSP stricte (empreintes des scripts de la page), en-têtes ; clé : empreintes comparées, jamais la longueur
+  r = await W.fetch(new Request(API + "/admin"), env, ctx); const pageA = await r.text(), csp = r.headers.get("Content-Security-Policy") || "";
+  const scriptSrc = (csp.match(/script-src ([^;]*)/) || [])[1] || "";
+  const attendus = [...pageA.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => "'sha256-" + createHash("sha256").update(m[1]).digest("base64") + "'");
+  assert.ok(attendus.length >= 5); assert.deepEqual(scriptSrc.trim().split(/\s+/), attendus, "script-src : exactement les scripts de la page");
+  assert.ok(!/unsafe-inline|unsafe-eval|\*/.test(scriptSrc), "aucun script injecté ne peut s'exécuter"); assert.match(csp, /default-src 'none'/); assert.match(csp, /connect-src 'self'/); assert.match(csp, /frame-ancestors 'none'/); assert.match(csp, /base-uri 'none'/);
+  assert.equal(r.headers.get("X-Frame-Options"), "DENY"); assert.equal(r.headers.get("Referrer-Policy"), "no-referrer"); assert.equal(r.headers.get("Cache-Control"), "no-store");
+  r = await W.fetch(new Request(API + "/admin"), env, ctx); assert.equal(r.headers.get("Content-Security-Policy"), csp, "CSP calculée une fois par isolat");
+  for (const [cle, attendu] of [["cle-test-123456", 200], ["cle-test-12345", 401], ["cle-test-1234567", 401], ["x".repeat(5000), 401], ["", 401]])
+    assert.equal((await W.fetch(new Request(API + "/admin/demandes", { headers: { Authorization: "Bearer " + cle } }), env, ctx)).status, attendu, "clé de " + cle.length + " caractères");
+
+  // 5. En-têtes de sécurité par défaut, sur toutes les réponses ; les pages qui règlent les leurs les gardent
+  r = await W.fetch(new Request(API + "/sante"), env, ctx);
+  assert.deepEqual(["X-Content-Type-Options", "Strict-Transport-Security", "Referrer-Policy"].map(k => r.headers.get(k)), ["nosniff", "max-age=31536000", "no-referrer"]);
+  r = await W.fetch(new Request(API + "/f/secu-robot/merci"), env, ctx); assert.equal(r.status, 200); assert.equal(r.headers.get("X-Frame-Options"), "DENY", "page de remerciement : pas dans un cadre");
+  r = await W.fetch(new Request(API + "/p/demo-toiture"), env, ctx); assert.equal(r.headers.get("Referrer-Policy"), "same-origin", "portail : sa politique gardée (vérification d'origine des formulaires)");
+  r = await W.fetch(new Request(API + "/r/demo-toiture"), env, ctx); assert.equal(r.status, 200);
+  assert.equal(r.headers.get("X-Frame-Options"), null, "page de réservation : reste intégrable dans le site du client"); assert.match(r.headers.get("Content-Security-Policy"), /frame-ancestors 'self'/);
+
+  // 6. Objet et noms des courriels : une seule ligne (pas d'en-tête glissé par un nom tapé « Jean\r\nBcc: … »)
+  sent.length = 0;
+  r = await W.fetch(new Request(API + "/f/secu-robot", { method: "POST", headers: { Origin: "https://robottest.ca", "CF-Connecting-IP": "55.5.5.5", "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ nom: "Jean\r\nBcc: pirate@exemple.ca\u2028X", courriel: "jean@exemple.ca", message: "Bonjour\nà vous" }) }), { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" }, ctx); assert.equal(r.status, 200); await attendre();
+  const m6 = sent.at(-1); assert.ok(m6, "courriel transmis");
+  for (const v of [m6.brut.subject, m6.to[0].email_address.name, m6.reply_to[0].name]) assert.ok(!/[\r\n\u2028]/.test(v), "une seule ligne : " + JSON.stringify(v));
+  assert.match(m6.subject, /Jean Bcc: pirate@exemple\.ca X$/); assert.match(m6.textbody, /Bonjour\nà vous/, "le corps garde ses lignes");
+  msgs.splice(msgs.findIndex(m => m.site === "secu-robot"), 1);
+
+  // 7. Logo SVG du questionnaire : contenu actif refusé (script, événement, javascript:, HTML intégré, entité, lien externe), 1 Mo au plus
+  const D = await import(new URL("./src/depart.js", import.meta.url).href), svg = t => new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'>" + t + "</svg>");
+  const actifs = ["<script>alert(1)</script>", "<rect onload='x()'/>", "<a href='javascript:alert(1)'><rect/></a>", "<a xlink:href='&#106;avascript:x'>a</a>", "<foreignObject><iframe/></foreignObject>",
+    "<image href='https://pixel.exemple/a.png'/>", "<set attributeName='href' to='x'/>", "<SCRIPT>x</SCRIPT>"];
+  for (const t of actifs) { assert.ok(D.svgActif(svg(t)), "actif : " + t); r = await envoiF(svg(t), "image/svg+xml", "role=logo&nom=logo.svg"); assert.equal(r.status, 415, t); assert.match((await r.json()).erreur, /code ou des liens externes/); }
+  assert.ok(D.svgActif(new TextEncoder().encode("<!DOCTYPE svg [<!ENTITY a 'b'>]><svg>&a;</svg>")), "entité XML");
+  for (const t of ["<defs><linearGradient id='g'/></defs><use href='#g'/><image xlink:href='data:image/png;base64,AAAA'/>", "<text>Salon onze = 11 h</text><path d='M0 0h10'/>"]) assert.equal(D.svgActif(svg(t)), "", "sûr : " + t);
+  r = await envoiF(svg("<path d='" + "M0 0 ".repeat(210000) + "'/>"), "image/svg+xml", "role=logo&nom=logo.svg"); assert.equal(r.status, 413, "SVG de plus de 1 Mo : refusé (lecture complète bornée en CPU)");
+
+  console.log("Sécurité : part des visiteurs du plafond de courriels (robot sans effet sur les vrais clients), limites par jour (/demande, /f/) et par /64 en IPv6, corps bornés (10 Mo jamais lus), CSP de /admin par empreintes, en-têtes par défaut, objets d'une ligne, logos SVG sans contenu actif");
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

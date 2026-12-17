@@ -37,6 +37,7 @@ import { ID_SITE, APERCU, originesSite } from "./sites.js";
 import { formulaire, verifierSignature, STRIPE_VERSION, ErreurStripe } from "./stripe.js";
 import { nouveauJeton, jetonValide } from "./soumission.js";
 import { TYPO_CLIENT } from "./typo.js";
+import { fiLireBorne, fiIp } from "./fiabilite.js";
 
 export const BQ_API = "https://api.stripe.com/v1/";
 export const BQ_MAX_LIGNES = 25;            // produits différents par commande
@@ -141,8 +142,8 @@ async function bqHash(t) {
   return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 async function bqCorps(req, max) {
-  const brut = await req.text();
-  if (brut.length > max) return { trop: true };
+  const brut = await fiLireBorne(req, 3 * max);                  // lecture bornée (fiabilite.js)
+  if (brut === null || brut.length > max) return { trop: true };
   try { const b = JSON.parse(brut); return b && typeof b === "object" && !Array.isArray(b) ? { b } : {}; } catch { return {}; }
 }
 
@@ -414,7 +415,7 @@ async function bqPanier(req, env, ctx, o, id) {
   if (sousTotal > BQ_TOTAL_MAX) return bqJson({ ok: false, code: "invalide", erreur: "Montant trop élevé pour un paiement en ligne : écrivez-nous." }, 400, h);
 
   // Limites : par visiteur (empreinte d'IP tronquée) et par site, par jour.
-  const ip = (await o.hacher("boutique|" + (req.headers.get("CF-Connecting-IP") || "inconnue"), env.SEL_IP)).slice(0, 32);
+  const ip = (await o.hacher("boutique|" + fiIp(req), env.SEL_IP)).slice(0, 32);      // IPv6 : préfixe /64 (fiabilite.js)
   const maintenant = new Date(), jour = maintenant.toISOString().slice(0, 10), tranche = Math.floor(+maintenant / 600e3);
   const ecrire = await bqLimites(env, ["p|" + id + "|" + ip + "|" + tranche, "j|" + id + "|" + jour], [BQ_PANIERS_IP, BQ_PANIERS_JOUR], [1200e3, 2 * 864e5]);
   if (!ecrire) return bqJson({ ok: false, code: "limite", erreur: "Trop de tentatives de paiement. Réessayez dans quelques minutes, ou communiquez directement avec le commerce." }, 429, { ...h, "Retry-After": "600" });
@@ -541,8 +542,8 @@ async function bqMajCompte(env, ctx, o, v, compte) {
 async function bqWebhook(req, env, ctx, o) {
   const secrets = bqSecrets(env);
   if (!String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim()) return bqJson({ ok: false, erreur: "Webhook Connect pas encore activé (STRIPE_CONNECT_WEBHOOK_SECRET)." }, 503);
-  const corps = await req.text();
-  if (corps.length > BQ_MAX_OCTETS_WEBHOOK) return bqJson({ ok: false, erreur: "Événement trop volumineux." }, 413);
+  const corps = await fiLireBorne(req, BQ_MAX_OCTETS_WEBHOOK);
+  if (corps === null || corps.length > BQ_MAX_OCTETS_WEBHOOK) return bqJson({ ok: false, erreur: "Événement trop volumineux." }, 413);
   const sig = req.headers.get("Stripe-Signature");
   let ok = false;
   for (const s of secrets) if (!ok && await verifierSignature(s, sig, corps)) ok = true;   // HMAC SHA-256, tolérance de 5 minutes

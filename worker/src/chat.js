@@ -15,6 +15,7 @@
  */
 import { ID_SITE, originesSite } from "./sites.js";
 import { TYPO_CLIENT } from "./typo.js";
+import { fiLireBorne, fiIp } from "./fiabilite.js";
 
 export const IA_API = "https://api.anthropic.com/v1/messages";
 export const IA_VERSION_API = "2023-06-01";
@@ -318,8 +319,8 @@ const iaNotifier = env => env.NOTIFIER || "info@lmsdigital.ca";
 async function iaRepondre(req, env, ctx, o, site, reg, h) {
   if (!h["Access-Control-Allow-Origin"]) return iaJson({ ok: false, erreur: "Origine non autorisée." }, 403, h);
   if (!(req.headers.get("Content-Type") || "").includes("application/json")) return iaJson({ ok: false, erreur: "JSON attendu." }, 415, h);
-  const brut = await req.text();
-  if (brut.length > IA_MAX_OCTETS) return iaJson({ ok: false, erreur: IA_TXT.fr.long }, 413, h);
+  const brut = await fiLireBorne(req, 3 * IA_MAX_OCTETS);       // lecture bornée (fiabilite.js)
+  if (brut === null || brut.length > IA_MAX_OCTETS) return iaJson({ ok: false, erreur: IA_TXT.fr.long }, 413, h);
   let b; try { b = JSON.parse(brut); } catch { b = null; }
   if (!b || typeof b !== "object" || Array.isArray(b)) return iaJson({ ok: false, erreur: "Conversation invalide." }, 400, h);
   const dern = Array.isArray(b.messages) && b.messages.length ? b.messages[b.messages.length - 1] : null;
@@ -332,7 +333,7 @@ async function iaRepondre(req, env, ctx, o, site, reg, h) {
 
   // Plafonds : par IP (minute, jour), par site (mois), tous sites (jour). Une lecture, puis un lot d'écritures.
   const maintenant = Date.now(), jour = iaJour(maintenant), mois = jour.slice(0, 7);
-  const ip = (await o.hacher("chat|" + (req.headers.get("CF-Connecting-IP") || "inconnue"), env.SEL_IP)).slice(0, 32);
+  const ip = (await o.hacher("chat|" + fiIp(req), env.SEL_IP)).slice(0, 32);      // IPv6 : préfixe /64 (fiabilite.js)
   const cles = ["ipm|" + ip + "|" + new Date(maintenant).toISOString().slice(0, 16), "ipj|" + ip + "|" + jour, "site|" + site.id + "|" + mois, "global|" + jour];
   const lim = (await env.DB.prepare(IA_SQL_LIMITES).bind(...cles).first()) || {};
   const plafondJour = iaEntierEnv(env.CHAT_PLAFOND_JOUR, IA_PLAFOND_JOUR);

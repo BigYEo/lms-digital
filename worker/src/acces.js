@@ -461,8 +461,9 @@ export async function accRouter(req, env, ctx, o) {
     return acc ? accHtml(accPage(o.catalogue, d, jeton, acc, url.searchParams.get("ok") === "1")) : introuvable();
   }
   // POST : même origine seulement, petit corps
+  // « null » : formulaire sans JavaScript d'une page en Referrer-Policy no-referrer (norme Fetch), comme la page de suivi (retours.js)
   const origine = req.headers.get("Origin");
-  if (origine && origine !== url.origin) return accJson({ ok: false, erreur: "Origine refusée." }, 403);
+  if (origine && origine !== "null" && origine !== url.origin) return accJson({ ok: false, erreur: "Origine refusée." }, 403);
   const brut = await req.text();
   if (brut.length > 2000) return accJson({ ok: false, erreur: "Requête trop longue." }, 413);
   const ligne = await accAssurer(env, d);

@@ -16,6 +16,10 @@
  *   - { differer: false } : rien n'est gardé ; l'appelant reçoit { ok: false, plafond: true } et réagit lui-même :
  *     lien magique de 20 minutes (erreur claire au visiteur), ou module qui a déjà sa reprise (rapports mensuels,
  *     rappels de domaine et de rendez-vous, alerte de panne, courriel de vérification).
+ * Part des visiteurs anonymes : { public: true } (demande du site, formulaires des sites clients, réservations, rappel d'une
+ *   soumission jamais payée) prend aussi une place dans un second compteur du jour, plafonné à COURRIELS_SEUIL_PUBLIC % du
+ *   plafond (50 par défaut). Atteint : ni envoyé ni mis en file. Un robot qui remplit les formulaires ne peut donc jamais
+ *   bloquer les paiements, les liens de connexion ni les courriels de production des vrais clients.
  * Alerte : quand le compteur atteint COURRIELS_SEUIL_ALERTE % (80 par défaut), un seul courriel à NOTIFIER par jour,
  *   s'il passe. Classé bas (jamais mis en file, jamais repris), mais compté avec le seuil des normaux : un « bas » ne
  *   pourrait jamais partir à 80 % puisque les bas s'arrêtent à 70 %.
@@ -29,6 +33,8 @@ export const ENVOIS_PLAFOND = 100;              // COURRIELS_JOUR : limite de Ze
 export const ENVOIS_SEUIL_NORMAL = 90;          // % du plafond (COURRIELS_SEUIL_NORMAL)
 export const ENVOIS_SEUIL_BAS = 70;             // % du plafond (COURRIELS_SEUIL_BAS)
 export const ENVOIS_SEUIL_ALERTE = 80;          // % du plafond (COURRIELS_SEUIL_ALERTE)
+export const ENVOIS_SEUIL_PUBLIC = 50;          // % du plafond (COURRIELS_SEUIL_PUBLIC) : courriels déclenchés par un visiteur anonyme
+const ENVOIS_SUFFIXE_PUBLIC = "|public";        // compteur de la part des visiteurs : même table, clé « AAAA-MM-JJ|public »
 export const ENVOIS_PRIORITES = ["critique", "normal", "bas"];   // l'indice est l'ordre d'envoi de la file
 export const ENVOIS_LOT = 5;                    // courriels de la file par passage (5 sous-requêtes vers ZeptoMail au plus)
 export const ENVOIS_ATTENTE_MAX = 300;          // file pleine : refusé et noté au journal (un robot ne la remplit pas sans fin)
@@ -84,6 +90,8 @@ export function envoisLimites(env = {}) {
   return { plafond, critique: plafond, normal, bas, alerte };
 }
 export const envoisPriorite = p => (ENVOIS_PRIORITES.includes(p) ? p : "normal");
+/** Places du jour pour les courriels déclenchés par un visiteur anonyme (COURRIELS_SEUIL_PUBLIC % du plafond, 50 par défaut). */
+export const envoisLimitePublic = (env = {}) => Math.floor(envoisLimites(env).plafond * envoisEntier(env.COURRIELS_SEUIL_PUBLIC, ENVOIS_SEUIL_PUBLIC, 0, 100) / 100);
 
 /** Prend une place sous la limite : { n, alerte } si c'est fait, null si le plafond de cette priorité est atteint. */
 async function envoisReserver(env, limite, jour) {
@@ -100,6 +108,16 @@ async function envoisReserver(env, limite, jour) {
 export async function envoisEnvoyer(env, msg, brut, maintenant = new Date()) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   const priorite = envoisPriorite(msg.priorite), lim = envoisLimites(env), jour = envoisJour(maintenant);
+  // Courriel déclenché par un visiteur anonyme ({ public: true }) : d'abord une place dans la part des visiteurs (compteur
+  // « AAAA-MM-JJ|public » de la même table). Part atteinte : ni envoyé ni mis en file (un robot remplirait aussi la file de demain).
+  if (msg.public) {
+    let p = {};
+    try { p = await envoisReserver(env, envoisLimitePublic(env), jour + ENVOIS_SUFFIXE_PUBLIC); } catch { /* table absente : la réservation commune la crée */ }
+    if (!p) {
+      console.log(`Courriels : part quotidienne des visiteurs anonymes atteinte (${envoisLimitePublic(env)}), courriel ${priorite} non envoyé.`);
+      return { ok: false, plafond: true, public: true, differe: false, status: 429, priorite, detail: "part quotidienne des courriels déclenchés par des visiteurs atteinte" };
+    }
+  }
   let place;
   try { place = await envoisReserver(env, lim[priorite], jour); }
   catch {

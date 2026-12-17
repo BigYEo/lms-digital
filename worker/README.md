@@ -7,7 +7,7 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 - **Reconnaît les doublons** : un nouvel essai de la même demande (même référence, même appareil, 30 minutes) reçoit la même réponse, sans deuxième demande ni courriel (voir « Fiabilité de la commande ») ;
 - **Ne garde pas l'adresse IP dans sa base** : seulement une empreinte salée (les journaux techniques du Worker, chez Cloudflare, la gardent 7 jours au plus : voir la politique de confidentialité, section 8) ;
 - **Envoie les courriels** (accusé de réception au client et avis à info@) avec ZeptoMail, dès que le secret `ZEPTO_TOKEN` existe, sous un plafond commun par jour avec priorités (voir « Courriels : plafond commun ») ;
-- **Page privée** `https://api.lmsdigital.ca/admin` (clé `ADMIN_KEY`) pour voir les demandes et changer leur statut ;
+- **Page privée** `https://api.lmsdigital.ca/admin` (clé `ADMIN_KEY`, longue et aléatoire : 32 caractères ou plus) pour voir les demandes et changer leur statut ; CSP stricte (seuls les scripts de la page, par empreintes SHA-256) ; toute réponse du serveur reçoit aussi `nosniff`, HSTS, `Referrer-Policy: no-referrer` et, pour une page qui ne règle pas son intégration, `X-Frame-Options: DENY` (`entetesSurete`, `index.js`) ;
 - **Détruit** chaque jour ce qui est arrivé à l'échéance de la politique de confidentialité : demandes non retenues de 12 mois, dossiers clients fermés (fermeture automatique), tables liées, factures après 6 ans, dossiers du dépôt de production (voir « Conservation et destruction des renseignements (Loi 25) » ; simulation au premier déploiement) ; avertit le client 14 jours avant la destruction d'un dossier fermé automatiquement ; exporte (JSON) ou détruit sur demande le dossier d'une personne (voir « Accès, portabilité et destruction sur demande »).
 - **Surveille les sites clients** en ligne (aux 5 minutes), avise LMS d'une panne et envoie chaque mois un rapport au client (voir plus bas).
 - **Typographie québécoise** (`src/typo.js`, mêmes règles que le site : `data/typo.json`) : espace insécable avant « : ; ? ! » et « » », après « « », entre un nombre et « $ », « % », « h » ou « min », dans les milliers (1 299 $) et dans « 9 h 30 ». Appliquée à la sortie : toute page `text/html` (texte entre les balises seulement, dans `fetch`) et chaque courriel (objet et corps, dans `envoyerZepto`, en vrais caractères, jamais d'entité HTML). Le texte que les scripts des pages écrivent dans le navigateur (widget de clavardage, panier, questionnaire, accès, Trousse) passe par `lmsFr()` (`TYPO_CLIENT`). Quelques dizaines de microsecondes par page.
@@ -201,8 +201,14 @@ et le deuxième essai créait une demande en double. Trois corrections :
   30 minutes → `200 { ok, ref, doublon: true, soumission? , etude? }` : même code, même lien, rien de recréé, aucun courriel renvoyé.
   Même référence d'un autre appareil, ou après 30 minutes : traitée normalement, sous une nouvelle référence du serveur si la sienne
   est prise (la référence envoyée par le site reste dans `donnees.ref` : le renvoi suivant est reconnu aussi). Deux envois simultanés :
-  une seule demande. La limite anti-abus et le doublon se vérifient **en une requête** sur l'index `idx_demandes_ip (ip_hash, recu)` ;
-  un renvoi n'est jamais refusé par la limite.
+  une seule demande. La limite anti-abus (5 demandes par 10 minutes et 20 par 24 h par appareil) et le doublon se vérifient
+  **en une requête** sur l'index `idx_demandes_ip (ip_hash, recu)` ; un renvoi n'est jamais refusé par la limite.
+- **Corps bornés** : `/demande`, `/f/<site>`, `/r/<site>`, `/c/<site>`, le panier de la boutique et les deux webhooks Stripe lisent
+  le corps avec `fiLireBorne` (par morceaux, jamais au-delà de la borne, même sans `Content-Length`) : un corps de 100 Mo est
+  refusé (413) sans remplir la mémoire (128 Mo) ni le CPU (10 ms) du Worker.
+- **Appareil = préfixe /64 en IPv6** (`fiIp`) pour toutes les limites anti-abus (demandes, formulaires, réservations, liens du
+  portail, assistant, panier) : un abonné reçoit 2^64 adresses, une adresse neuve par envoi ne contourne plus les limites.
+  Les preuves (acceptation d'une soumission, approbation d'un site) gardent l'empreinte de l'adresse complète.
 - **Démarrage à froid** : `assurerTables` lit `VERSION_SCHEMA` dans la table `meta` en **une** requête ; à jour, rien d'autre.
   Sinon (table `meta` absente, ancienne version) : toutes les créations de tous les modules (`creerTables` dans `index.js`, les
   colonnes ajoutées après coup comprises, « duplicate column » ignorée), puis la version est notée. Une version plus récente (Worker
@@ -307,6 +313,8 @@ Tous les courriels passent par `envoyerCourriel` (index.js) → `envoisEnvoyer` 
 - **Erreur claire** (`differer: false`) : lien de connexion du portail (20 minutes, une seule fois) : le serveur vérifie qu'il peut partir **avant** d'accepter la demande ; sinon, la page dit que la limite quotidienne est atteinte et invite à réessayer demain. Courriel test de /admin : 429 avec un message.
 - Le visiteur d'un formulaire, le client qui réserve ou qui écrit n'est jamais bloqué : son message est enregistré et le courriel part dès que possible.
 
+**Part des visiteurs anonymes** (`public: true`) : les courriels déclenchés par un inconnu (demande du site : accusé et avis à LMS, mise à l'étude ; formulaires `/f/<site>` ; réservations et annulations `/r/` ; rappel de 48 h d'une soumission jamais payée) prennent aussi une place dans un second compteur du jour (clé `AAAA-MM-JJ|public` de `courriels_jour`), plafonné à `COURRIELS_SEUIL_PUBLIC` % du plafond (50 par défaut). Part atteinte : ni envoyé ni mis en file (le message du formulaire reste gardé et visible dans `/admin/sites`). Un robot qui remplit les formulaires depuis mille adresses IP ne peut donc jamais bloquer les paiements, les liens de connexion du portail, les liens privés ni les courriels de la production.
+
 **Alerte** : quand le compteur atteint `COURRIELS_SEUIL_ALERTE` % (80), un seul courriel à `NOTIFIER` dans la journée, s'il passe. Classé bas (jamais en file, jamais repris), mais compté avec le seuil des normaux : un « bas » ne pourrait jamais partir à 80 % puisque les bas s'arrêtent à 70 %.
 
 **/admin** : ligne « Courriels aujourd'hui : 42 sur 100 · 3 en file (partent demain) » ; `GET /admin/demandes` renvoie `courriels: { jour, aujourd_hui, plafond, attente, seuils }`.
@@ -320,13 +328,13 @@ if (r.plafond) { /* erreur claire à l'utilisateur, ou reprise par le module */ 
 // Au plafond : { ok: false, plafond: true, differe: true | false, status: 429, detail }
 ```
 
-Variables facultatives (`wrangler.toml`, `[vars]`) : `COURRIELS_JOUR` (100), `COURRIELS_SEUIL_NORMAL` (90), `COURRIELS_SEUIL_BAS` (70), `COURRIELS_SEUIL_ALERTE` (80) ; les seuils sont en % du plafond. Base illisible (juste après une mise à jour) : les tables sont créées et l'envoi réessayé ; sinon le courriel part quand même (un compteur brisé ne bloque jamais la confirmation d'un paiement). Si ZeptoMail refuse quand même (sa journée peut être comptée autrement), l'appelant reçoit son erreur, comme avant.
+Variables facultatives (`wrangler.toml`, `[vars]`) : `COURRIELS_JOUR` (100), `COURRIELS_SEUIL_NORMAL` (90), `COURRIELS_SEUIL_BAS` (70), `COURRIELS_SEUIL_ALERTE` (80), `COURRIELS_SEUIL_PUBLIC` (50) ; les seuils sont en % du plafond. Base illisible (juste après une mise à jour) : les tables sont créées et l'envoi réessayé ; sinon le courriel part quand même (un compteur brisé ne bloque jamais la confirmation d'un paiement). Si ZeptoMail refuse quand même (sa journée peut être comptée autrement), l'appelant reçoit son erreur, comme avant.
 
 **Conservation** : compteurs gardés 35 jours ; un courriel en file (le message complet, y compris un lien privé s'il en contient un) est effacé dès qu'il part, ou après 7 jours.
 
 ## Formulaires de contact des sites clients (`/f/<site>`)
 
-Un seul relais pour tous les sites livrés. Le formulaire du site client envoie au serveur, qui vérifie l'origine (domaines de la fiche, avec et sans `www`, HTTPS seulement), filtre les robots (champ piège `site_web`, 5 messages par 10 minutes et par adresse IP), garde une copie 90 jours et transmet au courriel du client par ZeptoMail. Le client répond directement au visiteur (« Répondre » = courriel du visiteur).
+Un seul relais pour tous les sites livrés. Le formulaire du site client envoie au serveur, qui vérifie l'origine (domaines de la fiche, avec et sans `www`, HTTPS seulement), filtre les robots (champ piège `site_web` ; 5 messages par 10 minutes et 15 par 24 h par adresse IP, 100 par 24 h par site ; courriels dans la part des visiteurs du plafond commun), garde une copie 90 jours et transmet au courriel du client par ZeptoMail. Le client répond directement au visiteur (« Répondre » = courriel du visiteur).
 
 1. Créer la fiche (clé d'administration) :
    `POST /admin/sites` avec `{ "id": "toitures-gagnon", "nom": "Toitures Gagnon", "domaines": ["toituresgagnon.ca"], "courriel": "marc@toituresgagnon.ca" }`.
