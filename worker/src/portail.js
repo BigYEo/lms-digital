@@ -31,6 +31,7 @@
 import { ID_SITE } from "./sites.js";
 import { enBase64 } from "./depart.js";
 import { envoisPossible } from "./envois.js";
+import { fiIp } from "./fiabilite.js";
 
 export const PC_DEMO = "demo-toiture";                 // démo vivante : https://api.lmsdigital.ca/p/demo-toiture
 export const PC_LIEN_MIN = 20;                         // lien magique : 20 minutes, une seule fois
@@ -502,7 +503,7 @@ async function pcDemanderLien(req, env, ctx, o, site, admin) {
   const { o: b } = await pcCorps(req, 4096);
   const courriel = pcT(b && typeof b.courriel === "string" ? b.courriel : "", 160).toLowerCase();
   if (!PC_COURRIEL.test(courriel)) return pcPageConnexion(site, admin, { erreur: "Ce courriel n'est pas valide.", valeur: courriel }, 400);
-  const maintenant = Date.now(), ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const maintenant = Date.now(), ipHash = await o.hacher(fiIp(req), env.SEL_IP);
   const cle = await o.hacher(site.id + "|" + (admin ? "admin|" : "client|") + courriel, "portail-demande");
   const lim = await env.DB.prepare(PC_SQL_LIMITES).bind(ipHash, pcIso(maintenant - 3600e3), cle, pcIso(maintenant - 15 * 60e3)).first() || {};
   if (lim.par_ip >= PC_LIENS_IP_HEURE) return pcMessage(site, "Trop de demandes", `Trop de demandes de lien depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${pcNom(site)}.`, 429);
@@ -548,7 +549,7 @@ async function pcOuvrirSessionAdmin(env, o, site) {
 /** Clé ADMIN_KEY entrée dans la page (équipe LMS) : 5 essais par heure et par IP. */
 async function pcCleAdmin(req, env, o, site) {
   if (!pcMemeOrigine(req)) return pcMessage(site, "Demande refusée", "Cette page n'est pas autorisée à envoyer ce formulaire.", 403);
-  const maintenant = Date.now(), ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const maintenant = Date.now(), ipHash = await o.hacher(fiIp(req), env.SEL_IP);
   const { n } = (await env.DB.prepare(PC_SQL_ESSAIS_CLE).bind(ipHash, pcIso(maintenant - 3600e3)).first()) || { n: 0 };
   if (n >= PC_ESSAIS_CLE) return pcMessage(site, "Trop d'essais", "Trop d'essais depuis cet appareil. Réessayez dans une heure.", 429);
   const { o: b } = await pcCorps(req, 4096);

@@ -42,9 +42,9 @@ import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSol
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
-import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
+import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, MAX_OCTETS_SVG, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, svgActif, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
-import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
+import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, LIMITE_MESSAGES_JOUR, LIMITE_MESSAGES_SITE_JOUR, SQL_LIMITES_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 import { modifTables, modifRouter, modifPurger, modifAbonnement } from "./modif.js";
 import { iaRouter, iaTables, iaPurger } from "./chat.js";
@@ -56,7 +56,7 @@ import { bqRouter, bqTables, bqPurger } from "./boutique.js";
 import { rtTables, rtTraiter, rtRouter, rtPurger, RT_SQL_EN_LIGNE_TOUS, rtEnLigneParDemande } from "./retours.js";
 import { domTables, domQuotidien, domRouter } from "./domaines.js";
 import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger } from "./figer.js";
-import { fiAssurerSchema, fiVerifier, fiMemeAppareil } from "./fiabilite.js";
+import { fiAssurerSchema, fiVerifier, fiMemeAppareil, FI_LIMITE_JOUR, fiLireBorne, fiIp } from "./fiabilite.js";
 import { csTables, csQuotidien, csRouter } from "./conservation.js";
 import { vpRouter } from "./vieprivee.js";
 import { PT_CHEMINS, ptPartage } from "./partage.js";
@@ -128,8 +128,11 @@ function remplir(modele, vars) {
  * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file) }.
  */
 async function envoyerCourriel(env, msg) { return envoisEnvoyer(env, msg, envoyerZepto); }
+/** Objet et noms d'un courriel : une seule ligne, sans caractère de contrôle (nom ou entreprise tapés par un visiteur). */
+const uneLigne = (v, max = 200) => String(v ?? "").replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, " ").trim().slice(0, max);
 async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
+  objet = uneLigne(objet, 300); nom = uneLigne(nom, 120); repondreNom = uneLigne(repondreNom, 120);
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": env.ZEPTO_TOKEN },
@@ -158,7 +161,7 @@ async function notifier(env, d, lien = null) {
     const m = mod("accuse_reception");
     // Panier standard : la soumission (4 étapes, un seul lien) part tout de suite, à la place de l'accusé de réception.
     const x = lien ? paCourrielSoumission(catalogue, lien.d, lien.url, lien.so, lien.c) : { objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) };
-    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: x.objet, corps: x.corps + pied, priorite: lien ? "critique" : "normal" }));
+    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: x.objet, corps: x.corps + pied, priorite: lien ? "critique" : "normal", public: true }));
   }
   const interne = [
     `Nouvelle demande ${d.ref}`, "",
@@ -171,7 +174,7 @@ async function notifier(env, d, lien = null) {
     ...((al => al.length ? ["À vérifier :", ...al.map(x => "- " + x), ""] : [])(alertesCommande(catalogue, d.projet))),
     `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
   ].join("\n");
-  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne, priorite: "normal" }));
+  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne, priorite: "normal", public: true }));
   return Promise.allSettled(taches);
 }
 
@@ -179,22 +182,21 @@ async function recevoir(req, env, ctx) {
   const h = cors(req, env);
   if (!h) return json({ ok: false, erreur: "Origine non autorisée." }, 403);
   if (!(req.headers.get("Content-Type") || "").includes("application/json")) return json({ ok: false, erreur: "JSON attendu." }, 415, h);
-  const brut = await req.text();
-  if (brut.length > MAX_OCTETS) return json({ ok: false, erreur: "Demande trop volumineuse." }, 413, h);
+  const brut = await fiLireBorne(req, 3 * MAX_OCTETS);          // lecture bornée (fiabilite.js) : jamais 100 Mo en mémoire
+  if (brut === null || brut.length > MAX_OCTETS) return json({ ok: false, erreur: "Demande trop volumineuse." }, 413, h);
   let d; try { d = JSON.parse(brut); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400, h); }
   const { demande, erreur } = valider(d);
   if (erreur) return json({ ok: false, erreur }, 400, h);
   let ref = demande.ref || nouvelleRef();
   if (demande.piege) return json({ ok: true, ref }, 200, h);       // robot : on fait semblant
 
-  const ip = req.headers.get("CF-Connecting-IP") || "inconnue";
-  const ipHash = await hacher(ip, env.SEL_IP);
+  const ipHash = await hacher(fiIp(req), env.SEL_IP);      // IPv6 : préfixe /64 (fiabilite.js), sinon chaque adresse contournerait la limite
   // Une seule requête (fiabilite.js) : limite anti-abus et même demande (même référence, même appareil) reçue depuis 30 minutes.
   // Un nouvel essai du site (délai dépassé, réseau coupé) reçoit la même réponse : rien n'est recréé, aucun courriel ne repart.
   const v = await fiVerifier(env, ipHash, demande.ref);
   let doublon = !!v.deja;
   if (doublon) ref = v.deja;
-  else if (v.n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes depuis cet appareil. Réessayez dans quelques minutes, ou écrivez à info@lmsdigital.ca : une personne vous répondra." }, 429, h);
+  else if (v.n >= LIMITE_PAR_IP || v.jour >= FI_LIMITE_JOUR) return json({ ok: false, erreur: "Trop de demandes depuis cet appareil. Réessayez dans quelques minutes, ou écrivez à info@lmsdigital.ca : une personne vous répondra." }, 429, h);
 
   const donnees = JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options });   // $.ref : la référence envoyée par le site
   const inserer = id => env.DB.prepare(
@@ -232,7 +234,8 @@ async function recevoir(req, env, ctx) {
 async function autorise(req, env) {
   const a = req.headers.get("Authorization") || "";
   const cle = a.startsWith("Bearer ") ? a.slice(7) : "";
-  if (!env.ADMIN_KEY || !cle || cle.length !== env.ADMIN_KEY.length) return false;
+  // Empreintes comparées, jamais les clés : le temps de réponse ne dit rien de la clé, ni même de sa longueur.
+  if (!env.ADMIN_KEY || !cle || cle.length > 1024) return false;
   const [x, y] = await Promise.all([hacher(cle, "admin"), hacher(env.ADMIN_KEY, "admin")]);
   return x === y;
 }
@@ -478,6 +481,35 @@ const avecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.f
 const kitPaye = fs => fs.some(f => (f.type === "depot" || f.type === "complet") && f.statut === "paid");
 
 const ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
+/**
+ * Page /admin : la clé ADMIN_KEY y est gardée (sessionStorage, ou localStorage avec « Se souvenir »). CSP stricte : seuls les
+ * scripts de la page s'exécutent (empreintes SHA-256 calculées une fois par isolat ; aucun script injecté, aucun lien javascript:,
+ * aucun envoi ailleurs qu'au serveur lui-même). La page reste une constante (typoHtml ne touche jamais le contenu des <script>).
+ */
+let CSP_ADMIN = null;
+async function pageAdmin() {
+  if (!CSP_ADMIN) {
+    const sources = [];
+    for (const m of PAGE_ADMIN.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+      const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(m[1])));
+      sources.push("'sha256-" + btoa(String.fromCharCode(...d)) + "'");
+    }
+    CSP_ADMIN = `default-src 'none'; script-src ${sources.join(" ")}; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; ` +
+      "img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  }
+  return new Response(PAGE_ADMIN, { headers: { ...ENTETES_PAGE, "Content-Security-Policy": CSP_ADMIN } });
+}
+/**
+ * En-têtes de sécurité par défaut, ajoutés à toute réponse qui ne les a pas déjà (fetch, plus bas) : nosniff, HSTS, aucun référent
+ * (les liens privés /s/, /m/, /p/, /r/ portent un jeton), et pas d'intégration dans un cadre pour une page HTML qui ne le règle
+ * pas elle-même (la page de réservation /r/ le règle par sa CSP frame-ancestors : elle reste intégrable dans le site du client).
+ */
+function entetesSurete(h) {
+  if (!h.has("X-Content-Type-Options")) h.set("X-Content-Type-Options", "nosniff");
+  if (!h.has("Strict-Transport-Security")) h.set("Strict-Transport-Security", "max-age=31536000");
+  if (!h.has("Referrer-Policy")) h.set("Referrer-Policy", "no-referrer");
+  if (/^text\/html/i.test(h.get("Content-Type") || "") && !h.has("X-Frame-Options") && !/frame-ancestors/i.test(h.get("Content-Security-Policy") || "")) h.set("X-Frame-Options", "DENY");
+}
 const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
 
 async function kitClient(req, env, jeton) {
@@ -534,6 +566,8 @@ async function departClient(req, env, ctx, jeton, action) {
     const octets = new Uint8Array(await req.arrayBuffer());
     if (!octets.length || octets.length > MAX_OCTETS_FICHIER) return json({ ok: false, erreur: "Fichier trop lourd (2,5 Mo au plus après réduction)." }, 413);
     if (!typeReel(octets, type)) return json({ ok: false, erreur: "Ce fichier n'est pas une image valide." }, 415);
+    if (type === "image/svg+xml" && octets.length > MAX_OCTETS_SVG) return json({ ok: false, erreur: "Logo SVG trop lourd (1 Mo au plus). Envoyez-le en PNG." }, 413);
+    if (type === "image/svg+xml" && svgActif(octets)) return json({ ok: false, erreur: "Ce logo SVG contient du code ou des liens externes. Exportez-le de nouveau en SVG simple (sans script), ou envoyez-le en PNG." }, 415);
     const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
     if (role === "photo" && photos.length >= MAX_PHOTOS) return json({ ok: false, erreur: `${MAX_PHOTOS} photos au plus. Retirez-en une pour en ajouter une autre.` }, 409);
     const nomOrig = (u.searchParams.get("nom") || "photo").slice(0, 80);
@@ -629,8 +663,10 @@ async function soumissionPublique(req, env, ctx, jeton) {
 }
 
 const STATUT_FACTURE = { "invoice.finalized": "open", "invoice.sent": "open", "invoice.paid": "paid", "invoice.payment_failed": "echec", "invoice.voided": "void", "invoice.marked_uncollectible": "uncollectible" };
+const MAX_OCTETS_WEBHOOK = 1024 * 1024;   // événement Stripe : quelques dizaines de ko d'habitude
 async function webhook(req, env, ctx) {
-  const corps = await req.text();
+  const corps = await fiLireBorne(req, MAX_OCTETS_WEBHOOK);
+  if (corps === null) return json({ ok: false, erreur: "Événement trop volumineux." }, 413);
   if (!(await verifierSignature(env.STRIPE_WEBHOOK_SECRET, req.headers.get("Stripe-Signature"), corps))) return json({ ok: false, erreur: "Signature invalide." }, 400);
   let ev; try { ev = JSON.parse(corps); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400); }
   const o = (ev.data && ev.data.object) || {};
@@ -729,23 +765,26 @@ async function contactSite(req, env, ctx, id) {
   const repondre = (statut, corps) => enJson ? json(corps, statut, h)
     : corps.ok ? Response.redirect(retourSur(site, corps.retour, req.headers.get("Referer") || "") || new URL(req.url).origin + "/f/" + id + "/merci", 303)
       : new Response(pageMerci(site, corps.erreur), { status: statut, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-  const brut = await req.text();
-  if (brut.length > MAX_OCTETS_MESSAGE) return repondre(413, { ok: false, erreur: "Message trop long." });
+  const brut = await fiLireBorne(req, 3 * MAX_OCTETS_MESSAGE);
+  if (brut === null || brut.length > MAX_OCTETS_MESSAGE) return repondre(413, { ok: false, erreur: "Message trop long." });
   let o2;
   try { o2 = (req.headers.get("Content-Type") || "").includes("application/json") ? JSON.parse(brut) : Object.fromEntries(new URLSearchParams(brut)); }
   catch { return repondre(400, { ok: false, erreur: "Formulaire invalide." }); }
   const { donnees, piege, erreur } = champsMessage(o2);
   if (erreur) return repondre(400, { ok: false, erreur });
   if (piege) return repondre(200, { ok: true, retour: o2._retour });     // robot : on fait semblant
-  const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
-  const depuis = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?3").bind(id, ipHash, depuis).first();
-  if (n >= LIMITE_MESSAGES) return repondre(429, { ok: false, erreur: `Trop de messages depuis cet appareil. Réessayez dans quelques minutes, ou communiquez directement avec ${site.nom}.` });
+  const ipHash = await hacher(fiIp(req), env.SEL_IP);
+  // Limites, en une lecture sur l'index (site, recu) : par appareil (10 minutes et 24 h) et par site (24 h). Un robot ne remplit ni
+  // la base (quotas D1 du jour) ni la boîte du client ; la part des visiteurs du plafond de courriels (envois.js) fait le reste.
+  const maintenant = Date.now(), depuis = new Date(maintenant - 10 * 60 * 1000).toISOString(), hier = new Date(maintenant - 864e5).toISOString();
+  const lim = await env.DB.prepare(SQL_LIMITES_MESSAGES).bind(id, ipHash, depuis, hier).first() || {};
+  if (lim.n >= LIMITE_MESSAGES || lim.jour >= LIMITE_MESSAGES_JOUR) return repondre(429, { ok: false, erreur: `Trop de messages depuis cet appareil. Réessayez ${lim.n >= LIMITE_MESSAGES ? "dans quelques minutes" : "demain"}, ou communiquez directement avec ${site.nom}.` });
+  if (lim.site_jour >= LIMITE_MESSAGES_SITE_JOUR) return repondre(429, { ok: false, erreur: `Le formulaire reçoit trop de messages aujourd'hui. Communiquez directement avec ${site.nom}.` });
   const quand = new Date();
   const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
   const idm = res.meta && res.meta.last_row_id;
   const c = courrielClient(site, donnees, quand);
-  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom, priorite: "critique" })
+  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom, priorite: "critique", public: true })
     .then(r => r && r.ok && idm ? env.DB.prepare("UPDATE messages SET envoye = 1 WHERE id = ?1").bind(idm).run() : null)
     .catch(e => console.log("Formulaire " + id + " :", e && e.message)));
   return repondre(200, { ok: true, retour: o2._retour });
@@ -793,7 +832,7 @@ async function router(req, env, ctx) {
       return h ? new Response(null, { status: 204, headers: h }) : new Response(null, { status: 403 });
     }
     if (req.method === "POST" && url.pathname === "/demande") return recevoir(req, env, ctx);
-    if (req.method === "GET" && url.pathname === "/admin") return new Response(PAGE_ADMIN, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" } });
+    if (req.method === "GET" && url.pathname === "/admin") return pageAdmin();
     if (req.method === "GET" && url.pathname === "/admin/demandes") return liste(req, env);
     if (req.method === "POST" && url.pathname === "/admin/statut") return statut(req, env);
     if (req.method === "POST" && url.pathname === "/admin/stripe/sync") return adminSync(req, env);
@@ -841,6 +880,7 @@ export default {
     const r = await router(req, env, ctx);
     const h = new Headers(r.headers);
     h.set("X-Robots-Tag", "noindex, nofollow");          // le serveur ne doit jamais apparaître dans Google
+    entetesSurete(h);                                    // nosniff, HSTS, Referrer-Policy, X-Frame-Options (pages)
     // Pages : typographie québécoise (typo.js), comme les pages du site (tools/build.py) : espaces insécables dans le texte
     // seulement (balises, attributs, scripts et styles intacts). Un seul passage, quelques dizaines de microsecondes.
     if (r.body && /^text\/html/i.test(h.get("Content-Type") || "")) { h.delete("Content-Length"); return new Response(typoHtml(await r.text()), { status: r.status, statusText: r.statusText, headers: h }); }

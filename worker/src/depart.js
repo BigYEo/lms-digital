@@ -29,6 +29,7 @@ export const SQL_SORTIE = "INSERT INTO sortie (chemin, contenu, message, cree) V
 export const MAX_PHOTOS = 30;
 export const MAX_OCTETS_FICHIER = 2_500_000;
 export const TYPES_IMAGES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/svg+xml": "svg" };
+export const MAX_OCTETS_SVG = 1_000_000;  // logo SVG lu au complet (svgActif) : 1 Mo au plus, pour rester sous les 10 ms de CPU
 export const LOT_SORTIE = 8;              // fichiers poussés par passage (limite de requêtes du Worker gratuit)
 // Octets par ligne de la file « sortie » : 1,2 Mo en base64, loin de la limite de 2 Mo d'une ligne D1 ; et chaque fichier poussé
 // reste sous 1 Mo, la taille que l'API Contents de GitHub lit avec le type par défaut (lecture du sha pour remplacer un fichier).
@@ -200,6 +201,20 @@ export function typeReel(octets, annonce) {
   if (annonce === "image/webp") return h(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45;
   if (annonce === "image/svg+xml") { const s = new TextDecoder().decode(b.slice(0, 2000)).trimStart(); return /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(s); }
   return false;
+}
+/**
+ * Logo SVG avec du contenu actif : script, attribut d'événement (onload…), lien javascript:, HTML intégré (foreignObject, iframe,
+ * embed, object), entité XML (<!ENTITY : XXE, « milliard de rires »), ou lien vers un fichier externe (href qui n'est ni « #… »
+ * ni une image data:). Un SVG ouvert seul, ou collé dans une page du site, exécute son script dans l'origine qui le sert (aperçus
+ * communs à tous les clients, site du client). Rend la raison (texte), ou "" si le SVG est sûr. Lecture complète : 1 à 2 ms par Mo.
+ */
+const SVG_ACTIF = /<script|<foreignObject|<iframe|<embed|<object|<!ENTITY|javascript\s*:|(?:xlink:)?href\s*=\s*["']?\s*(?!#|data:image\/)[^"'\s>]|attributeName\s*=\s*["']?\s*(?:xlink:)?href/i;
+const SVG_EVENEMENT = /[\s"'/]on[a-z]+\s*=(\s*["'])?/gi;   // attribut d'événement : valeur entre guillemets, ou dans une balise (pas un texte)
+export function svgActif(octets) {
+  const t = new TextDecoder().decode(octets), m = SVG_ACTIF.exec(t);
+  if (m) return m[0].replace(/\s+/g, " ").slice(0, 40);
+  for (const e of t.matchAll(SVG_EVENEMENT)) if (e[1] || t.lastIndexOf("<", e.index) > t.lastIndexOf(">", e.index)) return e[0].trim().slice(0, 40);
+  return "";
 }
 /* Base64 rapide, partagé par toute la file de production (depart.js, modif.js, index.js). Plan gratuit : ~10 ms de CPU par requête.
  * Uint8Array.prototype.toBase64 (natif) si le moteur l'a ; sinon une table de 4096 paires de caractères (12 bits → 2 caractères) :

@@ -155,9 +155,10 @@ export async function paMettreAlEtude(env, d, etude, o, ctx) {
     ]);
   } catch (e) { console.log("Demande à l'étude :", e && e.message); }
   const pied = paPied(o.courriels, d.id), p = d.donnees || {}, taches = [];
-  if (paCourriel(d.contact)) { const m = paCourrielEtude(o.catalogue, d, etude); taches.push(o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + pied, priorite: "normal" })); }
+  // public : déclenchés par un visiteur anonyme (POST /demande), dans la part des visiteurs du plafond commun (envois.js)
+  if (paCourriel(d.contact)) { const m = paCourrielEtude(o.catalogue, d, etude); taches.push(o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + pied, priorite: "normal", public: true })); }
   const echeance = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeStyle: "short", timeZone: "America/Toronto" }).format(new Date(fiche.echeance));
-  taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", priorite: "normal", objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
+  taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", priorite: "normal", public: true, objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
     `Demande sur mesure ${d.id} : à l'étude. Soumission promise au client d'ici ${PA_ETUDE_H} h, soit avant le ${echeance}.`, "",
     `À étudier : ${etude.map(x => x.prix == null ? x.nom : `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
     ...(paSiteActuel(o.catalogue, p) ? (sa => [`Site actuel : ${sa.url || "—"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`, ""])(paSiteActuel(o.catalogue, p)) : []),
@@ -211,7 +212,8 @@ export async function paRappels(env, o, maintenant = new Date()) {
     } catch { c = null; }
     if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
     const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
-    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal" });
+    // public : adresse jamais vérifiée (soumission ni acceptée ni payée, créée par un visiteur anonyme) : part des visiteurs
+    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal", public: true });
     await noter(r && r.ok ? 1 : 0);                                          // noté même en échec : jamais deux rappels
     if (r && r.ok) envoyes++;
   }

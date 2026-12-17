@@ -15,6 +15,11 @@ export const SITES_DEMO = [
   ["demo-toiture", "Toitures Boréal (démo)"], ["demo-deneigement", "Déneigement Polaire (démo)"], ["demo-resto", "Bistro du Marché (démo)"]
 ];
 export const LIMITE_MESSAGES = 5;            // par adresse IP et par site, sur 10 minutes
+export const LIMITE_MESSAGES_JOUR = 15;      // par adresse IP et par site, sur 24 h
+export const LIMITE_MESSAGES_SITE_JOUR = 100; // par site, tous appareils, sur 24 h (un petit commerce en reçoit quelques-uns)
+/** Une lecture, sur l'index (site, recu) : messages de cet appareil depuis 10 minutes (n) et 24 h (jour), et du site depuis 24 h. */
+export const SQL_LIMITES_MESSAGES = "SELECT (SELECT COUNT(*) FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?3) AS n, " +
+  "(SELECT COUNT(*) FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?4) AS jour, (SELECT COUNT(*) FROM messages WHERE site = ?1 AND recu > ?4) AS site_jour";
 export const MAX_OCTETS_MESSAGE = 20000;
 
 export const ID_SITE = /^[a-z0-9][a-z0-9-]{1,40}$/;

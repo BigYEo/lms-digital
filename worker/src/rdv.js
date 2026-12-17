@@ -18,6 +18,7 @@
  */
 import { ID_SITE, originesSite } from "./sites.js";
 import { envoisPossible } from "./envois.js";
+import { fiLireBorne, fiIp } from "./fiabilite.js";
 
 export const RV_JOURS = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
 /** Fuseaux permis et leur nom dans les courriels. */
@@ -508,8 +509,8 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const origine = req.headers.get("Origin") || "", soi = new URL(req.url).origin;
   // Les navigateurs envoient Origin pour tout formulaire POST : notre page, ou un domaine du site du client.
   if (origine !== soi && !originesSite(site).has(origine)) return enJson ? rvJson({ ok: false, erreur: "Origine non autorisée." }, 403, h) : rvHtml(rvPageMessage("Réservation refusée", "Cette page n'est pas autorisée à réserver pour ce commerce.", site), 403, site);
-  const brut = await req.text();
-  if (brut.length > RV_MAX_OCTETS) return enJson ? rvJson({ ok: false, erreur: "Formulaire trop long." }, 413, h) : rvHtml(rvPageMessage("Réservation refusée", "Formulaire trop long.", site), 413, site);
+  const brut = await fiLireBorne(req, 3 * RV_MAX_OCTETS);       // lecture bornée (fiabilite.js)
+  if (brut === null || brut.length > RV_MAX_OCTETS) return enJson ? rvJson({ ok: false, erreur: "Formulaire trop long." }, 413, h) : rvHtml(rvPageMessage("Réservation refusée", "Formulaire trop long.", site), 413, site);
   let b;
   try { b = (req.headers.get("Content-Type") || "").includes("application/json") ? JSON.parse(brut) : Object.fromEntries(new URLSearchParams(brut)); }
   catch { b = null; }
@@ -527,7 +528,7 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const date = rvLocal(t, reg.fuseau).date, debut = new Date(t).toISOString();
   const c = rvCreneaux(reg, svc, date, maintenant).find(x => x.debut === debut);
   if (!c) return echec(409, "Cette heure n'est pas offerte. Choisissez-en une autre.", date);
-  const ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const ipHash = await o.hacher(fiIp(req), env.SEL_IP);      // IPv6 : préfixe /64 (fiabilite.js)
   const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString()).first();
   if (lim && lim.par_courriel >= RV_MAX_PAR_COURRIEL) return echec(429, `Vous avez déjà ${RV_MAX_PAR_COURRIEL} rendez-vous à venir avec ${site.nom}. Annulez-en un ou communiquez directement avec le commerce.`, date);
   if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, `Trop de réservations depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${site.nom}.`, date);
@@ -547,8 +548,9 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const lienAnnuler = new URL(req.url).origin + "/r/" + site.id + "/annuler/" + jeton;
   const cc = rvCourrielClient(site, reg, rdv, lienAnnuler), cm = rvCourrielCommerce(site, reg, rdv);
   ctx.waitUntil((async () => {
-    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
-    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom, priorite: "normal" });
+    // public : réservation d'un visiteur anonyme, dans la part des visiteurs du plafond commun (envois.js)
+    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique", public: true });
+    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom, priorite: "normal", public: true });
   })().catch(e => console.log("Rendez-vous " + site.id + " : courriels :", e && e.message)));
   if (enJson) return rvJson({ ok: true, rdv: { id, service: svc.nom, debut, fin: c.fin, date: rvDateLongue(t, reg.fuseau), heure: c.heure }, annuler: lienAnnuler }, 201, h);
   if (retour) return Response.redirect(retour, 303);
@@ -569,7 +571,7 @@ async function rvAnnulation(req, env, ctx, o, id, jeton) {
   const u = await env.DB.prepare(RV_SQL_ANNULER).bind(r.id).run();
   if (!u.meta || !u.meta.changes) return page("deja");
   const c = rvCourrielAnnulation(site, f, r, false);
-  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal" })
+  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal", public: true })
     .catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
   return page("annule");
 }

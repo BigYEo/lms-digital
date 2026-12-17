@@ -1440,6 +1440,7 @@ const SQL_SORTIE = "INSERT INTO sortie (chemin, contenu, message, cree) VALUES (
 const MAX_PHOTOS = 30;
 const MAX_OCTETS_FICHIER = 2_500_000;
 const TYPES_IMAGES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/svg+xml": "svg" };
+const MAX_OCTETS_SVG = 1_000_000;  // logo SVG lu au complet (svgActif) : 1 Mo au plus, pour rester sous les 10 ms de CPU
 const LOT_SORTIE = 8;              // fichiers poussés par passage (limite de requêtes du Worker gratuit)
 // Octets par ligne de la file « sortie » : 1,2 Mo en base64, loin de la limite de 2 Mo d'une ligne D1 ; et chaque fichier poussé
 // reste sous 1 Mo, la taille que l'API Contents de GitHub lit avec le type par défaut (lecture du sha pour remplacer un fichier).
@@ -1611,6 +1612,20 @@ function typeReel(octets, annonce) {
   if (annonce === "image/webp") return h(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45;
   if (annonce === "image/svg+xml") { const s = new TextDecoder().decode(b.slice(0, 2000)).trimStart(); return /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(s); }
   return false;
+}
+/**
+ * Logo SVG avec du contenu actif : script, attribut d'événement (onload…), lien javascript:, HTML intégré (foreignObject, iframe,
+ * embed, object), entité XML (<!ENTITY : XXE, « milliard de rires »), ou lien vers un fichier externe (href qui n'est ni « #… »
+ * ni une image data:). Un SVG ouvert seul, ou collé dans une page du site, exécute son script dans l'origine qui le sert (aperçus
+ * communs à tous les clients, site du client). Rend la raison (texte), ou "" si le SVG est sûr. Lecture complète : 1 à 2 ms par Mo.
+ */
+const SVG_ACTIF = /<script|<foreignObject|<iframe|<embed|<object|<!ENTITY|javascript\s*:|(?:xlink:)?href\s*=\s*["']?\s*(?!#|data:image\/)[^"'\s>]|attributeName\s*=\s*["']?\s*(?:xlink:)?href/i;
+const SVG_EVENEMENT = /[\s"'/]on[a-z]+\s*=(\s*["'])?/gi;   // attribut d'événement : valeur entre guillemets, ou dans une balise (pas un texte)
+function svgActif(octets) {
+  const t = new TextDecoder().decode(octets), m = SVG_ACTIF.exec(t);
+  if (m) return m[0].replace(/\s+/g, " ").slice(0, 40);
+  for (const e of t.matchAll(SVG_EVENEMENT)) if (e[1] || t.lastIndexOf("<", e.index) > t.lastIndexOf(">", e.index)) return e[0].trim().slice(0, 40);
+  return "";
 }
 /* Base64 rapide, partagé par toute la file de production (depart.js, modif.js, index.js). Plan gratuit : ~10 ms de CPU par requête.
  * Uint8Array.prototype.toBase64 (natif) si le moteur l'a ; sinon une table de 4096 paires de caractères (12 bits → 2 caractères) :
@@ -2442,6 +2457,11 @@ const SITES_DEMO = [
   ["demo-toiture", "Toitures Boréal (démo)"], ["demo-deneigement", "Déneigement Polaire (démo)"], ["demo-resto", "Bistro du Marché (démo)"]
 ];
 const LIMITE_MESSAGES = 5;            // par adresse IP et par site, sur 10 minutes
+const LIMITE_MESSAGES_JOUR = 15;      // par adresse IP et par site, sur 24 h
+const LIMITE_MESSAGES_SITE_JOUR = 100; // par site, tous appareils, sur 24 h (un petit commerce en reçoit quelques-uns)
+/** Une lecture, sur l'index (site, recu) : messages de cet appareil depuis 10 minutes (n) et 24 h (jour), et du site depuis 24 h. */
+const SQL_LIMITES_MESSAGES = "SELECT (SELECT COUNT(*) FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?3) AS n, " +
+  "(SELECT COUNT(*) FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?4) AS jour, (SELECT COUNT(*) FROM messages WHERE site = ?1 AND recu > ?4) AS site_jour";
 const MAX_OCTETS_MESSAGE = 20000;
 
 const ID_SITE = /^[a-z0-9][a-z0-9-]{1,40}$/;
@@ -3038,8 +3058,8 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const origine = req.headers.get("Origin") || "", soi = new URL(req.url).origin;
   // Les navigateurs envoient Origin pour tout formulaire POST : notre page, ou un domaine du site du client.
   if (origine !== soi && !originesSite(site).has(origine)) return enJson ? rvJson({ ok: false, erreur: "Origine non autorisée." }, 403, h) : rvHtml(rvPageMessage("Réservation refusée", "Cette page n'est pas autorisée à réserver pour ce commerce.", site), 403, site);
-  const brut = await req.text();
-  if (brut.length > RV_MAX_OCTETS) return enJson ? rvJson({ ok: false, erreur: "Formulaire trop long." }, 413, h) : rvHtml(rvPageMessage("Réservation refusée", "Formulaire trop long.", site), 413, site);
+  const brut = await fiLireBorne(req, 3 * RV_MAX_OCTETS);       // lecture bornée (fiabilite.js)
+  if (brut === null || brut.length > RV_MAX_OCTETS) return enJson ? rvJson({ ok: false, erreur: "Formulaire trop long." }, 413, h) : rvHtml(rvPageMessage("Réservation refusée", "Formulaire trop long.", site), 413, site);
   let b;
   try { b = (req.headers.get("Content-Type") || "").includes("application/json") ? JSON.parse(brut) : Object.fromEntries(new URLSearchParams(brut)); }
   catch { b = null; }
@@ -3057,7 +3077,7 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const date = rvLocal(t, reg.fuseau).date, debut = new Date(t).toISOString();
   const c = rvCreneaux(reg, svc, date, maintenant).find(x => x.debut === debut);
   if (!c) return echec(409, "Cette heure n'est pas offerte. Choisissez-en une autre.", date);
-  const ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const ipHash = await o.hacher(fiIp(req), env.SEL_IP);      // IPv6 : préfixe /64 (fiabilite.js)
   const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString()).first();
   if (lim && lim.par_courriel >= RV_MAX_PAR_COURRIEL) return echec(429, `Vous avez déjà ${RV_MAX_PAR_COURRIEL} rendez-vous à venir avec ${site.nom}. Annulez-en un ou communiquez directement avec le commerce.`, date);
   if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, `Trop de réservations depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${site.nom}.`, date);
@@ -3077,8 +3097,9 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const lienAnnuler = new URL(req.url).origin + "/r/" + site.id + "/annuler/" + jeton;
   const cc = rvCourrielClient(site, reg, rdv, lienAnnuler), cm = rvCourrielCommerce(site, reg, rdv);
   ctx.waitUntil((async () => {
-    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
-    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom, priorite: "normal" });
+    // public : réservation d'un visiteur anonyme, dans la part des visiteurs du plafond commun (envois.js)
+    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique", public: true });
+    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom, priorite: "normal", public: true });
   })().catch(e => console.log("Rendez-vous " + site.id + " : courriels :", e && e.message)));
   if (enJson) return rvJson({ ok: true, rdv: { id, service: svc.nom, debut, fin: c.fin, date: rvDateLongue(t, reg.fuseau), heure: c.heure }, annuler: lienAnnuler }, 201, h);
   if (retour) return Response.redirect(retour, 303);
@@ -3099,7 +3120,7 @@ async function rvAnnulation(req, env, ctx, o, id, jeton) {
   const u = await env.DB.prepare(RV_SQL_ANNULER).bind(r.id).run();
   if (!u.meta || !u.meta.changes) return page("deja");
   const c = rvCourrielAnnulation(site, f, r, false);
-  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal" })
+  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal", public: true })
     .catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
   return page("annule");
 }
@@ -4059,8 +4080,8 @@ const iaNotifier = env => env.NOTIFIER || "info@lmsdigital.ca";
 async function iaRepondre(req, env, ctx, o, site, reg, h) {
   if (!h["Access-Control-Allow-Origin"]) return iaJson({ ok: false, erreur: "Origine non autorisée." }, 403, h);
   if (!(req.headers.get("Content-Type") || "").includes("application/json")) return iaJson({ ok: false, erreur: "JSON attendu." }, 415, h);
-  const brut = await req.text();
-  if (brut.length > IA_MAX_OCTETS) return iaJson({ ok: false, erreur: IA_TXT.fr.long }, 413, h);
+  const brut = await fiLireBorne(req, 3 * IA_MAX_OCTETS);       // lecture bornée (fiabilite.js)
+  if (brut === null || brut.length > IA_MAX_OCTETS) return iaJson({ ok: false, erreur: IA_TXT.fr.long }, 413, h);
   let b; try { b = JSON.parse(brut); } catch { b = null; }
   if (!b || typeof b !== "object" || Array.isArray(b)) return iaJson({ ok: false, erreur: "Conversation invalide." }, 400, h);
   const dern = Array.isArray(b.messages) && b.messages.length ? b.messages[b.messages.length - 1] : null;
@@ -4073,7 +4094,7 @@ async function iaRepondre(req, env, ctx, o, site, reg, h) {
 
   // Plafonds : par IP (minute, jour), par site (mois), tous sites (jour). Une lecture, puis un lot d'écritures.
   const maintenant = Date.now(), jour = iaJour(maintenant), mois = jour.slice(0, 7);
-  const ip = (await o.hacher("chat|" + (req.headers.get("CF-Connecting-IP") || "inconnue"), env.SEL_IP)).slice(0, 32);
+  const ip = (await o.hacher("chat|" + fiIp(req), env.SEL_IP)).slice(0, 32);      // IPv6 : préfixe /64 (fiabilite.js)
   const cles = ["ipm|" + ip + "|" + new Date(maintenant).toISOString().slice(0, 16), "ipj|" + ip + "|" + jour, "site|" + site.id + "|" + mois, "global|" + jour];
   const lim = (await env.DB.prepare(IA_SQL_LIMITES).bind(...cles).first()) || {};
   const plafondJour = iaEntierEnv(env.CHAT_PLAFOND_JOUR, IA_PLAFOND_JOUR);
@@ -4909,7 +4930,7 @@ async function pcDemanderLien(req, env, ctx, o, site, admin) {
   const { o: b } = await pcCorps(req, 4096);
   const courriel = pcT(b && typeof b.courriel === "string" ? b.courriel : "", 160).toLowerCase();
   if (!PC_COURRIEL.test(courriel)) return pcPageConnexion(site, admin, { erreur: "Ce courriel n'est pas valide.", valeur: courriel }, 400);
-  const maintenant = Date.now(), ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const maintenant = Date.now(), ipHash = await o.hacher(fiIp(req), env.SEL_IP);
   const cle = await o.hacher(site.id + "|" + (admin ? "admin|" : "client|") + courriel, "portail-demande");
   const lim = await env.DB.prepare(PC_SQL_LIMITES).bind(ipHash, pcIso(maintenant - 3600e3), cle, pcIso(maintenant - 15 * 60e3)).first() || {};
   if (lim.par_ip >= PC_LIENS_IP_HEURE) return pcMessage(site, "Trop de demandes", `Trop de demandes de lien depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${pcNom(site)}.`, 429);
@@ -4955,7 +4976,7 @@ async function pcOuvrirSessionAdmin(env, o, site) {
 /** Clé ADMIN_KEY entrée dans la page (équipe LMS) : 5 essais par heure et par IP. */
 async function pcCleAdmin(req, env, o, site) {
   if (!pcMemeOrigine(req)) return pcMessage(site, "Demande refusée", "Cette page n'est pas autorisée à envoyer ce formulaire.", 403);
-  const maintenant = Date.now(), ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const maintenant = Date.now(), ipHash = await o.hacher(fiIp(req), env.SEL_IP);
   const { n } = (await env.DB.prepare(PC_SQL_ESSAIS_CLE).bind(ipHash, pcIso(maintenant - 3600e3)).first()) || { n: 0 };
   if (n >= PC_ESSAIS_CLE) return pcMessage(site, "Trop d'essais", "Trop d'essais depuis cet appareil. Réessayez dans une heure.", 429);
   const { o: b } = await pcCorps(req, 4096);
@@ -5425,9 +5446,10 @@ async function paMettreAlEtude(env, d, etude, o, ctx) {
     ]);
   } catch (e) { console.log("Demande à l'étude :", e && e.message); }
   const pied = paPied(o.courriels, d.id), p = d.donnees || {}, taches = [];
-  if (paCourriel(d.contact)) { const m = paCourrielEtude(o.catalogue, d, etude); taches.push(o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + pied, priorite: "normal" })); }
+  // public : déclenchés par un visiteur anonyme (POST /demande), dans la part des visiteurs du plafond commun (envois.js)
+  if (paCourriel(d.contact)) { const m = paCourrielEtude(o.catalogue, d, etude); taches.push(o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + pied, priorite: "normal", public: true })); }
   const echeance = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeStyle: "short", timeZone: "America/Toronto" }).format(new Date(fiche.echeance));
-  taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", priorite: "normal", objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
+  taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", priorite: "normal", public: true, objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
     `Demande sur mesure ${d.id} : à l'étude. Soumission promise au client d'ici ${PA_ETUDE_H} h, soit avant le ${echeance}.`, "",
     `À étudier : ${etude.map(x => x.prix == null ? x.nom : `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
     ...(paSiteActuel(o.catalogue, p) ? (sa => [`Site actuel : ${sa.url || "—"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`, ""])(paSiteActuel(o.catalogue, p)) : []),
@@ -5481,7 +5503,8 @@ async function paRappels(env, o, maintenant = new Date()) {
     } catch { c = null; }
     if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
     const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
-    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal" });
+    // public : adresse jamais vérifiée (soumission ni acceptée ni payée, créée par un visiteur anonyme) : part des visiteurs
+    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal", public: true });
     await noter(r && r.ok ? 1 : 0);                                          // noté même en échec : jamais deux rappels
     if (r && r.ok) envoyes++;
   }
@@ -5514,6 +5537,10 @@ async function paTache(env, o, cron, maintenant = new Date()) {
  *   - { differer: false } : rien n'est gardé ; l'appelant reçoit { ok: false, plafond: true } et réagit lui-même :
  *     lien magique de 20 minutes (erreur claire au visiteur), ou module qui a déjà sa reprise (rapports mensuels,
  *     rappels de domaine et de rendez-vous, alerte de panne, courriel de vérification).
+ * Part des visiteurs anonymes : { public: true } (demande du site, formulaires des sites clients, réservations, rappel d'une
+ *   soumission jamais payée) prend aussi une place dans un second compteur du jour, plafonné à COURRIELS_SEUIL_PUBLIC % du
+ *   plafond (50 par défaut). Atteint : ni envoyé ni mis en file. Un robot qui remplit les formulaires ne peut donc jamais
+ *   bloquer les paiements, les liens de connexion ni les courriels de production des vrais clients.
  * Alerte : quand le compteur atteint COURRIELS_SEUIL_ALERTE % (80 par défaut), un seul courriel à NOTIFIER par jour,
  *   s'il passe. Classé bas (jamais mis en file, jamais repris), mais compté avec le seuil des normaux : un « bas » ne
  *   pourrait jamais partir à 80 % puisque les bas s'arrêtent à 70 %.
@@ -5527,6 +5554,8 @@ const ENVOIS_PLAFOND = 100;              // COURRIELS_JOUR : limite de ZeptoMail
 const ENVOIS_SEUIL_NORMAL = 90;          // % du plafond (COURRIELS_SEUIL_NORMAL)
 const ENVOIS_SEUIL_BAS = 70;             // % du plafond (COURRIELS_SEUIL_BAS)
 const ENVOIS_SEUIL_ALERTE = 80;          // % du plafond (COURRIELS_SEUIL_ALERTE)
+const ENVOIS_SEUIL_PUBLIC = 50;          // % du plafond (COURRIELS_SEUIL_PUBLIC) : courriels déclenchés par un visiteur anonyme
+const ENVOIS_SUFFIXE_PUBLIC = "|public";        // compteur de la part des visiteurs : même table, clé « AAAA-MM-JJ|public »
 const ENVOIS_PRIORITES = ["critique", "normal", "bas"];   // l'indice est l'ordre d'envoi de la file
 const ENVOIS_LOT = 5;                    // courriels de la file par passage (5 sous-requêtes vers ZeptoMail au plus)
 const ENVOIS_ATTENTE_MAX = 300;          // file pleine : refusé et noté au journal (un robot ne la remplit pas sans fin)
@@ -5582,6 +5611,8 @@ function envoisLimites(env = {}) {
   return { plafond, critique: plafond, normal, bas, alerte };
 }
 const envoisPriorite = p => (ENVOIS_PRIORITES.includes(p) ? p : "normal");
+/** Places du jour pour les courriels déclenchés par un visiteur anonyme (COURRIELS_SEUIL_PUBLIC % du plafond, 50 par défaut). */
+const envoisLimitePublic = (env = {}) => Math.floor(envoisLimites(env).plafond * envoisEntier(env.COURRIELS_SEUIL_PUBLIC, ENVOIS_SEUIL_PUBLIC, 0, 100) / 100);
 
 /** Prend une place sous la limite : { n, alerte } si c'est fait, null si le plafond de cette priorité est atteint. */
 async function envoisReserver(env, limite, jour) {
@@ -5598,6 +5629,16 @@ async function envoisReserver(env, limite, jour) {
 async function envoisEnvoyer(env, msg, brut, maintenant = new Date()) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   const priorite = envoisPriorite(msg.priorite), lim = envoisLimites(env), jour = envoisJour(maintenant);
+  // Courriel déclenché par un visiteur anonyme ({ public: true }) : d'abord une place dans la part des visiteurs (compteur
+  // « AAAA-MM-JJ|public » de la même table). Part atteinte : ni envoyé ni mis en file (un robot remplirait aussi la file de demain).
+  if (msg.public) {
+    let p = {};
+    try { p = await envoisReserver(env, envoisLimitePublic(env), jour + ENVOIS_SUFFIXE_PUBLIC); } catch { /* table absente : la réservation commune la crée */ }
+    if (!p) {
+      console.log(`Courriels : part quotidienne des visiteurs anonymes atteinte (${envoisLimitePublic(env)}), courriel ${priorite} non envoyé.`);
+      return { ok: false, plafond: true, public: true, differe: false, status: 429, priorite, detail: "part quotidienne des courriels déclenchés par des visiteurs atteinte" };
+    }
+  }
   let place;
   try { place = await envoisReserver(env, lim[priorite], jour); }
   catch {
@@ -6181,8 +6222,9 @@ async function accRouter(req, env, ctx, o) {
     return acc ? accHtml(accPage(o.catalogue, d, jeton, acc, url.searchParams.get("ok") === "1")) : introuvable();
   }
   // POST : même origine seulement, petit corps
+  // « null » : formulaire sans JavaScript d'une page en Referrer-Policy no-referrer (norme Fetch), comme la page de suivi (retours.js)
   const origine = req.headers.get("Origin");
-  if (origine && origine !== url.origin) return accJson({ ok: false, erreur: "Origine refusée." }, 403);
+  if (origine && origine !== "null" && origine !== url.origin) return accJson({ ok: false, erreur: "Origine refusée." }, 403);
   const brut = await req.text();
   if (brut.length > 2000) return accJson({ ok: false, erreur: "Requête trop longue." }, 413);
   const ligne = await accAssurer(env, d);
@@ -6387,8 +6429,8 @@ async function bqHash(t) {
   return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 async function bqCorps(req, max) {
-  const brut = await req.text();
-  if (brut.length > max) return { trop: true };
+  const brut = await fiLireBorne(req, 3 * max);                  // lecture bornée (fiabilite.js)
+  if (brut === null || brut.length > max) return { trop: true };
   try { const b = JSON.parse(brut); return b && typeof b === "object" && !Array.isArray(b) ? { b } : {}; } catch { return {}; }
 }
 
@@ -6660,7 +6702,7 @@ async function bqPanier(req, env, ctx, o, id) {
   if (sousTotal > BQ_TOTAL_MAX) return bqJson({ ok: false, code: "invalide", erreur: "Montant trop élevé pour un paiement en ligne : écrivez-nous." }, 400, h);
 
   // Limites : par visiteur (empreinte d'IP tronquée) et par site, par jour.
-  const ip = (await o.hacher("boutique|" + (req.headers.get("CF-Connecting-IP") || "inconnue"), env.SEL_IP)).slice(0, 32);
+  const ip = (await o.hacher("boutique|" + fiIp(req), env.SEL_IP)).slice(0, 32);      // IPv6 : préfixe /64 (fiabilite.js)
   const maintenant = new Date(), jour = maintenant.toISOString().slice(0, 10), tranche = Math.floor(+maintenant / 600e3);
   const ecrire = await bqLimites(env, ["p|" + id + "|" + ip + "|" + tranche, "j|" + id + "|" + jour], [BQ_PANIERS_IP, BQ_PANIERS_JOUR], [1200e3, 2 * 864e5]);
   if (!ecrire) return bqJson({ ok: false, code: "limite", erreur: "Trop de tentatives de paiement. Réessayez dans quelques minutes, ou communiquez directement avec le commerce." }, 429, { ...h, "Retry-After": "600" });
@@ -6787,8 +6829,8 @@ async function bqMajCompte(env, ctx, o, v, compte) {
 async function bqWebhook(req, env, ctx, o) {
   const secrets = bqSecrets(env);
   if (!String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim()) return bqJson({ ok: false, erreur: "Webhook Connect pas encore activé (STRIPE_CONNECT_WEBHOOK_SECRET)." }, 503);
-  const corps = await req.text();
-  if (corps.length > BQ_MAX_OCTETS_WEBHOOK) return bqJson({ ok: false, erreur: "Événement trop volumineux." }, 413);
+  const corps = await fiLireBorne(req, BQ_MAX_OCTETS_WEBHOOK);
+  if (corps === null || corps.length > BQ_MAX_OCTETS_WEBHOOK) return bqJson({ ok: false, erreur: "Événement trop volumineux." }, 413);
   const sig = req.headers.get("Stripe-Signature");
   let ok = false;
   for (const s of secrets) if (!ok && await verifierSignature(s, sig, corps)) ok = true;   // HMAC SHA-256, tolérance de 5 minutes
@@ -8690,6 +8732,10 @@ async function fgPurger(env) { await env.DB.prepare(FG_SQL_PURGER).run(); }
  *    la référence envoyée par le site est lue dans donnees ($.ref, gardée telle quelle), ce qui couvre aussi une demande
  *    qui a reçu une nouvelle référence du serveur (référence déjà prise par un autre appareil, ou reçue il y a plus de 30 minutes).
  *
+ * 3. Corps des requêtes publiques lus avec une borne (fiLireBorne) : /demande, /f/<site>, /r/<site>, /c/<site>, panier de la
+ *    boutique et webhooks Stripe. Un corps énorme est refusé (413) sans être chargé en mémoire.
+ * 4. Appareil des limites anti-abus (fiIp) : IPv4, ou préfixe /64 en IPv6.
+ *
  * Tous les noms de ce module commencent par « fi » ou « FI_ » (le Worker est assemblé en un seul fichier), sauf VERSION_SCHEMA.
  */
 
@@ -8698,6 +8744,7 @@ const VERSION_SCHEMA = "2026-12-17-1";
 
 const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
 const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)
+const FI_LIMITE_JOUR = 20;                 // demandes par appareil sur 24 h (robot : quotas D1 et courriels du jour protégés)
 
 const FI_SQL_META = "CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL, maj TEXT NOT NULL)";
 const FI_SQL_LIRE = "SELECT valeur FROM meta WHERE cle = 'schema'";
@@ -8708,9 +8755,11 @@ const FI_SQL_DEMANDES = [
   "CREATE INDEX IF NOT EXISTS idx_demandes_recu ON demandes (recu)",
   "CREATE INDEX IF NOT EXISTS idx_demandes_ip ON demandes (ip_hash, recu)"
 ];
-// Une seule requête, sur idx_demandes_ip : demandes de cet appareil depuis 10 minutes (limite) et la même demande depuis 30 minutes (doublon).
+// Une seule requête, sur idx_demandes_ip : demandes de cet appareil depuis 10 minutes et depuis 24 h (limites) et la même demande
+// depuis 30 minutes (doublon).
 const FI_SQL_VERIFIER = "SELECT (SELECT COUNT(*) FROM demandes WHERE ip_hash = ?1 AND recu > ?2) AS n, " +
-  "(SELECT id FROM demandes WHERE ip_hash = ?1 AND recu > ?3 AND (CASE WHEN json_valid(donnees) THEN json_extract(donnees, '$.ref') END) = ?4 ORDER BY recu DESC LIMIT 1) AS deja";
+  "(SELECT id FROM demandes WHERE ip_hash = ?1 AND recu > ?3 AND (CASE WHEN json_valid(donnees) THEN json_extract(donnees, '$.ref') END) = ?4 ORDER BY recu DESC LIMIT 1) AS deja, " +
+  "(SELECT COUNT(*) FROM demandes WHERE ip_hash = ?1 AND recu > ?5) AS jour";
 const FI_SQL_PROPRIO = "SELECT ip_hash, recu FROM demandes WHERE id = ?1";
 
 /** Compare deux versions « AAAA-MM-JJ-n » (n numérique : 2026-12-16-10 vient après 2026-12-16-9). */
@@ -8739,18 +8788,62 @@ async function fiAssurerSchema(env, creer, o = {}) {
 
 /**
  * Limite anti-abus et doublon, en une requête. ref : référence envoyée par le site (déjà validée) ou null.
- * Rend { n, deja } : n demandes de cet appareil depuis 10 minutes ; deja = code de la même demande reçue depuis 30 minutes, ou null.
+ * Rend { n, jour, deja } : n demandes de cet appareil depuis 10 minutes, jour depuis 24 h ; deja = code de la même demande reçue
+ * depuis 30 minutes, ou null.
  */
 async function fiVerifier(env, ipHash, ref, maintenant = Date.now()) {
   const x = await env.DB.prepare(FI_SQL_VERIFIER).bind(ipHash, new Date(maintenant - FI_LIMITE_MIN * 60e3).toISOString(),
-    new Date(maintenant - FI_DOUBLON_MIN * 60e3).toISOString(), ref || null).first();
-  return { n: Number(x && x.n) || 0, deja: ref && x && typeof x.deja === "string" ? x.deja : null };
+    new Date(maintenant - FI_DOUBLON_MIN * 60e3).toISOString(), ref || null, new Date(maintenant - 864e5).toISOString()).first();
+  return { n: Number(x && x.n) || 0, jour: Number(x && x.jour) || 0, deja: ref && x && typeof x.deja === "string" ? x.deja : null };
 }
 
 /** La référence déjà prise l'a été par ce même appareil, il y a moins de 30 minutes (deux envois simultanés de la même demande). */
 async function fiMemeAppareil(env, ref, ipHash, maintenant = Date.now()) {
   const p = await env.DB.prepare(FI_SQL_PROPRIO).bind(ref).first();
   return !!(p && p.ip_hash === ipHash && typeof p.recu === "string" && p.recu > new Date(maintenant - FI_DOUBLON_MIN * 60e3).toISOString());
+}
+
+/**
+ * Corps d'une requête publique, lu sans jamais dépasser max octets (même sans Content-Length : lecture par morceaux).
+ * Rend le texte (UTF-8, comme req.text()), ou null si le corps est trop gros. Avant, req.text() lisait tout avant de vérifier
+ * la taille : un corps de 100 Mo (limite de Cloudflare) dépassait la mémoire (128 Mo) et le CPU (10 ms) du Worker.
+ * Les routes gardent leur propre limite en caractères ; max est la borne de lecture, en octets.
+ */
+async function fiLireBorne(req, max) {
+  if (Number(req.headers.get("Content-Length") || 0) > max) return null;
+  if (!req.body) return "";
+  const lecteur = req.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { lecteur.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let i = 0; for (const x of parts) { out.set(x, i); i += x.length; }
+  return new TextDecoder().decode(out);
+}
+
+/**
+ * Adresse du visiteur pour les limites anti-abus (empreinte salée ensuite) : IPv4 telle quelle ; IPv6 réduite à son préfixe /64.
+ * Un abonné ou un serveur reçoit tout un /64 (2^64 adresses) : sans ça, changer d'adresse à chaque requête contournerait toutes
+ * les limites par appareil (demandes, formulaires, réservations, liens du portail, assistant, panier). « ::ffff:1.2.3.4 » → 1.2.3.4.
+ * Les preuves (acceptation d'une soumission, approbation d'un site) gardent l'adresse complète.
+ */
+function fiIp(req) {
+  const ip = String(req.headers.get("CF-Connecting-IP") || "").trim().toLowerCase();
+  if (!ip) return "inconnue";
+  if (!ip.includes(":")) return ip;
+  const v4 = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (v4) return v4[1];
+  const [tete, queue, trop] = ip.split("::");
+  if (trop !== undefined || /[^0-9a-f:]/.test(ip)) return ip;
+  const a = tete ? tete.split(":") : [], b = queue !== undefined ? (queue ? queue.split(":") : []) : [];
+  const groupes = queue !== undefined ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b] : a;
+  if (groupes.length !== 8 || groupes.some(g => !/^[0-9a-f]{1,4}$/.test(g))) return ip;
+  return groupes.slice(0, 4).map(g => parseInt(g, 16).toString(16)).join(":") + "::/64";
 }
 
 /* ---- fin de fiabilite.js ---- */
@@ -9691,8 +9784,11 @@ function remplir(modele, vars) {
  * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file) }.
  */
 async function envoyerCourriel(env, msg) { return envoisEnvoyer(env, msg, envoyerZepto); }
+/** Objet et noms d'un courriel : une seule ligne, sans caractère de contrôle (nom ou entreprise tapés par un visiteur). */
+const uneLigne = (v, max = 200) => String(v ?? "").replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, " ").trim().slice(0, max);
 async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
+  objet = uneLigne(objet, 300); nom = uneLigne(nom, 120); repondreNom = uneLigne(repondreNom, 120);
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": env.ZEPTO_TOKEN },
@@ -9721,7 +9817,7 @@ async function notifier(env, d, lien = null) {
     const m = mod("accuse_reception");
     // Panier standard : la soumission (4 étapes, un seul lien) part tout de suite, à la place de l'accusé de réception.
     const x = lien ? paCourrielSoumission(catalogue, lien.d, lien.url, lien.so, lien.c) : { objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) };
-    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: x.objet, corps: x.corps + pied, priorite: lien ? "critique" : "normal" }));
+    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: x.objet, corps: x.corps + pied, priorite: lien ? "critique" : "normal", public: true }));
   }
   const interne = [
     `Nouvelle demande ${d.ref}`, "",
@@ -9734,7 +9830,7 @@ async function notifier(env, d, lien = null) {
     ...((al => al.length ? ["À vérifier :", ...al.map(x => "- " + x), ""] : [])(alertesCommande(catalogue, d.projet))),
     `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
   ].join("\n");
-  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne, priorite: "normal" }));
+  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne, priorite: "normal", public: true }));
   return Promise.allSettled(taches);
 }
 
@@ -9742,22 +9838,21 @@ async function recevoir(req, env, ctx) {
   const h = cors(req, env);
   if (!h) return json({ ok: false, erreur: "Origine non autorisée." }, 403);
   if (!(req.headers.get("Content-Type") || "").includes("application/json")) return json({ ok: false, erreur: "JSON attendu." }, 415, h);
-  const brut = await req.text();
-  if (brut.length > MAX_OCTETS) return json({ ok: false, erreur: "Demande trop volumineuse." }, 413, h);
+  const brut = await fiLireBorne(req, 3 * MAX_OCTETS);          // lecture bornée (fiabilite.js) : jamais 100 Mo en mémoire
+  if (brut === null || brut.length > MAX_OCTETS) return json({ ok: false, erreur: "Demande trop volumineuse." }, 413, h);
   let d; try { d = JSON.parse(brut); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400, h); }
   const { demande, erreur } = valider(d);
   if (erreur) return json({ ok: false, erreur }, 400, h);
   let ref = demande.ref || nouvelleRef();
   if (demande.piege) return json({ ok: true, ref }, 200, h);       // robot : on fait semblant
 
-  const ip = req.headers.get("CF-Connecting-IP") || "inconnue";
-  const ipHash = await hacher(ip, env.SEL_IP);
+  const ipHash = await hacher(fiIp(req), env.SEL_IP);      // IPv6 : préfixe /64 (fiabilite.js), sinon chaque adresse contournerait la limite
   // Une seule requête (fiabilite.js) : limite anti-abus et même demande (même référence, même appareil) reçue depuis 30 minutes.
   // Un nouvel essai du site (délai dépassé, réseau coupé) reçoit la même réponse : rien n'est recréé, aucun courriel ne repart.
   const v = await fiVerifier(env, ipHash, demande.ref);
   let doublon = !!v.deja;
   if (doublon) ref = v.deja;
-  else if (v.n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes depuis cet appareil. Réessayez dans quelques minutes, ou écrivez à info@lmsdigital.ca : une personne vous répondra." }, 429, h);
+  else if (v.n >= LIMITE_PAR_IP || v.jour >= FI_LIMITE_JOUR) return json({ ok: false, erreur: "Trop de demandes depuis cet appareil. Réessayez dans quelques minutes, ou écrivez à info@lmsdigital.ca : une personne vous répondra." }, 429, h);
 
   const donnees = JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options });   // $.ref : la référence envoyée par le site
   const inserer = id => env.DB.prepare(
@@ -9795,7 +9890,8 @@ async function recevoir(req, env, ctx) {
 async function autorise(req, env) {
   const a = req.headers.get("Authorization") || "";
   const cle = a.startsWith("Bearer ") ? a.slice(7) : "";
-  if (!env.ADMIN_KEY || !cle || cle.length !== env.ADMIN_KEY.length) return false;
+  // Empreintes comparées, jamais les clés : le temps de réponse ne dit rien de la clé, ni même de sa longueur.
+  if (!env.ADMIN_KEY || !cle || cle.length > 1024) return false;
   const [x, y] = await Promise.all([hacher(cle, "admin"), hacher(env.ADMIN_KEY, "admin")]);
   return x === y;
 }
@@ -10041,6 +10137,35 @@ const avecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.f
 const kitPaye = fs => fs.some(f => (f.type === "depot" || f.type === "complet") && f.statut === "paid");
 
 const ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
+/**
+ * Page /admin : la clé ADMIN_KEY y est gardée (sessionStorage, ou localStorage avec « Se souvenir »). CSP stricte : seuls les
+ * scripts de la page s'exécutent (empreintes SHA-256 calculées une fois par isolat ; aucun script injecté, aucun lien javascript:,
+ * aucun envoi ailleurs qu'au serveur lui-même). La page reste une constante (typoHtml ne touche jamais le contenu des <script>).
+ */
+let CSP_ADMIN = null;
+async function pageAdmin() {
+  if (!CSP_ADMIN) {
+    const sources = [];
+    for (const m of PAGE_ADMIN.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+      const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(m[1])));
+      sources.push("'sha256-" + btoa(String.fromCharCode(...d)) + "'");
+    }
+    CSP_ADMIN = `default-src 'none'; script-src ${sources.join(" ")}; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; ` +
+      "img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  }
+  return new Response(PAGE_ADMIN, { headers: { ...ENTETES_PAGE, "Content-Security-Policy": CSP_ADMIN } });
+}
+/**
+ * En-têtes de sécurité par défaut, ajoutés à toute réponse qui ne les a pas déjà (fetch, plus bas) : nosniff, HSTS, aucun référent
+ * (les liens privés /s/, /m/, /p/, /r/ portent un jeton), et pas d'intégration dans un cadre pour une page HTML qui ne le règle
+ * pas elle-même (la page de réservation /r/ le règle par sa CSP frame-ancestors : elle reste intégrable dans le site du client).
+ */
+function entetesSurete(h) {
+  if (!h.has("X-Content-Type-Options")) h.set("X-Content-Type-Options", "nosniff");
+  if (!h.has("Strict-Transport-Security")) h.set("Strict-Transport-Security", "max-age=31536000");
+  if (!h.has("Referrer-Policy")) h.set("Referrer-Policy", "no-referrer");
+  if (/^text\/html/i.test(h.get("Content-Type") || "") && !h.has("X-Frame-Options") && !/frame-ancestors/i.test(h.get("Content-Security-Policy") || "")) h.set("X-Frame-Options", "DENY");
+}
 const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
 
 async function kitClient(req, env, jeton) {
@@ -10097,6 +10222,8 @@ async function departClient(req, env, ctx, jeton, action) {
     const octets = new Uint8Array(await req.arrayBuffer());
     if (!octets.length || octets.length > MAX_OCTETS_FICHIER) return json({ ok: false, erreur: "Fichier trop lourd (2,5 Mo au plus après réduction)." }, 413);
     if (!typeReel(octets, type)) return json({ ok: false, erreur: "Ce fichier n'est pas une image valide." }, 415);
+    if (type === "image/svg+xml" && octets.length > MAX_OCTETS_SVG) return json({ ok: false, erreur: "Logo SVG trop lourd (1 Mo au plus). Envoyez-le en PNG." }, 413);
+    if (type === "image/svg+xml" && svgActif(octets)) return json({ ok: false, erreur: "Ce logo SVG contient du code ou des liens externes. Exportez-le de nouveau en SVG simple (sans script), ou envoyez-le en PNG." }, 415);
     const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
     if (role === "photo" && photos.length >= MAX_PHOTOS) return json({ ok: false, erreur: `${MAX_PHOTOS} photos au plus. Retirez-en une pour en ajouter une autre.` }, 409);
     const nomOrig = (u.searchParams.get("nom") || "photo").slice(0, 80);
@@ -10192,8 +10319,10 @@ async function soumissionPublique(req, env, ctx, jeton) {
 }
 
 const STATUT_FACTURE = { "invoice.finalized": "open", "invoice.sent": "open", "invoice.paid": "paid", "invoice.payment_failed": "echec", "invoice.voided": "void", "invoice.marked_uncollectible": "uncollectible" };
+const MAX_OCTETS_WEBHOOK = 1024 * 1024;   // événement Stripe : quelques dizaines de ko d'habitude
 async function webhook(req, env, ctx) {
-  const corps = await req.text();
+  const corps = await fiLireBorne(req, MAX_OCTETS_WEBHOOK);
+  if (corps === null) return json({ ok: false, erreur: "Événement trop volumineux." }, 413);
   if (!(await verifierSignature(env.STRIPE_WEBHOOK_SECRET, req.headers.get("Stripe-Signature"), corps))) return json({ ok: false, erreur: "Signature invalide." }, 400);
   let ev; try { ev = JSON.parse(corps); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400); }
   const o = (ev.data && ev.data.object) || {};
@@ -10292,23 +10421,26 @@ async function contactSite(req, env, ctx, id) {
   const repondre = (statut, corps) => enJson ? json(corps, statut, h)
     : corps.ok ? Response.redirect(retourSur(site, corps.retour, req.headers.get("Referer") || "") || new URL(req.url).origin + "/f/" + id + "/merci", 303)
       : new Response(pageMerci(site, corps.erreur), { status: statut, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-  const brut = await req.text();
-  if (brut.length > MAX_OCTETS_MESSAGE) return repondre(413, { ok: false, erreur: "Message trop long." });
+  const brut = await fiLireBorne(req, 3 * MAX_OCTETS_MESSAGE);
+  if (brut === null || brut.length > MAX_OCTETS_MESSAGE) return repondre(413, { ok: false, erreur: "Message trop long." });
   let o2;
   try { o2 = (req.headers.get("Content-Type") || "").includes("application/json") ? JSON.parse(brut) : Object.fromEntries(new URLSearchParams(brut)); }
   catch { return repondre(400, { ok: false, erreur: "Formulaire invalide." }); }
   const { donnees, piege, erreur } = champsMessage(o2);
   if (erreur) return repondre(400, { ok: false, erreur });
   if (piege) return repondre(200, { ok: true, retour: o2._retour });     // robot : on fait semblant
-  const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
-  const depuis = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?3").bind(id, ipHash, depuis).first();
-  if (n >= LIMITE_MESSAGES) return repondre(429, { ok: false, erreur: `Trop de messages depuis cet appareil. Réessayez dans quelques minutes, ou communiquez directement avec ${site.nom}.` });
+  const ipHash = await hacher(fiIp(req), env.SEL_IP);
+  // Limites, en une lecture sur l'index (site, recu) : par appareil (10 minutes et 24 h) et par site (24 h). Un robot ne remplit ni
+  // la base (quotas D1 du jour) ni la boîte du client ; la part des visiteurs du plafond de courriels (envois.js) fait le reste.
+  const maintenant = Date.now(), depuis = new Date(maintenant - 10 * 60 * 1000).toISOString(), hier = new Date(maintenant - 864e5).toISOString();
+  const lim = await env.DB.prepare(SQL_LIMITES_MESSAGES).bind(id, ipHash, depuis, hier).first() || {};
+  if (lim.n >= LIMITE_MESSAGES || lim.jour >= LIMITE_MESSAGES_JOUR) return repondre(429, { ok: false, erreur: `Trop de messages depuis cet appareil. Réessayez ${lim.n >= LIMITE_MESSAGES ? "dans quelques minutes" : "demain"}, ou communiquez directement avec ${site.nom}.` });
+  if (lim.site_jour >= LIMITE_MESSAGES_SITE_JOUR) return repondre(429, { ok: false, erreur: `Le formulaire reçoit trop de messages aujourd'hui. Communiquez directement avec ${site.nom}.` });
   const quand = new Date();
   const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
   const idm = res.meta && res.meta.last_row_id;
   const c = courrielClient(site, donnees, quand);
-  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom, priorite: "critique" })
+  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom, priorite: "critique", public: true })
     .then(r => r && r.ok && idm ? env.DB.prepare("UPDATE messages SET envoye = 1 WHERE id = ?1").bind(idm).run() : null)
     .catch(e => console.log("Formulaire " + id + " :", e && e.message)));
   return repondre(200, { ok: true, retour: o2._retour });
@@ -10356,7 +10488,7 @@ async function router(req, env, ctx) {
       return h ? new Response(null, { status: 204, headers: h }) : new Response(null, { status: 403 });
     }
     if (req.method === "POST" && url.pathname === "/demande") return recevoir(req, env, ctx);
-    if (req.method === "GET" && url.pathname === "/admin") return new Response(PAGE_ADMIN, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" } });
+    if (req.method === "GET" && url.pathname === "/admin") return pageAdmin();
     if (req.method === "GET" && url.pathname === "/admin/demandes") return liste(req, env);
     if (req.method === "POST" && url.pathname === "/admin/statut") return statut(req, env);
     if (req.method === "POST" && url.pathname === "/admin/stripe/sync") return adminSync(req, env);
@@ -10404,6 +10536,7 @@ export default {
     const r = await router(req, env, ctx);
     const h = new Headers(r.headers);
     h.set("X-Robots-Tag", "noindex, nofollow");          // le serveur ne doit jamais apparaître dans Google
+    entetesSurete(h);                                    // nosniff, HSTS, Referrer-Policy, X-Frame-Options (pages)
     // Pages : typographie québécoise (typo.js), comme les pages du site (tools/build.py) : espaces insécables dans le texte
     // seulement (balises, attributs, scripts et styles intacts). Un seul passage, quelques dizaines de microsecondes.
     if (r.body && /^text\/html/i.test(h.get("Content-Type") || "")) { h.delete("Content-Length"); return new Response(typoHtml(await r.text()), { status: r.status, statusText: r.statusText, headers: h }); }
