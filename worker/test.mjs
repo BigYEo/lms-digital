@@ -289,6 +289,10 @@ function paRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this
     throw new Error("SQL non simulé (parcours, all) : " + sql);
   } }; }
 
+/* D1 simulée : accès aux comptes des clients (acces.js) — table acces_comptes, simulée par accRequete (section « promesses », à la fin) */
+const accBD = { lignes: new Map() };
+{ const p = DB.prepare; DB.prepare = sql => /\bacces_comptes\b/.test(sql) ? accRequete(sql) : p.call(DB, sql); }
+
 /* ------------------------------------------------------------------ Stripe simulé */
 const st = { products: new Map(), prices: [], customers: [], invoices: new Map(), items: [], subs: [], appels: 0,
   taxes: [{ id: "txr_tps", display_name: "TPS", percentage: 5, inclusive: false, active: true },
@@ -691,7 +695,8 @@ assert.ok(!sortieT.some(x => x.chemin.endsWith("01-toiture-ete.jpg")), "photo re
 j = await (await envoiF(jpeg, "image/jpeg", "role=photo&nom=equipe.jpg")).json(); assert.equal(j.nom, "03-equipe.jpg", "numéros jamais réutilisés");
 r = await dep("POST", JSON.stringify({ donnees: { nom_affiche: "Toitures Démo" }, final: true }), "", { "Content-Type": "application/json" }); j = await r.json();
 assert.equal(r.status, 400); assert.match(j.erreur, /Il manque/); assert.ok(j.manquants.length >= 2);
-const reponses = { nom_affiche: "Toitures Démo", description: "Toitures en bardeaux depuis 1998.", telephone: "819 555-0100", courriel_formulaire: "marc@exemple.ca", services: [{ nom: "Réfection de toiture", texte: "Bardeaux et membrane" }, { nom: "" }], reseaux: "facebook.com/toituresdemo javascript:alert(1)", redaction: "nous" };
+const reponses = { nom_affiche: "Toitures Démo", description: "Toitures en bardeaux depuis 1998.", telephone: "819 555-0100", courriel_formulaire: "marc@exemple.ca", services: [{ nom: "Réfection de toiture", texte: "Bardeaux et membrane" }, { nom: "" }], reseaux: "facebook.com/toituresdemo javascript:alert(1)", redaction: "nous",
+  territoire: "Gatineau et Ottawa", heures: "Lundi au vendredi, 7 h à 17 h", legal: { nom_legal: "9999-9999 Québec inc.", neq: "1171234567", rp_nom: "Marc Gagnon", rp_titre: "Président", rp_courriel: "marc@exemple.ca" } };   // adapté : mise en ligne légale → champs légaux requis (acces.js)
 j = await (await dep("POST", JSON.stringify({ donnees: reponses }), "", { "Content-Type": "application/json" })).json(); assert.ok(j.ok && !j.final, "brouillon");
 sent.length = 0; waits.length = 0;
 j = await (await dep("POST", JSON.stringify({ donnees: reponses, final: true }), "", { "Content-Type": "application/json" })).json(); await Promise.all(waits); assert.ok(j.ok && j.final);
@@ -2709,6 +2714,219 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBr }); assert.ok(!vus.some(q => /^DELETE FROM courriels_/.test(q)), "pas de purge aux 5 minutes");
   await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBr }); assert.ok(vus.includes("DELETE FROM courriels_jour WHERE jour < ?1") && vus.includes("DELETE FROM courriels_attente WHERE cree < ?1"), "purge quotidienne du compteur et de la file");
   sitesT.delete("plafond-test"); moLiens.delete("plafond-test"); crVider(); sent.length = 0;
+}
+
+/* ------------------------------------------------------------------ promesses : champs légaux du questionnaire et accès aux comptes des clients (acces.js) */
+function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() {
+    if (/^SELECT demande, google, google_maj, meta, meta_maj, debut, rappel3, rappel7, maj FROM acces_comptes WHERE demande = \?1$/.test(sql)) { const x = accBD.lignes.get(this._a[0]); return x ? { ...x } : null; }
+    throw new Error("SQL non simulé (accès, first) : " + sql);
+  },
+  async run() {
+    const a = this._a, L = accBD.lignes, ch = n => ({ meta: { changes: n } });
+    if (sql.startsWith("CREATE")) return { meta: {} };
+    if (sql.startsWith("INSERT OR IGNORE INTO acces_comptes")) { if (L.has(a[0])) return ch(0); L.set(a[0], { demande: a[0], google: a[1], google_maj: null, meta: a[2], meta_maj: null, debut: a[3], rappel3: null, rappel7: null, maj: a[3] }); return ch(1); }
+    if (sql === "UPDATE acces_comptes SET rappel3 = ?1 WHERE demande = ?2 AND rappel3 IS NULL") { const x = L.get(a[1]); if (!x || x.rappel3) return ch(0); x.rappel3 = a[0]; return ch(1); }
+    if (sql === "UPDATE acces_comptes SET rappel7 = ?1, rappel3 = COALESCE(rappel3, ?1) WHERE demande = ?2 AND rappel7 IS NULL") { const x = L.get(a[1]); if (!x || x.rappel7) return ch(0); x.rappel7 = a[0]; x.rappel3 = x.rappel3 || a[0]; return ch(1); }
+    let m = sql.match(/^UPDATE acces_comptes SET (google|meta) = 'attente', \1_maj = \?1, maj = \?1 WHERE demande = \?2 AND \1 IS NULL$/);
+    if (m) { const x = L.get(a[1]); if (!x || x[m[1]]) return ch(0); Object.assign(x, { [m[1]]: "attente", [m[1] + "_maj"]: a[0], maj: a[0] }); return ch(1); }
+    m = sql.match(/^UPDATE acces_comptes SET (google|meta) = \?1, \1_maj = \?2, maj = \?2 WHERE demande = \?3 AND \1 IS NOT NULL( AND \1 <> 'recu')?$/);
+    if (m) { const x = L.get(a[2]); if (!x || !x[m[1]] || (m[2] && x[m[1]] === "recu")) return ch(0); Object.assign(x, { [m[1]]: a[0], [m[1] + "_maj"]: a[1], maj: a[1] }); return ch(1); }
+    if (sql.startsWith("DELETE FROM acces_comptes WHERE NOT EXISTS (SELECT 1 FROM demandes d WHERE d.id = acces_comptes.demande) OR (maj < ?1 AND EXISTS (SELECT 1 FROM demandes d WHERE d.id = acces_comptes.demande AND d.statut = 'fermee'))")) {
+      let n = 0; for (const [k, x] of L) { const d = rows.find(r => r.id === k); if (!d || (d.statut === "fermee" && x.maj < a[0])) { L.delete(k); n++; } } return ch(n);
+    }
+    throw new Error("SQL non simulé (accès, run) : " + sql);
+  },
+  async all() {
+    const a = this._a, L = accBD.lignes, dem = id => rows.find(r => r.id === id);
+    const jetonDe = id => [...soums].filter(s => s.demande === id).sort((x, y) => y.cree.localeCompare(x.cree))[0]?.jeton ?? null;
+    if (/^SELECT d\.id, d\.recu, d\.statut, d\.entreprise, d\.nom, d\.contact, d\.region, d\.donnees FROM demandes d WHERE/.test(sql)) {
+      for (const bout of [/d\.statut <> 'fermee'/, /NOT EXISTS \(SELECT 1 FROM acces_comptes a WHERE a\.demande = d\.id\)/, /COALESCE\(json_extract\(d\.donnees, '\$\.depart'\), 'marque'\) <> 'marque'/,
+        /json_each\(d\.donnees, '\$\.forfaits_mensuels'\) j WHERE j\.value IN \('seo', 'reseaux', 'croissance'\)/, /f\.type IN \('depot', 'complet'\) AND f\.statut = 'paid'/, /LIMIT 20$/]) assert.match(sql, bout, "requête des commandes à suivre");
+      return { results: rows.filter(d => { const p = JSON.parse(d.donnees || "{}"); return d.statut !== "fermee" && !L.has(d.id) && (p.depart || "marque") !== "marque"
+          && (Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : []).some(f => ["seo", "reseaux", "croissance"].includes(f))
+          && factures.some(f => f.demande === d.id && ["depot", "complet"].includes(f.type) && f.statut === "paid"); })
+        .sort((x, y) => x.recu.localeCompare(y.recu)).slice(0, 20).map(d => ({ id: d.id, recu: d.recu, statut: d.statut, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, donnees: d.donnees })) };
+    }
+    if (/^SELECT a\.demande, a\.google, a\.meta, a\.debut, a\.rappel3, a\.rappel7, d\.entreprise/.test(sql)) {
+      for (const bout of [/d\.statut <> 'fermee'/, /\(\(a\.google = 'attente' AND \?4 = 1\) OR \(a\.meta = 'attente' AND \?5 = 1\)\)/, /\(\(a\.rappel3 IS NULL AND a\.debut <= \?1\) OR \(a\.rappel7 IS NULL AND a\.debut <= \?2\)\) AND a\.debut > \?3/, /ORDER BY a\.debut LIMIT \?6$/]) assert.match(sql, bout, "requête des rappels d'accès");
+      return { results: [...L.values()].filter(x => { const d = dem(x.demande); return d && d.statut !== "fermee" && ((x.google === "attente" && a[3] === 1) || (x.meta === "attente" && a[4] === 1))
+          && ((!x.rappel3 && x.debut <= a[0]) || (!x.rappel7 && x.debut <= a[1])) && x.debut > a[2]; })
+        .sort((x, y) => x.debut.localeCompare(y.debut)).slice(0, a[5]).map(x => { const d = dem(x.demande); return { demande: x.demande, google: x.google, meta: x.meta, debut: x.debut, rappel3: x.rappel3, rappel7: x.rappel7, entreprise: d.entreprise, nom: d.nom, contact: d.contact, donnees: d.donnees, jeton: jetonDe(x.demande) }; }) };
+    }
+    if (/^SELECT a\.demande, a\.google, a\.google_maj, a\.meta, a\.meta_maj, a\.debut, a\.rappel3, a\.rappel7, a\.maj, d\.entreprise, d\.nom, d\.contact, d\.statut, .* FROM acces_comptes a JOIN demandes d ON d\.id = a\.demande ORDER BY a\.debut DESC LIMIT 300$/.test(sql))
+      return { results: [...L.values()].filter(x => dem(x.demande)).sort((x, y) => y.debut.localeCompare(x.debut)).map(x => { const d = dem(x.demande); return { ...x, entreprise: d.entreprise, nom: d.nom, contact: d.contact, statut: d.statut, jeton: jetonDe(x.demande) }; }) };
+    throw new Error("SQL non simulé (accès, all) : " + sql);
+  } }; }
+{
+  const AC = await import(new URL("./src/acces.js", import.meta.url).href), DP = await import(new URL("./src/depart.js", import.meta.url).href);
+  let r, j, html;
+  const json = o => ({ method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": "6.6.6.9" }, body: JSON.stringify(o) });
+  const dem = (projet, region = "QC") => ({ region, donnees: { depart: "toiture-soumission", ...projet } });
+
+  // 1. ce que la commande exige
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express" })), { legal: false, vente: false, on: false }, "Express : rien de légal");
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "legale" })), { legal: true, vente: false, on: false });
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "boutique" })), { legal: true, vente: true, on: false });
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express", options: ["paiements"] }, "ON")), { legal: true, vente: true, on: true }, "paiements en ligne : légal et vente, même en Express");
+  assert.equal(AC.accLegalBesoin(dem({ options: ["boutique"] })).vente, true);
+  assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["hebergement", "seo"] }), ["google"]);
+  assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["reseaux"] }), ["meta"]);
+  assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["croissance", "seo"] }), ["google", "meta"]);
+  assert.deepEqual(AC.accBesoins({ depart: "marque", forfaits_mensuels: ["croissance"] }), [], "marque seule : pas d'accès");
+  assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["hebergement", "tranquillite"] }), []);
+
+  // 2. formats : NEQ (10 chiffres), TPS, TVQ, courriel du responsable ; messages clairs
+  assert.equal(AC.accNeq("1171 234-567"), "1171234567"); for (const x of ["117123456", "11712345678", "117123456a", ""]) assert.equal(AC.accNeq(x), null, "NEQ refusé : " + x);
+  assert.equal(AC.accTps("123456789rt0001"), "123456789 RT0001"); assert.equal(AC.accTps("123456789"), null); assert.equal(AC.accTps("12345678 RT0001"), null);
+  assert.equal(AC.accTvq("1234567890 tq 0001"), "1234567890 TQ0001"); assert.equal(AC.accTvq("123456789 TQ0001"), null);
+  assert.match(DP.validerDepart({ legal: { neq: "12345" } }).erreur, /NEQ doit avoir exactement 10 chiffres/);
+  assert.match(DP.validerDepart({ legal: { rp_courriel: "pas-un-courriel" } }).erreur, /responsable des renseignements personnels n'est pas valide/);
+  assert.match(DP.validerDepart({ legal: { tps: "12345" } }).erreur, /123456789 RT0001/);
+  assert.match(DP.validerDepart({ legal: { tvq: "12345" } }).erreur, /1234567890 TQ0001/);
+  assert.ok(DP.validerDepart({ legal: "x" }).erreur);
+  assert.ok(!("legal" in DP.validerDepart({}).donnees), "sans champs légaux : données comme avant");
+  let q = DP.validerDepart({ legal: { neq: "1171-234-567", sans_neq: true, taxes: "non_inscrit", tps: "pas un numéro" } }).donnees.legal;
+  assert.equal(q.neq, "1171234567"); assert.equal(q.sans_neq, false, "un NEQ donné l'emporte"); assert.equal(q.tps, "", "pas inscrit : numéros ignorés");
+
+  // 3. ce qui manque, selon la commande (envoi final seulement)
+  const base = DP.validerDepart({ nom_affiche: "Maison Grès", telephone: "819 555-0101", services: [{ nom: "Céramique" }], courriel_formulaire: "a@exemple.ca", redaction: "nous" }).donnees;
+  assert.deepEqual(DP.manquants(base, 1, dem({ mise_en_ligne: "express" })), [], "Express : rien de plus");
+  assert.deepEqual(DP.manquants(base, 1), [], "appel sans la demande : comme avant");
+  let m = DP.manquants(base, 1, dem({ mise_en_ligne: "legale" }));
+  assert.equal(m.length, 5, m.join(" | ")); for (const x of [/nom légal/, /NEQ/, /responsable des renseignements personnels \(Loi 25\)/, /adresse publique .* territoire desservi/, /heures d'ouverture/]) assert.ok(m.some(y => x.test(y)), "manque : " + x);
+  m = DP.manquants(base, 1, dem({ mise_en_ligne: "boutique" }));
+  assert.ok(m.some(y => /adresse d'affaires/.test(y)) && m.some(y => /inscrit ou non aux fichiers de la TPS et de la TVQ/.test(y)), m.join(" | "));
+  const plein = { ...base, heures: "7 h à 17 h", adresse: "1 rue Principale, Gatineau", afficher_adresse: true, legal: { nom_legal: "9999-9999 Québec inc.", neq: "1171234567", rp_nom: "Léa Roy", rp_titre: "Présidente", rp_courriel: "lea@exemple.ca", taxes: "inscrit" } };
+  assert.deepEqual(DP.manquants(plein, 1, dem({ mise_en_ligne: "boutique" })), ["votre numéro de TPS", "votre numéro de TVQ"], "inscrit : numéros requis pour vendre");
+  assert.deepEqual(DP.manquants(plein, 1, dem({ mise_en_ligne: "boutique" }, "ON")), ["votre numéro de TPS/TVH"], "Ontario : TPS/TVH seulement");
+  assert.deepEqual(DP.manquants(plein, 1, dem({ mise_en_ligne: "legale" })), [], "légale : numéros de taxes facultatifs");
+  assert.deepEqual(DP.manquants({ ...plein, legal: { ...plein.legal, taxes: "non_inscrit" } }, 1, dem({ mise_en_ligne: "boutique" })), [], "pas inscrit : rien de plus");
+  assert.deepEqual(DP.manquants({ ...plein, afficher_adresse: false, legal: { ...plein.legal, neq: "", sans_neq: true } }, 1, dem({ mise_en_ligne: "legale" })), ["votre adresse publique (cochez « Afficher l'adresse ») ou, sans adresse publique, votre territoire desservi"], "adresse non affichée : territoire requis ; sans NEQ : accepté");
+  assert.deepEqual(DP.manquants({ ...plein, afficher_adresse: false, territoire: "Gatineau" }, 1, dem({ mise_en_ligne: "legale" })), [], "territoire desservi au lieu de l'adresse");
+
+  // 4. bout en bout : boutique + Croissance (fiche Google et Meta), questionnaire et étape « Donnez-nous accès »
+  const ID = "LMS-261216-ACC1", projetAcc = { ref: ID, depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "maisongres.ca", forfaits_mensuels: ["hebergement", "croissance"], region: "QC", totaux: { avant_taxes: 1 } };
+  r = await W.fetch(req({ ...bonne, entreprise: "Maison Grès", nom: "Léa Roy", contact: "acces@exemple.ca", projet: projetAcc }, { h: { "CF-Connecting-IP": "6.6.6.1" } }), envS, ctx); j = await r.json();
+  const jAcc = j.soumission.split("/s/")[1], urlAcc = "https://api.lmsdigital.ca/s/" + jAcc + "/acces";
+  const acc = (o = null, e = envSZ, h = {}) => W.fetch(new Request(urlAcc, o ? { ...json(o), headers: { ...json(o).headers, ...h } } : {}), e, ctx);
+  const depA = (o = null, e = envSZ) => W.fetch(new Request("https://api.lmsdigital.ca/s/" + jAcc + "/depart", o ? json(o) : {}), e, ctx);
+  r = await acc(); assert.equal(r.status, 200); assert.match(await r.text(), /dès que votre dépôt est payé/, "avant le dépôt : fermé");
+  assert.equal((await acc({ type: "google", etat: "envoye" })).status, 403);
+  r = await pub("POST", "accepte=1", envSZ, jAcc); const fAcc = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_acc1", type: "invoice.paid", data: { object: { id: fAcc.id, total: fAcc.total, metadata: { demande: ID, type: "depot" } } } }); await Promise.all(waits);
+  // sans identifiants de LMS : « on vous envoie les instructions par courriel », jamais un faux numéro
+  html = await (await depA()).text();
+  assert.match(html, /<h2>7\. Renseignements légaux<\/h2>/); assert.match(html, /<h2>8\. Donnez-nous accès à vos comptes<\/h2>/); assert.match(html, /data-legal="neq"/); assert.match(html, /Numéro de TVQ/);
+  assert.match(html, /Adresse d'affaires : obligatoire pour vendre en ligne/); assert.match(html, /Heures d'ouverture \*/);
+  assert.equal((html.match(/Nous vous envoyons les instructions par courriel/g) || []).length, 2, "Google et Meta : instructions par courriel"); assert.ok(!/<input[^>]*data-acces=/.test(html), "aucune case sans identifiant de LMS");
+  assert.match(html, /jamais votre mot de passe/); assert.match(html, /Sans réponse de votre part dans les 48 heures, nous publions/); assert.match(html, /forfait Croissance/);
+  for (const s of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));   // les scripts de la page se lisent
+  assert.deepEqual({ ...accBD.lignes.get(ID), debut: 0, maj: 0 }, { demande: ID, google: "attente", google_maj: null, meta: "attente", meta_maj: null, debut: 0, rappel3: null, rappel7: null, maj: 0 }, "suivi créé à l'ouverture");
+  const fichierAcc = () => { const ls = sortieT.filter(x => x.chemin === "clients/" + ID + "/acces.json" && !x.pousse); assert.equal(ls.length, 1, "une seule version d'acces.json en attente"); return JSON.parse(Buffer.from(ls[0].contenu, "base64").toString()); };
+  assert.equal(fichierAcc().google.etat, "attente"); assert.match(fichierAcc().consigne, /Jamais de mot de passe/);
+  // avec les identifiants de LMS (variables) ; un ID Meta invalide n'est jamais affiché
+  const envA = { ...envSZ, ACCES_GOOGLE_COURRIEL: "lms.gestion@exemple.ca", ACCES_META_ID: "1234 5678 9012 3456" };
+  html = await (await depA(null, envA)).text();
+  assert.match(html, /<b>lms\.gestion@exemple\.ca<\/b>, choisissez le rôle <b>Gestionnaire<\/b>/); assert.match(html, /ID d'entreprise de LMS Digital : <b>1234567890123456<\/b>/);
+  assert.match(html, /data-acces="google" data-v="envoye"/); assert.match(html, /Je n'ai pas encore de Page Facebook ou de compte Instagram/);
+  html = await (await depA(null, { ...envA, ACCES_META_ID: "abc" })).text();
+  assert.ok(!/ID d'entreprise de LMS Digital : <b>/.test(html) && /Nous vous envoyons les instructions par courriel/.test(html), "ID Meta invalide : instructions par courriel"); assert.match(html, /lms\.gestion@exemple\.ca/);
+  // questionnaire : champs légaux exigés à l'envoi final, NEQ vérifié, puis envoyé en production
+  const repA = { nom_affiche: "Maison Grès", telephone: "819 555-0101", services: [{ nom: "Céramique", texte: "Pièces faites à la main" }], courriel_formulaire: "acces@exemple.ca", redaction: "nous", remarques: "Photos sous licence, svp." };
+  r = await depA({ donnees: repA, final: true }); j = await r.json(); assert.equal(r.status, 400);
+  for (const x of [/nom légal/, /NEQ/, /Loi 25/, /heures d'ouverture/, /adresse d'affaires/, /TPS et de la TVQ/]) assert.match(j.erreur, x);
+  r = await depA({ donnees: { ...repA, legal: { neq: "123 456" } } }); j = await r.json(); assert.equal(r.status, 400); assert.match(j.erreur, /10 chiffres/, "NEQ vérifié même pour un brouillon");
+  const legalA = { nom_legal: "9999-9999 Québec inc.", neq: "1171 234 567", rp_nom: "Léa Roy", rp_titre: "Présidente", rp_courriel: "lea@exemple.ca", taxes: "inscrit" };
+  r = await depA({ donnees: { ...repA, heures: "Mardi au samedi, 10 h à 17 h", adresse: "12 rue Principale, Gatineau", afficher_adresse: true, legal: legalA }, final: true }); j = await r.json();
+  assert.equal(r.status, 400); assert.match(j.erreur, /votre numéro de TPS, votre numéro de TVQ/, "inscrit : numéros requis");
+  r = await depA({ donnees: { ...repA, heures: "Mardi au samedi, 10 h à 17 h", adresse: "12 rue Principale, Gatineau", afficher_adresse: true, legal: { ...legalA, tps: "123456789rt0001", tvq: "1234567890TQ0001" } }, final: true }); j = await r.json();
+  assert.ok(j.ok && j.final, JSON.stringify(j));
+  const qA = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/" + ID + "/questionnaire.json").contenu, "base64").toString()).questionnaire;
+  assert.deepEqual(qA.legal, { nom_legal: "9999-9999 Québec inc.", neq: "1171234567", sans_neq: false, rp_nom: "Léa Roy", rp_titre: "Présidente", rp_courriel: "lea@exemple.ca", taxes: "inscrit", tps: "123456789 RT0001", tvq: "1234567890 TQ0001" }, "champs légaux dans la file de production");
+  assert.equal(qA.heures, "Mardi au samedi, 10 h à 17 h");
+  html = await (await depA()).text(); assert.match(html, /value="1171234567"/, "champs légaux réaffichés");
+
+  // 5. cases « J'ai envoyé l'invitation » : enregistrées tout de suite (D1), acces.json remplacé, garde-fous
+  r = await acc({ type: "google", etat: "envoye" }); j = await r.json(); assert.ok(j.ok, j.erreur); assert.equal(j.etat, "envoye"); assert.match(j.texte, /Invitation envoyée le/);
+  assert.equal(accBD.lignes.get(ID).google, "envoye"); assert.equal(fichierAcc().google.etat, "envoye"); assert.equal(fichierAcc().meta.etat, "attente");
+  j = await (await acc({ type: "google", etat: "envoye" })).json(); assert.ok(j.ok, "même choix : rien ne change"); fichierAcc();
+  assert.equal((await acc({ type: "meta", etat: "recu" })).status, 400, "le client ne confirme pas à la place de LMS");
+  assert.equal((await acc({ type: "tiktok", etat: "envoye" })).status, 400);
+  assert.equal((await acc({ type: "meta", etat: "envoye" }, envSZ, { Origin: "https://pirate.example" })).status, 403, "autre origine refusée");
+  r = await W.fetch(new Request(urlAcc, { method: "POST", headers: { "Content-Type": "application/json" }, body: "x".repeat(3000) }), envSZ, ctx); assert.equal(r.status, 413);
+  assert.equal((await W.fetch(new Request("https://api.lmsdigital.ca/s/" + "0".repeat(40) + "/acces"), envSZ, ctx)).status, 404, "lien inconnu");
+  assert.equal((await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jDep + "/acces"), envSZ, ctx)).status, 404, "projet sans forfait à accès : rien à faire");
+  // /admin/acces : alerte, « Reçu », puis le client ne peut plus défaire
+  assert.equal((await W.fetch(new Request("https://api.lmsdigital.ca/admin/acces"), envSZ, ctx)).status, 401, "admin refusée sans clé");
+  j = await (await admin("/admin/acces", null, envA)).json(); let ligneA = j.acces.find(x => x.demande === ID);
+  assert.ok(j.a_traiter >= 1); assert.ok(ligneA.alertes.some(a => /Fiche Google : invitation envoyée par le client/.test(a)), JSON.stringify(ligneA.alertes)); assert.equal(ligneA.page, urlAcc); assert.ok(!("jeton" in ligneA));
+  assert.equal(j.reglages.google, "lms.gestion@exemple.ca"); assert.equal(j.reglages.source.google, "variable");
+  j = await (await admin("/admin/acces", { demande: ID, type: "google", etat: "recu" }, envA)).json(); assert.ok(j.ok); assert.equal(accBD.lignes.get(ID).google, "recu"); assert.equal(fichierAcc().google.etat, "recu");
+  r = await acc({ type: "google", etat: "attente" }); assert.equal(r.status, 409, "accès confirmé : le client ne le défait pas"); assert.equal(accBD.lignes.get(ID).google, "recu");
+  assert.equal((await admin("/admin/acces", { demande: ID, type: "google", etat: "perdu" }, envA)).status, 400);
+  assert.equal((await admin("/admin/acces", { demande: "LMS-261216-NONE", type: "google", etat: "recu" }, envA)).status, 404);
+  html = await (await depA(null, envA)).text(); assert.match(html, /Accès confirmé par LMS Digital le/);
+  // page seule, sans JavaScript : formulaire → 303, puis message
+  r = await W.fetch(new Request(urlAcc, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "meta_aucun=1" }), envA, ctx);
+  assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "/s/" + jAcc + "/acces?ok=1"); assert.equal(accBD.lignes.get(ID).meta, "aucun"); assert.equal(accBD.lignes.get(ID).google, "recu", "formulaire : l'accès confirmé ne bouge pas");
+  html = await (await W.fetch(new Request(urlAcc + "?ok=1"), envA, ctx)).text();
+  assert.match(html, /C'est enregistré/); assert.match(html, /Noté : nous vous écrivons pour vous guider/); assert.match(html, /<form method="post" action="\/s\/[0-9a-f]{40}\/acces">/); assert.match(html, /noindex/);
+  for (const s of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
+  j = await (await admin("/admin/acces", null, envA)).json(); assert.ok(j.acces.find(x => x.demande === ID).alertes.some(a => /Facebook et Instagram : le client n'en a pas encore : le guider/.test(a)));
+  // réglages de /admin (si les variables manquent) : vérifiés, puis utilisés
+  assert.equal((await admin("/admin/acces", { reglages: { meta_id: "abc" } })).status, 400, "ID Meta : chiffres seulement");
+  assert.equal((await admin("/admin/acces", { reglages: { google_courriel: "pas un courriel" } })).status, 400);
+  j = await (await admin("/admin/acces", { reglages: { google_courriel: "lms.reglage@exemple.ca", meta_id: "987654321012345" } })).json();
+  assert.ok(j.ok); assert.deepEqual([j.reglages.google, j.reglages.meta, j.reglages.source.google], ["lms.reglage@exemple.ca", "987654321012345", "reglage"]);
+  j = await (await admin("/admin/acces", { reglages: { google_courriel: "", meta_id: "" } })).json(); assert.deepEqual([j.reglages.google, j.reglages.meta], ["", ""], "réglages retirés");
+
+  // 6. rappels J+3 puis J+7 : de jour, sans doublon, jamais si le client a agi, jamais sans identifiant de LMS
+  const T0 = (() => { const d = new Date(); d.setUTCDate(d.getUTCDate() + 1); d.setUTCHours(15, 0, 0, 0); return +d; })();   // 10 h (11 h l'été) à Gatineau
+  const J = 864e5, envR = { ...envSZ, ACCES_GOOGLE_COURRIEL: "lms.gestion@exemple.ca" };
+  const OUTILS_ACC_T = { envoyerCourriel: async () => assert.fail("aucun courriel sans ZEPTO_TOKEN"), courriels: { pied: "" }, catalogue: CAT };
+  const ID2 = "LMS-261216-ACC2";
+  r = await W.fetch(req({ ...bonne, entreprise: "Plomberie Rivière", nom: "Paul Rivière", contact: "rappel@exemple.ca", projet: { ref: ID2, depart: "plomberie-urgence", gamme: "essentiel", options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement", "seo"], region: "QC", totaux: { avant_taxes: 1 } } }, { h: { "CF-Connecting-IP": "6.6.6.2" } }), envS, ctx); j = await r.json();
+  const j2 = j.soumission.split("/s/")[1]; r = await pub("POST", "accepte=1", envSZ, j2); const f2 = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_acc2", type: "invoice.paid", data: { object: { id: f2.id, total: f2.total, metadata: { demande: ID2, type: "depot" } } } }); await Promise.all(waits);
+  assert.ok(!accBD.lignes.has(ID2), "pas encore de suivi : la tâche le crée");
+  const passe = async (ms, e = envR) => { sent.length = 0; await W.scheduled({ cron: "*/5 * * * *", scheduledTime: T0 + ms }, e); return sent.filter(x => x.to[0].email_address.address === "rappel@exemple.ca"); };
+  let recus = await passe(0);
+  assert.equal(recus.length, 0); assert.equal(accBD.lignes.get(ID2).debut, new Date(T0).toISOString(), "suivi commencé par la tâche (J+0)"); assert.equal(accBD.lignes.get(ID2).meta, null, "SEO local : fiche Google seulement");
+  assert.ok(sortieT.some(x => x.chemin === "clients/" + ID2 + "/acces.json"), "acces.json en production dès le début du suivi");
+  assert.equal((await passe(2 * J)).length, 0, "J+2 : rien");
+  assert.equal((await passe(3 * J + 12 * 3600e3)).length, 0, "J+3 à 22 h : la nuit, rien");
+  recus = await passe(3 * J + 3600e3); assert.equal(recus.length, 1, "J+3 : un rappel");
+  assert.match(recus[0].subject, /^Rappel : donnez-nous accès à vos comptes · Plomberie Rivière$/); const c3 = recus[0].textbody;
+  assert.ok(c3.includes("https://api.lmsdigital.ca/s/" + j2 + "/acces"), "lien vers l'étape"); assert.match(c3, /Bonjour Paul/); assert.match(c3, /forfait SEO local/); assert.match(c3, /lms\.gestion@exemple\.ca/); assert.match(c3, /Gestionnaire/);
+  assert.match(c3, /jamais votre mot de passe/); assert.ok(!/Facebook et Instagram :/.test(c3), "SEO local : pas d'étapes Meta"); assert.ok(!/<b>/.test(c3), "texte brut"); assert.match(c3, /NEQ 1177624757/, "pied légal");
+  assert.equal((await passe(3 * J + 3600e3 + 300e3)).length, 0, "pas de doublon");
+  assert.equal((await passe(5 * J)).length, 0, "J+5 : rien");
+  recus = await passe(7 * J + 3600e3); assert.equal(recus.length, 1, "J+7 : second rappel"); assert.match(recus[0].subject, /^Dernier rappel : l'accès à vos comptes/); assert.match(recus[0].textbody, /dernier rappel automatique/);
+  assert.equal((await passe(7 * J + 7200e3)).length, 0, "pas de doublon"); assert.equal((await passe(8 * J)).length, 0, "J+8 : plus rien");
+  const L2 = accBD.lignes.get(ID2); L2.debut = new Date(Date.now() - 8 * J).toISOString();     // /admin compte les jours depuis maintenant
+  j = await (await admin("/admin/acces", null, envR)).json(); assert.ok(j.acces.find(x => x.demande === ID2).alertes.some(a => /rien après 7 jours et 2 rappels : appeler le client/.test(a)), "alerte dans /admin après J+7");
+  // vu seulement après J+7 : un seul rappel (le dernier) ; client qui a agi : aucun ; sans identifiant de LMS : aucun, et rien n'est réservé
+  Object.assign(L2, { debut: new Date(T0 - 8 * J).toISOString(), rappel3: null, rappel7: null });
+  recus = await passe(0); assert.equal(recus.length, 1); assert.match(recus[0].subject, /^Dernier rappel/); assert.ok(L2.rappel3 && L2.rappel7, "J+3 marqué aussi : jamais envoyé après");
+  assert.equal((await passe(300e3)).length, 0);
+  Object.assign(L2, { debut: new Date(T0 - 4 * J).toISOString(), rappel3: null, rappel7: null, google: "envoye" });
+  assert.equal((await passe(0)).length, 0, "invitation envoyée : pas de rappel"); assert.equal(L2.rappel3, null);
+  L2.google = "attente";
+  assert.equal((await passe(0, envSZ)).length, 0, "sans identifiant de LMS : pas de rappel"); assert.equal(L2.rappel3, null, "rien de réservé : le rappel partira quand le réglage existera");
+  assert.deepEqual(await AC.accRappels({ ...envR, ZEPTO_TOKEN: undefined }, OUTILS_ACC_T, new Date(T0)), { saute: "sans_courriel" });
+  assert.equal((await passe(0)).length, 1, "réglage présent : le rappel J+3 part");
+  // 7. purge quotidienne : demande effacée ; dossier fermé depuis plus de 30 jours
+  accBD.lignes.set("LMS-261216-GONE", { demande: "LMS-261216-GONE", google: "attente", meta: null, debut: "2026-01-01T00:00:00.000Z", maj: "2026-01-01T00:00:00.000Z" });
+  rows.find(x => x.id === ID2).statut = "fermee"; L2.maj = new Date(T0 - 40 * J).toISOString();
+  await W.scheduled({ cron: "17 7 * * *", scheduledTime: T0 }, envSZ);
+  assert.ok(!accBD.lignes.has("LMS-261216-GONE") && !accBD.lignes.has(ID2), "suivis purgés"); assert.ok(accBD.lignes.has(ID), "suivi actif gardé");
+  // 8. assemblage et page /admin
+  assert.match(assembler(), /---- acces\.js \(intégré\) ----/);
+  html = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx)).text(); assert.match(html, /<section id="acc" hidden/); assert.match(html, /Accès aux comptes/);
+  for (const s of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
+  sent.length = 0;
+  console.log("Promesses (champs légaux, accès aux comptes, rappels J+3 et J+7) : tous les tests passent.");
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

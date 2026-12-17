@@ -47,6 +47,7 @@ import { iaRouter, iaTables, iaPurger } from "./chat.js";
 import { pcRouter, pcTables, pcPurger } from "./portail.js";
 import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtude, paEnvoyerSoumission, paTache } from "./parcours.js";
 import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
+import { accTables, accRouter, accTache, accPourDepart } from "./acces.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -228,6 +229,7 @@ async function assurerTables(env) {
   await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
   for (const q of PA_SQL) await env.DB.prepare(q).run();   // parcours (parcours.js) : rappels des soumissions
   await envoisTables(env);                               // courriels : compteur commun du jour et file d'attente (envois.js)
+  await accTables(env);                                  // accès aux comptes des clients : suivi et rappels J+3, J+7 (acces.js)
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -450,7 +452,7 @@ async function departClient(req, env, ctx, jeton, action) {
   const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree, parties FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
   if (req.method === "GET" && !action) {
     const dep = await env.DB.prepare("SELECT donnees, soumis FROM departs WHERE demande = ?1").bind(d.id).first();
-    return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers()));
+    return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers(), await accPourDepart(env, d, catalogue)));
   }
   if (req.method !== "POST") return json({ ok: false, erreur: "Méthode non permise." }, 405);
   if (action === "fichier") {
@@ -485,7 +487,7 @@ async function departClient(req, env, ctx, jeton, action) {
   const { donnees, erreur: er } = validerDepart(b.donnees);
   if (er) return json({ ok: false, erreur: er }, 400);
   const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
-  if (b.final) { const m = manquants(donnees, photos.length); if (m.length) return json({ ok: false, erreur: "Il manque : " + m.join(", ") + ".", manquants: m }, 400); }
+  if (b.final) { const m = manquants(donnees, photos.length, d); if (m.length) return json({ ok: false, erreur: "Il manque : " + m.join(", ") + ".", manquants: m }, 400); }
   const quand = new Date().toISOString();
   await env.DB.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(demande) DO UPDATE SET donnees = excluded.donnees, maj = excluded.maj, soumis = COALESCE(excluded.soumis, departs.soumis)")
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
@@ -692,6 +694,8 @@ async function adminSites(req, env) {
 const OUTILS_RDV = { envoyerCourriel, hacher, autorise, assurerTables };
 /** Ce dont le parcours d'achat (parcours.js) a besoin. */
 const OUTILS_PA = { envoyerCourriel, assurerTables, catalogue, courriels };
+/** Ce dont l'accès aux comptes des clients (acces.js) a besoin. */
+const OUTILS_ACC = { envoyerCourriel, autorise, assurerTables, lireDemande, facturesDe, catalogue, courriels };
 
 async function router(req, env, ctx) {
     const url = new URL(req.url);
@@ -720,6 +724,7 @@ async function router(req, env, ctx) {
     if (mf && !mf[2] && (req.method === "POST" || req.method === "OPTIONS")) return contactSite(req, env, ctx, mf[1]);
     const md = url.pathname.match(/^\/s\/([^/]+)\/depart(?:\/(fichier|retirer))?$/);
     if (md && (req.method === "GET" || req.method === "POST")) return departClient(req, env, ctx, md[1], md[2] || "");
+    if (url.pathname === "/admin/acces" || /^\/s\/[^/]+\/acces$/.test(url.pathname)) { const ac = await accRouter(req, env, ctx, OUTILS_ACC); if (ac) return ac; }
     const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
     if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
     if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
@@ -760,6 +765,7 @@ export default {
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
     try { await paTache(env, OUTILS_PA, evt.cron); } catch (e) { console.log("Parcours (rappels des soumissions) :", e && e.message); }
+    try { await accTache(env, OUTILS_ACC, evt.cron, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Accès aux comptes (suivi, rappels J+3 et J+7) :", e && e.message); }
     // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
