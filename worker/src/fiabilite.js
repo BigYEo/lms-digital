@@ -25,12 +25,26 @@
  * 3. Corps des requêtes publiques lus avec une borne (fiLireBorne) : /demande, /f/<site>, /r/<site>, /c/<site>, panier de la
  *    boutique et webhooks Stripe. Un corps énorme est refusé (413) sans être chargé en mémoire.
  * 4. Appareil des limites anti-abus (fiIp) : IPv4, ou préfixe /64 en IPv6.
+ * 5. Événements Stripe reçus en double (fiUneFois : /stripe/webhook, index.js, et /stripe/connect/webhook, boutique.js). Stripe livre
+ *    « au moins une fois » : le même événement (même evt_…) peut arriver deux fois, parfois en même temps, et pas toujours dans l'ordre.
+ *    Avant, un double renvoyait le courriel « Merci » et réécrivait commande.json. Maintenant, chaque événement traité est noté
+ *    (table stripe_evenements, clé primaire : source + id) :
+ *    - prise atomique AVANT tout effet (INSERT … ON CONFLICT sur la clé primaire) : de deux livraisons simultanées, une seule gagne ;
+ *    - déjà traité : rien n'est refait, réponse 200 (Stripe arrête de le renvoyer) ;
+ *    - en cours ailleurs (pris il y a moins de FI_EVT_REPRISE_MIN minutes, pas fini) : 409, Stripe réessaie plus tard et trouve alors
+ *      l'événement fini (200 sans rien refaire) ; si le premier traitement est mort en route, ce nouvel essai le reprend ;
+ *    - erreur pendant le traitement : la prise est retirée et la réponse est 500 : le renvoi de Stripe refait tout ;
+ *    - isolat tué en plein traitement (plafond de CPU) : la prise reste sans fin ; un renvoi après FI_EVT_REPRISE_MIN minutes la reprend.
+ *    Ids effacés par la tâche quotidienne après FI_EVT_JOURS jours : Stripe ne renvoie plus un événement après 3 jours de nouveaux
+ *    essais, et son tableau de bord ne renvoie que les événements des 30 derniers jours. Aucun renseignement personnel : id, type, dates.
+ *    Désordre : un statut définitif de facture ou d'abonnement (paid, void, canceled, incomplete_expired) n'est jamais remplacé par
+ *    un événement plus vieux arrivé en retard (SQL_FACTURE, index.js) ; la commande d'une boutique ne revient jamais en arrière non plus.
  *
  * Tous les noms de ce module commencent par « fi » ou « FI_ » (le Worker est assemblé en un seul fichier), sauf VERSION_SCHEMA.
  */
 
 /** Version du schéma D1. À monter (AAAA-MM-JJ-n) à chaque création ajoutée ou changée dans assurerTables (index.js et modules). */
-export const VERSION_SCHEMA = "2026-12-17-1";
+export const VERSION_SCHEMA = "2026-12-17-2";
 
 export const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
 export const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)
@@ -52,6 +66,19 @@ export const FI_SQL_VERIFIER = "SELECT (SELECT COUNT(*) FROM demandes WHERE ip_h
   "(SELECT COUNT(*) FROM demandes WHERE ip_hash = ?1 AND recu > ?5) AS jour";
 export const FI_SQL_PROPRIO = "SELECT ip_hash, recu FROM demandes WHERE id = ?1";
 
+// Événements Stripe déjà traités (point 5). source : « lms » (/stripe/webhook) ou « connect » (/stripe/connect/webhook).
+export const FI_EVT_JOURS = 35;                   // gardés 35 jours (Stripe : 3 jours de nouveaux essais, renvoi manuel sur 30 jours)
+export const FI_EVT_REPRISE_MIN = 5;              // prise sans fin depuis 5 minutes : traitement mort en route, un renvoi le reprend
+export const FI_EVT_ID = /^evt_[A-Za-z0-9_]{1,250}$/;
+export const FI_SQL_EVT = "CREATE TABLE IF NOT EXISTS stripe_evenements (source TEXT NOT NULL, id TEXT NOT NULL, type TEXT, recu TEXT NOT NULL, fini TEXT, PRIMARY KEY (source, id))";
+// Prise : une seule livraison gagne (clé primaire) ; reprise seulement d'une prise pas finie et vieille de plus de 5 minutes.
+export const FI_SQL_EVT_PRENDRE = "INSERT INTO stripe_evenements (source, id, type, recu) VALUES (?1, ?2, ?3, ?4) " +
+  "ON CONFLICT(source, id) DO UPDATE SET recu = excluded.recu WHERE stripe_evenements.fini IS NULL AND stripe_evenements.recu < ?5";
+export const FI_SQL_EVT_ETAT = "SELECT fini FROM stripe_evenements WHERE source = ?1 AND id = ?2";
+export const FI_SQL_EVT_FINIR = "UPDATE stripe_evenements SET fini = ?3 WHERE source = ?1 AND id = ?2";
+export const FI_SQL_EVT_LACHER = "DELETE FROM stripe_evenements WHERE source = ?1 AND id = ?2 AND recu = ?3 AND fini IS NULL";
+export const FI_SQL_EVT_PURGER = "DELETE FROM stripe_evenements WHERE recu < ?1";
+
 /** Compare deux versions « AAAA-MM-JJ-n » (n numérique : 2026-12-16-10 vient après 2026-12-16-9). */
 export const fiComparer = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
 
@@ -69,7 +96,7 @@ export async function fiAssurerSchema(env, creer, o = {}) {
   const avant = await fiLireVersion(env);
   if (!o.forcer && avant && fiComparer(avant, VERSION_SCHEMA) >= 0) return { a_jour: true, version: avant };
   await env.DB.prepare(FI_SQL_META).run();
-  for (const q of FI_SQL_DEMANDES) await env.DB.prepare(q).run();
+  for (const q of [...FI_SQL_DEMANDES, FI_SQL_EVT]) await env.DB.prepare(q).run();
   await creer(env);
   // Notée seulement après toutes les créations : une migration interrompue recommence au prochain isolat.
   if (!avant || fiComparer(avant, VERSION_SCHEMA) <= 0) await env.DB.prepare(FI_SQL_NOTER).bind(VERSION_SCHEMA, new Date().toISOString()).run();
@@ -91,6 +118,37 @@ export async function fiVerifier(env, ipHash, ref, maintenant = Date.now()) {
 export async function fiMemeAppareil(env, ref, ipHash, maintenant = Date.now()) {
   const p = await env.DB.prepare(FI_SQL_PROPRIO).bind(ref).first();
   return !!(p && p.ip_hash === ipHash && typeof p.recu === "string" && p.recu > new Date(maintenant - FI_DOUBLON_MIN * 60e3).toISOString());
+}
+
+/**
+ * Événement Stripe (signature déjà vérifiée) traité une seule fois (point 5). traiter() fait tout le travail de l'événement.
+ * Rend { etat: "traite", resultat } ; { etat: "deja" } (déjà traité : répondre 200 sans rien refaire) ; { etat: "en_cours" }
+ * (une autre livraison le traite : répondre 409, Stripe réessaiera) ; { etat: "sans_id", resultat } (id absent ou inattendu : traité
+ * sans garde, comme avant). Une erreur de traiter() retire la prise puis remonte (répondre 500 : Stripe renverra l'événement).
+ * Coût : 2 requêtes D1 (prise, fin) ; un double : 2 (prise refusée, état).
+ */
+export async function fiUneFois(env, source, ev, traiter, maintenant = Date.now()) {
+  const id = ev && typeof ev.id === "string" && FI_EVT_ID.test(ev.id) ? ev.id : null;
+  if (!id) return { etat: "sans_id", resultat: await traiter() };
+  const quand = new Date(maintenant).toISOString();
+  const p = await env.DB.prepare(FI_SQL_EVT_PRENDRE).bind(source, id, String((ev && ev.type) || "").slice(0, 100), quand,
+    new Date(maintenant - FI_EVT_REPRISE_MIN * 60e3).toISOString()).run();
+  if (!(p && p.meta && p.meta.changes)) {
+    const x = await env.DB.prepare(FI_SQL_EVT_ETAT).bind(source, id).first();
+    return { etat: x && x.fini ? "deja" : "en_cours" };
+  }
+  let resultat;
+  try { resultat = await traiter(); }
+  catch (e) { await env.DB.prepare(FI_SQL_EVT_LACHER).bind(source, id, quand).run().catch(() => {}); throw e; }
+  // Le travail est fait : une panne ici ne doit pas faire échouer la réponse (la prise, vieille de 5 minutes, serait reprise).
+  try { await env.DB.prepare(FI_SQL_EVT_FINIR).bind(source, id, new Date().toISOString()).run(); }
+  catch (e) { console.log("Événement Stripe " + id + " : fin non notée :", e && e.message); }
+  return { etat: "traite", resultat };
+}
+
+/** Tâche quotidienne : ids d'événements Stripe de plus de FI_EVT_JOURS jours (une requête). */
+export async function fiPurgerEvenements(env, maintenant = Date.now()) {
+  return env.DB.prepare(FI_SQL_EVT_PURGER).bind(new Date(maintenant - FI_EVT_JOURS * 864e5).toISOString()).run();
 }
 
 /**

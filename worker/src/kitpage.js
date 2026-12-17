@@ -24,8 +24,8 @@ export const KIT_VENDOR = "https://lmsdigital.ca/assets/vendor/";
 export const KIT_LIBS = [
   ["opentype.js-1.3.4/opentype.min.js", "sha384-3TaxGqyHrMuRIWY5Z5WHNIzgNRqGIUJE+mk6tm+g1wkm9Ux2kUyOLfy9AsNWXA6u"],
   ["jszip-3.10.1/jszip.min.js", "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"],
-  ["jspdf-2.5.1/jspdf.umd.min.js", "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk"],
-  ["svg2pdf.js-2.2.3/svg2pdf.umd.min.js", "sha384-HoxAKaOOcVifYbcey45SDVl9ja1q3b04qwykef9f6tzQAkkmNNGH3lclNdTquUX9"]
+  ["jspdf-4.2.1/jspdf.umd.min.js", "sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3"],
+  ["svg2pdf.js-2.9.0/svg2pdf.umd.min.js", "sha384-vNyMZsDT/d+7kwFpauX34njiwXMRe3ZxsLNeO1NooSoUpIkeO77S39xRAJ4VQ+D2"]
 ];
 /** Script en ligne de la page (constant : la CSP l'autorise par son empreinte). */
 const KIT_SCRIPT = `

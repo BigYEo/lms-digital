@@ -18,6 +18,10 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
   - boutons « Facturer le dépôt (50 %) », « Facturer le solde », « Facturer la commande » (marque seule) : le serveur reprend les lignes **figées à la soumission** (voir « Prix figés » ; à défaut, le catalogue du jour, alors figé à cette facture), ajoute les ajustements, TPS + TVQ (QC) ou TVH (ON), et Stripe envoie la facture au client avec un lien de paiement ;
   - bouton « Démarrer les forfaits mensuels » (ou retour `mise_en_ligne_faite` de la production, même fonction) : abonnement Stripe aux montants figés, facture envoyée chaque mois ;
   - `/stripe/webhook` : une facture payée met à jour la page /admin, la demande passe à « client » après le dépôt, et un avis part vers info@ (si ZeptoMail est configuré).
+    Chaque événement est traité **une seule fois** (`fiUneFois`, `src/fiabilite.js`, table `stripe_evenements`, aussi pour `/stripe/connect/webhook`) :
+    Stripe livre « au moins une fois » ; un double répond 200 sans renvoyer le « Merci » ni réécrire `commande.json`, une livraison simultanée
+    reçoit 409 (Stripe réessaie), une erreur rend 500 et libère l'événement. Un événement plus vieux arrivé en retard ne remplace jamais un statut
+    définitif (`paid`, `void`, `canceled`). Ids effacés après 35 jours par la tâche quotidienne.
 
 ## Liens de partage des aperçus (`src/partage.js`)
 `GET https://api.lmsdigital.ca/v?nom=<entreprise>&modele=<id>&ville=<ville>` : le lien à envoyer à un prospect. GitHub Pages sert les

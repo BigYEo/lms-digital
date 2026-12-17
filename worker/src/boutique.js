@@ -14,7 +14,8 @@
  *                                            (account link, type account_onboarding, à usage unique), puis redirection.
  * GET  /boutique/<site>/retour/<jeton>       retour de Stripe après l'inscription : statut relu et affiché.
  * POST /stripe/connect/webhook               événements des comptes connectés (signature STRIPE_CONNECT_WEBHOOK_SECRET) :
- *                                            checkout.session.* → commande (idempotente) et courriel au marchand ; account.* → statut.
+ *                                            checkout.session.* → commande (idempotente) et courriel au marchand ; account.* → statut ;
+ *                                            chaque événement une seule fois (un double : 200 sans rien refaire, fiabilite.js › fiUneFois).
  * Administration (clé ADMIN_KEY)
  * GET  /admin/boutique[?site=<id>]           boutiques, statut des comptes, produits, dernières commandes.
  * POST /admin/boutique/lien                  { site_id, courriel? } crée le compte connecté s'il manque, puis envoie le lien d'intégration.
@@ -37,7 +38,7 @@ import { ID_SITE, APERCU, originesSite } from "./sites.js";
 import { formulaire, verifierSignature, STRIPE_VERSION, ErreurStripe } from "./stripe.js";
 import { nouveauJeton, jetonValide } from "./soumission.js";
 import { TYPO_CLIENT } from "./typo.js";
-import { fiLireBorne, fiIp } from "./fiabilite.js";
+import { fiLireBorne, fiIp, fiUneFois } from "./fiabilite.js";
 
 export const BQ_API = "https://api.stripe.com/v1/";
 export const BQ_MAX_LIGNES = 25;            // produits différents par commande
@@ -549,6 +550,7 @@ async function bqWebhook(req, env, ctx, o) {
   for (const s of secrets) if (!ok && await verifierSignature(s, sig, corps)) ok = true;   // HMAC SHA-256, tolérance de 5 minutes
   if (!ok) return bqJson({ ok: false, erreur: "Signature invalide." }, 400);
   let ev; try { ev = JSON.parse(corps); } catch { return bqJson({ ok: false, erreur: "JSON invalide." }, 400); }
+  if (!ev || typeof ev !== "object") return bqJson({ ok: false, erreur: "JSON invalide." }, 400);
   const acct = typeof ev.account === "string" ? ev.account : "";
   if (!acct || !/^acct_[A-Za-z0-9]{1,64}$/.test(acct)) return bqJson({ ok: true, ignore: "sans compte connecté" });
   await o.assurerTables(env);
@@ -557,6 +559,18 @@ async function bqWebhook(req, env, ctx, o) {
   const test = row.acct_test === acct;
   const v = { ...bqVue(row), test, acct, statut: (test ? row.statut_test : row.statut) || "aucun", taxesIds: test ? row.taxes_test : row.taxes };
   const obj = (ev.data && ev.data.object) || {};
+  if (!BQ_EVENEMENTS.test(String(ev.type || ""))) return bqJson({ ok: true });     // événement qui ne nous sert pas : rien à noter
+  // Une seule fois par événement (fiabilite.js, fiUneFois) : un double de Stripe ne renvoie ni l'avis de déconnexion ni la commande.
+  let x;
+  try { x = await fiUneFois(env, "connect", ev, () => bqEvenement(env, ctx, o, v, obj, ev, test, acct)); }
+  catch (e) { console.log("Boutique : webhook " + String(ev.id || "").slice(0, 80) + " :", e && e.message); return bqJson({ ok: false, erreur: "Erreur temporaire : Stripe renverra l'événement." }, 500); }
+  if (x.etat === "deja") return bqJson({ ok: true, doublon: true });
+  if (x.etat === "en_cours") return bqJson({ ok: false, erreur: "Événement en cours de traitement : Stripe le renverra." }, 409, { "Retry-After": "60" });
+  return bqJson({ ok: true });
+}
+const BQ_EVENEMENTS = /^(account\.updated|account\.application\.deauthorized|checkout\.session\.(completed|async_payment_succeeded|async_payment_failed|expired))$/;
+/** Effets d'un événement d'un compte connecté (bqWebhook), une seule fois par événement. */
+async function bqEvenement(env, ctx, o, v, obj, ev, test, acct) {
   if (ev.type === "account.updated") await bqMajCompte(env, ctx, o, v, obj);
   else if (ev.type === "account.application.deauthorized") {
     await env.DB.prepare(BQ_SQL.deconnecter(test)).bind(acct, new Date().toISOString()).run();
@@ -568,7 +582,6 @@ async function bqWebhook(req, env, ctx, o) {
     const pa = obj.metadata && obj.metadata.panier;
     if (jetonValide(pa)) await env.DB.prepare(BQ_SQL.panierOublier).bind(pa, v.id).run();
   }
-  return bqJson({ ok: true });
 }
 
 /** Commande : enregistrée une seule fois par session (idempotente), courriel au marchand quand elle devient payée. */

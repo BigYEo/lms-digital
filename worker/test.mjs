@@ -89,7 +89,9 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("INSERT INTO factures")) {
       const [id, demande, type, statut, montant, url, numero, client, cree] = this._a;
       const f = factures.find(x => x.id === id);
-      if (f) Object.assign(f, { statut, montant: montant ?? f.montant, url: url ?? f.url, numero: numero ?? f.numero });
+      // statut définitif jamais remplacé (événement Stripe plus vieux arrivé en retard), comme le CASE de SQL_FACTURE
+      assert.match(sql, /SET statut = CASE WHEN factures\.statut IN \('paid', 'void', 'canceled', 'incomplete_expired'\) THEN factures\.statut ELSE excluded\.statut END/);
+      if (f) Object.assign(f, { statut: ["paid", "void", "canceled", "incomplete_expired"].includes(f.statut) ? f.statut : statut, montant: montant ?? f.montant, url: url ?? f.url, numero: numero ?? f.numero });
       else factures.push({ id, demande, type, statut, montant, url, numero, client, cree });
       return { meta: { changes: 1 } };
     }
@@ -152,6 +154,31 @@ const bqBD = { boutiques: new Map(), produits: new Map(), paniers: new Map(), co
 const fiMetaT = { existe: false, v: new Map() };
 const FI_MOCK = /^(SELECT valeur FROM meta |INSERT INTO meta |CREATE TABLE IF NOT EXISTS meta |SELECT \(SELECT COUNT\(\*\) FROM demandes WHERE ip_hash)/;
 { const p = DB.prepare; DB.prepare = sql => FI_MOCK.test(sql) ? fiRequete(sql, fiMetaT) : p.call(DB, sql); }
+/* D1 simulée : événements Stripe déjà traités (fiabilite.js › fiUneFois) — table stripe_evenements, clé (source, id). Chaque opération est
+   atomique (aucun await au milieu), comme une instruction SQLite : de deux livraisons simultanées, une seule prend l'événement. */
+const seEvtT = new Map();
+function seRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() {
+    if (sql.startsWith("SELECT fini FROM stripe_evenements WHERE source = ?1 AND id = ?2")) { const x = seEvtT.get(this._a[0] + "|" + this._a[1]); return x ? { fini: x.fini } : null; }
+    throw new Error("SQL non simulé (événements Stripe, first) : " + sql);
+  },
+  async run() {
+    const a = this._a;
+    if (sql.startsWith("CREATE TABLE IF NOT EXISTS stripe_evenements ")) { assert.match(sql, /PRIMARY KEY \(source, id\)/); return { meta: {} }; }
+    if (sql.startsWith("INSERT INTO stripe_evenements ")) {
+      assert.match(sql, /ON CONFLICT\(source, id\) DO UPDATE SET recu = excluded\.recu WHERE stripe_evenements\.fini IS NULL AND stripe_evenements\.recu < \?5$/, "prise atomique sur la clé primaire");
+      const [source, id, type, recu, vieux] = a, k = source + "|" + id, x = seEvtT.get(k);
+      if (!x) { seEvtT.set(k, { source, id, type, recu, fini: null }); return { meta: { changes: 1 } }; }
+      if (x.fini === null && x.recu < vieux) { x.recu = recu; return { meta: { changes: 1 } }; }       // reprise d'un traitement mort en route
+      return { meta: { changes: 0 } };
+    }
+    if (sql.startsWith("UPDATE stripe_evenements SET fini = ?3 WHERE source = ?1 AND id = ?2")) { const x = seEvtT.get(a[0] + "|" + a[1]); if (x) x.fini = a[2]; return { meta: { changes: x ? 1 : 0 } }; }
+    if (sql.startsWith("DELETE FROM stripe_evenements WHERE source = ?1 AND id = ?2 AND recu = ?3 AND fini IS NULL")) { const k = a[0] + "|" + a[1], x = seEvtT.get(k); if (x && x.recu === a[2] && x.fini === null) seEvtT.delete(k); return { meta: {} }; }
+    if (sql.startsWith("DELETE FROM stripe_evenements WHERE recu < ?1")) { for (const [k, x] of seEvtT) if (x.recu < a[0]) seEvtT.delete(k); return { meta: {} }; }
+    throw new Error("SQL non simulé (événements Stripe, run) : " + sql);
+  },
+  async all() { throw new Error("SQL non simulé (événements Stripe, all) : " + sql); } }; }
+{ const p = DB.prepare; DB.prepare = sql => /\bstripe_evenements\b/.test(sql) ? seRequete(sql) : p.call(DB, sql); }
 /* D1 simulée : conservation (conservation.js) — son SQL (CS_SQL_TOUTES) ne rend rien ici ; il tourne sur un vrai SQLite dans la section « conservation », à la fin.
    Son SQL touche les tables de tous les modules : ce filtre reste devant ceux qu'on ajoute plus loin (accesseur : chaque nouveau filtre passe dessous). */
 const CSM = await import(new URL("./src/conservation.js", import.meta.url).href);
@@ -691,6 +718,11 @@ assert.equal(factures.find(f => f.id === fDepot.id).statut, "paid");
 assert.equal(rows.find(x => x.id === "LMS-261216-FAC1").statut, "client", "dépôt payé : la demande devient client");
 assert.equal(sent.length, 2, "avis à LMS, et lien du questionnaire au client (soumission créée dès la demande)");     // adapté : un site a sa soumission dès la demande
 assert.ok(sent.some(m => /Paiement reçu · LMS-261216-FAC1/.test(m.subject))); assert.ok(sent.some(m => m.to[0].email_address.address === "marc@exemple.ca" && /\/depart/.test(m.textbody)));
+// Stripe livre « au moins une fois » : le même événement renvoyé ne refait rien (ni « Merci », ni commande.json), et répond 200.
+{ const nSortie = sortieT.length; waits.length = 0; sent.length = 0;
+  for (let i = 0; i < 2; i++) { r = await hook(payee); assert.equal(r.status, 200); assert.deepEqual(await r.json(), { ok: true, doublon: true }, "double : 200, rien de refait"); }
+  await Promise.all(waits); assert.equal(sent.length, 0, "double : aucun courriel"); assert.equal(sortieT.length, nSortie, "double : commande.json pas réécrite");
+  assert.equal(seEvtT.get("lms|evt_1").type, "invoice.paid"); assert.ok(seEvtT.get("lms|evt_1").fini, "événement noté comme traité"); }
 r = await hook({ id: "evt_2", type: "invoice.payment_failed", data: { object: { id: fSolde.id, total: fSolde.total, metadata: { demande: "LMS-261216-FAC1", type: "solde" } } } });
 assert.equal(factures.find(f => f.id === fSolde.id).statut, "echec");
 r = await hook({ id: "evt_3", type: "invoice.paid", data: { object: { id: "in_mensuel_1", total: 3449, subscription_details: { metadata: { demande: "LMS-261216-FAC1" } }, metadata: {} } } });
@@ -3448,7 +3480,8 @@ function bqSim(sql, a) {
     assert.ok(!/MODE TEST/.test(avis[0].textbody));
     // idempotence : même événement, ou session « completed » rejouée → rien de plus
     waits.length = 0; sent.length = 0;
-    r = await bqHook(fini); assert.equal(r.status, 200); r = await bqHook({ ...fini, id: "evt_bq_rejoue" }); await Promise.all(waits);
+    r = await bqHook(fini); assert.equal(r.status, 200); assert.equal((await r.json()).doublon, true, "même événement : reconnu (fiUneFois), 200 sans rien refaire");
+    r = await bqHook({ ...fini, id: "evt_bq_rejoue" }); await Promise.all(waits);
     assert.equal(sent.length, 0, "idempotent : aucun second courriel"); assert.equal(bqBD.produits.get(SITE + "|savon-lavande").stock, 3, "idempotent : stock décompté une fois");
     // paiement différé : en attente, puis réussi (un seul courriel), ou échoué
     waits.length = 0; sent.length = 0;
@@ -3470,8 +3503,14 @@ function bqSim(sql, a) {
     r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }, { ip: "8.8.4.101" }); assert.equal(r.status, 503, "paiements suspendus par Stripe : panier fermé");
     r = await bqHook(ev("account.updated", SX.comptes.get(ACCT))); assert.equal(bqBD.boutiques.get(SITE).statut, "actif");
     waits.length = 0; sent.length = 0;
-    r = await bqHook(ev("account.application.deauthorized", { id: "ca_x", object: "application" })); await Promise.all(waits);
-    assert.equal(bqBD.boutiques.get(SITE).statut, "deconnecte"); assert.ok(sent.some(m => /Boutique déconnectée · Savons Boréal/.test(m.subject) && m.to[0].email_address.address === "info@lmsdigital.ca"));
+    // deux livraisons simultanées du même événement (Stripe livre « au moins une fois ») : un seul avis ; l'autre livraison reçoit 409
+    // (encore en cours : Stripe réessaie plus tard) ou 200 « doublon » (déjà fini) ; un renvoi plus tard : 200 « doublon »
+    const deco = ev("account.application.deauthorized", { id: "ca_x", object: "application" });
+    const rs = await Promise.all([bqHook(deco), bqHook(deco)]), js = await Promise.all(rs.map(x => x.json())); await Promise.all(waits);
+    const vu = rs.map((x, i) => (x.status === 409 ? "en_cours" : x.status === 200 && js[i].doublon ? "doublon" : x.status === 200 ? "traite" : x.status)).sort().join();
+    assert.ok(["en_cours,traite", "doublon,traite"].includes(vu), "simultanés : traité une seule fois (" + vu + ")");
+    r = await bqHook(deco); assert.deepEqual([r.status, (await r.json()).doublon], [200, true], "renvoi plus tard : déjà traité"); await Promise.all(waits);
+    assert.equal(bqBD.boutiques.get(SITE).statut, "deconnecte"); assert.equal(sent.filter(m => /Boutique déconnectée · Savons Boréal/.test(m.subject) && m.to[0].email_address.address === "info@lmsdigital.ca").length, 1, "un seul avis de déconnexion");
     r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }, { ip: "8.8.4.102" }); assert.equal(r.status, 503, "compte déconnecté : panier fermé");
     bqBD.boutiques.get(SITE).statut = "actif";
 
@@ -4404,7 +4443,7 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   const { createHash } = await import("node:crypto");
   // Empreinte du schéma : toutes les créations de la migration (tables, index, colonnes, rangées de démonstration), triées.
   // Elle change → monte VERSION_SCHEMA (worker/src/fiabilite.js), puis recopie ici les deux valeurs données par le message d'erreur.
-  const FI_EMPREINTE = { version: "2026-12-17-1", hash: "e8ac9866dbcd598c" };
+  const FI_EMPREINTE = { version: "2026-12-17-2", hash: "ff03be8177df3d59" };
   const envZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const projetFi = { depart: "toiture-soumission", gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } };
   const commande = (ref, o = {}) => ({ ...bonne, entreprise: "Toitures Fiables", nom: "Rémi Fiable", contact: "remi@exemple.ca", projet: { ref, ...projetFi, ...o } });
@@ -5851,6 +5890,133 @@ function csRequete(sql) {
   r = await envoiF(svg("<path d='" + "M0 0 ".repeat(210000) + "'/>"), "image/svg+xml", "role=logo&nom=logo.svg"); assert.equal(r.status, 413, "SVG de plus de 1 Mo : refusé (lecture complète bornée en CPU)");
 
   console.log("Sécurité : part des visiteurs du plafond de courriels (robot sans effet sur les vrais clients), limites par jour (/demande, /f/) et par /64 en IPv6, corps bornés (10 Mo jamais lus), CSP de /admin par empreintes, en-têtes par défaut, objets d'une ligne, logos SVG sans contenu actif");
+}
+
+/* ------------------------------------------------------------------ événements Stripe en double (fiabilite.js › fiUneFois) : doublon, désordre, livraisons simultanées */
+/* Stripe livre « au moins une fois » et sans ordre garanti. Sur une vraie base SQLite (node:sqlite), comme les sections « conservation » et
+   « Loi 25 » : clé primaire, ON CONFLICT et CASE tournent pour vrai ; deux isolats du Worker partagent la même base (deux instances). */
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const FI = await import(new URL("./src/fiabilite.js", import.meta.url).href);
+  const API = "https://api.lmsdigital.ca";
+  /** D1 sur SQLite ; c.n compte les allers-retours (un lot = 1). panne : instruction qui échoue ; porte : instruction qui attend. */
+  const seBase = () => {
+    const db = new DatabaseSync(":memory:"), c = { n: 0 };
+    const exec = (st, a) => st.columns().length ? { results: st.all(...a).map(r => ({ ...r })), success: true, meta: { changes: 0 } }
+      : (r => ({ results: [], success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }))(st.run(...a));
+    const DBx = (o = {}) => ({
+      prepare(sql) { let st = null; const w = { _a: [], bind(...a) { w._a = a.map(v => (v === undefined ? null : typeof v === "boolean" ? Number(v) : v)); return w; },
+        _x() { st = st || db.prepare(sql); return exec(st, w._a); } };
+        const pret = async () => { c.n++; if (o.panne && o.panne.test(sql)) throw new Error("D1_ERROR: panne simulée"); if (o.porte && o.porte.re.test(sql)) { o.porte.atteinte(); await o.porte.ouverte; } };
+        w.first = async () => { await pret(); return w._x().results[0] || null; }; w.all = async () => { await pret(); return w._x(); }; w.run = async () => { await pret(); return w._x(); };
+        return w; },
+      async batch(ws) { c.n++; db.exec("SAVEPOINT lot"); try { const out = ws.map(w => w._x()); db.exec("RELEASE lot"); return out; } catch (e) { db.exec("ROLLBACK TO lot"); db.exec("RELEASE lot"); throw e; } }
+    });
+    return { db, c, DB: DBx(), DBx };
+  };
+  let seN = 0;
+  const seIsolat = async () => visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat evenements " + (++seN)).toString("base64"))).default);
+  const B = seBase(), W2 = await seIsolat(), W3 = await seIsolat(), e = { ...envSZ, DB: B.DB };
+  const nb = (t, w = "1", ...a) => B.db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${w}`).get(...a).n;
+  const silence = async f => { const l = console.log, journal = []; console.log = (...a) => journal.push(a.join(" ")); try { return [await f(), journal]; } finally { console.log = l; } };
+  const hook = async (ev, Wx = W2, ex = e) => { const corps = JSON.stringify(ev); const r = await Wx.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), ex, ctx); return { status: r.status, j: await r.json(), h: r.headers }; };
+  const vider = async () => { await Promise.all(waits); waits.length = 0; const m = [...sent]; sent.length = 0; return m; };
+  const commandes = id => nb("sortie", "chemin LIKE ? AND chemin LIKE '%/commande.json'", "%" + id + "%");       // LIKE : sans égard à la casse
+  const statutFacture = id => B.db.prepare("SELECT statut FROM factures WHERE id = ?").get(id).statut;
+  const merci = (m, id) => m.filter(x => /^Merci ! Prochaine étape/.test(x.subject)).length + "+" + m.filter(x => x.subject.startsWith("Paiement reçu · " + id)).length;
+
+  // 0. Base neuve : la migration d'un isolat neuf crée la table (clé primaire source + id).
+  assert.equal((await W2.fetch(new Request(API + "/admin/demandes", { headers: { Authorization: "Bearer cle-test-123456" } }), e, ctx)).status, 200);
+  assert.deepEqual(B.db.prepare("PRAGMA table_info(stripe_evenements)").all().filter(x => x.pk).sort((a, b) => a.pk - b.pk).map(x => x.name), ["source", "id"], "clé primaire (source, id)");
+  /** Une vraie commande : demande (soumission créée tout de suite), acceptation, facture du dépôt « open » ; rend l'objet facture des événements. */
+  let ipN = 0;
+  const commander = async ref => {
+    const r = await W2.fetch(req({ ...bonne, projet: { ref, ...projet, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "7.7.0." + (++ipN) } }), e, ctx), j = await r.json();
+    assert.equal(r.status, 201, JSON.stringify(j)); const jeton = j.soumission.split("/s/")[1];
+    const a = await W2.fetch(new Request(API + "/s/" + jeton, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "7.7.9." + ipN }, body: "accepte=1" }), e, ctx);
+    assert.equal(a.status, 303); const fa = [...st.invoices.values()].at(-1); assert.equal(fa.metadata.demande, ref); assert.equal(statutFacture(fa.id), "open");
+    await vider();
+    return { id: fa.id, total: fa.total, number: fa.number, customer: fa.customer, hosted_invoice_url: fa.hosted_invoice_url, metadata: { demande: ref, type: "depot" } };
+  };
+  const evt = (id, type, objet, created) => ({ id, object: "event", type, created, livemode: false, data: { object: objet } });
+  const t0 = Math.floor(Date.now() / 1000) - 120;
+  const mesure = {};
+
+  // 1. Désordre et doublons : invoice.paid arrive avant invoice.finalized et invoice.payment_failed (plus vieux), puis trois fois de plus.
+  const o1 = await commander("LMS-261217-EVT1");
+  B.c.n = 0; let nFetch = st.appels; const nZ0 = sent.length;
+  let x = await hook(evt("evt_se_paye1", "invoice.paid", o1, t0 + 60));
+  mesure.premier = B.c.n; let m = await vider();
+  assert.deepEqual([x.status, x.j], [200, { ok: true }]);
+  assert.deepEqual([statutFacture(o1.id), B.db.prepare("SELECT statut FROM demandes WHERE id = 'LMS-261217-EVT1'").get().statut], ["paid", "client"]);
+  assert.equal(merci(m, "LMS-261217-EVT1"), "1+1", "« Merci » au client et avis à LMS"); assert.equal(commandes("LMS-261217-EVT1"), 1, "commande.json en file");
+  assert.ok(B.db.prepare("SELECT fini FROM stripe_evenements WHERE source = 'lms' AND id = 'evt_se_paye1'").get().fini, "noté comme traité");
+  for (const [id, type, t] of [["evt_se_final1", "invoice.finalized", t0], ["evt_se_envoi1", "invoice.sent", t0 + 1], ["evt_se_echec1", "invoice.payment_failed", t0 + 30]]) {
+    x = await hook(evt(id, type, o1, t)); assert.deepEqual([x.status, x.j], [200, { ok: true }], type + " en retard : traité");
+    assert.equal(statutFacture(o1.id), "paid", type + " plus vieux, arrivé après le paiement : la facture reste payée");
+  }
+  B.c.n = 0; nFetch = st.appels;
+  for (let i = 0; i < 3; i++) { x = await hook(evt("evt_se_paye1", "invoice.paid", o1, t0 + 60), i === 2 ? W3 : W2); assert.deepEqual([x.status, x.j], [200, { ok: true, doublon: true }], "double " + (i + 1) + " (isolat " + (i === 2 ? "neuf" : "chaud") + ") : 200, rien de refait"); }
+  m = await vider(); mesure.double = (B.c.n - 1) / 3;       // l'isolat neuf lit une fois la version du schéma
+  assert.deepEqual([m.length, commandes("LMS-261217-EVT1"), st.appels - nFetch], [0, 1, 0], "doubles : aucun courriel, commande.json écrite une fois, aucun appel externe");
+  assert.equal(mesure.double, 2, "un double : 2 requêtes D1 (prise refusée, état)");
+  // la commande d'avant la garde : même travail, 2 requêtes D1 de plus (prise, fin)
+  assert.ok(mesure.premier <= 20, "premier envoi : " + mesure.premier + " requêtes D1");
+
+  // 2. Deux livraisons simultanées (deux instances du Worker), la première encore en route : une seule fait le travail.
+  const o2 = await commander("LMS-261217-EVT2"), ev2 = evt("evt_se_paye2", "invoice.paid", o2, t0 + 61);
+  let atteinte; const porte = { re: /^INSERT INTO factures /, ouverte: null, atteinte: null };
+  const ouverte = new Promise(res => { porte.ouvrir = res; }); porte.ouverte = ouverte; const arrivee = new Promise(res => { atteinte = res; }); porte.atteinte = atteinte;
+  const pA = hook(ev2, W2, { ...e, DB: B.DBx({ porte }) });
+  await arrivee;                                            // A a pris l'événement et attend au milieu du travail
+  x = await hook(ev2, W3);
+  assert.deepEqual([x.status, x.h.get("Retry-After"), x.j.ok], [409, "60", false], "B pendant que A travaille : 409, Stripe réessaiera");
+  porte.ouvrir(); const xA = await pA; assert.deepEqual([xA.status, xA.j], [200, { ok: true }], "A finit");
+  x = await hook(ev2, W3); assert.deepEqual([x.status, x.j], [200, { ok: true, doublon: true }], "nouvel essai de B : déjà traité");
+  m = await vider(); assert.deepEqual([merci(m, "LMS-261217-EVT2"), commandes("LMS-261217-EVT2")], ["1+1", 1], "simultanés : un seul jeu de courriels, une commande.json");
+  // course libre (aucune porte) : une seule livraison gagne la clé primaire
+  const o3 = await commander("LMS-261217-EVT3"), ev3 = evt("evt_se_paye3", "invoice.paid", o3, t0 + 62);
+  const deux = await Promise.all([hook(ev3, W2), hook(ev3, W3)]);
+  const vu = deux.map(d => (d.status === 409 ? "en_cours" : d.j.doublon ? "doublon" : d.status === 200 ? "traite" : d.status)).sort().join();
+  assert.ok(["en_cours,traite", "doublon,traite"].includes(vu), "course libre : " + vu);
+  m = await vider(); assert.deepEqual([merci(m, "LMS-261217-EVT3"), commandes("LMS-261217-EVT3")], ["1+1", 1], "course libre : traité une fois");
+
+  // 3. Panne D1 pendant le travail : 500, la prise est retirée ; le renvoi de Stripe refait tout, une fois.
+  const o4 = await commander("LMS-261217-EVT4"), ev4 = evt("evt_se_paye4", "invoice.paid", o4, t0 + 63);
+  let journal; [x, journal] = await silence(() => hook(ev4, W2, { ...e, DB: B.DBx({ panne: /^INSERT INTO sortie / }) }));
+  assert.deepEqual([x.status, x.j.ok], [500, false], "panne : 500, Stripe renverra"); assert.ok(journal.some(l => /Webhook Stripe evt_se_paye4 : D1_ERROR: panne simulée/.test(l)), journal.join("\n"));
+  assert.equal(nb("stripe_evenements", "id = 'evt_se_paye4'"), 0, "panne : prise retirée");
+  m = await vider(); assert.equal(m.length, 0, "panne : aucun courriel parti");
+  x = await hook(ev4); assert.deepEqual([x.status, x.j], [200, { ok: true }], "renvoi après la panne : traité");
+  m = await vider(); assert.deepEqual([merci(m, "LMS-261217-EVT4"), commandes("LMS-261217-EVT4")], ["1+1", 1]);
+
+  // 4. Isolat tué en plein travail (plafond de CPU) : prise sans fin. Moins de 5 minutes : 409 ; plus de 5 minutes : reprise.
+  const o5 = await commander("LMS-261217-EVT5"), ev5 = evt("evt_se_paye5", "invoice.paid", o5, t0 + 64);
+  B.db.prepare("INSERT INTO stripe_evenements (source, id, type, recu) VALUES ('lms', 'evt_se_paye5', 'invoice.paid', ?)").run(new Date(Date.now() - 60e3).toISOString());
+  x = await hook(ev5); assert.equal(x.status, 409, "prise d'il y a 1 minute : en cours"); assert.equal(statutFacture(o5.id), "open", "rien de fait");
+  B.db.prepare("UPDATE stripe_evenements SET recu = ? WHERE id = 'evt_se_paye5'").run(new Date(Date.now() - (FI.FI_EVT_REPRISE_MIN + 1) * 60e3).toISOString());
+  x = await hook(ev5); assert.deepEqual([x.status, x.j], [200, { ok: true }], "prise morte depuis 6 minutes : reprise");
+  m = await vider(); assert.deepEqual([statutFacture(o5.id), merci(m, "LMS-261217-EVT5"), commandes("LMS-261217-EVT5")], ["paid", "1+1", 1]);
+
+  // 5. Abonnement : « canceled » (définitif) jamais remplacé par un customer.subscription.updated plus vieux ; événement inutile : rien de noté.
+  const sub = st => ({ id: "sub_se_1", object: "subscription", status: st, customer: "cus_se", metadata: { demande: "LMS-261217-EVT1" } });
+  x = await hook(evt("evt_se_sub_fin", "customer.subscription.deleted", sub("canceled"), t0 + 90)); assert.equal(x.status, 200);
+  x = await hook(evt("evt_se_sub_maj", "customer.subscription.updated", sub("active"), t0 + 10)); assert.equal(x.status, 200);
+  assert.equal(statutFacture("sub_se_1"), "canceled", "abonnement terminé : un événement plus vieux ne le ranime pas");
+  const n0 = nb("stripe_evenements"); x = await hook(evt("evt_se_inutile", "charge.refunded", {}, t0)); assert.deepEqual([x.status, nb("stripe_evenements")], [200, n0], "événement qui ne sert pas : rien de noté");
+  await vider();
+
+  // 6. Tâche quotidienne : ids de plus de 35 jours effacés (une requête), les récents gardés ; aux 5 minutes, rien.
+  B.db.prepare("INSERT INTO stripe_evenements (source, id, type, recu, fini) VALUES ('connect', 'evt_se_vieux', 'checkout.session.completed', ?, ?)").run(new Date(Date.now() - 36 * 864e5).toISOString(), new Date(Date.now() - 36 * 864e5).toISOString());
+  B.db.prepare("INSERT INTO stripe_evenements (source, id, type, recu, fini) VALUES ('connect', 'evt_se_34j', 'checkout.session.completed', ?, ?)").run(new Date(Date.now() - 34 * 864e5).toISOString(), new Date(Date.now() - 34 * 864e5).toISOString());
+  const nAvant = nb("stripe_evenements");
+  await silence(() => W2.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.now() }, { ...e, STRIPE_KEY: "" })); assert.equal(nb("stripe_evenements"), nAvant, "aux 5 minutes : aucune purge");
+  const vus = []; const DBv = { prepare: sql => { vus.push(sql); return B.DB.prepare(sql); }, batch: q => B.DB.batch(q) };
+  await silence(() => W2.scheduled({ cron: "17 7 * * *", scheduledTime: Date.now() }, { ...e, STRIPE_KEY: "", DB: DBv }));
+  assert.deepEqual([nb("stripe_evenements", "id = 'evt_se_vieux'"), nb("stripe_evenements", "id = 'evt_se_34j'"), nb("stripe_evenements")], [0, 1, nAvant - 1], "purge : plus de 35 jours seulement");
+  assert.deepEqual(vus.filter(q => /stripe_evenements/.test(q)), [FI.FI_SQL_EVT_PURGER], "purge : une seule requête (budget de sous-requêtes)");
+  await vider();
+  console.log(`Événements Stripe : doublon (200 sans rien refaire, ${mesure.double} requêtes D1), désordre (paid jamais remis à open, canceled jamais ranimé), livraisons simultanées (409 puis 200), panne (500, reprise), traitement mort (reprise après ${FI.FI_EVT_REPRISE_MIN} min), purge après ${FI.FI_EVT_JOURS} jours ; premier envoi ${mesure.premier} requêtes D1`);
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
