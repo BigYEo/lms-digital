@@ -28,6 +28,7 @@
  * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel),
  *                                 STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
  * Variables (non secrètes) : TPS_NO, TVQ_NO (numéros de taxes imprimés sur les factures).
+ * Plafond commun des courriels (src/envois.js) : COURRIELS_JOUR (100 par défaut), seuils COURRIELS_SEUIL_BAS / _NORMAL / _ALERTE (%).
  */
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
@@ -42,6 +43,7 @@ import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 import { modifTables, modifRouter, modifPurger, modifAbonnement } from "./modif.js";
 import { iaRouter, iaTables, iaPurger } from "./chat.js";
 import { pcRouter, pcTables, pcPurger } from "./portail.js";
+import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -105,7 +107,12 @@ function remplir(modele, vars) {
   return modele.replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars && vars[k] != null && vars[k] !== "" ? String(vars[k]) : m));
 }
 
-async function envoyerCourriel(env, { a, nom, objet, corps, repondreA, repondreNom }) {
+/**
+ * Tous les courriels passent ici : plafond commun du jour (src/envois.js, COURRIELS_JOUR), puis ZeptoMail.
+ * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file) }.
+ */
+async function envoyerCourriel(env, msg) { return envoisEnvoyer(env, msg, envoyerZepto); }
+async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
@@ -133,7 +140,7 @@ async function notifier(env, d) {
   const taches = [];
   if (estCourriel(d.contact)) {
     const m = mod("accuse_reception");
-    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) + pied }));
+    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) + pied, priorite: "normal" }));
   }
   const interne = [
     `Nouvelle demande ${d.ref}`, "",
@@ -142,7 +149,7 @@ async function notifier(env, d) {
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     `Message : ${d.message || "—"}`
   ].join("\n");
-  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne }));
+  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne, priorite: "normal" }));
   return Promise.allSettled(taches);
 }
 
@@ -215,6 +222,7 @@ async function assurerTables(env) {
   await modifTables(env);                                // demandes de modifications des forfaits (modif.js)
   await iaTables(env);                                   // assistant de clavardage IA (chat.js) : tables et réglages de la démo
   await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
+  await envoisTables(env);                               // courriels : compteur commun du jour et file d'attente (envois.js)
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -260,7 +268,8 @@ async function liste(req, env) {
   for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
   const s0 = (srt || [])[0] || {};
   const cv = (et || []).find(x => x.cle === "courriel_verif");
-  return json({ ok: true, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
+  return json({ ok: true, courriels: courrielsJour, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
@@ -486,7 +495,7 @@ async function departClient(req, env, ctx, jeton, action) {
       .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand).run();
     fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/" } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
-    ctx.waitUntil(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
+    ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
       corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.\nLa production peut commencer : tout est dans la file de production.` }).catch(() => {}));
   }
   return json({ ok: true, final: !!b.final });
@@ -516,7 +525,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
     await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
     so.statut = "acceptee"; so.accepte_le = quand;
     ctx.waitUntil(envoyerCourriel(env, {
-      a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+      a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
       objet: `Soumission acceptée · ${d.id} · ${d.entreprise}`,
       corps: [`${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`, `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].join("\n")
     }).catch(() => {}));
@@ -558,14 +567,14 @@ async function webhook(req, env, ctx) {
             const origine = new URL(req.url).origin;
             await fileCommande(env, dp, origine);
             const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
-            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
+            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
               corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
                 "Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
                 origine + "/s/" + so.jeton + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
           }
         }
         ctx.waitUntil(envoyerCourriel(env, {
-          a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+          a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
           objet: `Paiement reçu · ${demande} · ${argent(montant)}`,
           corps: [`Paiement reçu pour la demande ${demande}.`, `Type : ${type}`, `Montant : ${argent(montant)} (taxes incluses)`, o.number ? `Facture : ${o.number}` : ""].filter(Boolean).join("\n")
         }).catch(() => {}));
@@ -588,10 +597,13 @@ async function verifierBranchements(env, maintenant = new Date()) {
   if (env.ZEPTO_TOKEN) {
     const v = JSON.parse((await lire("courriel_verif")) || "null");
     if (!v || (!v.ok && maintenant - new Date(v.date) > 6 * 3600e3)) {
-      const r = await envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: "Courriels automatiques activés · LMS Digital",
+      const r = await envoyerCourriel(env, { priorite: "bas", differer: false, a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: "Courriels automatiques activés · LMS Digital",
         corps: "Bonne nouvelle : les courriels automatiques de LMS Digital fonctionnent (ZeptoMail).\n\nÀ partir de maintenant, les clients reçoivent tout seuls leurs confirmations, le lien du questionnaire de démarrage après le dépôt, et les messages des formulaires de leurs sites.\n\n— Le serveur api.lmsdigital.ca" });
-      await ecrire("courriel_verif", JSON.stringify({ date: maintenant.toISOString(), ok: !!r.ok, status: r.status || null, detail: r.detail || "" }));
-      console.log("Courriel de vérification :", r.ok ? "envoyé" : "échec " + r.status + " " + (r.detail || ""));
+      if (r.plafond) console.log("Courriel de vérification : plafond du jour atteint, nouvel essai au prochain passage.");   // pas un échec de ZeptoMail
+      else {
+        await ecrire("courriel_verif", JSON.stringify({ date: maintenant.toISOString(), ok: !!r.ok, status: r.status || null, detail: r.detail || "" }));
+        console.log("Courriel de vérification :", r.ok ? "envoyé" : "échec " + r.status + " " + (r.detail || ""));
+      }
     }
   }
   if (env.GITHUB_TOKEN && env.GITHUB_DEPOT) {
@@ -638,7 +650,7 @@ async function contactSite(req, env, ctx, id) {
   const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
   const idm = res.meta && res.meta.last_row_id;
   const c = courrielClient(site, donnees, quand);
-  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom })
+  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom, priorite: "critique" })
     .then(r => r && r.ok && idm ? env.DB.prepare("UPDATE messages SET envoye = 1 WHERE id = ?1").bind(idm).run() : null)
     .catch(e => console.log("Formulaire " + id + " :", e && e.message)));
   return repondre(200, { ok: true, retour: o2._retour });
@@ -647,8 +659,9 @@ async function adminCourrielTest(req, env) {
   if (!(await autorise(req, env))) return refuse();
   if (!env.ZEPTO_TOKEN) return json({ ok: false, erreur: "ZEPTO_TOKEN n'est pas encore dans Cloudflare." }, 400);
   const a = env.NOTIFIER || courriels.expediteur.adresse;
-  const r = await envoyerCourriel(env, { a, nom: "LMS Digital", objet: "Courriel test · LMS Digital",
+  const r = await envoyerCourriel(env, { a, nom: "LMS Digital", priorite: "normal", differer: false, objet: "Courriel test · LMS Digital",
     corps: "Si tu lis ce courriel, les courriels automatiques de LMS Digital fonctionnent (ZeptoMail).\n\nEnvoyé depuis la page des demandes, " + new Date().toLocaleString("fr-CA", { timeZone: "America/Toronto" }) + "." });
+  if (r.plafond) return json({ ok: false, erreur: "Plafond quotidien des courriels atteint (COURRIELS_JOUR) : le courriel test n'est pas parti. Réessaie demain." }, 429);
   return r.ok ? json({ ok: true, a }) : json({ ok: false, erreur: "ZeptoMail a répondu " + r.status + (r.detail ? " : " + r.detail : "") }, 502);
 }
 async function adminSites(req, env) {
@@ -730,6 +743,7 @@ export default {
       try { await modifPurger(env); } catch (e) { console.log("Modifications (purge) :", e && e.message); }   // demandes fermées depuis 12 mois, fichiers poussés
       try { await iaPurger(env); } catch (e) { console.log("Assistant IA (purge) :", e && e.message); }   // assistant IA : compteurs et conversations gardées
       try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
+      try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
     }
@@ -737,6 +751,8 @@ export default {
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
+    // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }

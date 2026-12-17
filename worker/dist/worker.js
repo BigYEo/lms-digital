@@ -29,6 +29,7 @@
  * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel),
  *                                 STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
  * Variables (non secrètes) : TPS_NO, TVQ_NO (numéros de taxes imprimés sur les factures).
+ * Plafond commun des courriels (src/envois.js) : COURRIELS_JOUR (100 par défaut), seuils COURRIELS_SEUIL_BAS / _NORMAL / _ALERTE (%).
  */
 const courriels = {"version":"2026-12-16","note":"Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).","expediteur":{"nom":"LMS Digital","adresse":"info@lmsdigital.ca","repondre_a":"info@lmsdigital.ca"},"pied":"—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html","modeles":[{"id":"accuse_reception","declencheur":"Demande reçue par le configurateur","delai":"Immédiat","objet":"Demande {code} reçue : votre maquette arrive d'ici 48 h","texte":"Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (prix de lancement, vous économisez {economie})\n\nLa suite :\n1. On prépare votre maquette gratuite, à vos couleurs.\n2. Vous la recevez d'ici 48 h avec une soumission écrite.\n3. Si elle vous plaît, vous payez le dépôt de 50 % et la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"},{"id":"maquette_prete","declencheur":"Maquette publiée","delai":"48 h maximum après la demande","objet":"Votre maquette {entreprise} est prête","texte":"Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix de lancement : {total_avant_taxes} avant taxes, valide jusqu'au {date_validite}.\n\nElle vous plaît ? Payez le dépôt de 50 % ({montant_depot} taxes incluses) et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"},{"id":"relance_maquette","declencheur":"Maquette sans réponse","delai":"3 jours après « maquette_prete », une seule fois","objet":"Votre maquette vous attend toujours","texte":"Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de lancement de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"},{"id":"recu_depot","declencheur":"Paiement du dépôt confirmé","delai":"Immédiat","objet":"Reçu : dépôt de {montant_paye} pour {entreprise}","texte":"Bonjour {prenom},\n\nMerci, votre dépôt est reçu. La production de votre site commence aujourd'hui.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nPour respecter le délai de {delai}, envoyez-nous dès que possible :\n- vos textes (ou dites-nous si on les rédige),\n- vos photos et votre logo,\n- les accès dont on a besoin, s'il y a lieu.\n\nVotre site sera prêt vers le {date_livraison_prevue}.\n\nL'équipe LMS Digital"},{"id":"site_pret","declencheur":"Site terminé, avant mise en ligne","delai":"À la fin de la production","objet":"Votre site est prêt : dernière étape avant la mise en ligne","texte":"Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine} :\n{lien_paiement_solde}\n\nIl reste une correction ? Répondez à ce courriel avec la liste. Il vous reste {rondes_restantes} ronde(s) de corrections incluse(s).\n\nL'équipe LMS Digital"},{"id":"site_en_ligne","declencheur":"Mise en ligne terminée","delai":"Immédiat","objet":"{domaine} est en ligne !","texte":"Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"},{"id":"kit_marque_livre","declencheur":"Achat du Kit de marque payé","delai":"Immédiat (au plus 24 h)","objet":"Vos fichiers de marque {nom_marque} sont prêts","texte":"Bonjour {prenom},\n\nMerci pour votre achat ! Voici votre Kit de marque, sans filigrane :\n{lien_telechargement}\n(Le lien est valide 30 jours. Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicon\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"},{"id":"rappel_renouvellement","declencheur":"Renouvellement annuel à venir (domaine ou abonnement annuel)","delai":"30 jours avant","objet":"Renouvellement de {element} le {date_renouvellement}","texte":"Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"},{"id":"echec_paiement","declencheur":"Paiement d'abonnement refusé","delai":"Immédiat, puis 3 et 7 jours après","objet":"Paiement refusé pour {element}","texte":"Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"}]};
 const catalogue = {"version":"2026-12-16g","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-16","legal_maj_texte":"16 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":79,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Fiche Google Business optimisée","SEO de base"],"regulier":199},{"id":"minimaliste","nom":"Minimaliste","prix":199,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","SEO local page par page","Google Analytics","Liens vers vos réseaux sociaux"],"regulier":499},{"id":"haut","nom":"Haut de gamme","prix":499,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée : 3D, réservation ou portail"],"regulier":1299}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":39,"regulier":79,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":69,"regulier":149,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":19,"regulier":39,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":49,"regulier":99,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":79,"regulier":159,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":59,"regulier":129,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":69,"regulier":149,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":89,"regulier":179,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":79,"regulier":159,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":249,"regulier":499,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Import de produits (jusqu'à 50)","prix":49,"regulier":99,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur dropshipping","prix":79,"regulier":159,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":99,"regulier":199,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":249,"des":true,"regulier":499,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":499,"des":true,"regulier":999,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true}]},{"groupe":"Apps intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":99,"mensuel":15,"regulier":199,"mensuel_regulier":25,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une app","prix":59,"regulier":119,"desc":"On branche votre outil : agenda, CRM, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":399,"des":true,"mensuel":15,"regulier":799,"mensuel_regulier":20,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"App de gestion sur mesure","prix":799,"des":true,"mensuel":29,"regulier":1599,"mensuel_regulier":49,"desc":"Une app faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":79,"regulier":199,"desc":"Nous peaufinons votre logo : 3 propositions, 2 rondes de corrections."},{"id":"marque","nom":"Image de marque complète","prix":199,"regulier":449,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":15,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca, surveillance.","regulier":25},{"id":"courriel","nom":"Courriel pro","prix":5,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":8},{"id":"tranquillite","nom":"Tranquillité","prix":29,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":59},{"id":"seo","nom":"SEO local","prix":99,"texte":"Fiche Google suivie, publications Google, 1 page ou article par mois, rapport.","regulier":199},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"8 publications par mois sur 2 réseaux, visuels à vos couleurs.","regulier":299},{"id":"croissance","nom":"Croissance","prix":279,"texte":"SEO local + réseaux sociaux (12 publications, 2 courtes vidéos) + gestion de pub.","regulier":549}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Kit autonome","prix":35,"delai":"Livré en 24 h","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicon","Fiche couleurs et polices"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":79,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 rondes de corrections","Tous les fichiers du kit autonome"],"regulier":199},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":199,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule (fichier prêt à imprimer)"],"regulier":449}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Fiche Google Business optimisée","Service d'urgence 24/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Landing page d'urgence","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (app)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (dropshipping)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":99,"regulier":249,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, fiche Google Business"]},{"id":"legale","nom":"Mise en ligne légale","prix":149,"regulier":349,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité et responsable des renseignements personnels (Loi 25)","Bandeau de consentement aux témoins, désactivés par défaut","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":249,"regulier":549,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]}};
@@ -440,7 +441,7 @@ const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 const el=id=>document.getElementById(id);
-let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null;
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null;
 try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
 el("retour").href="__URL_CENTRE__";
 function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
@@ -450,7 +451,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -487,7 +488,8 @@ el("kpi").innerHTML=stats().map(([c,v,t])=>'<div class="'+c+'"><b>'+e(v)+'</b><s
 const sy=!STRIPE?'<i class="w"></i>Stripe n\'est pas branché : ajoute STRIPE_KEY dans Cloudflare pour activer la facturation.':SYNC&&SYNC.a_jour?'<i class="ok"></i>Stripe branché · catalogue synchronisé':'<i class="w"></i>Stripe branché · synchronisation du catalogue en cours (automatique, aux 5 minutes)';
 const ml=MAIL&&MAILV&&!MAILV.ok?' · <i class="w"></i>Courriels : échec de l\'envoi ('+e(String(MAILV.status||""))+' '+e(MAILV.detail||"")+'), nouvel essai automatique aux 6 h <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Réessayer</button>':MAIL?' · <i class="ok"></i>Courriels automatiques branchés <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Envoyer un courriel test</button>':' · <i class="w"></i>Courriels automatiques pas encore branchés : colle ZEPTO_TOKEN dans Cloudflare';
 const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
-el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml;
+const cq=MAIL&&MAILQ?' · <i class="'+(MAILQ.aujourd_hui>=(MAILQ.seuils&&MAILQ.seuils.alerte||MAILQ.plafond)?"w":"ok")+'"></i>Courriels aujourd\'hui : '+e(String(MAILQ.aujourd_hui))+' sur '+e(String(MAILQ.plafond))+(MAILQ.attente?' · '+e(String(MAILQ.attente))+' en file (partent demain)':''):"";
+el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq;
 const n=s=>D.filter(d=>d.statut===s).length;
 const CN={nouvelle:"Nouvelles",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
@@ -591,7 +593,7 @@ const sv=ev.target.closest("[data-mo-sauver]");if(!sv)return;const d=sv.closest(
 const b={id:d.dataset.moId,statut:st,minutes:mi===""?0:Number(mi)};if(no)b.note=no;
 if((st==="faite"||st==="hors_forfait")&&!confirm(st==="faite"?"Marquer « Faite » ? Le client reçoit un courriel avec la note.":"Marquer « Hors forfait » ? Le client reçoit un courriel avec la note (soumission)."))return;
 sv.disabled=true;const j=await api("/admin/modif-statut",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;
-msg("Enregistré · "+j.minutes_mois+" min utilisées ce mois-ci"+(j.courriel==="envoye"?" · client avisé par courriel":j.courriel==="pas_active"?" · courriels pas branchés : client pas avisé":j.courriel==="echec"?" · courriel au client en échec":""));charger(true)});
+msg("Enregistré · "+j.minutes_mois+" min utilisées ce mois-ci"+(j.courriel==="envoye"?" · client avisé par courriel":j.courriel==="pas_active"?" · courriels pas branchés : client pas avisé":j.courriel==="echec"?" · courriel au client en échec":j.courriel==="en_file"?" · plafond des courriels atteint : l'avis au client part demain":""));charger(true)});
 $("mo-l").addEventListener("focusin",ev=>{if(ev.target.matches("input,select"))occupe=true});$("mo-l").addEventListener("focusout",ev=>{if(ev.target.matches("input,select"))occupe=false});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
@@ -1356,12 +1358,13 @@ async function svVerifier(env, { envoyer, maintenant = new Date(), lot = SV_LOT 
   });
   if (nouvelles.length) {
     const c = svCourrielPanne(nouvelles);
-    const r = await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps }).catch(() => ({}));
+    // Panne : « normal », jamais mis en file (l'avis est repris à chaque passage tant qu'il n'est pas parti).
+    const r = await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps, priorite: "normal", differer: false }).catch(() => ({}));
     if (r && r.ok) for (const n of nouvelles) n.alerte = true;
   }
   if (retours.length) {
     const c = svCourrielRetour(retours);
-    await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps }).catch(() => ({}));
+    await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps, priorite: "bas" }).catch(() => ({}));
   }
   choix.forEach((n, i) => {
     if (res[i].inconnu) return;
@@ -1536,7 +1539,8 @@ async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}) {
   }
   if (rappels.length) {
     const c = svCourrielDomaines(rappels);
-    const r = await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps }).catch(() => ({}));
+    // « bas », jamais mis en file : un rappel non noté repart le lendemain.
+    const r = await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps, priorite: "bas", differer: false }).catch(() => ({}));
     if (r && r.ok) await svLot(env, rappels.map(x => noter(x.cle, x.s.id, "domaine", x.s.domaine_expire)));
   }
 
@@ -1560,7 +1564,9 @@ async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}) {
   try {
     for (const s of prets.slice(0, budget)) {
       const c = svRapport(s, periode, { ...cpt[s.id], pannes: pannes.filter(p => p.site_id === s.id), messages: msgs[s.id] || 0, debut: debutI, maintenant });
-      const r = await envoyer(env, { a: s.courriel, nom: s.nom, objet: c.objet, corps: c.corps }).catch(() => ({}));
+      // « bas », jamais mis en file : un rapport non noté repart le lendemain (reprise étalée du module).
+      const r = await envoyer(env, { a: s.courriel, nom: s.nom, objet: c.objet, corps: c.corps, priorite: "bas", differer: false }).catch(() => ({}));
+      if (r && r.plafond) break;                               // plafond commun atteint : la suite demain
       if (!(r && r.ok)) continue;                              // nouvel essai demain
       notes.push(noter(`rapport|${periode}|${s.id}`, s.id, "rapport", periode));
       copies.push({ s, c });
@@ -1569,7 +1575,7 @@ async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}) {
   bilan.rapports = copies.length; bilan.restants = prets.length - copies.length;
   if (copies.length) {
     const n = copies.length, reste = bilan.restants;
-    await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: `Rapports mensuels envoyés · ${svNomMois(periode)} · ${n} site${n > 1 ? "s" : ""}`,
+    await envoyer(env, { priorite: "bas", a: svNotifier(env), nom: "LMS Digital", objet: `Rapports mensuels envoyés · ${svNomMois(periode)} · ${n} site${n > 1 ? "s" : ""}`,
       corps: [`Copie des rapports de ${svNomMois(periode)} envoyés aujourd'hui aux clients (${n}).`,
         reste ? `${reste} autre${reste > 1 ? "s partiront" : " partira"} les jours suivants (au plus ${limiteJour} par jour).` : "Tous les rapports du mois sont envoyés.", "",
         ...copies.flatMap(({ s, c }) => [`==== ${s.nom} · envoyé à ${s.courriel} ====`, `Objet : ${c.objet}`, "", c.corps, ""])].join("\n") }).catch(() => {});
@@ -1806,7 +1812,7 @@ const RV_RETENTION_JOURS = 90;          // rendez-vous effacés 90 jours après 
 const RV_MAX_PAR_COURRIEL = 3;          // rendez-vous à venir par courriel et par site
 const RV_MAX_PAR_IP_HEURE = 5;          // réservations par adresse IP (empreinte) et par heure, tous sites
 const RV_RAPPELS_LOT = 5;               // rappels envoyés au plus par passage (aux 5 minutes)
-const RV_COURRIELS_JOUR = 60;           // part des 100 courriels par jour de ZeptoMail (variable RDV_COURRIELS_JOUR pour changer)
+const RV_COURRIELS_JOUR = 60;           // garde-fou du module (variable RDV_COURRIELS_JOUR) ; le plafond commun COURRIELS_JOUR (envois.js) prime
 const RV_RESERVE_CONFIRMATIONS = 10;           // les rappels s'arrêtent avant le plafond pour garder la place des confirmations
 const RV_RAPPEL_MIN_H = 30;                    // pris moins de 30 h d'avance : pas de rappel (la confirmation suffit)
 const RV_MAX_OCTETS = 8000;
@@ -1848,6 +1854,7 @@ const RV_SQL_RAPPELS = "SELECT " + RV_COLS + " WHERE r.statut = 'confirme' AND r
 const RV_SQL_A_VENIR = "SELECT id, site_id, service, debut, fin, nom, courriel, telephone, note, rappel_envoye, cree FROM rdv WHERE statut = 'confirme' AND fin > ?1 ORDER BY debut LIMIT 500";
 const RV_SQL_ANNULER = "UPDATE rdv SET statut = 'annule' WHERE id = ?1 AND statut = 'confirme'";
 const RV_SQL_RAPPEL_PRIS = "UPDATE rdv SET rappel_envoye = 1 WHERE id = ?1 AND rappel_envoye = 0";
+const RV_SQL_RAPPEL_RENDRE = "UPDATE rdv SET rappel_envoye = 0 WHERE id = ?1 AND rappel_envoye = 1";   // plafond commun atteint : repris au prochain passage
 const RV_SQL_QUOTA = "INSERT INTO rdv_envois (jour, n) VALUES (?1, 1) ON CONFLICT(jour) DO UPDATE SET n = rdv_envois.n + 1 WHERE rdv_envois.n < ?2";
 const RV_SQL_QUOTA_LIRE = "SELECT n FROM rdv_envois WHERE jour = ?1";
 
@@ -2322,8 +2329,8 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const lienAnnuler = new URL(req.url).origin + "/r/" + site.id + "/annuler/" + jeton;
   const cc = rvCourrielClient(site, reg, rdv, lienAnnuler), cm = rvCourrielCommerce(site, reg, rdv);
   ctx.waitUntil((async () => {
-    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom });
-    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom });
+    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
+    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom, priorite: "normal" });
   })().catch(e => console.log("Rendez-vous " + site.id + " : courriels :", e && e.message)));
   if (enJson) return rvJson({ ok: true, rdv: { id, service: svc.nom, debut, fin: c.fin, date: rvDateLongue(t, reg.fuseau), heure: c.heure }, annuler: lienAnnuler }, 201, h);
   if (retour) return Response.redirect(retour, 303);
@@ -2344,7 +2351,7 @@ async function rvAnnulation(req, env, ctx, o, id, jeton) {
   const u = await env.DB.prepare(RV_SQL_ANNULER).bind(r.id).run();
   if (!u.meta || !u.meta.changes) return page("deja");
   const c = rvCourrielAnnulation(site, f, r, false);
-  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom })
+  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal" })
     .catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
   return page("annule");
 }
@@ -2396,8 +2403,8 @@ async function rvAdminAnnuler(req, env, ctx, o) {
   const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, f = rvFuseau(r.fuseau);
   const cc = rvCourrielAnnulationClient(site, f, r, new URL(req.url).origin), cm = rvCourrielAnnulation(site, f, r, true);
   ctx.waitUntil((async () => {
-    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom });
-    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: r.courriel, repondreNom: r.nom });
+    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
+    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal" });
   })().catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
   return rvJson({ ok: true });
 }
@@ -2437,12 +2444,15 @@ async function rvRappels(env, o, maintenant = Date.now()) {
   await o.assurerTables(env);
   const { results } = await env.DB.prepare(RV_SQL_RAPPELS).bind(new Date(maintenant + 2 * 3600e3).toISOString(), new Date(maintenant + 24 * 3600e3).toISOString(), RV_RAPPELS_LOT).all();
   let envoyes = 0;
+  // Plafond commun (envois.js) : un rappel est « normal » ; au plafond, il attend le prochain passage (pas la file d'attente).
+  if ((results || []).length && !(await envoisPossible(env, "normal"))) { console.log("Rappels de rendez-vous : plafond commun des courriels atteint, reprise au prochain passage."); return { envoyes, plafond: true }; }
   for (const r of results || []) {
     if (!(await rvQuota(env, RV_RESERVE_CONFIRMATIONS))) { console.log("Rappels de rendez-vous : plafond quotidien atteint, reprise demain."); break; }
     const pris = await env.DB.prepare(RV_SQL_RAPPEL_PRIS).bind(r.id).run();
     if (!pris.meta || !pris.meta.changes) continue;                 // déjà pris par un autre passage
     const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
-    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom });
+    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "normal", differer: false });
+    if (res && res.plafond) { await env.DB.prepare(RV_SQL_RAPPEL_RENDRE).bind(r.id).run(); console.log("Rappels de rendez-vous : plafond commun atteint, reprise au prochain passage."); break; }
     if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));
   }
   return { envoyes };
@@ -2744,9 +2754,10 @@ async function modifCreerLien(env, o, site, { remplacer = true, origine = "https
   const r = await env.DB.prepare(remplacer ? MODIF_SQL_LIEN_REMPLACER : MODIF_SQL_LIEN_SI_ABSENT).bind(site.id, hash, quand).run();
   if (!remplacer && !(r && r.meta && r.meta.changes)) return { deja: true };
   const lien = origine + "/m/" + jeton, c = modifCourrielLien(site, lien);
-  const res = await o.envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps });
-  if (res && res.ok) await env.DB.prepare(MODIF_SQL_LIEN_ENVOYE).bind(new Date().toISOString(), site.id, hash).run();
-  return { lien, envoye: !!(res && res.ok), statut: res && res.status, detail: res && res.detail, saute: !!(res && res.saute) };
+  // Connexion par lien : critique. Lien durable (pas un code de 20 minutes) : au plafond commun, il part demain par la file d'attente.
+  const res = await o.envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, priorite: "critique" });
+  if (res && (res.ok || res.differe)) await env.DB.prepare(MODIF_SQL_LIEN_ENVOYE).bind(new Date().toISOString(), site.id, hash).run();
+  return { lien, envoye: !!(res && res.ok), differe: !!(res && res.differe), statut: res && res.status, detail: res && res.detail, saute: !!(res && res.saute) };
 }
 
 /**
@@ -2758,7 +2769,7 @@ async function modifActiverTranquillite(env, siteId, o, { demande = "" } = {}) {
   const id = String(siteId || "").toLowerCase();
   const site = ID_SITE.test(id) ? await env.DB.prepare(MODIF_SQL_SITE).bind(id).first() : null;
   if (!modifActif(site) || !MODIF_COURRIEL.test(site.courriel || "")) {
-    await o.envoyerCourriel(env, { a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: `Forfait Tranquillité actif : lien des modifications à envoyer · ${demande || id}`,
+    await o.envoyerCourriel(env, { priorite: "normal", a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: `Forfait Tranquillité actif : lien des modifications à envoyer · ${demande || id}`,
       corps: modifLignes([`Le forfait Tranquillité ${demande ? "de la demande " + demande + " " : ""}vient de devenir actif, mais ${!site ? `aucune fiche de site « ${id} » n'existe` : !modifActif(site) ? `la fiche du site « ${id} » est inactive` : `la fiche du site « ${id} » n'a pas de courriel valide`}.`, "",
         "Le lien de la page des demandes de modifications n'est donc pas parti.", "Crée ou corrige la fiche (POST /admin/sites), puis envoie le lien : POST /admin/modif-lien { \"site_id\": \"…\" } ou la section « Demandes de modifications » de /admin."]) });
     return { saute: "sans_site", site: id };
@@ -2839,8 +2850,8 @@ async function modifRecevoir(req, env, ctx, o, site, jeton) {
     }
     const lien = soi + "/m/" + jeton, cr = modifCourrielRecu(site, dem, utilisees, lien), ca = modifCourrielAvis(site, dem, utilisees);
     ctx.waitUntil((async () => {
-      await o.envoyerCourriel(env, { a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: ca.objet, corps: ca.corps, repondreA: site.courriel, repondreNom: site.nom });
-      if (MODIF_COURRIEL.test(site.courriel || "")) await o.envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: cr.objet, corps: cr.corps });
+      await o.envoyerCourriel(env, { a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: ca.objet, corps: ca.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "bas" });   // copie : la demande est déjà dans la file de production
+      if (MODIF_COURRIEL.test(site.courriel || "")) await o.envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: cr.objet, corps: cr.corps, priorite: "normal" });
     })().catch(e => console.log("Modifications " + id + " : courriels :", e && e.message)));
     return Response.redirect(lien + "?envoye=" + numero, 303);
   }
@@ -2903,7 +2914,7 @@ async function modifAdminLien(req, env, o) {
   if (!MODIF_COURRIEL.test(site.courriel || "")) return modifJson({ ok: false, erreur: "La fiche du site n'a pas de courriel valide." }, 400);
   const r = await modifCreerLien(env, o, site, { remplacer: true, origine: new URL(req.url).origin });
   return modifJson({ ok: true, site: id, courriel: site.courriel, lien: r.lien, envoye: r.envoye,
-    ...(r.envoye ? {} : { avis: r.saute ? "Courriels pas encore branchés (ZEPTO_TOKEN) : envoie ce lien au client toi-même." : `Courriel non parti (${r.statut || "?"} ${r.detail || ""}) : envoie ce lien au client toi-même.` }) });
+    ...(r.envoye ? {} : { avis: r.saute ? "Courriels pas encore branchés (ZEPTO_TOKEN) : envoie ce lien au client toi-même." : r.differe ? "Plafond quotidien des courriels atteint : le lien partira demain (file d'attente). Pour qu'il arrive aujourd'hui, envoie-le au client toi-même." : `Courriel non parti (${r.statut || "?"} ${r.detail || ""}) : envoie ce lien au client toi-même.` }) });
 }
 
 async function modifAdminStatut(req, env, o) {
@@ -2931,8 +2942,8 @@ async function modifAdminStatut(req, env, o) {
     if (!d.nom || !MODIF_COURRIEL.test(d.courriel || "")) courriel = "sans_courriel";
     else {
       const c = modifCourrielSuivi(d, b.statut, note, total, utilisees);
-      const r = await o.envoyerCourriel(env, { a: d.courriel, nom: d.nom, objet: c.objet, corps: c.corps });
-      courriel = r && r.ok ? "envoye" : r && r.saute ? "pas_active" : "echec";
+      const r = await o.envoyerCourriel(env, { a: d.courriel, nom: d.nom, objet: c.objet, corps: c.corps, priorite: "normal" });
+      courriel = r && r.ok ? "envoye" : r && r.saute ? "pas_active" : r && r.differe ? "en_file" : "echec";
     }
   }
   return modifJson({ ok: true, demande: { id: d.id, statut: b.statut, minutes: total, note, ferme }, mois, minutes_mois: utilisees, minutes_restantes: modifRestantes(utilisees), courriel });
@@ -3328,7 +3339,7 @@ async function iaRepondre(req, env, ctx, o, site, reg, h) {
   if (nSite >= seuil) ecrire.push(env.DB.prepare(IA_SQL_AVIS).bind("80|" + site.id + "|" + mois, quand));
   const res = await iaLot(env, ecrire);
   const avis80 = nSite >= seuil && res && res[ecrire.length - 1] && res[ecrire.length - 1].meta && res[ecrire.length - 1].meta.changes;
-  if (avis80) ctx.waitUntil(o.envoyerCourriel(env, { a: iaNotifier(env), nom: "LMS Digital", objet: `Assistant IA · 80 % du plafond mensuel · ${site.nom}`, corps: [
+  if (avis80) ctx.waitUntil(o.envoyerCourriel(env, { priorite: "bas", a: iaNotifier(env), nom: "LMS Digital", objet: `Assistant IA · 80 % du plafond mensuel · ${site.nom}`, corps: [
     `L'assistant IA du site ${site.nom} (${site.id}) a reçu ${nSite} messages ce mois-ci, soit 80 % de son plafond de ${reg.plafond_mois}.`,
     `Au plafond, il prend une pause jusqu'au 1er du mois prochain et invite les visiteurs à écrire par le formulaire.`, "",
     `Pour augmenter le plafond : POST /admin/chat { "site_id": "${site.id}", "plafond_mois": ${reg.plafond_mois * 2} } (clé d'administration).`,
@@ -3345,7 +3356,7 @@ async function iaRepondre(req, env, ctx, o, site, reg, h) {
     const cleRefusee = [401, 402, 403].includes(rep.status);
     if (cleRefusee) stats.push(env.DB.prepare(IA_SQL_AVIS).bind("cle|" + jour, quand));
     ctx.waitUntil(iaLot(env, stats).then(r => {
-      if (cleRefusee && r && r[1] && r[1].meta && r[1].meta.changes) return o.envoyerCourriel(env, { a: iaNotifier(env), nom: "LMS Digital", objet: `Assistant IA : l'API Anthropic refuse la clé (${rep.status})`,
+      if (cleRefusee && r && r[1] && r[1].meta && r[1].meta.changes) return o.envoyerCourriel(env, { priorite: "normal", a: iaNotifier(env), nom: "LMS Digital", objet: `Assistant IA : l'API Anthropic refuse la clé (${rep.status})`,
         corps: [`L'API Anthropic a répondu ${rep.status} ${rep.type} : ${rep.detail || "—"}`, "",
           rep.status === 402 ? "Le compte n'a plus de crédit ou le moyen de paiement est refusé : console Anthropic › Billing." : "La clé ANTHROPIC_API_KEY du Worker est invalide, révoquée ou expirée : créez-en une nouvelle (console Anthropic › API keys, expiration « Never ») et collez-la comme secret du Worker dans Cloudflare.",
           "", "En attendant, les widgets affichent « Assistant bientôt disponible » et renvoient au formulaire. Cet avis part au plus une fois par jour.", "", "— Le serveur api.lmsdigital.ca"].join("\n") });
@@ -3688,7 +3699,7 @@ const PC_MAX_DOCUMENTS = 100;                   // par client
 const PC_MAX_FACTURES = 200;                    // par client
 const PC_MAX_CLIENTS = 1000;                    // par site
 const PC_MORCEAU = 1_500_000;                   // caractères base64 par rangée de portail_morceaux
-const PC_COURRIELS_JOUR = 30;                   // part des 100 courriels par jour de ZeptoMail (variable PORTAIL_COURRIELS_JOUR)
+const PC_COURRIELS_JOUR = 30;                   // garde-fou du portail (variable PORTAIL_COURRIELS_JOUR) ; le plafond commun COURRIELS_JOUR (envois.js) prime
 const PC_RESERVE_MESSAGES = 5, PC_RESERVE_AVIS = 10;   // les liens de connexion passent en premier
 const PC_LIENS_IP_HEURE = 10;                   // demandes de lien par adresse IP (empreinte) et par heure, tous sites
 const PC_LIENS_COURRIEL = 3;                    // liens envoyés par courriel et par site sur 15 minutes
@@ -4079,6 +4090,12 @@ async function pcQuota(env, reserve = 0) {
   const r = await env.DB.prepare(PC_SQL_QUOTA).bind(new Date().toISOString().slice(0, 10), plafond).run();
   return !!(r && r.meta && r.meta.changes);
 }
+/** Lien de connexion (20 minutes) : jamais différé. Avant d'accepter la demande, on vérifie qu'il peut partir (portail et plafond commun). */
+async function pcLienPossible(env) {
+  if (!env.ZEPTO_TOKEN) return true;
+  const q = await env.DB.prepare(PC_SQL_QUOTA_LIRE).bind(new Date().toISOString().slice(0, 10)).first();
+  return (q ? Number(q.n) || 0 : 0) < Math.max(1, Number(env.PORTAIL_COURRIELS_JOUR) || PC_COURRIELS_JOUR) && await envoisPossible(env, "critique");
+}
 async function pcEnvoyer(env, o, msg, reserve = 0) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   if (!(await pcQuota(env, reserve))) { console.log("Portail client : plafond quotidien de courriels atteint, envoi sauté :", msg.objet); return { plafond: true }; }
@@ -4143,6 +4160,8 @@ async function pcDemanderLien(req, env, ctx, o, site, admin) {
   const cle = await o.hacher(site.id + "|" + (admin ? "admin|" : "client|") + courriel, "portail-demande");
   const lim = await env.DB.prepare(PC_SQL_LIMITES).bind(ipHash, pcIso(maintenant - 3600e3), cle, pcIso(maintenant - 15 * 60e3)).first() || {};
   if (lim.par_ip >= PC_LIENS_IP_HEURE) return pcMessage(site, "Trop de demandes", "Trop de demandes de lien depuis cet appareil. Réessayez dans une heure.", 429);
+  // Plafond de courriels du jour atteint : erreur claire (même réponse que le courriel soit inscrit ou non), jamais de lien différé.
+  if (!(await pcLienPossible(env))) return pcPageConnexion(site, admin, { erreur: `Nous ne pouvons pas envoyer de lien de connexion pour le moment : la limite quotidienne de courriels est atteinte. Réessayez demain${admin ? "" : `, ou communiquez directement avec ${pcNom(site)}`}.`, valeur: courriel }, 503);
   await env.DB.prepare(PC_SQL_NOTER).bind(site.id, cle, ipHash, pcIso(maintenant)).run();
   // Au-delà de 3 liens en 15 minutes pour ce courriel : même réponse, rien n'est envoyé (les liens précédents sont déjà partis).
   if ((lim.par_cle || 0) < PC_LIENS_COURRIEL) ctx.waitUntil(pcEnvoyerLien(env, o, site, courriel, admin, new URL(req.url).origin).catch(e => console.log("Portail " + site.id + " : lien :", e && e.message)));
@@ -4156,7 +4175,7 @@ async function pcEnvoyerLien(env, o, site, courriel, admin, origine) {
   await env.DB.prepare(PC_SQL_LIEN_CREER).bind(await o.hacher(jeton, "portail-lien"), site.id, client ? client.id : null, admin ? 1 : 0, pcIso(Date.now() + PC_LIEN_MIN * 60e3)).run();
   const url = origine + "/p/" + site.id + (admin ? "/admin" : "") + "/connexion/" + jeton;
   const c = pcCourrielLien(site, client ? client.nom : "", url, origine, admin);
-  return pcEnvoyer(env, o, { a: courriel, nom: client ? client.nom : pcNom(site), objet: c.objet, corps: c.corps, ...(admin ? {} : { repondreA: site.courriel, repondreNom: pcNom(site) }) });
+  return pcEnvoyer(env, o, { a: courriel, nom: client ? client.nom : pcNom(site), objet: c.objet, corps: c.corps, priorite: "critique", differer: false, ...(admin ? {} : { repondreA: site.courriel, repondreNom: pcNom(site) }) });
 }
 /** Lien magique : GET montre un bouton (les antivirus ouvrent les liens), POST consomme le lien et ouvre la session. */
 async function pcConsommerLien(req, env, o, site, jeton, admin) {
@@ -4246,7 +4265,7 @@ async function pcEcrireMessage(req, env, ctx, o, site, s) {
   const id = pcId("m");
   await env.DB.prepare(PC_SQL_MESSAGE_CREER).bind(id, site.id, s.client_id, corps, pcIso(maintenant)).run();
   const c = pcCourrielMessage(site, { id: s.client_id, nom: s.nom, courriel: s.courriel }, corps, new URL(req.url).origin);
-  ctx.waitUntil(pcEnvoyer(env, o, { a: site.courriel, nom: pcNom(site), objet: c.objet, corps: c.corps, repondreA: s.courriel, repondreNom: s.nom }, PC_RESERVE_MESSAGES)
+  ctx.waitUntil(pcEnvoyer(env, o, { a: site.courriel, nom: pcNom(site), objet: c.objet, corps: c.corps, repondreA: s.courriel, repondreNom: s.nom, priorite: "normal" }, PC_RESERVE_MESSAGES)
     .then(r => (r && r.ok ? env.DB.prepare(PC_SQL_MESSAGE_ENVOYE).bind(id).run() : null))
     .catch(e => console.log("Portail " + site.id + " : message :", e && e.message)));
   return pcRedir(base + "?ok=message-envoye#messages");
@@ -4259,7 +4278,7 @@ async function pcAviser(env, o, site, client, quoi, detail, origine) {
   const u = await env.DB.prepare(PC_SQL_AVIS).bind(pcIso(maintenant), client.id, site.id, pcIso(maintenant - PC_AVIS_MIN * 60e3)).run();
   if (!u || !u.meta || !u.meta.changes) return { groupe: true };
   const c = pcCourrielAvis(site, client, quoi, detail, origine);
-  return pcEnvoyer(env, o, { a: client.courriel, nom: client.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: pcNom(site) }, PC_RESERVE_AVIS);
+  return pcEnvoyer(env, o, { a: client.courriel, nom: client.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: pcNom(site), priorite: "normal" }, PC_RESERVE_AVIS);
 }
 const pcNon = (code, status = 400) => ({ ok: false, code, status });
 
@@ -4499,6 +4518,231 @@ async function pcPurger(env, maintenant = Date.now()) {
 }
 
 /* ---- fin de portail.js ---- */
+/* ---- envois.js (intégré) ---- */
+/**
+ * LMS Digital — Courriels : plafond commun du jour (ZeptoMail).
+ *
+ * ZeptoMail (Zoho CPaaS, centre de données du Canada) n'accepte que 100 courriels par jour tant que la validation du
+ * compte n'est pas faite (tâche s07 du Centre de commande) ; ensuite, la limite suit les crédits achetés.
+ * Tous les modules envoient par envoyerCourriel (index.js), qui passe par envoisEnvoyer : UN compteur par jour
+ * (heure du Québec) dans D1 (courriels_jour), réservé de façon atomique AVANT l'appel à ZeptoMail.
+ *
+ * Priorité, passée par l'appelant : { priorite: "critique" | "normal" | "bas" } (« normal » si absente).
+ *   critique  passe jusqu'au plafond absolu COURRIELS_JOUR (100 par défaut) ;
+ *   normal    s'arrête à COURRIELS_SEUIL_NORMAL % du plafond (90 par défaut) : les dernières places vont aux critiques ;
+ *   bas       s'arrête dès COURRIELS_SEUIL_BAS % (70 par défaut).
+ * Refusé pour cause de plafond, rien ne se perd en silence :
+ *   - par défaut, le courriel va dans la file courriels_attente ; la tâche aux 5 minutes l'envoie le lendemain (heure du
+ *     Québec), par priorité puis dans l'ordre d'arrivée, ENVOIS_LOT par passage, une seule fois (prise atomique) ;
+ *   - { differer: false } : rien n'est gardé ; l'appelant reçoit { ok: false, plafond: true } et réagit lui-même :
+ *     lien magique de 20 minutes (erreur claire au visiteur), ou module qui a déjà sa reprise (rapports mensuels,
+ *     rappels de domaine et de rendez-vous, alerte de panne, courriel de vérification).
+ * Alerte : quand le compteur atteint COURRIELS_SEUIL_ALERTE % (80 par défaut), un seul courriel à NOTIFIER par jour,
+ *   s'il passe. Classé bas (jamais mis en file, jamais repris), mais compté avec le seuil des normaux : un « bas » ne
+ *   pourrait jamais partir à 80 % puisque les bas s'arrêtent à 70 %.
+ * Échec de ZeptoMail (hors plafond) : comme avant, l'appelant reçoit { ok: false, status, detail } ; la place reste comptée.
+ * Base illisible (table absente juste après une mise à jour) : les tables sont créées et l'envoi réessayé ; sinon le
+ *   courriel part quand même (un compteur brisé ne doit jamais bloquer la confirmation d'un paiement).
+ * Tâche quotidienne : compteurs de plus de 35 jours ; courriels restés en file plus de ENVOIS_ATTENTE_JOURS jours (journal).
+ * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés envois / ENVOIS_.
+ */
+const ENVOIS_PLAFOND = 100;              // COURRIELS_JOUR : limite de ZeptoMail avant la validation du compte
+const ENVOIS_SEUIL_NORMAL = 90;          // % du plafond (COURRIELS_SEUIL_NORMAL)
+const ENVOIS_SEUIL_BAS = 70;             // % du plafond (COURRIELS_SEUIL_BAS)
+const ENVOIS_SEUIL_ALERTE = 80;          // % du plafond (COURRIELS_SEUIL_ALERTE)
+const ENVOIS_PRIORITES = ["critique", "normal", "bas"];   // l'indice est l'ordre d'envoi de la file
+const ENVOIS_LOT = 5;                    // courriels de la file par passage (5 sous-requêtes vers ZeptoMail au plus)
+const ENVOIS_ATTENTE_MAX = 300;          // file pleine : refusé et noté au journal (un robot ne la remplit pas sans fin)
+const ENVOIS_ATTENTE_JOURS = 7;          // un courriel jamais parti est effacé après 7 jours (Loi 25)
+const ENVOIS_ESSAIS = 3;                 // réponses d'erreur de ZeptoMail avant d'abandonner un courriel de la file
+const ENVOIS_COMPTEURS_JOURS = 35;
+const ENVOIS_PRIS_MIN = 60;                     // prise d'un passage interrompu : relâchée après une heure
+const ENVOIS_MAX_CORPS = 100000;
+const ENVOIS_FUSEAU = "America/Toronto";
+
+const ENVOIS_SQL_TABLES = [
+  "CREATE TABLE IF NOT EXISTS courriels_jour (jour TEXT PRIMARY KEY, n INTEGER NOT NULL DEFAULT 0, alerte INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS courriels_attente (id INTEGER PRIMARY KEY AUTOINCREMENT, jour TEXT NOT NULL, priorite INTEGER NOT NULL, cree TEXT NOT NULL, message TEXT NOT NULL, essais INTEGER NOT NULL DEFAULT 0, pris TEXT)",
+  "CREATE INDEX IF NOT EXISTS idx_courriels_attente_ordre ON courriels_attente (priorite, id)"
+];
+// Réservation atomique : la ligne revient (n, alerte) seulement si la place est prise ; sinon aucune ligne.
+const ENVOIS_SQL_RESERVER = "INSERT INTO courriels_jour (jour, n, alerte) VALUES (?1, 1, 0) ON CONFLICT(jour) DO UPDATE SET n = courriels_jour.n + 1 WHERE courriels_jour.n < ?2 RETURNING n, alerte";
+const ENVOIS_SQL_ALERTE = "UPDATE courriels_jour SET alerte = 1 WHERE jour = ?1 AND alerte = 0";
+const ENVOIS_SQL_LIRE = "SELECT n FROM courriels_jour WHERE jour = ?1";
+const ENVOIS_SQL_ETAT = "SELECT (SELECT n FROM courriels_jour WHERE jour = ?1) AS n, (SELECT COUNT(*) FROM courriels_attente) AS attente";
+const ENVOIS_SQL_DIFFERER = "INSERT INTO courriels_attente (jour, priorite, cree, message) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM courriels_attente) < ?5";
+const ENVOIS_SQL_PRENDRE = "UPDATE courriels_attente SET pris = ?1 WHERE id IN (SELECT id FROM courriels_attente WHERE jour < ?2 AND essais < ?3 AND (pris IS NULL OR pris < ?4) ORDER BY priorite, id LIMIT ?5)";
+const ENVOIS_SQL_PRIS = "SELECT id, priorite, message FROM courriels_attente WHERE pris = ?1 ORDER BY priorite, id";
+const ENVOIS_SQL_ENVOYE = "DELETE FROM courriels_attente WHERE id = ?1";
+const ENVOIS_SQL_ECHEC = "UPDATE courriels_attente SET pris = NULL, essais = essais + 1 WHERE id = ?1";
+const ENVOIS_SQL_RELACHER = "UPDATE courriels_attente SET pris = NULL WHERE pris = ?1";
+
+/** Plusieurs écritures en un seul aller-retour (DB.batch), ou une à une si la liaison n'a pas de batch. */
+async function envoisLot(env, q) {
+  if (typeof env.DB.batch === "function") return env.DB.batch(q);
+  const out = []; for (const x of q) out.push(await x.run()); return out;
+}
+async function envoisTables(env) {
+  await envoisLot(env, ENVOIS_SQL_TABLES.map(q => env.DB.prepare(q)));
+}
+
+/* ------------------------------------------------------------------ jour et seuils */
+let ENVOIS_FMT = null;
+/** Jour AAAA-MM-JJ à l'heure du Québec : le compteur repart à minuit, heure de Gatineau. */
+function envoisJour(d = new Date()) {
+  const f = ENVOIS_FMT || (ENVOIS_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: ENVOIS_FUSEAU, year: "numeric", month: "2-digit", day: "2-digit" }));
+  const p = Object.fromEntries(f.formatToParts(d).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+const envoisEntier = (v, defaut, min, max) => { const x = Number(v); return v != null && v !== "" && Number.isInteger(x) && x >= min && x <= max ? x : defaut; };
+/** Places permises par priorité (un courriel passe tant que le compteur du jour est sous sa limite). */
+function envoisLimites(env = {}) {
+  const plafond = envoisEntier(env.COURRIELS_JOUR, ENVOIS_PLAFOND, 1, 1000000);
+  const pc = (v, d) => envoisEntier(v, d, 0, 100);
+  const normal = Math.floor(plafond * pc(env.COURRIELS_SEUIL_NORMAL, ENVOIS_SEUIL_NORMAL) / 100);
+  const bas = Math.min(normal, Math.floor(plafond * pc(env.COURRIELS_SEUIL_BAS, ENVOIS_SEUIL_BAS) / 100));
+  const alerte = Math.max(1, Math.ceil(plafond * pc(env.COURRIELS_SEUIL_ALERTE, ENVOIS_SEUIL_ALERTE) / 100));
+  return { plafond, critique: plafond, normal, bas, alerte };
+}
+const envoisPriorite = p => (ENVOIS_PRIORITES.includes(p) ? p : "normal");
+
+/** Prend une place sous la limite : { n, alerte } si c'est fait, null si le plafond de cette priorité est atteint. */
+async function envoisReserver(env, limite, jour) {
+  if (!(limite > 0)) return null;
+  return env.DB.prepare(ENVOIS_SQL_RESERVER).bind(jour, limite).first();
+}
+
+/* ------------------------------------------------------------------ envoi */
+/**
+ * Envoi sous le plafond commun. msg : { a, nom, objet, corps, repondreA, repondreNom, priorite, differer } ;
+ * brut(env, msg) fait l'appel à ZeptoMail. Réponse : celle de brut, ou { saute } (pas de ZEPTO_TOKEN), ou
+ * { ok: false, plafond: true, differe, status: 429, detail } quand le plafond refuse.
+ */
+async function envoisEnvoyer(env, msg, brut, maintenant = new Date()) {
+  if (!env.ZEPTO_TOKEN) return { saute: true };
+  const priorite = envoisPriorite(msg.priorite), lim = envoisLimites(env), jour = envoisJour(maintenant);
+  let place;
+  try { place = await envoisReserver(env, lim[priorite], jour); }
+  catch {
+    try { await envoisTables(env); place = await envoisReserver(env, lim[priorite], jour); }
+    catch (e) { console.log("Courriels : compteur commun illisible, envoi quand même :", e && e.message); return brut(env, msg); }
+  }
+  if (!place) return envoisRefuser(env, msg, priorite, jour, maintenant);
+  const r = await brut(env, msg);
+  await envoisApres(env, brut, lim, jour, place);
+  return r;
+}
+
+/** Après une place prise : au seuil d'alerte, un seul avis par jour à NOTIFIER (compté comme un « normal »). */
+async function envoisApres(env, brut, lim, jour, place) {
+  const n = Number(place.n) || 0;
+  if (n < lim.alerte || Number(place.alerte)) return;
+  try {
+    const u = await env.DB.prepare(ENVOIS_SQL_ALERTE).bind(jour).run();
+    if (!u || !u.meta || !u.meta.changes) return;                     // un autre envoi s'en est chargé
+    const p = await envoisReserver(env, lim.normal, jour);
+    if (!p) { console.log("Courriels : avis du seuil d'alerte non envoyé (seuil des normaux déjà atteint)."); return; }
+    const c = envoisCourrielAlerte(lim, n, jour);
+    await brut(env, { a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: c.objet, corps: c.corps });
+  } catch (e) { console.log("Courriels : avis du seuil d'alerte :", e && e.message); }
+}
+
+async function envoisRefuser(env, msg, priorite, jour, maintenant) {
+  const refus = { ok: false, plafond: true, status: 429, priorite };
+  if (msg.differer === false) {
+    console.log(`Courriels : plafond du jour atteint (${priorite}), non envoyé (l'appelant s'en occupe) :`, msg.objet);
+    return { ...refus, differe: false, detail: "plafond quotidien de courriels atteint" };
+  }
+  const corps = String(msg.corps || "");
+  const message = JSON.stringify({ a: msg.a, nom: msg.nom || "", objet: String(msg.objet || "").slice(0, 300),
+    corps: corps.length > ENVOIS_MAX_CORPS ? corps.slice(0, ENVOIS_MAX_CORPS) + "\n\n[…] (message tronqué)" : corps, repondreA: msg.repondreA || "", repondreNom: msg.repondreNom || "" });
+  let mis = false;
+  try {
+    const r = await env.DB.prepare(ENVOIS_SQL_DIFFERER).bind(jour, ENVOIS_PRIORITES.indexOf(priorite), maintenant.toISOString(), message, ENVOIS_ATTENTE_MAX).run();
+    mis = !!(r && r.meta && r.meta.changes);
+  } catch (e) { console.log("Courriels : file d'attente inaccessible :", e && e.message); }
+  if (!mis) {
+    console.log(`Courriels : plafond du jour atteint (${priorite}) et file d'attente pleine (${ENVOIS_ATTENTE_MAX}), NON ENVOYÉ :`, msg.objet);
+    return { ...refus, differe: false, detail: "plafond quotidien de courriels atteint ; file d'attente pleine" };
+  }
+  console.log(`Courriels : plafond du jour atteint (${priorite}), mis en file pour demain :`, msg.objet);
+  return { ...refus, differe: true, detail: "plafond quotidien de courriels atteint : mis en file, part demain" };
+}
+
+/** Lecture seule : un courriel de cette priorité passerait-il maintenant ? (lien magique : erreur claire avant d'essayer) */
+async function envoisPossible(env, priorite = "normal", maintenant = new Date()) {
+  if (!env.ZEPTO_TOKEN) return true;
+  try {
+    const r = await env.DB.prepare(ENVOIS_SQL_LIRE).bind(envoisJour(maintenant)).first();
+    return (r ? Number(r.n) || 0 : 0) < envoisLimites(env)[envoisPriorite(priorite)];
+  } catch { return true; }
+}
+
+/* ------------------------------------------------------------------ file d'attente (tâche aux 5 minutes) */
+/**
+ * Envoie les courriels refusés les jours précédents : critiques d'abord, puis dans l'ordre d'arrivée, au plus « lot »
+ * par passage. Chacun reprend une place sous le plafond du jour, selon sa priorité ; au premier refus, la suite attend.
+ * Prise atomique (marque unique) : deux passages simultanés n'envoient jamais le même courriel.
+ */
+async function envoisFile(env, brut, maintenant = new Date(), lot = ENVOIS_LOT) {
+  if (!env.ZEPTO_TOKEN) return { saute: "sans_courriel" };
+  const jour = envoisJour(maintenant), marque = maintenant.toISOString() + "|" + [...crypto.getRandomValues(new Uint8Array(6))].map(x => x.toString(16).padStart(2, "0")).join("");
+  const perime = new Date(+maintenant - ENVOIS_PRIS_MIN * 60e3).toISOString();
+  const p = await env.DB.prepare(ENVOIS_SQL_PRENDRE).bind(marque, jour, ENVOIS_ESSAIS, perime, lot).run();
+  if (!p || !p.meta || !p.meta.changes) return { envoyes: 0 };
+  const { results } = await env.DB.prepare(ENVOIS_SQL_PRIS).bind(marque).all();
+  const lim = envoisLimites(env), bilan = { envoyes: 0, echecs: 0, retenus: 0 };
+  try {
+    for (const x of results || []) {
+      const priorite = ENVOIS_PRIORITES[x.priorite] || "normal";
+      const place = await envoisReserver(env, lim[priorite], jour);
+      if (!place) { bilan.retenus = (results || []).length - bilan.envoyes - bilan.echecs; break; }   // plafond d'aujourd'hui : la suite attend
+      let msg = null; try { msg = JSON.parse(x.message); } catch { /* illisible : compté comme un échec */ }
+      let r;
+      try { r = msg && msg.a ? await brut(env, msg) : { ok: false, status: 0, detail: "message illisible" }; }
+      catch (e) { console.log("Courriels (file) : envoi interrompu, reprise au prochain passage :", e && e.message); break; }
+      if (r && r.ok) { await env.DB.prepare(ENVOIS_SQL_ENVOYE).bind(x.id).run(); bilan.envoyes++; await envoisApres(env, brut, lim, jour, place); }
+      else { await env.DB.prepare(ENVOIS_SQL_ECHEC).bind(x.id).run(); bilan.echecs++; console.log("Courriels (file) : ZeptoMail a répondu", r && r.status, (r && r.detail) || "", ":", msg && msg.objet); }
+    }
+  } finally { await env.DB.prepare(ENVOIS_SQL_RELACHER).bind(marque).run(); }
+  if (bilan.envoyes || bilan.echecs) console.log("Courriels (file) :", JSON.stringify(bilan));
+  return bilan;
+}
+
+/* ------------------------------------------------------------------ état (/admin) et purge */
+/** Ligne d'état de /admin : { jour, aujourd_hui, plafond, attente, seuils }. */
+async function envoisEtat(env, maintenant = new Date()) {
+  const lim = envoisLimites(env), jour = envoisJour(maintenant);
+  let r = null; try { r = await env.DB.prepare(ENVOIS_SQL_ETAT).bind(jour).first(); } catch { /* tables pas encore créées */ }
+  return { jour, aujourd_hui: r ? Number(r.n) || 0 : 0, plafond: lim.plafond, attente: r ? Number(r.attente) || 0 : 0, seuils: { bas: lim.bas, alerte: lim.alerte, normal: lim.normal } };
+}
+
+/** Tâche quotidienne : vieux compteurs ; courriels restés en file plus de ENVOIS_ATTENTE_JOURS jours (noté au journal). */
+async function envoisPurger(env, maintenant = new Date()) {
+  const r = await envoisLot(env, [
+    env.DB.prepare("DELETE FROM courriels_jour WHERE jour < ?1").bind(envoisJour(new Date(+maintenant - ENVOIS_COMPTEURS_JOURS * 864e5))),
+    env.DB.prepare("DELETE FROM courriels_attente WHERE cree < ?1").bind(new Date(+maintenant - ENVOIS_ATTENTE_JOURS * 864e5).toISOString())
+  ]);
+  const effaces = (r && r[1] && r[1].meta && r[1].meta.changes) || 0;
+  if (effaces) console.log(`Courriels : ${effaces} courriel(s) restés en file plus de ${ENVOIS_ATTENTE_JOURS} jours, effacés (plafond atteint chaque jour : relever COURRIELS_JOUR après la validation ZeptoMail).`);
+  return { effaces };
+}
+
+/* ------------------------------------------------------------------ avis */
+function envoisCourrielAlerte(lim, n, jour) {
+  return { objet: `Courriels : ${n} sur ${lim.plafond} aujourd'hui (seuil d'alerte) · LMS Digital`, corps: [
+    `Le serveur a envoyé ${n} courriels aujourd'hui (${jour}, heure du Québec), sur un plafond de ${lim.plafond} par jour.`, "",
+    "D'ici minuit :",
+    `- les courriels de faible priorité (rapports mensuels, rappels de domaine, copies à info@, avis de l'assistant IA) sont retenus dès ${lim.bas} ;`,
+    `- les courriels normaux (rappels de rendez-vous, avis aux commerces, accusés de réception) s'arrêtent à ${lim.normal} ;`,
+    `- les courriels critiques (paiements, liens du questionnaire, liens de connexion, confirmations de rendez-vous, formulaires des sites) passent jusqu'à ${lim.plafond}.`,
+    "Ce qui est retenu part demain par la file d'attente, ou est repris par son module (rapports, rappels) : rien n'est perdu.",
+    "Les liens de connexion de 20 minutes ne sont jamais différés : le visiteur voit un message clair et réessaie demain.", "",
+    "Pour relever la limite : faire la validation du compte ZeptoMail (tâche s07 du Centre de commande), puis changer COURRIELS_JOUR dans wrangler.toml.",
+    "Cet avis part au plus une fois par jour.", "", "— Le serveur api.lmsdigital.ca"].join("\n") };
+}
+
+/* ---- fin de envois.js ---- */
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -4562,7 +4806,12 @@ function remplir(modele, vars) {
   return modele.replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars && vars[k] != null && vars[k] !== "" ? String(vars[k]) : m));
 }
 
-async function envoyerCourriel(env, { a, nom, objet, corps, repondreA, repondreNom }) {
+/**
+ * Tous les courriels passent ici : plafond commun du jour (src/envois.js, COURRIELS_JOUR), puis ZeptoMail.
+ * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file) }.
+ */
+async function envoyerCourriel(env, msg) { return envoisEnvoyer(env, msg, envoyerZepto); }
+async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
@@ -4590,7 +4839,7 @@ async function notifier(env, d) {
   const taches = [];
   if (estCourriel(d.contact)) {
     const m = mod("accuse_reception");
-    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) + pied }));
+    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) + pied, priorite: "normal" }));
   }
   const interne = [
     `Nouvelle demande ${d.ref}`, "",
@@ -4599,7 +4848,7 @@ async function notifier(env, d) {
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     `Message : ${d.message || "—"}`
   ].join("\n");
-  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne }));
+  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne, priorite: "normal" }));
   return Promise.allSettled(taches);
 }
 
@@ -4672,6 +4921,7 @@ async function assurerTables(env) {
   await modifTables(env);                                // demandes de modifications des forfaits (modif.js)
   await iaTables(env);                                   // assistant de clavardage IA (chat.js) : tables et réglages de la démo
   await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
+  await envoisTables(env);                               // courriels : compteur commun du jour et file d'attente (envois.js)
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -4717,7 +4967,8 @@ async function liste(req, env) {
   for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
   const s0 = (srt || [])[0] || {};
   const cv = (et || []).find(x => x.cle === "courriel_verif");
-  return json({ ok: true, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
+  return json({ ok: true, courriels: courrielsJour, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
@@ -4943,7 +5194,7 @@ async function departClient(req, env, ctx, jeton, action) {
       .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand).run();
     fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/" } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
-    ctx.waitUntil(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
+    ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
       corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.\nLa production peut commencer : tout est dans la file de production.` }).catch(() => {}));
   }
   return json({ ok: true, final: !!b.final });
@@ -4973,7 +5224,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
     await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
     so.statut = "acceptee"; so.accepte_le = quand;
     ctx.waitUntil(envoyerCourriel(env, {
-      a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+      a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
       objet: `Soumission acceptée · ${d.id} · ${d.entreprise}`,
       corps: [`${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`, `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].join("\n")
     }).catch(() => {}));
@@ -5015,14 +5266,14 @@ async function webhook(req, env, ctx) {
             const origine = new URL(req.url).origin;
             await fileCommande(env, dp, origine);
             const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
-            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
+            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
               corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
                 "Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
                 origine + "/s/" + so.jeton + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
           }
         }
         ctx.waitUntil(envoyerCourriel(env, {
-          a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+          a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
           objet: `Paiement reçu · ${demande} · ${argent(montant)}`,
           corps: [`Paiement reçu pour la demande ${demande}.`, `Type : ${type}`, `Montant : ${argent(montant)} (taxes incluses)`, o.number ? `Facture : ${o.number}` : ""].filter(Boolean).join("\n")
         }).catch(() => {}));
@@ -5045,10 +5296,13 @@ async function verifierBranchements(env, maintenant = new Date()) {
   if (env.ZEPTO_TOKEN) {
     const v = JSON.parse((await lire("courriel_verif")) || "null");
     if (!v || (!v.ok && maintenant - new Date(v.date) > 6 * 3600e3)) {
-      const r = await envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: "Courriels automatiques activés · LMS Digital",
+      const r = await envoyerCourriel(env, { priorite: "bas", differer: false, a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: "Courriels automatiques activés · LMS Digital",
         corps: "Bonne nouvelle : les courriels automatiques de LMS Digital fonctionnent (ZeptoMail).\n\nÀ partir de maintenant, les clients reçoivent tout seuls leurs confirmations, le lien du questionnaire de démarrage après le dépôt, et les messages des formulaires de leurs sites.\n\n— Le serveur api.lmsdigital.ca" });
-      await ecrire("courriel_verif", JSON.stringify({ date: maintenant.toISOString(), ok: !!r.ok, status: r.status || null, detail: r.detail || "" }));
-      console.log("Courriel de vérification :", r.ok ? "envoyé" : "échec " + r.status + " " + (r.detail || ""));
+      if (r.plafond) console.log("Courriel de vérification : plafond du jour atteint, nouvel essai au prochain passage.");   // pas un échec de ZeptoMail
+      else {
+        await ecrire("courriel_verif", JSON.stringify({ date: maintenant.toISOString(), ok: !!r.ok, status: r.status || null, detail: r.detail || "" }));
+        console.log("Courriel de vérification :", r.ok ? "envoyé" : "échec " + r.status + " " + (r.detail || ""));
+      }
     }
   }
   if (env.GITHUB_TOKEN && env.GITHUB_DEPOT) {
@@ -5095,7 +5349,7 @@ async function contactSite(req, env, ctx, id) {
   const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
   const idm = res.meta && res.meta.last_row_id;
   const c = courrielClient(site, donnees, quand);
-  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom })
+  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom, priorite: "critique" })
     .then(r => r && r.ok && idm ? env.DB.prepare("UPDATE messages SET envoye = 1 WHERE id = ?1").bind(idm).run() : null)
     .catch(e => console.log("Formulaire " + id + " :", e && e.message)));
   return repondre(200, { ok: true, retour: o2._retour });
@@ -5104,8 +5358,9 @@ async function adminCourrielTest(req, env) {
   if (!(await autorise(req, env))) return refuse();
   if (!env.ZEPTO_TOKEN) return json({ ok: false, erreur: "ZEPTO_TOKEN n'est pas encore dans Cloudflare." }, 400);
   const a = env.NOTIFIER || courriels.expediteur.adresse;
-  const r = await envoyerCourriel(env, { a, nom: "LMS Digital", objet: "Courriel test · LMS Digital",
+  const r = await envoyerCourriel(env, { a, nom: "LMS Digital", priorite: "normal", differer: false, objet: "Courriel test · LMS Digital",
     corps: "Si tu lis ce courriel, les courriels automatiques de LMS Digital fonctionnent (ZeptoMail).\n\nEnvoyé depuis la page des demandes, " + new Date().toLocaleString("fr-CA", { timeZone: "America/Toronto" }) + "." });
+  if (r.plafond) return json({ ok: false, erreur: "Plafond quotidien des courriels atteint (COURRIELS_JOUR) : le courriel test n'est pas parti. Réessaie demain." }, 429);
   return r.ok ? json({ ok: true, a }) : json({ ok: false, erreur: "ZeptoMail a répondu " + r.status + (r.detail ? " : " + r.detail : "") }, 502);
 }
 async function adminSites(req, env) {
@@ -5187,6 +5442,7 @@ export default {
       try { await modifPurger(env); } catch (e) { console.log("Modifications (purge) :", e && e.message); }   // demandes fermées depuis 12 mois, fichiers poussés
       try { await iaPurger(env); } catch (e) { console.log("Assistant IA (purge) :", e && e.message); }   // assistant IA : compteurs et conversations gardées
       try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
+      try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
     }
@@ -5194,6 +5450,8 @@ export default {
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
+    // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }

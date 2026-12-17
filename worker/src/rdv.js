@@ -17,6 +17,7 @@
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
 import { ID_SITE, originesSite } from "./sites.js";
+import { envoisPossible } from "./envois.js";
 
 export const RV_JOURS = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
 /** Fuseaux permis et leur nom dans les courriels. */
@@ -29,7 +30,7 @@ export const RV_RETENTION_JOURS = 90;          // rendez-vous effacés 90 jours 
 export const RV_MAX_PAR_COURRIEL = 3;          // rendez-vous à venir par courriel et par site
 export const RV_MAX_PAR_IP_HEURE = 5;          // réservations par adresse IP (empreinte) et par heure, tous sites
 export const RV_RAPPELS_LOT = 5;               // rappels envoyés au plus par passage (aux 5 minutes)
-export const RV_COURRIELS_JOUR = 60;           // part des 100 courriels par jour de ZeptoMail (variable RDV_COURRIELS_JOUR pour changer)
+export const RV_COURRIELS_JOUR = 60;           // garde-fou du module (variable RDV_COURRIELS_JOUR) ; le plafond commun COURRIELS_JOUR (envois.js) prime
 const RV_RESERVE_CONFIRMATIONS = 10;           // les rappels s'arrêtent avant le plafond pour garder la place des confirmations
 const RV_RAPPEL_MIN_H = 30;                    // pris moins de 30 h d'avance : pas de rappel (la confirmation suffit)
 const RV_MAX_OCTETS = 8000;
@@ -71,6 +72,7 @@ const RV_SQL_RAPPELS = "SELECT " + RV_COLS + " WHERE r.statut = 'confirme' AND r
 const RV_SQL_A_VENIR = "SELECT id, site_id, service, debut, fin, nom, courriel, telephone, note, rappel_envoye, cree FROM rdv WHERE statut = 'confirme' AND fin > ?1 ORDER BY debut LIMIT 500";
 const RV_SQL_ANNULER = "UPDATE rdv SET statut = 'annule' WHERE id = ?1 AND statut = 'confirme'";
 const RV_SQL_RAPPEL_PRIS = "UPDATE rdv SET rappel_envoye = 1 WHERE id = ?1 AND rappel_envoye = 0";
+const RV_SQL_RAPPEL_RENDRE = "UPDATE rdv SET rappel_envoye = 0 WHERE id = ?1 AND rappel_envoye = 1";   // plafond commun atteint : repris au prochain passage
 const RV_SQL_QUOTA = "INSERT INTO rdv_envois (jour, n) VALUES (?1, 1) ON CONFLICT(jour) DO UPDATE SET n = rdv_envois.n + 1 WHERE rdv_envois.n < ?2";
 const RV_SQL_QUOTA_LIRE = "SELECT n FROM rdv_envois WHERE jour = ?1";
 
@@ -545,8 +547,8 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const lienAnnuler = new URL(req.url).origin + "/r/" + site.id + "/annuler/" + jeton;
   const cc = rvCourrielClient(site, reg, rdv, lienAnnuler), cm = rvCourrielCommerce(site, reg, rdv);
   ctx.waitUntil((async () => {
-    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom });
-    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom });
+    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
+    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom, priorite: "normal" });
   })().catch(e => console.log("Rendez-vous " + site.id + " : courriels :", e && e.message)));
   if (enJson) return rvJson({ ok: true, rdv: { id, service: svc.nom, debut, fin: c.fin, date: rvDateLongue(t, reg.fuseau), heure: c.heure }, annuler: lienAnnuler }, 201, h);
   if (retour) return Response.redirect(retour, 303);
@@ -567,7 +569,7 @@ async function rvAnnulation(req, env, ctx, o, id, jeton) {
   const u = await env.DB.prepare(RV_SQL_ANNULER).bind(r.id).run();
   if (!u.meta || !u.meta.changes) return page("deja");
   const c = rvCourrielAnnulation(site, f, r, false);
-  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom })
+  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal" })
     .catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
   return page("annule");
 }
@@ -619,8 +621,8 @@ async function rvAdminAnnuler(req, env, ctx, o) {
   const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, f = rvFuseau(r.fuseau);
   const cc = rvCourrielAnnulationClient(site, f, r, new URL(req.url).origin), cm = rvCourrielAnnulation(site, f, r, true);
   ctx.waitUntil((async () => {
-    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom });
-    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: r.courriel, repondreNom: r.nom });
+    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
+    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal" });
   })().catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
   return rvJson({ ok: true });
 }
@@ -660,12 +662,15 @@ export async function rvRappels(env, o, maintenant = Date.now()) {
   await o.assurerTables(env);
   const { results } = await env.DB.prepare(RV_SQL_RAPPELS).bind(new Date(maintenant + 2 * 3600e3).toISOString(), new Date(maintenant + 24 * 3600e3).toISOString(), RV_RAPPELS_LOT).all();
   let envoyes = 0;
+  // Plafond commun (envois.js) : un rappel est « normal » ; au plafond, il attend le prochain passage (pas la file d'attente).
+  if ((results || []).length && !(await envoisPossible(env, "normal"))) { console.log("Rappels de rendez-vous : plafond commun des courriels atteint, reprise au prochain passage."); return { envoyes, plafond: true }; }
   for (const r of results || []) {
     if (!(await rvQuota(env, RV_RESERVE_CONFIRMATIONS))) { console.log("Rappels de rendez-vous : plafond quotidien atteint, reprise demain."); break; }
     const pris = await env.DB.prepare(RV_SQL_RAPPEL_PRIS).bind(r.id).run();
     if (!pris.meta || !pris.meta.changes) continue;                 // déjà pris par un autre passage
     const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
-    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom });
+    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "normal", differer: false });
+    if (res && res.plafond) { await env.DB.prepare(RV_SQL_RAPPEL_RENDRE).bind(r.id).run(); console.log("Rappels de rendez-vous : plafond commun atteint, reprise au prochain passage."); break; }
     if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));
   }
   return { envoyes };
