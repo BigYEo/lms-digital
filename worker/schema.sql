@@ -93,3 +93,26 @@ CREATE TABLE IF NOT EXISTS modif_demandes (
 CREATE INDEX IF NOT EXISTS idx_modif_demandes_site ON modif_demandes (site_id, recue);
 CREATE INDEX IF NOT EXISTS idx_modif_demandes_statut ON modif_demandes (statut);
 CREATE TABLE IF NOT EXISTS modif_temps (site_id TEXT NOT NULL, mois TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, mois));  -- minutes utilisées par mois (heure du Québec)
+
+-- Assistant de clavardage IA (src/chat.js ; créées aussi automatiquement par le Worker au premier usage)
+CREATE TABLE IF NOT EXISTS chat_reglages (
+  site_id       TEXT PRIMARY KEY,         -- fiche de la table sites
+  actif         INTEGER NOT NULL DEFAULT 1,
+  nom_assistant TEXT NOT NULL,            -- ex. « Assistant Boréal »
+  ton           TEXT NOT NULL,            -- ex. « chaleureux, simple et professionnel »
+  fiche         TEXT NOT NULL,            -- connaissances : services, heures, territoire, prix donnés par le client, FAQ (6000 caractères au plus)
+  accueil       TEXT,                     -- premier message affiché par le widget
+  couleur       TEXT,                     -- couleur de marque (#RRGGBB)
+  lien_contact  TEXT,                     -- formulaire de contact du site (chemin /… ou https://…)
+  telephone     TEXT,
+  plafond_mois  INTEGER NOT NULL DEFAULT 1000,  -- messages par mois ; avis à info@ à 80 %
+  garder_jours  INTEGER NOT NULL DEFAULT 0,     -- 0 : aucune conversation gardée ; au plus 30
+  maj           TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_compteurs (site_id TEXT NOT NULL, jour TEXT NOT NULL, messages INTEGER NOT NULL DEFAULT 0, erreurs INTEGER NOT NULL DEFAULT 0,
+  jetons_entree INTEGER NOT NULL DEFAULT 0, jetons_sortie INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, jour));   -- agrégés par jour (heure du Québec), 400 jours
+CREATE TABLE IF NOT EXISTS chat_limites (cle TEXT PRIMARY KEY, n INTEGER NOT NULL, expire TEXT NOT NULL);           -- plafonds : empreinte d'IP par minute et par jour, site par mois, global par jour
+CREATE TABLE IF NOT EXISTS chat_avis (cle TEXT PRIMARY KEY, quand TEXT NOT NULL);                                    -- avis déjà envoyés (80 % du plafond, clé refusée)
+CREATE TABLE IF NOT EXISTS chat_conversations (id INTEGER PRIMARY KEY AUTOINCREMENT, site_id TEXT NOT NULL, conversation TEXT, quand TEXT NOT NULL,
+  question TEXT NOT NULL, reponse TEXT NOT NULL, expire TEXT NOT NULL);                                              -- seulement si garder_jours > 0
+CREATE INDEX IF NOT EXISTS idx_chat_conversations_site ON chat_conversations (site_id, quand);

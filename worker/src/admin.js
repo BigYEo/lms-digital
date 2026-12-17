@@ -80,6 +80,11 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <style>#mo h2{font-size:22px;margin:0 0 4px}#mo .mo-d{border-top:1px solid var(--line);padding:10px 0}#mo .mo-t{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;font-size:14px}#mo .mo-s{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}#mo .mo-s select,#mo .mo-s input{height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-size:14px}#mo .mo-s input[type=number]{width:90px}#mo .mo-n{flex:1;min-width:200px}#mo .a select{max-width:100%}</style>
 <h2>Demandes de modifications</h2><p class="sub" id="mo-maj">Chargement…</p><div id="mo-l"></div>
 </section>
+<!-- Assistant de clavardage IA (chat.js) -->
+<section id="ia" hidden style="margin-top:34px">
+<style>#ia h2{font-size:22px;margin:0 0 4px}#ia textarea{width:100%;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px;margin-top:8px}#ia code{font-size:12px;overflow-wrap:anywhere}#ia .a select{max-width:100%}</style>
+<h2>Assistant IA</h2><p class="sub" id="ia-maj">Chargement…</p><div id="ia-l"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -244,6 +249,33 @@ if((st==="faite"||st==="hors_forfait")&&!confirm(st==="faite"?"Marquer « Faite 
 sv.disabled=true;const j=await api("/admin/modif-statut",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;
 msg("Enregistré · "+j.minutes_mois+" min utilisées ce mois-ci"+(j.courriel==="envoye"?" · client avisé par courriel":j.courriel==="pas_active"?" · courriels pas branchés : client pas avisé":j.courriel==="echec"?" · courriel au client en échec":""));charger(true)});
 $("mo-l").addEventListener("focusin",ev=>{if(ev.target.matches("input,select"))occupe=true});$("mo-l").addEventListener("focusout",ev=>{if(ev.target.matches("input,select"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Assistant de clavardage IA (chat.js) : section chargée par /admin/chat avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}return j}
+let occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("ia").hidden=true;$("ia-l").innerHTML="";return}if(occupe)return;
+const [j,s]=await Promise.all([api("/admin/chat"),api("/admin/sites")]);$("ia").hidden=false;if(!j.ok){$("ia-maj").textContent=j.erreur||"Assistant IA indisponible.";return}
+const avec=new Set(j.sites.map(x=>x.site_id)),sans=(s.sites||[]).filter(x=>!avec.has(x.id)),ouverts=[...document.querySelectorAll("#ia-l details[open]")].map(d=>d.closest("[data-ia-site]").dataset.iaSite);
+$("ia-maj").textContent=(j.cle_api?"Clé Anthropic branchée":"Clé Anthropic pas encore branchée (secret ANTHROPIC_API_KEY) : les widgets disent « bientôt disponible »")+" · modèle "+j.modele+" · aujourd'hui "+j.aujourd_hui.messages+" / "+j.aujourd_hui.plafond+" messages (tous sites)";
+$("ia-l").innerHTML=j.sites.map(x=>{const r=Object.assign({},x);for(const k of["nom","site_actif","maj","mois","widget","integration"])delete r[k];
+return'<article class="c" data-ia-site="'+e(x.site_id)+'"><div class="top"><div><b>'+e(x.nom||x.site_id)+'</b><span class="st'+(x.actif?' client">Actif':'">En pause')+'</span></div><span class="mut small">'+e(x.mois.messages)+" / "+e(x.plafond_mois)+" messages ce mois"+(x.mois.cout_estime_usd!=null?" · environ "+e(x.mois.cout_estime_usd.toLocaleString("fr-CA",{minimumFractionDigits:2,maximumFractionDigits:2}))+" $ US":"")+(x.garder_jours?" · conversations gardées "+e(x.garder_jours)+" j":"")+'</span></div>'+
+'<p class="m">Intégration : <code>'+e(x.integration)+'</code></p>'+(x.garder_jours?'<button class="lien" data-ia-conv>Voir les conversations gardées</button><div data-ia-convs></div>':'')+
+'<details'+(ouverts.includes(x.site_id)?' open':'')+'><summary>Réglages (fiche, ton, plafond)</summary><textarea data-ia-json rows="16" spellcheck="false" aria-label="Réglages de l\'assistant de '+e(x.nom||x.site_id)+' en JSON">'+e(JSON.stringify(r,null,2))+'</textarea><div class="a"><button class="btn pri" data-ia-sauver>Enregistrer</button></div><p class="small mut">fiche : services, heures, territoire, prix donnés par le client, FAQ (6000 caractères au plus). plafond_mois : messages par mois. garder_jours : 0 (rien gardé) à 30. actif à 0 : assistant en pause.</p></details></article>'}).join("")+
+(sans.length?'<div class="a"><select id="ia-nouveau" aria-label="Site sans assistant IA">'+sans.map(x=>'<option value="'+e(x.id)+'">'+e(x.nom)+' ('+e(x.id)+')</option>').join("")+'</select><button class="btn" data-ia-activer>Activer l\'assistant (fiche du questionnaire)</button></div>':"")}
+$("ia-l").addEventListener("click",async ev=>{
+const sv=ev.target.closest("[data-ia-sauver]");if(sv){const art=sv.closest("[data-ia-site]");let b;try{b=JSON.parse(art.querySelector("[data-ia-json]").value)}catch(x){msg("JSON invalide : "+x.message);return}b.site_id=art.dataset.iaSite;sv.disabled=true;const j=await api("/admin/chat",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;msg("Réglages de l'assistant enregistrés.");charger();return}
+const ac=ev.target.closest("[data-ia-activer]");if(ac){ac.disabled=true;const j=await api("/admin/chat",{site_id:$("ia-nouveau").value,preremplir:true});ac.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}msg("Assistant activé avec la fiche du questionnaire : complète les prix et la FAQ dans « Réglages ».");charger();return}
+const cv=ev.target.closest("[data-ia-conv]");if(cv){const art=cv.closest("[data-ia-site]"),j=await api("/admin/chat?site="+encodeURIComponent(art.dataset.iaSite)+"&conversations=1");art.querySelector("[data-ia-convs]").innerHTML=j.ok&&j.conversations.length?'<ul class="li">'+j.conversations.map(c=>'<li><span><b>'+e(c.question)+'</b><br><span class="mut">'+e(c.reponse)+'</span></span><span class="mut small">'+e(new Date(c.quand).toLocaleString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium",timeStyle:"short"}))+'</span></li>').join("")+'</ul>':'<p class="m">Aucune conversation gardée.</p>'}});
+$("ia-l").addEventListener("focusin",ev=>{if(ev.target.matches("textarea"))occupe=true});$("ia-l").addEventListener("focusout",ev=>{if(ev.target.matches("textarea"))occupe=false});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }
