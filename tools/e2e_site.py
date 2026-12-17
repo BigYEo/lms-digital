@@ -446,6 +446,8 @@ def inclus_gamme(b):
            f"{vw} px, {quand} : {o} pas « comprise, cochée={on}, décochable » : {cls} · {op} · aria-pressed={presse(pg, o)}")
         note = tc(pg, f'#cfgOpts [data-o="{o}"] .o-sans')
         ok(note == ("" if on else SANS[o]), f"{vw} px, {quand} : note de {o} : « {note} »")
+        desc = tc(pg, f'#cfgOpts [data-o="{o}"] .ot > small:not(.o-sans)')       # comprise : description de la gamme (Rédaction : toutes les pages)
+        ok(desc == (HAUT.get("desc_inclus") or {}).get(o, OPT[o]["desc"]), f"{vw} px, {quand} : description de {o} : « {desc} »")
     for vw in (390, 1440):
         pg = b.new_page(viewport={"width": vw, "height": 844 if vw < 500 else 900}, is_mobile=vw < 500, has_touch=vw < 500)
         pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
@@ -478,6 +480,7 @@ def inclus_gamme(b):
         ok(presse(pg, "anglais") == "false" and "incg" not in cls and "lock" not in cls and pg.locator("#cfgOpts .og-inc").count() == 0
            and f'{OPT["anglais"]["prix"]} $' in tc(pg, '#cfgOpts [data-o="anglais"] .op') and presse(pg, "redaction") == "false", f"{vw} px : Minimaliste : {cls} · {tc(pg, '#cfgOpts [data-o=anglais] .op')} · rédaction {presse(pg, 'redaction')}")
         ok(P(t_mini) in txt(pg, "#cfgMini"), f"{vw} px : total Minimaliste ({P(t_mini)}) : {txt(pg, '#cfgMini')}")
+        ok(tc(pg, '#cfgOpts [data-o="redaction"] .ot > small:not(.o-sans)') == OPT["redaction"]["desc"], f"{vw} px : Minimaliste : description de l'option Rédaction (par page) attendue")
         pg.evaluate("document.querySelector('#cfgOpts [data-o=anglais]').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
         pg.screenshot(path=f"{DOSSIER}/{nom}-minimaliste-{vw}.png")
         # 5. de retour au Haut de gamme : la Version anglaise reste retirée, la Rédaction est cochée
