@@ -223,3 +223,32 @@ CREATE TABLE IF NOT EXISTS soumission_rappels (
   envoye   TEXT NOT NULL,              -- date ISO de l'envoi (ou de l'essai)
   ok       INTEGER NOT NULL DEFAULT 0  -- 1 : courriel accepté par ZeptoMail ; 0 : échec ou contact par téléphone
 );
+
+-- Boutique en ligne des sites clients (src/boutique.js ; créées aussi automatiquement par le Worker au premier usage)
+-- Stripe Connect : le compte Stripe du marchand (acct_…), ses réglages ; aucune donnée du client final n'est gardée.
+CREATE TABLE IF NOT EXISTS bq_boutiques (
+  site_id      TEXT PRIMARY KEY,           -- sites.id
+  acct         TEXT,                       -- compte connecté du marchand (mode réel)
+  statut       TEXT NOT NULL DEFAULT 'aucun',   -- aucun | en_attente | verification | actif | deconnecte
+  taxes        TEXT,                       -- JSON { tps, tvq, sig } : taux créés sur le compte du marchand
+  acct_test    TEXT,                       -- compte de test (achat-test sans argent réel)
+  statut_test  TEXT NOT NULL DEFAULT 'aucun',
+  taxes_test   TEXT,
+  courriel     TEXT,                       -- courriel du marchand (compte Stripe, avis de commande)
+  reglages     TEXT NOT NULL DEFAULT '{}', -- JSON : taxes et numéros, livraison, cueillette, frais_pct, cgv_url, page_merci, test…
+  jeton_hash   TEXT,                       -- empreinte du jeton du lien d'intégration (jamais le jeton)
+  jeton_expire TEXT,                       -- 30 jours ; effacé par la purge quotidienne
+  lien_envoye  TEXT,
+  cree         TEXT NOT NULL,
+  maj          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bq_boutiques_acct ON bq_boutiques (acct);
+CREATE INDEX IF NOT EXISTS idx_bq_boutiques_acct_test ON bq_boutiques (acct_test);
+CREATE TABLE IF NOT EXISTS bq_produits (site_id TEXT NOT NULL, sku TEXT NOT NULL, nom TEXT NOT NULL, description TEXT, prix INTEGER NOT NULL,  -- prix en cents CAD, avant taxes
+  image TEXT, actif INTEGER NOT NULL DEFAULT 1, stock INTEGER, ordre INTEGER NOT NULL DEFAULT 0, maj TEXT NOT NULL, PRIMARY KEY (site_id, sku));
+CREATE TABLE IF NOT EXISTS bq_paniers (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, lignes TEXT NOT NULL, sous_total INTEGER NOT NULL,  -- effacés après 2 jours
+  frais INTEGER NOT NULL DEFAULT 0, test INTEGER NOT NULL DEFAULT 0, cree TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS bq_commandes (session TEXT PRIMARY KEY, site_id TEXT NOT NULL, acct TEXT NOT NULL, statut TEXT NOT NULL,  -- payee | en_attente | echec ; effacées après 13 mois
+  lignes TEXT, sous_total INTEGER, livraison INTEGER, taxes INTEGER, total INTEGER, frais INTEGER, test INTEGER NOT NULL DEFAULT 0, paiement TEXT, cree TEXT NOT NULL, maj TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_bq_commandes_site ON bq_commandes (site_id, cree);
+CREATE TABLE IF NOT EXISTS bq_limites (cle TEXT PRIMARY KEY, n INTEGER NOT NULL, expire TEXT NOT NULL);  -- compteurs anti-abus (empreinte d'IP tronquée)

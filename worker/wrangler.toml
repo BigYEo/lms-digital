@@ -46,4 +46,7 @@ crons = ["17 7 * * *", "*/5 * * * *"]
 #   STRIPE_KEY   clé Stripe restreinte (rk_live_…) : Products, Prices, Customers, Invoices, Subscriptions en écriture ; Tax rates en lecture
 #   STRIPE_WEBHOOK_SECRET  secret de signature (whsec_…) de la destination https://api.lmsdigital.ca/stripe/webhook
 #   ANTHROPIC_API_KEY  (à la première vente de l'assistant IA) clé de l'API Anthropic (sk-ant-…), expiration « Never »
+#   STRIPE_CONNECT_KEY  (boutique, src/boutique.js) clé restreinte rk_live_… avec les permissions Connect ; à défaut, STRIPE_KEY est essayée
+#   STRIPE_CONNECT_WEBHOOK_SECRET  secret whsec_… de la destination « Comptes connectés » https://api.lmsdigital.ca/stripe/connect/webhook (sans lui : boutiques fermées)
+#   STRIPE_CONNECT_KEY_TEST, STRIPE_CONNECT_WEBHOOK_SECRET_TEST  (facultatifs) achats-tests des boutiques en mode test
 #   Variables facultatives de l'assistant IA (src/chat.js) : CHAT_MODELE (défaut claude-haiku-5-5), CHAT_PLAFOND_JOUR (défaut 500 messages par jour, tous sites)

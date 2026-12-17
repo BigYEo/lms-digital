@@ -507,3 +507,81 @@ Jamais de mot de passe : le client invite LMS depuis son compte, en reste propri
 - `clients/<demande>/acces.json` part dans la file de production à chaque changement (l'ancienne version pas encore poussée est retirée) : état de chaque accès, dates, consigne. La production vérifie les accès avant de produire.
 
 **Conservation** (tâche quotidienne) : suivi effacé quand la demande n'existe plus, ou 30 jours après la fermeture du dossier (statut `fermee`). Les champs légaux restent avec le questionnaire (dossier du client).
+
+## Boutique en ligne (`/boutique/<site>`, `src/boutique.js`)
+
+Options « Paiements et dépôts » et « Boutique en ligne », mise en ligne Boutique. **Stripe Connect** : le marchand
+(client de LMS) a **son propre compte Stripe**, connecté à la plateforme de LMS, avec les propriétés `controller` d'un compte Standard
+(`fees.payer = account` : il paie ses frais Stripe ; `losses.payments = stripe` : Stripe assume les pertes ; `requirement_collection = stripe` ;
+`stripe_dashboard.type = full` : tableau de bord Stripe complet). Ses clients paient sur **Stripe Checkout**, en **paiement direct** sur son
+compte (en-tête `Stripe-Account`) : l'argent va directement au marchand, **LMS ne le détient jamais** et ne voit jamais les numéros de carte.
+
+| Route | Rôle |
+|---|---|
+| `GET /boutique.js` | panier autonome (cache 1 jour), sans dépendance |
+| `GET /boutique/<site>/catalogue` | produits actifs et prix du serveur, taxes et livraison (CORS : domaines du site) |
+| `POST /boutique/<site>/panier` | `{ lignes: [{ sku, qte }], retour }` → `{ ok, url }` (Checkout Session) ; erreurs `{ ok: false, code, erreur, indisponibles? }` |
+| `GET/POST /boutique/<site>/integration/<jeton>` | lien d'intégration envoyé au marchand (30 jours) ; le bouton crée un lien Stripe `account_onboarding` à usage unique et redirige |
+| `GET /boutique/<site>/retour/<jeton>` | retour de Stripe (`return_url`) : statut relu et affiché |
+| `POST /stripe/connect/webhook` | événements des comptes connectés (signature `STRIPE_CONNECT_WEBHOOK_SECRET`) |
+| `GET /admin/boutique[?site=<id>]` | boutiques, statut des comptes, produits, dernières commandes (section « Boutiques » de /admin) |
+| `POST /admin/boutique/lien` | `{ site_id, courriel? }` crée le compte connecté s'il manque, puis envoie (ou renvoie) le lien d'intégration (courriel « critique ») |
+| `POST /admin/boutique/statut` | `{ site_id }` relit le compte dans Stripe |
+| `POST /admin/boutique/reglages` | `{ site_id, taxes, tps_no, tvq_no, livraison, cueillette, frais_pct, cgv_url, case_cgv, page_merci, courriel_commandes, ouverte, test }` |
+| `POST /admin/boutique/produits` | `{ site_id, produits: [{ sku, nom, description, prix_cents, image, actif, stock, ordre }], remplacer? }` |
+
+**Fonctionnement**
+- **Lien d'intégration** : Stripe interdit d'envoyer ses liens d'intégration par courriel (usage unique, quelques minutes). Le marchand reçoit
+  donc un lien **vers notre serveur** (jeton de 160 bits gardé haché, 30 jours) ; sa page affiche un bouton qui crée le lien Stripe au clic
+  (rien n'est créé quand un logiciel de courriel « prévisualise » le lien). `refresh_url` ramène à la même page ; `return_url` relit le compte.
+  Statut : `en_attente` (inscription à faire), `verification` (`details_submitted`), `actif` (`charges_enabled`), `deconnecte`. LMS est avisé
+  (courriel « Boutique prête à encaisser ») au passage à `actif`, par le retour ou par `account.updated`.
+- **Produits** (D1, `bq_produits`) : `sku` (minuscules, chiffres, `-`, `_`), nom, description, `prix_cents` (entier, CAD, avant taxes), image https,
+  actif, stock (vide = illimité ; décompté au paiement), 500 par site. Un champ absent garde sa valeur ; `remplacer: true` désactive les autres.
+- **Panier** : le navigateur n'envoie que des codes et des quantités (1 à 99, 25 produits au plus) ; **prix, noms et disponibilité viennent
+  toujours du serveur**. Total de 0,50 $ à 999 999,99 $. Limites : 10 paniers par visiteur (empreinte d'IP) et par 10 minutes, 500 par site et par jour.
+- **Checkout Session** : `price_data` en CAD par ligne ; **TPS 5 % et TVQ 9,975 %** (`tax_rates`), créées une fois sur le compte du marchand
+  avec ses numéros dans le libellé (« TPS 123456789 RT0001 »), gardées en D1 et refaites si les numéros changent, seulement si `taxes: true`.
+  Livraison forfaitaire (`livraison: { montant, libelle, delai_min, delai_max }`, en cents, avant taxes) : option d'expédition Checkout, adresse
+  au Canada ; quand la boutique perçoit les taxes, le montant facturé comprend la TPS et la TVQ (Checkout n'applique pas les taux manuels à la
+  livraison) et le libellé le dit ; le courriel au marchand détaille les deux taxes. `cueillette` : option à 0 $ (ou texte au-dessus du bouton
+  sans livraison). `cgv_url` : texte au-dessus du bouton « En payant, vous acceptez les conditions de vente » avec le lien ; `case_cgv: true` :
+  case à cocher obligatoire (le marchand doit aussi inscrire l'adresse de ses conditions dans les coordonnées publiques de son compte Stripe).
+  `frais_pct` (0 par défaut) : `application_fee_amount` seulement s'il est plus grand que 0. Retour : `https://<domaine><page_merci>?lms_panier=paye`
+  (le panier se vide si la page charge le script) ; annulation : la page d'où vient le visiteur (domaines du site seulement).
+- **Webhook Connect** : `event.account` identifie le marchand. `checkout.session.completed` (et `async_payment_succeeded` / `_failed`) →
+  commande en D1, **une seule fois par session** ; quand elle devient payée : stock décompté, courriel « Nouvelle commande » au marchand
+  (critique ; « Répondre » écrit au client). `checkout.session.expired` → panier oublié. `account.updated` → statut.
+  `account.application.deauthorized` → boutique fermée, LMS avisé. Événements de test (`livemode: false`) : commande marquée test, courriel « [TEST] ».
+- **Mode test** (`test: true` dans les réglages) : compte de test distinct (`acct_test`) créé avec `STRIPE_CONNECT_KEY_TEST`, pour l'achat-test
+  sans argent réel (carte 4242 4242 4242 4242). Le lien d'intégration de test et les avis « [TEST] Nouvelle commande » vont à `NOTIFIER` (LMS
+  fait l'inscription de test avec les données de test de Stripe) ; le compte réel et le courriel du marchand ne changent pas. Remettre `test: false` avant l'ouverture.
+- **Désactivée proprement** : sans clé ou sans `STRIPE_CONNECT_WEBHOOK_SECRET`, le panier répond 503 (« pas encore les paiements en ligne »),
+  le catalogue dit `actif: false` (boutons désactivés), le webhook répond 503.
+- **Loi 25** : D1 ne garde aucune donnée du client final (seulement codes, quantités, montants et l'identifiant du paiement) ; ses coordonnées
+  sont seulement dans le courriel au marchand et chez Stripe. Paniers effacés après 2 jours, commandes après 13 mois, liens expirés effacés,
+  compteurs anti-abus en quelques jours. Sous-requêtes (plan gratuit : 50) : un panier fait 4 appels D1 et 1 appel Stripe (la première fois,
+  5 et 3 : les deux taux de taxes) ; un événement du webhook, au plus 5 appels D1 et 1 courriel.
+
+**Brancher Stripe Connect (Simon, une seule fois)** : voir le rapport de l'agent et `lms-sites/PROCEDURES.md`, « Brancher une boutique ».
+1. Stripe › **Connect** › Démarrer : plateforme, comptes avec tableau de bord Stripe complet, paiements directs ; image de marque (nom, icône, couleur) dans les réglages de Connect.
+2. Clé restreinte `lms-boutique` (`rk_live_…`) → secret `STRIPE_CONNECT_KEY` : Connect › Comptes et Liens de compte en écriture ; pour les comptes
+   connectés : Sessions Checkout, Taux de taxes, Produits, Prix et Tarifs d'expédition en écriture (le message d'erreur de Stripe, affiché dans /admin, nomme une permission manquante).
+3. Workbench › Webhooks › **Ajouter une destination**, « Événements de : **Comptes connectés** », URL `https://api.lmsdigital.ca/stripe/connect/webhook`,
+   événements `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+   `checkout.session.expired`, `account.updated`, `account.application.deauthorized` → secret `whsec_…` dans `STRIPE_CONNECT_WEBHOOK_SECRET`.
+4. Facultatif, pour les achats-tests : clé restreinte de **test** (`rk_test_…`, mêmes permissions) → `STRIPE_CONNECT_KEY_TEST`. Si les
+   événements de test arrivent par une autre destination (bac à sable), son secret va dans `STRIPE_CONNECT_WEBHOOK_SECRET_TEST`.
+
+**Intégration dans le site du marchand** (`lms-sites`, avec `"boutique": true` dans `sites.json` pour la CSP) :
+
+```html
+<script src="https://api.lmsdigital.ca/boutique.js" data-site="savons-boreal" defer></script>
+<p>Savon à la lavande · <span data-lms-prix="savon-lavande"></span> (taxes en sus)</p>
+<button type="button" data-lms-produit="savon-lavande">Ajouter au panier</button>
+<!-- facultatif : data-lms-qte="2" ; bouton du site qui ouvre le panier : data-lms-panier ; compteur : data-lms-panier-nombre -->
+```
+
+Le panier (tiroir accessible au clavier, `role="dialog"`, Échap, focus gardé, quantités, sous-total) reprend la police du site et la couleur
+`--lms-boutique-accent` (sinon `--accent`, `--couleur-accent`, `--primaire` ou `--primary`). Il est gardé dans `localStorage`
+(clé `lms-panier-<site>`, codes et quantités seulement), en mémoire si le navigateur refuse le stockage.

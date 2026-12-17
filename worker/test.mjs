@@ -124,6 +124,10 @@ const iaBD = { reg: new Map(), cpt: new Map(), lim: new Map(), avis: new Map(), 
 { const p = DB.prepare; DB.prepare = sql => /\bchat_/.test(sql) ? iaRequete(sql) : p.call(DB, sql); }
 /* D1 simulée : plafond commun des courriels (envois.js) — tables courriels_jour et courriels_attente, simulées par crRequete (section « courriels : plafond commun », à la fin) */
 { const p = DB.prepare; DB.prepare = sql => /\bcourriels_(jour|attente)\b|^UPDATE rdv SET rappel_envoye = 0/.test(sql) ? crRequete(sql) : p.call(DB, sql); }
+/* D1 simulée : boutique en ligne (boutique.js) — tables bq_*, simulées par bqRequete (section « boutique en ligne », à la fin) */
+const BQM = await import(new URL("./src/boutique.js", import.meta.url).href);
+const bqBD = { boutiques: new Map(), produits: new Map(), paniers: new Map(), commandes: new Map(), limites: new Map() };
+{ const p = DB.prepare; DB.prepare = sql => /\bbq_/.test(sql) ? bqRequete(sql) : p.call(DB, sql); }
 const svSiteSupprime = id => !sitesT.has(id);
 function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() { throw new Error("SQL non simulé (surveillance, first) : " + sql); },
@@ -2984,6 +2988,443 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   for (const s of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
   sent.length = 0;
   console.log("Promesses (champs légaux, accès aux comptes, rappels J+3 et J+7) : tous les tests passent.");
+}
+
+/* ------------------------------------------------------------------ boutique en ligne (boutique.js) : Stripe Connect, panier, Checkout, webhook Connect */
+/** D1 simulée pour les tables bq_* (branchée en haut du fichier, avant la première requête). */
+function bqRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() { const r = bqSim(sql, this._a); return Array.isArray(r) ? r[0] || null : r; },
+  async all() { return { results: bqSim(sql, this._a) }; },
+  async run() { const r = bqSim(sql, this._a); return Array.isArray(r) ? { results: r, meta: {} } : r; } }; }
+function bqSim(sql, a) {
+  const Q = BQM.BQ_SQL, ok = (n = 1) => ({ meta: { changes: n } }), B = bqBD;
+  const joint = id => { const s = sitesT.get(id); if (!s) return null; const b = B.boutiques.get(id) || {};
+    return { id: s.id, nom: s.nom, domaines: s.domaines, courriel: s.courriel, site_actif: typeof s.actif === "number" ? s.actif : s.actif ? 1 : 0, acct: b.acct ?? null, statut: b.statut ?? null, taxes: b.taxes ?? null,
+      acct_test: b.acct_test ?? null, statut_test: b.statut_test ?? null, taxes_test: b.taxes_test ?? null, bq_courriel: b.courriel ?? null, reglages: b.reglages ?? null,
+      jeton_hash: b.jeton_hash ?? null, jeton_expire: b.jeton_expire ?? null, lien_envoye: b.lien_envoye ?? null }; };
+  const prod = id => [...B.produits.values()].filter(p => p.site_id === id).sort((x, y) => x.ordre - y.ordre || x.sku.localeCompare(y.sku));
+  const pourMode = (q, f) => [false, true].some(t => sql === q(t) && (f(t), true));
+  if (sql.startsWith("CREATE")) return { meta: {} };
+  if (sql === Q.site) return [joint(a[0])].filter(Boolean);
+  if (sql === Q.parCompte) { const b = [...B.boutiques.values()].find(x => x.acct === a[0] || x.acct_test === a[0]); return b ? [joint(b.site_id)].filter(Boolean) : []; }
+  if (sql === Q.liste) return [...sitesT.keys()].map(joint).sort((x, y) => x.nom.localeCompare(y.nom));
+  if (sql === Q.creer) { if (B.boutiques.has(a[0])) return ok(0); B.boutiques.set(a[0], { site_id: a[0], acct: null, statut: "aucun", taxes: null, acct_test: null, statut_test: "aucun", taxes_test: null, courriel: null, reglages: "{}", cree: a[1], maj: a[1] }); return ok(); }
+  if (sql === Q.reglages) { const b = B.boutiques.get(a[0]); if (!b) return ok(0); Object.assign(b, { reglages: a[1], maj: a[2] }); return ok(); }
+  { let r = null; if (pourMode(Q.compte, t => { const b = B.boutiques.get(a[0]); if (b) Object.assign(b, t ? { acct_test: a[1], statut_test: "en_attente", taxes_test: null } : { acct: a[1], statut: "en_attente", taxes: null }, { courriel: a[2], maj: a[3] }); r = ok(b ? 1 : 0); })) return r; }
+  if (sql === Q.lien) { const b = B.boutiques.get(a[0]); if (!b) return ok(0); Object.assign(b, { courriel: a[1], jeton_hash: a[2], jeton_expire: a[3], lien_envoye: a[4], maj: a[4] }); return ok(); }
+  { let r = null; if (pourMode(Q.statut, t => { const b = B.boutiques.get(a[0]); const vise = b && (t ? b.acct_test : b.acct) === a[1]; if (vise) { b[t ? "statut_test" : "statut"] = a[2]; b.maj = a[3]; } r = ok(vise ? 1 : 0); })) return r; }
+  { let r = null; if (pourMode(Q.taxes, t => { const b = B.boutiques.get(a[0]); const vise = b && (t ? b.acct_test : b.acct) === a[1]; if (vise) b[t ? "taxes_test" : "taxes"] = a[2]; r = ok(vise ? 1 : 0); })) return r; }
+  { let r = null; if (pourMode(Q.deconnecter, t => { let n = 0; for (const b of B.boutiques.values()) if ((t ? b.acct_test : b.acct) === a[0]) { b[t ? "statut_test" : "statut"] = "deconnecte"; b.maj = a[1]; n++; } r = ok(n); })) return r; }
+  if (sql === Q.produits) return prod(a[0]);
+  if (sql === Q.produitsActifs) return prod(a[0]).filter(p => p.actif);
+  if (sql.startsWith("SELECT sku, nom, description, prix, image, actif, stock FROM bq_produits WHERE site_id = ?1 AND sku IN (")) {
+    assert.equal(sql, Q.produitsPanier(a.length - 1), "une marque ?n par produit"); return prod(a[0]).filter(p => a.slice(1).includes(p.sku)); }
+  if (sql === Q.produit) { const [site_id, sku, nom, description, prix, image, actif, stock, ordre, maj] = a; B.produits.set(site_id + "|" + sku, { site_id, sku, nom, description, prix, image, actif, stock, ordre, maj }); return ok(); }
+  if (sql === Q.produitRetirer) { const p = B.produits.get(a[0] + "|" + a[1]); if (p) Object.assign(p, { actif: 0, maj: a[2] }); return ok(p ? 1 : 0); }
+  if (sql === Q.stock) { const p = B.produits.get(a[0] + "|" + a[1]); if (p && p.stock != null) p.stock = Math.max(p.stock - a[2], 0); return ok(p && p.stock != null ? 1 : 0); }
+  if (sql === Q.limites) return [{ a: (B.limites.get(a[0]) || {}).n ?? null, b: (B.limites.get(a[1]) || {}).n ?? null }];
+  if (sql === Q.compter) { const x = B.limites.get(a[0]); if (x) x.n++; else B.limites.set(a[0], { n: 1, expire: a[1] }); return ok(); }
+  if (sql === Q.panier) { const [id, site_id, lignes, sous_total, frais, test, cree] = a; B.paniers.set(id, { id, site_id, lignes, sous_total, frais, test, cree }); return ok(); }
+  if (sql === Q.panierLire) { const p = B.paniers.get(a[0]); return p && p.site_id === a[1] ? [p] : []; }
+  if (sql === Q.panierOublier) { const p = B.paniers.get(a[0]); if (p && p.site_id === a[1]) B.paniers.delete(a[0]); return ok(p ? 1 : 0); }
+  if (sql === Q.commande) {
+    assert.match(sql, /ON CONFLICT\(session\) DO UPDATE SET statut = excluded\.statut, .* WHERE bq_commandes\.statut != 'payee' AND bq_commandes\.statut != excluded\.statut$/);
+    const [session, site_id, acct, statut, lignes, sous_total, livraison, taxes, total, frais, test, paiement, cree] = a, x = B.commandes.get(session);
+    if (!x) { B.commandes.set(session, { session, site_id, acct, statut, lignes, sous_total, livraison, taxes, total, frais, test, paiement, cree, maj: cree }); return ok(); }
+    if (x.statut !== "payee" && x.statut !== statut) { Object.assign(x, { statut, paiement: paiement ?? x.paiement, maj: cree }); return ok(); }
+    return ok(0);
+  }
+  if (sql === Q.commandes) return [...B.commandes.values()].filter(c => c.site_id === a[0]).sort((x, y) => y.cree.localeCompare(x.cree)).slice(0, 50);
+  if (sql === Q.nbProduits) { const g = {}; for (const p of B.produits.values()) { g[p.site_id] = g[p.site_id] || { site_id: p.site_id, n: 0, actifs: 0 }; g[p.site_id].n++; g[p.site_id].actifs += p.actif; } return Object.values(g); }
+  if (sql === Q.ventes) { const g = {}; for (const c of B.commandes.values()) if (c.statut === "payee" && !c.test && c.cree > a[0]) { g[c.site_id] = g[c.site_id] || { site_id: c.site_id, n: 0, total: 0 }; g[c.site_id].n++; g[c.site_id].total += c.total; } return Object.values(g); }
+  const [pa, li, co, je] = Q.purge;
+  if (sql === pa) { for (const [k, x] of B.paniers) if (x.cree < a[0]) B.paniers.delete(k); return ok(); }
+  if (sql === li) { for (const [k, x] of B.limites) if (x.expire < a[0]) B.limites.delete(k); return ok(); }
+  if (sql === co) { for (const [k, x] of B.commandes) if (x.cree < a[0]) B.commandes.delete(k); return ok(); }
+  if (sql === je) { for (const b of B.boutiques.values()) if (b.jeton_expire && b.jeton_expire < a[0]) Object.assign(b, { jeton_hash: null, jeton_expire: null }); return ok(); }
+  throw new Error("SQL de la boutique non simulé : " + sql);
+}
+
+{ // fonctions pures : réglages, produits, panier, statut, paramètres de la Checkout Session, courriel au marchand
+  const R = (b, ex) => BQM.bqValiderReglages(b, ex);
+  assert.match(R({ taxes: true }).erreur, /numéros de TPS .* et de TVQ .* sont obligatoires/, "taxes sans numéros : refusé");
+  let g = R({ taxes: true, tps_no: "123456789rt0001", tvq_no: "1234567890 tq 0001" }).reglages;
+  assert.equal(g.tps_no, "123456789 RT0001"); assert.equal(g.tvq_no, "1234567890 TQ0001", "numéros normalisés");
+  assert.deepEqual({ ...g, tps_no: "", tvq_no: "", taxes: false }, BQM.BQ_REGLAGES_DEFAUT, "valeurs par défaut : frais 0 %, boutique ouverte, mode réel");
+  assert.equal(g.frais_pct, 0, "frais de plateforme : 0 par défaut");
+  assert.match(R({ frais_pct: 25 }).erreur, /de 0 à 20/); assert.equal(R({ frais_pct: 2.555 }).reglages.frais_pct, 2.56);
+  assert.match(R({ livraison: { montant: 12.5 } }).erreur, /montant en cents/); assert.match(R({ livraison: { montant: 1200, delai_min: 5, delai_max: 2 } }).erreur, /délais/);
+  assert.deepEqual(R({ livraison: { montant: 1200 } }).reglages.livraison, { montant: 1200, libelle: "Livraison" });
+  assert.equal(R({ livraison: null }, { ...BQM.BQ_REGLAGES_DEFAUT, livraison: { montant: 5 } }).reglages.livraison, null, "livraison retirée");
+  assert.match(R({ cgv_url: "http://exemple.ca/cgv" }).erreur, /https/); assert.match(R({ cgv_url: "javascript:alert(1)" }).erreur, /https/);
+  assert.match(R({ case_cgv: true }).erreur, /cgv_url/); assert.match(R({ page_merci: "//pirate.ca/" }).erreur, /chemin/); assert.match(R({ page_merci: "/a/../b" }).erreur, /chemin/);
+  assert.match(R({ courriel_commandes: "pas un courriel" }).erreur, /Courriel/);
+  assert.equal(R({ cueillette: "Atelier" }, { ...BQM.BQ_REGLAGES_DEFAUT, frais_pct: 3 }).reglages.frais_pct, 3, "fusion : un champ absent garde sa valeur");
+  const P = (p, ex) => BQM.bqValiderProduit(p, ex);
+  assert.match(P({ sku: "Pas Valide", nom: "x", prix_cents: 100 }).erreur, /sku/); assert.match(P({ sku: "a", nom: "", prix_cents: 100 }).erreur, /nom manquant/);
+  assert.match(P({ sku: "a", nom: "x", prix_cents: 15.5 }).erreur, /entier de cents/, "prix en dollars refusé"); assert.match(P({ sku: "a", nom: "x", prix: 15 }).erreur, /prix_cents/);
+  assert.match(P({ sku: "a", nom: "x", prix_cents: 100, image: "http://x.ca/a.jpg" }).erreur, /https/); assert.match(P({ sku: "a", nom: "x", prix_cents: 100, stock: -1 }).erreur, /stock/);
+  assert.deepEqual(P({ sku: "Savon-1 ", nom: " Savon  doux ", prix_cents: 800 }).produit, { sku: "savon-1", nom: "Savon doux", description: "", prix: 800, image: "", actif: 1, stock: null, ordre: 0 });
+  assert.deepEqual(P({ sku: "savon-1", stock: 3 }, { sku: "savon-1", nom: "Savon", description: null, prix: 800, image: null, actif: 1, stock: null, ordre: 4 }).produit,
+    { sku: "savon-1", nom: "Savon", description: "", prix: 800, image: "", actif: 1, stock: 3, ordre: 4 }, "modification partielle : le reste est gardé");
+  const V = b => BQM.bqValiderPanier(b);
+  assert.match(V({ lignes: [] }).erreur, /vide/); assert.match(V({}).erreur, /vide/);
+  for (const q of [0, 100, 1.5, "2", -1, null]) assert.match(V({ lignes: [{ sku: "a", qte: q }] }).erreur, /quantité de 1 à 99/, "quantité " + JSON.stringify(q));
+  assert.match(V({ lignes: [{ sku: "<script>", qte: 1 }] }).erreur, /invalide/); assert.match(V({ lignes: Array.from({ length: 26 }, (_, i) => ({ sku: "p" + i, qte: 1 })) }).erreur, /25 produits/);
+  assert.deepEqual(V({ lignes: [{ sku: "A", qte: 2, prix: 1 }, { sku: "a", qte: 3 }] }).lignes, [{ sku: "a", qte: 5 }], "doublons fusionnés, prix du navigateur ignoré");
+  assert.match(V({ lignes: [{ sku: "a", qte: 60 }, { sku: "a", qte: 40 }] }).erreur, /99/);
+  assert.equal(BQM.bqStatut({ charges_enabled: true, details_submitted: true }), "actif"); assert.equal(BQM.bqStatut({ details_submitted: true }), "verification"); assert.equal(BQM.bqStatut({}), "en_attente");
+  // Checkout Session
+  const site = { id: "savons-x", nom: "Savons X (démo)" }, base = { site, lignes: [{ sku: "a", qte: 2, prix: 800, nom: "Savon", description: "Doux", image: "https://x.ca/a.webp" }], succes: "https://x.ca/merci/?lms_panier=paye", annulation: "https://x.ca/", panier: "p".repeat(40), frais: 0 };
+  let ps = BQM.bqParamsSession({ ...base, reg: { ...BQM.BQ_REGLAGES_DEFAUT }, taxes: null });
+  assert.equal(ps.mode, "payment"); assert.equal(ps.locale, "fr-CA"); assert.equal(ps.line_items[0].price_data.unit_amount, 800); assert.equal(ps.line_items[0].price_data.currency, "cad");
+  assert.deepEqual(ps.line_items[0].price_data.product_data, { name: "Savon", description: "Doux", images: ["https://x.ca/a.webp"], metadata: { sku: "a" } });
+  assert.ok(!ps.line_items[0].tax_rates && !ps.shipping_options && !ps.custom_text && !ps.consent_collection, "sans taxes, sans livraison, sans conditions");
+  assert.ok(!("application_fee_amount" in ps.payment_intent_data), "frais à 0 : aucun application_fee_amount");
+  assert.equal(ps.payment_intent_data.description, "Commande en ligne · Savons X");
+  ps = BQM.bqParamsSession({ ...base, frais: 48, taxes: ["txr_1", "txr_2"], reg: { ...BQM.BQ_REGLAGES_DEFAUT, taxes: true, livraison: { montant: 1200, libelle: "Livraison au Québec", delai_min: 2, delai_max: 5 }, cueillette: "Cueillette à l'atelier", cgv_url: "https://x.ca/cgv/" } });
+  assert.deepEqual(ps.line_items[0].tax_rates, ["txr_1", "txr_2"]); assert.equal(ps.payment_intent_data.application_fee_amount, 48);
+  assert.deepEqual(ps.shipping_address_collection, { allowed_countries: ["CA"] }); assert.equal(ps.shipping_options.length, 2);
+  assert.equal(ps.shipping_options[0].shipping_rate_data.fixed_amount.amount, 1380, "livraison de 12 $ : TPS (0,60 $) et TVQ (1,20 $) incluses"); assert.match(ps.shipping_options[0].shipping_rate_data.display_name, /TPS et TVQ incluses/);
+  assert.deepEqual(ps.shipping_options[0].shipping_rate_data.delivery_estimate, { minimum: { unit: "business_day", value: 2 }, maximum: { unit: "business_day", value: 5 } });
+  assert.equal(ps.shipping_options[1].shipping_rate_data.fixed_amount.amount, 0); assert.equal(ps.shipping_options[1].shipping_rate_data.display_name, "Cueillette à l'atelier");
+  assert.equal(ps.custom_text.submit.message, "En payant, vous acceptez les [conditions de vente](https://x.ca/cgv/) de Savons X.");
+  ps = BQM.bqParamsSession({ ...base, taxes: null, reg: { ...BQM.BQ_REGLAGES_DEFAUT, cueillette: "Au comptoir", cgv_url: "https://x.ca/cgv/", case_cgv: true } });
+  assert.deepEqual(ps.consent_collection, { terms_of_service: "required" }); assert.match(ps.custom_text.terms_of_service_acceptance.message, /^J'accepte les \[conditions de vente\]\(https:\/\/x\.ca\/cgv\/\)/);
+  assert.equal(ps.custom_text.submit.message, "Cueillette : Au comptoir.", "cueillette seulement : dite au-dessus du bouton, sans adresse à saisir"); assert.ok(!ps.shipping_options);
+  assert.deepEqual(BQM.bqTaxesIncluses(1380), { base: 1200, tps: 60, tvq: 120 });
+  // tables : un seul aller-retour
+  const lots = []; await BQM.bqTables({ DB: { prepare: q => ({ q }), batch: async l => lots.push(l) } });
+  assert.equal(lots.length, 1); assert.ok(lots[0].every(x => /^CREATE (TABLE|INDEX) IF NOT EXISTS/.test(x.q)), "seulement des CREATE … IF NOT EXISTS");
+  // script du panier : se lit sans erreur, autonome
+  const js = BQM.bqScript(); new Function(js);
+  assert.ok(!/\bimport\b|require\(|eval\(|innerHTML/.test(js), "aucune dépendance, aucun innerHTML"); assert.match(js, /localStorage\.setItem/); assert.match(js, /catch \(e\) \{ \/\* stockage refusé/);
+  assert.match(js, /role: "dialog", "aria-modal": "true"/); assert.match(js, /e\.key === "Escape"/); assert.match(js, /data-lms-produit/); assert.match(js, /var\(--accent/);
+}
+
+{ // bout en bout : comptes connectés, lien d'intégration, catalogue, panier → Checkout, webhook Connect, administration, mode test, purge, budget
+  const API = "https://api.lmsdigital.ca", SITE = "savons-boreal", ORIG = "https://savonsboreal.ca", ACCT_RE = /^acct_bq\d+$/;
+  /* Stripe Connect simulé : comptes, liens, taux de taxes et sessions sur les comptes connectés (en-tête Stripe-Account) */
+  const SX = { comptes: new Map(), liens: [], taxes: [], sessions: [], appels: [], n: 0, refus: null, idem: new Map(), v2: [], v1Ferme: false };
+  const f0 = globalThis.fetch;
+  let nbFetch = 0;
+  globalThis.fetch = async (u, o = {}) => {
+    nbFetch++;
+    const url = String(u);
+    if (url === "https://api.stripe.com/v2/core/accounts") {   // création par l'API v2 (plateforme où /v1/accounts est fermé)
+      assert.equal(o.headers["Stripe-Version"], BQM.BQ_VERSION_V2); assert.equal(o.headers["Content-Type"], "application/json"); assert.match(o.headers.Authorization, /^Bearer rk_test_boutique$/);
+      const corps = JSON.parse(o.body); SX.v2.push(corps);
+      const c = { id: "acct_bq" + (++SX.n), object: "account", email: corps.contact_email, charges_enabled: false, details_submitted: false }; SX.comptes.set(c.id, c);
+      return Response.json({ id: c.id, object: "v2.core.account", dashboard: corps.dashboard, contact_email: corps.contact_email });
+    }
+    if (!url.startsWith("https://api.stripe.com/v1/")) return f0(u, o);
+    const h = o.headers || {}, compte = h["Stripe-Account"], chemin = new URL(url).pathname.slice(4);
+    if (!compte && !/^accounts|^account_links/.test(chemin)) return f0(u, o);
+    assert.match(h.Authorization, /^Bearer rk_test_(boutique|mode_test)$/); assert.equal(h["Stripe-Version"], S.STRIPE_VERSION);
+    const p = o.method === "GET" ? new URL(url).searchParams : new URLSearchParams(o.body);
+    SX.appels.push({ methode: o.method, chemin, compte, p, idem: h["Idempotency-Key"], cle: h.Authorization });
+    if (SX.refus) return new Response(JSON.stringify({ error: { message: SX.refus } }), { status: 400 });
+    if (h["Idempotency-Key"] && SX.idem.has(h["Idempotency-Key"])) return Response.json(SX.idem.get(h["Idempotency-Key"]));
+    const garder = x => { if (h["Idempotency-Key"]) SX.idem.set(h["Idempotency-Key"], x); return Response.json(x); };
+    if (chemin === "accounts" && o.method === "POST" && SX.v1Ferme) return new Response(JSON.stringify({ error: { type: "invalid_request_error", message: "Creating accounts with /v1/accounts isn't enabled for your platform. Use /v2/core/accounts instead: https://docs.stripe.com/connect/accounts-v2/account-creation" } }), { status: 400 });
+    if (chemin === "accounts" && o.method === "POST") {
+      const c = { id: "acct_bq" + (++SX.n), object: "account", email: p.get("email"), country: p.get("country"), charges_enabled: false, details_submitted: false, payouts_enabled: false, test: /mode_test/.test(h.Authorization),
+        controller: { fees: { payer: p.get("controller[fees][payer]") }, losses: { payments: p.get("controller[losses][payments]") }, requirement_collection: p.get("controller[requirement_collection]"), stripe_dashboard: { type: p.get("controller[stripe_dashboard][type]") } } };
+      SX.comptes.set(c.id, c); return garder(c);
+    }
+    if (chemin.startsWith("accounts/") && o.method === "GET") { const c = SX.comptes.get(chemin.slice(9)); return c ? Response.json(c) : new Response(JSON.stringify({ error: { message: "No such account" } }), { status: 404 }); }
+    if (chemin === "account_links") { assert.ok(SX.comptes.has(p.get("account"))); const l = { object: "account_link", url: "https://connect.stripe.com/setup/c/" + p.get("account") + "/L" + (++SX.n), expires_at: Math.floor(Date.now() / 1000) + 300 }; SX.liens.push({ p, l }); return Response.json(l); }
+    if (chemin === "tax_rates" && o.method === "POST") { assert.ok(SX.comptes.has(compte), "taux créé sur le compte du marchand"); const t = { id: "txr_" + compte + "_" + (++SX.n), display_name: p.get("display_name"), percentage: Number(p.get("percentage")) }; SX.taxes.push({ compte, p, t }); return garder(t); }
+    if (chemin === "checkout/sessions" && o.method === "POST") { assert.ok(SX.comptes.has(compte), "session sur le compte du marchand"); const s = { id: "cs_test_bq" + (++SX.n), object: "checkout.session", url: "https://checkout.stripe.com/c/pay/cs_test_bq" + SX.n }; SX.sessions.push({ compte, p, s, idem: h["Idempotency-Key"] }); return garder(s); }
+    throw new Error("Route Stripe Connect non simulée : " + o.method + " " + chemin);
+  };
+  try {
+    const envSans = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+    const envB = { ...envSans, STRIPE_CONNECT_KEY: "rk_test_boutique", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_connect" };
+    const envSansHook = { ...envSans, STRIPE_CONNECT_KEY: "rk_test_boutique" };
+    const adm = (chemin, corps, e = envB) => admin(chemin, corps, e);
+    const panier = (corps, o = {}) => W.fetch(new Request(API + "/boutique/" + (o.site || SITE) + "/panier", { method: o.methode || "POST",
+      headers: { ...(o.origin === null ? {} : { Origin: o.origin || ORIG }), "Content-Type": o.type || "application/json", "CF-Connecting-IP": o.ip || "8.8.4.1" },
+      body: o.methode === "OPTIONS" ? undefined : typeof corps === "string" ? corps : JSON.stringify(corps) }), o.env || envB, ctx);
+    const catalogue = (o = {}) => W.fetch(new Request(API + "/boutique/" + SITE + "/catalogue", { headers: { Origin: o.origin || ORIG } }), o.env || envB, ctx);
+    const page = (chemin, o = {}) => W.fetch(new Request(API + chemin, { method: o.methode || "GET", redirect: "manual" }), o.env || envB, ctx);
+    const bqHook = async (ev, o = {}) => { const corps = JSON.stringify(ev); return W.fetch(new Request(API + "/stripe/connect/webhook", { method: "POST", headers: { "Stripe-Signature": o.sig ?? await signer(corps, o.t, o.secret || "whsec_connect") }, body: corps }), o.env || envB, ctx); };
+    let r, j;
+
+    // 0. le site du marchand (fiche créée par le questionnaire, ici par l'administration)
+    r = await admin("/admin/sites", { id: SITE, nom: "Savons Boréal", domaines: ["savonsboreal.ca"], courriel: "proprio@savonsboreal.ca" }); assert.equal(r.status, 200);
+
+    // 1. script du panier : public, cache long, JavaScript autonome
+    r = await W.fetch(new Request(API + "/boutique.js"), env, ctx);
+    assert.equal(r.status, 200); assert.match(r.headers.get("Content-Type"), /^text\/javascript/); assert.match(r.headers.get("Cache-Control"), /public, max-age=86400/);
+    assert.equal(r.headers.get("X-Content-Type-Options"), "nosniff"); new Function(await r.text());
+
+    // 2. désactivée proprement : sans clé, sans secret du webhook
+    r = await adm("/admin/boutique/lien", { site_id: SITE }, envSans); j = await r.json(); assert.equal(r.status, 503); assert.match(j.erreur, /STRIPE_CONNECT_KEY/);
+    r = await bqHook({ id: "evt_x", type: "account.updated", account: "acct_x", data: { object: {} } }, { env: envSansHook }); assert.equal(r.status, 503, "webhook Connect : 503 sans secret");
+    j = await r.json(); assert.match(j.erreur, /STRIPE_CONNECT_WEBHOOK_SECRET/);
+    r = await panier({ lignes: [{ sku: "savon-lavande", qte: 1 }] }); j = await r.json(); assert.equal(r.status, 503); assert.equal(j.indisponible, true, "pas de compte : boutique fermée");
+    r = await W.fetch(new Request(API + "/admin/boutique"), envB, ctx); assert.equal(r.status, 401, "administration refusée sans clé");
+    r = await W.fetch(new Request(API + "/admin/boutique/produits", { method: "POST", body: "{}" }), envB, ctx); assert.equal(r.status, 401);
+
+    // 3. réglages et produits (administration)
+    r = await adm("/admin/boutique/reglages", { site_id: SITE, taxes: true }); assert.equal(r.status, 400);
+    r = await adm("/admin/boutique/reglages", { site_id: "inconnu-x" }); assert.equal(r.status, 404);
+    r = await adm("/admin/boutique/reglages", { site_id: SITE, taxes: true, tps_no: "123456789 RT0001", tvq_no: "1234567890 TQ0001", livraison: { montant: 1200, libelle: "Livraison au Québec", delai_min: 2, delai_max: 5 },
+      cueillette: "Cueillette à l'atelier (Gatineau)", cgv_url: "https://savonsboreal.ca/conditions-de-vente/" }); j = await r.json();
+    assert.equal(r.status, 200, j.erreur); assert.equal(j.integration, '<script src="https://api.lmsdigital.ca/boutique.js" data-site="savons-boreal" defer></script>');
+    const produits = [
+      { sku: "savon-lavande", nom: "Savon à la lavande", description: "Savon artisanal, 120 g.", prix_cents: 800, image: "https://savonsboreal.ca/img/lavande.webp", stock: 5 },
+      { sku: "chandelle-sapin", nom: "Chandelle au sapin", prix_cents: 2500 },
+      { sku: "coffret-cadeau", nom: "Coffret cadeau", prix_cents: 4500, actif: false },
+      { sku: "baume-levres", nom: "Baume à lèvres", prix_cents: 450, stock: 0 }];
+    r = await adm("/admin/boutique/produits", { site_id: SITE, produits: [...produits, { sku: "savon-lavande", nom: "x", prix_cents: 1 }] }); j = await r.json(); assert.equal(r.status, 400); assert.match(j.erreur, /double/);
+    r = await adm("/admin/boutique/produits", { site_id: SITE, produits: [{ sku: "x", nom: "x", prix_cents: "8" }] }); assert.equal(r.status, 400);
+    r = await adm("/admin/boutique/produits", { site_id: SITE, produits: Array.from({ length: 201 }, (_, i) => ({ sku: "p" + i, nom: "P", prix_cents: 1 })) }); assert.equal(r.status, 400, "201 produits par appel : refusé");
+    r = await adm("/admin/boutique/produits", { site_id: SITE, produits }); j = await r.json(); assert.equal(r.status, 200, j.erreur); assert.deepEqual([j.enregistres, j.nouveaux, j.desactives], [4, 4, 0]);
+    r = await adm("/admin/boutique/produits", { site_id: SITE, produits: [{ sku: "chandelle-sapin", description: "Cire de soya, 40 heures." }] }); j = await r.json(); assert.equal(j.nouveaux, 0);
+    assert.equal(bqBD.produits.get(SITE + "|chandelle-sapin").prix, 2500, "modification partielle : prix gardé"); assert.equal(bqBD.produits.get(SITE + "|chandelle-sapin").description, "Cire de soya, 40 heures.");
+
+    // 4. compte connecté (propriétés d'un compte Standard) et lien d'intégration par courriel (priorité critique)
+    waits.length = 0; sent.length = 0;
+    r = await adm("/admin/boutique/lien", { site_id: SITE, courriel: "pas-un-courriel" }); assert.equal(r.status, 400);
+    r = await adm("/admin/boutique/lien", { site_id: SITE }); j = await r.json();
+    assert.equal(r.status, 200, j.erreur); assert.match(j.acct, ACCT_RE); assert.equal(j.cree, true); assert.equal(j.envoye, true); assert.equal(j.courriel, "proprio@savonsboreal.ca");
+    const ACCT = j.acct, cr = SX.appels.find(x => x.chemin === "accounts" && x.methode === "POST");
+    assert.deepEqual(Object.fromEntries([...cr.p].filter(([k]) => k.startsWith("controller"))), { "controller[fees][payer]": "account", "controller[losses][payments]": "stripe",
+      "controller[requirement_collection]": "stripe", "controller[stripe_dashboard][type]": "full" }, "équivalent d'un compte Standard : le marchand paie ses frais, Stripe gère les pertes, tableau de bord complet");
+    assert.equal(cr.p.get("country"), "CA"); assert.equal(cr.p.get("email"), "proprio@savonsboreal.ca"); assert.equal(cr.p.get("business_profile[url]"), "https://savonsboreal.ca"); assert.ok(!cr.p.has("type"), "pas de « type » (déprécié)");
+    assert.match(cr.idem, /^lms-bq-compte-savons-boreal-\d{4}-\d{2}-\d{2}$/, "création idempotente");
+    const lienM = j.lien.match(/^https:\/\/api\.lmsdigital\.ca\/boutique\/savons-boreal\/integration\/([0-9a-f]{40})$/); assert.ok(lienM, j.lien);
+    const JETON = lienM[1];
+    assert.ok(![...bqBD.boutiques.values()].some(b => JSON.stringify(b).includes(JETON)), "jeton gardé haché seulement");
+    const mailLien = sent.find(m => m.to[0].email_address.address === "proprio@savonsboreal.ca");
+    assert.ok(mailLien, "lien envoyé au marchand"); assert.match(mailLien.subject, /^Branchez votre boutique à Stripe · Savons Boréal$/); assert.ok(mailLien.textbody.includes(j.lien));
+    assert.match(mailLien.textbody, /directement dans votre compte bancaire/); assert.match(mailLien.textbody, /ne le transférez pas/); assert.ok(!/connect\.stripe\.com/.test(mailLien.textbody), "jamais le lien Stripe lui-même par courriel");
+    // renvoi : même compte, nouveau jeton (l'ancien ne marche plus)
+    r = await adm("/admin/boutique/lien", { site_id: SITE }); j = await r.json(); assert.equal(j.acct, ACCT); assert.equal(j.cree, false);
+    const JETON2 = j.lien.split("/").pop(); assert.notEqual(JETON2, JETON);
+    r = await page("/boutique/" + SITE + "/integration/" + JETON); assert.equal(r.status, 404, "ancien lien : expiré");
+    r = await page("/boutique/" + SITE + "/integration/" + "0".repeat(40)); assert.equal(r.status, 404); r = await page("/boutique/" + SITE + "/integration/court"); assert.equal(r.status, 404);
+    r = await page("/boutique/autre-site/integration/" + JETON2); assert.equal(r.status, 404, "jeton lié au site");
+
+    // 5. page d'intégration : bouton (aucun lien Stripe créé à l'ouverture), POST → lien Stripe à usage unique → redirection
+    const liensAvant = SX.liens.length;
+    r = await page("/boutique/" + SITE + "/integration/" + JETON2); let html = await r.text();
+    assert.equal(r.status, 200); assert.match(html, /<form method="post">/); assert.match(html, /directement dans votre compte bancaire/); assert.equal(SX.liens.length, liensAvant, "l'aperçu d'un lien par un logiciel de courriel ne crée rien");
+    assert.equal(r.headers.get("Referrer-Policy"), "no-referrer"); assert.match(r.headers.get("Content-Security-Policy"), /default-src 'none'.*form-action 'self' https:\/\/\*\.stripe\.com/); assert.equal(r.headers.get("X-Frame-Options"), "DENY");
+    r = await page("/boutique/" + SITE + "/integration/" + JETON2, { methode: "POST" });
+    assert.equal(r.status, 303); assert.match(r.headers.get("Location"), /^https:\/\/connect\.stripe\.com\/setup\/c\/acct_bq/);
+    const lk = SX.liens.at(-1).p;
+    assert.equal(lk.get("type"), "account_onboarding"); assert.equal(lk.get("account"), ACCT); assert.equal(lk.get("collection_options[fields]"), "eventually_due");
+    assert.equal(lk.get("refresh_url"), API + "/boutique/" + SITE + "/integration/" + JETON2, "refresh_url : refait un lien"); assert.equal(lk.get("return_url"), API + "/boutique/" + SITE + "/retour/" + JETON2);
+    SX.refus = "Stripe en panne"; r = await page("/boutique/" + SITE + "/integration/" + JETON2, { methode: "POST" }); SX.refus = null; assert.equal(r.status, 502); assert.match(await r.text(), /Réessayez dans quelques minutes/);
+
+    // 6. retour de Stripe : statut relu ; compte actif → LMS avisé une seule fois
+    r = await page("/boutique/" + SITE + "/retour/" + JETON2); html = await r.text(); assert.match(html, /Il manque encore quelques renseignements/); assert.match(html, /action="\/boutique\/savons-boreal\/integration\//);
+    assert.equal(bqBD.boutiques.get(SITE).statut, "en_attente");
+    SX.comptes.get(ACCT).details_submitted = true;
+    r = await page("/boutique/" + SITE + "/retour/" + JETON2); assert.match(await r.text(), /Stripe vérifie vos renseignements/); assert.equal(bqBD.boutiques.get(SITE).statut, "verification");
+    Object.assign(SX.comptes.get(ACCT), { charges_enabled: true, payouts_enabled: true }); waits.length = 0; sent.length = 0;
+    r = await page("/boutique/" + SITE + "/retour/" + JETON2); assert.match(await r.text(), /votre compte est branché/); await Promise.all(waits);
+    assert.equal(bqBD.boutiques.get(SITE).statut, "actif"); assert.equal(sent.filter(m => /Boutique prête à encaisser · Savons Boréal/.test(m.subject)).length, 1, "LMS avisé");
+    waits.length = 0; r = await page("/boutique/" + SITE + "/retour/" + JETON2); await Promise.all(waits); assert.equal(sent.filter(m => /Boutique prête à encaisser/.test(m.subject)).length, 1, "une seule fois");
+    r = await page("/boutique/" + SITE + "/integration/" + JETON2); assert.match(await r.text(), /Votre compte Stripe est branché/);
+
+    // 7. catalogue public : prix du serveur, produits actifs, disponibilité, CORS limité aux domaines du site
+    r = await catalogue(); j = await r.json();
+    assert.equal(r.status, 200); assert.equal(j.actif, true); assert.equal(j.taxes, true); assert.deepEqual(j.livraison, { montant: 1380, libelle: "Livraison au Québec" });
+    assert.deepEqual(j.produits.map(p => p.sku), ["savon-lavande", "chandelle-sapin", "baume-levres"], "produit inactif retiré");
+    assert.deepEqual(j.produits.find(p => p.sku === "savon-lavande"), { sku: "savon-lavande", nom: "Savon à la lavande", prix: 800, image: "https://savonsboreal.ca/img/lavande.webp", disponible: true, max: 5 });
+    assert.equal(j.produits.find(p => p.sku === "baume-levres").disponible, false, "stock à 0 : indisponible");
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), ORIG);
+    r = await catalogue({ origin: "https://pirate.ca" }); assert.equal(r.headers.get("Access-Control-Allow-Origin"), null, "autre domaine : pas de CORS");
+    r = await catalogue({ env: envSansHook }); assert.equal((await r.json()).actif, false, "sans secret du webhook : boutique fermée");
+
+    // 8. panier : CORS, validation stricte, prix du serveur, taxes, livraison, conditions de vente
+    r = await panier(null, { methode: "OPTIONS" }); assert.equal(r.status, 204); assert.equal(r.headers.get("Access-Control-Allow-Origin"), ORIG);
+    r = await panier(null, { methode: "OPTIONS", origin: "https://pirate.ca" }); assert.equal(r.status, 403);
+    r = await panier({ lignes: [{ sku: "savon-lavande", qte: 1 }] }, { origin: "https://pirate.ca" }); assert.equal(r.status, 403, "autre domaine refusé");
+    r = await panier({ lignes: [{ sku: "savon-lavande", qte: 1 }] }, { origin: null }); assert.equal(r.status, 403, "sans origine : refusé");
+    r = await panier({ lignes: [{ sku: "savon-lavande", qte: 1 }] }, { env: envSansHook }); assert.equal(r.status, 503, "sans secret du webhook : panier fermé");
+    r = await panier("sku=savon", { type: "application/x-www-form-urlencoded" }); assert.equal(r.status, 415);
+    r = await panier("x".repeat(9000)); assert.equal(r.status, 413);
+    r = await panier("{pas du json"); assert.equal(r.status, 400);
+    for (const lignes of [[], [{ sku: "savon-lavande", qte: 0 }], [{ sku: "savon-lavande", qte: 100 }], [{ sku: "savon-lavande", qte: "1" }], [{ sku: "../x", qte: 1 }], [{ sku: "savon-lavande" }]]) {
+      r = await panier({ lignes }); assert.equal(r.status, 400, "panier invalide : " + JSON.stringify(lignes)); }
+    r = await panier({ lignes: [{ sku: "inconnu", qte: 1 }, { sku: "chandelle-sapin", qte: 1 }] }); j = await r.json(); assert.equal(r.status, 409); assert.deepEqual(j.indisponibles, ["inconnu"]);
+    r = await panier({ lignes: [{ sku: "coffret-cadeau", qte: 1 }] }); j = await r.json(); assert.deepEqual(j.indisponibles, ["coffret-cadeau"], "produit inactif");
+    r = await panier({ lignes: [{ sku: "savon-lavande", qte: 6 }] }); j = await r.json(); assert.deepEqual(j.indisponibles, ["savon-lavande"], "stock insuffisant");
+    assert.equal(SX.sessions.length, 0, "aucune session pour un panier refusé");
+    // budget de sous-requêtes (plan gratuit : 50 par appel, D1 comprise)
+    const compteur = () => { const c = { d1: 0 }; return { c, DB: { prepare(sql) { const s = DB.prepare(sql); return { _s: s, bind(...a) { s.bind(...a); return this; }, first: () => (c.d1++, s.first()), all: () => (c.d1++, s.all()), run: () => (c.d1++, s.run()) }; },
+      batch: async qs => { c.d1++; const out = []; for (const q of qs) out.push(await q._s.run()); return out; } } }; };
+    let k = compteur(); nbFetch = 0;
+    r = await panier({ lignes: [{ sku: "savon-lavande", qte: 2, prix: 1 }, { sku: "chandelle-sapin", qte: 1, prix: 1, nom: "Gratuit" }], retour: ORIG + "/boutique/?cat=savons#haut" }, { env: { ...envB, DB: k.DB } }); j = await r.json();
+    assert.equal(r.status, 200, j.erreur); assert.equal(j.ok, true); assert.match(j.url, /^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_bq/);
+    assert.ok(k.c.d1 + nbFetch <= 10, "premier panier (taux de taxes créés) : " + (k.c.d1 + nbFetch) + " sous-requêtes"); assert.equal(nbFetch, 3, "2 taux de taxes + 1 session");
+    let ss = SX.sessions.at(-1), sp = ss.p;
+    assert.equal(ss.compte, ACCT, "paiement direct : en-tête Stripe-Account du marchand"); assert.match(ss.idem, /^lms-bq-panier-[0-9a-f]{40}$/);
+    assert.equal(sp.get("line_items[0][price_data][unit_amount]"), "800", "prix du serveur, pas celui du navigateur"); assert.equal(sp.get("line_items[0][quantity]"), "2");
+    assert.equal(sp.get("line_items[1][price_data][unit_amount]"), "2500"); assert.equal(sp.get("line_items[1][price_data][product_data][name]"), "Chandelle au sapin", "nom du serveur");
+    assert.equal(sp.get("line_items[0][price_data][currency]"), "cad"); assert.equal(sp.get("line_items[0][price_data][product_data][images][0]"), "https://savonsboreal.ca/img/lavande.webp");
+    const [tps, tvq] = SX.taxes.map(x => x.t.id);
+    assert.equal(sp.get("line_items[0][tax_rates][0]"), tps); assert.equal(sp.get("line_items[0][tax_rates][1]"), tvq); assert.equal(sp.get("line_items[1][tax_rates][1]"), tvq);
+    assert.deepEqual(SX.taxes.map(x => [x.compte, x.p.get("display_name"), x.p.get("percentage"), x.p.get("inclusive"), x.p.get("tax_type"), x.p.get("country"), x.p.get("state")]),
+      [[ACCT, "TPS 123456789 RT0001", "5", "false", "gst", "CA", null], [ACCT, "TVQ 1234567890 TQ0001", "9.975", "false", "qst", "CA", "QC"]], "TPS 5 % et TVQ 9,975 % sur le compte du marchand, numéros affichés");
+    assert.deepEqual(JSON.parse(bqBD.boutiques.get(SITE).taxes), { tps, tvq, sig: "123456789 RT0001|1234567890 TQ0001" }, "taux gardés en D1");
+    assert.equal(sp.get("mode"), "payment"); assert.equal(sp.get("locale"), "fr-CA");
+    assert.equal(sp.get("success_url"), "https://savonsboreal.ca/merci-commande/?lms_panier=paye"); assert.equal(sp.get("cancel_url"), "https://savonsboreal.ca/boutique/?cat=savons", "retour sur le site du marchand");
+    assert.equal(sp.get("shipping_address_collection[allowed_countries][0]"), "CA"); assert.equal(sp.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"), "1380");
+    assert.equal(sp.get("shipping_options[1][shipping_rate_data][display_name]"), "Cueillette à l'atelier (Gatineau)");
+    assert.equal(sp.get("custom_text[submit][message]"), "En payant, vous acceptez les [conditions de vente](https://savonsboreal.ca/conditions-de-vente/) de Savons Boréal.");
+    assert.equal(sp.get("payment_intent_data[application_fee_amount]"), null, "frais à 0 % : aucun application_fee_amount");
+    assert.equal(sp.get("metadata[site]"), SITE); const PANIER1 = sp.get("metadata[panier]"); assert.match(PANIER1, /^[0-9a-f]{40}$/);
+    assert.deepEqual(JSON.parse(bqBD.paniers.get(PANIER1).lignes), [{ sku: "savon-lavande", qte: 2, prix: 800, nom: "Savon à la lavande" }, { sku: "chandelle-sapin", qte: 1, prix: 2500, nom: "Chandelle au sapin" }]);
+    assert.equal(bqBD.paniers.get(PANIER1).sous_total, 4100);
+    k = compteur(); nbFetch = 0;
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }], retour: "https://pirate.ca/vol" }, { env: { ...envB, DB: k.DB } }); assert.equal(r.status, 200);
+    assert.equal(nbFetch, 1, "taux de taxes déjà créés : une seule requête à Stripe"); assert.ok(k.c.d1 + nbFetch <= 6, "panier : " + (k.c.d1 + nbFetch) + " sous-requêtes");
+    assert.equal(SX.sessions.at(-1).p.get("cancel_url"), "https://savonsboreal.ca/", "retour vers un autre domaine : ignoré");
+    // aperçu : les adresses gardent le dossier du site
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }], retour: "https://apercu.lmsdigital.ca/savons-boreal/produits/" }, { origin: "https://apercu.lmsdigital.ca" }); assert.equal(r.status, 200);
+    assert.equal(SX.sessions.at(-1).p.get("success_url"), "https://apercu.lmsdigital.ca/savons-boreal/merci-commande/?lms_panier=paye"); assert.equal(SX.sessions.at(-1).p.get("cancel_url"), "https://apercu.lmsdigital.ca/savons-boreal/produits/");
+    // frais de plateforme > 0 ; numéros de taxes changés → nouveaux taux ; petit fournisseur → aucune taxe
+    await adm("/admin/boutique/reglages", { site_id: SITE, frais_pct: 2.5 });
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 2 }] }); assert.equal(r.status, 200); assert.equal(SX.sessions.at(-1).p.get("payment_intent_data[application_fee_amount]"), "125", "2,5 % de 50,00 $");
+    await adm("/admin/boutique/reglages", { site_id: SITE, frais_pct: 0, tps_no: "987654321 RT0001" });
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }); assert.equal(SX.taxes.length, 4, "numéros changés : taux recréés"); assert.equal(SX.taxes[2].p.get("display_name"), "TPS 987654321 RT0001");
+    await adm("/admin/boutique/reglages", { site_id: SITE, taxes: false });
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }); sp = SX.sessions.at(-1).p; assert.equal(sp.get("line_items[0][tax_rates][0]"), null, "sans taxes : aucun taux");
+    assert.equal(sp.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"), "1200", "livraison sans taxes");
+    await adm("/admin/boutique/reglages", { site_id: SITE, taxes: true, tps_no: "123456789 RT0001" });
+    SX.refus = "Your card was declined"; r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }); SX.refus = null; j = await r.json(); assert.equal(r.status, 502); assert.equal(j.code, "stripe");
+    // limite : 10 paniers par visiteur et par 10 minutes
+    const ip = "8.8.4.99"; let dernier;
+    for (let i = 0; i < 11; i++) dernier = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }, { ip });
+    assert.equal(dernier.status, 429, "limite par visiteur"); assert.equal(dernier.headers.get("Retry-After"), "600");
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }, { ip: "8.8.4.100" }); assert.equal(r.status, 200, "un autre visiteur passe");
+    assert.ok([...bqBD.limites.keys()].every(c => !c.includes("8.8.4")), "aucune IP en clair dans les compteurs");
+
+    // 9. webhook Connect : signature, commande idempotente, courriel au marchand, stock
+    const session = (id, o = {}) => ({ id, object: "checkout.session", mode: "payment", livemode: true, payment_status: "paid", amount_subtotal: 4100, amount_total: 6094,
+      total_details: { amount_shipping: 1380, amount_tax: 614, amount_discount: 0 }, payment_intent: "pi_bq_1",
+      customer_details: { email: "julie@exemple.ca", name: "Julie Tremblay", phone: "+18195550123" },
+      shipping_details: { name: "Julie Tremblay", address: { line1: "12, rue des Érables", city: "Gatineau", state: "QC", postal_code: "J8Y 1A1", country: "CA" } },
+      metadata: { site: SITE, panier: PANIER1, plateforme: "lmsdigital" }, ...o });
+    const ev = (type, objet, o = {}) => ({ id: "evt_bq_" + Math.random().toString(36).slice(2), object: "event", type, account: ACCT, livemode: true, created: Math.floor(Date.now() / 1000), data: { object: objet }, ...o });
+    const fini = ev("checkout.session.completed", session("cs_test_bq_c1"));
+    r = await bqHook(fini, { sig: "t=1,v1=faux" }); assert.equal(r.status, 400, "signature invalide");
+    r = await bqHook(fini, { t: Math.floor(Date.now() / 1000) - 600 }); assert.equal(r.status, 400, "signature périmée (plus de 5 minutes)");
+    r = await bqHook(fini, { secret: "whsec_test" }); assert.equal(r.status, 400, "secret du webhook de LMS, pas celui de Connect");
+    r = await bqHook(fini, { sig: "" }); assert.equal(r.status, 400, "sans signature");
+    assert.equal(bqBD.commandes.size, 0);
+    waits.length = 0; sent.length = 0; k = compteur(); nbFetch = 0;
+    r = await bqHook(fini, { env: { ...envB, DB: k.DB } }); assert.equal(r.status, 200); await Promise.all(waits);
+    assert.ok(k.c.d1 + nbFetch <= 10, "webhook : " + (k.c.d1 + nbFetch) + " sous-requêtes");
+    const cmd = bqBD.commandes.get("cs_test_bq_c1");
+    assert.deepEqual({ ...cmd, cree: "", maj: "" }, { session: "cs_test_bq_c1", site_id: SITE, acct: ACCT, statut: "payee", lignes: bqBD.paniers.get(PANIER1).lignes, sous_total: 4100, livraison: 1380, taxes: 614, total: 6094, frais: 0, test: 0, paiement: "pi_bq_1", cree: "", maj: "" });
+    assert.ok(!JSON.stringify(cmd).includes("julie") && !JSON.stringify(cmd).includes("Érables"), "aucune donnée du client final en D1");
+    assert.equal(bqBD.produits.get(SITE + "|savon-lavande").stock, 3, "stock : 5 - 2"); assert.equal(bqBD.produits.get(SITE + "|chandelle-sapin").stock, null, "stock illimité inchangé");
+    const avis = sent.filter(m => m.to[0].email_address.address === "proprio@savonsboreal.ca"); assert.equal(avis.length, 1, "courriel « Nouvelle commande » au marchand");
+    assert.match(avis[0].subject, /^Nouvelle commande · 60,94\s\$ · Julie Tremblay$/); assert.equal(avis[0].reply_to[0].address, "julie@exemple.ca", "répondre au client");
+    for (const x of [/2 × Savon à la lavande \(savon-lavande\) : 8,00\s\$ l'unité = 16,00\s\$/, /1 × Chandelle au sapin \(chandelle-sapin\)/, /Livraison à : Julie Tremblay, 12, rue des Érables, Gatineau QC J8Y 1A1/,
+      /Livraison : 13,80\s\$ \(dont TPS 0,60\s\$ et TVQ 1,20\s\$\)/, /Taxes sur les articles \(TPS et TVQ\) : 6,14\s\$/, /Total payé : 60,94\s\$/, /https:\/\/dashboard\.stripe\.com\/payments\/pi_bq_1/, /Julie Tremblay · julie@exemple\.ca · \+18195550123/])
+      assert.match(avis[0].textbody, x);
+    assert.ok(!/MODE TEST/.test(avis[0].textbody));
+    // idempotence : même événement, ou session « completed » rejouée → rien de plus
+    waits.length = 0; sent.length = 0;
+    r = await bqHook(fini); assert.equal(r.status, 200); r = await bqHook({ ...fini, id: "evt_bq_rejoue" }); await Promise.all(waits);
+    assert.equal(sent.length, 0, "idempotent : aucun second courriel"); assert.equal(bqBD.produits.get(SITE + "|savon-lavande").stock, 3, "idempotent : stock décompté une fois");
+    // paiement différé : en attente, puis réussi (un seul courriel), ou échoué
+    waits.length = 0; sent.length = 0;
+    r = await bqHook(ev("checkout.session.completed", session("cs_test_bq_c2", { payment_status: "unpaid" }))); await Promise.all(waits);
+    assert.equal(bqBD.commandes.get("cs_test_bq_c2").statut, "en_attente"); assert.equal(sent.length, 0, "pas encore payée : aucun courriel");
+    r = await bqHook(ev("checkout.session.async_payment_succeeded", session("cs_test_bq_c2"))); r = await bqHook(ev("checkout.session.async_payment_succeeded", session("cs_test_bq_c2"))); await Promise.all(waits);
+    assert.equal(bqBD.commandes.get("cs_test_bq_c2").statut, "payee"); assert.equal(sent.length, 1, "payée : un seul courriel");
+    r = await bqHook(ev("checkout.session.completed", session("cs_test_bq_c2", { payment_status: "unpaid" }))); assert.equal(bqBD.commandes.get("cs_test_bq_c2").statut, "payee", "jamais de retour en arrière");
+    r = await bqHook(ev("checkout.session.completed", session("cs_test_bq_c3", { payment_status: "unpaid" }))); r = await bqHook(ev("checkout.session.async_payment_failed", session("cs_test_bq_c3", { payment_status: "unpaid" })));
+    assert.equal(bqBD.commandes.get("cs_test_bq_c3").statut, "echec");
+    // événements ignorés sans erreur
+    r = await bqHook(ev("checkout.session.completed", session("cs_test_bq_c4", { metadata: { site: "autre-site", panier: PANIER1 } }))); assert.equal(r.status, 200); assert.ok(!bqBD.commandes.has("cs_test_bq_c4"), "session d'un autre site : ignorée");
+    r = await bqHook(ev("checkout.session.completed", session("cs_test_bq_c5"), { account: "acct_inconnu" })); assert.equal((await r.json()).ignore, "compte inconnu");
+    r = await bqHook(ev("checkout.session.completed", session("cs_test_bq_c6"), { account: undefined })); assert.equal((await r.json()).ignore, "sans compte connecté");
+    r = await bqHook(ev("charge.refunded", {})); assert.equal(r.status, 200);
+    r = await bqHook(ev("checkout.session.expired", session("cs_test_bq_c7", { metadata: { site: SITE, panier: PANIER1 } }))); assert.ok(!bqBD.paniers.has(PANIER1), "session expirée : panier oublié");
+    // account.updated → statut ; déconnexion → boutique fermée, LMS avisé
+    r = await bqHook(ev("account.updated", { ...SX.comptes.get(ACCT), charges_enabled: false })); assert.equal(bqBD.boutiques.get(SITE).statut, "verification");
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }, { ip: "8.8.4.101" }); assert.equal(r.status, 503, "paiements suspendus par Stripe : panier fermé");
+    r = await bqHook(ev("account.updated", SX.comptes.get(ACCT))); assert.equal(bqBD.boutiques.get(SITE).statut, "actif");
+    waits.length = 0; sent.length = 0;
+    r = await bqHook(ev("account.application.deauthorized", { id: "ca_x", object: "application" })); await Promise.all(waits);
+    assert.equal(bqBD.boutiques.get(SITE).statut, "deconnecte"); assert.ok(sent.some(m => /Boutique déconnectée · Savons Boréal/.test(m.subject) && m.to[0].email_address.address === "info@lmsdigital.ca"));
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }, { ip: "8.8.4.102" }); assert.equal(r.status, 503, "compte déconnecté : panier fermé");
+    bqBD.boutiques.get(SITE).statut = "actif";
+
+    // 10. administration : liste, détail, page /admin
+    r = await adm("/admin/boutique"); j = await r.json();
+    assert.equal(j.ok, true); assert.equal(j.cle, true); assert.equal(j.webhook, true); assert.equal(j.webhook_url, API + "/stripe/connect/webhook");
+    const sb = j.sites.find(s => s.id === SITE);
+    assert.equal(sb.boutique.statut, "actif"); assert.equal(sb.boutique.acct, ACCT); assert.equal(sb.boutique.produits, 4); assert.equal(sb.boutique.produits_actifs, 3);
+    assert.deepEqual(sb.boutique.ventes_30j, { n: 2, total: 12188 }); assert.ok(j.sites.some(s => s.boutique === null), "sites sans boutique listés");
+    assert.ok(!JSON.stringify(j).includes(JETON2) && !JSON.stringify(j).includes("jeton_hash"), "ni jeton ni empreinte dans l'administration");
+    r = await adm("/admin/boutique?site=" + SITE); j = await r.json();
+    assert.equal(j.produits.length, 4); assert.equal(j.produits[0].prix_cents, 800); assert.equal(j.commandes.length, 3); assert.equal(j.commandes.find(c => c.session === "cs_test_bq_c1").lignes[0].sku, "savon-lavande");
+    r = await adm("/admin/boutique/statut", { site_id: SITE }); j = await r.json(); assert.equal(j.statut, "actif");
+    r = await adm("/admin/boutique/produits", { site_id: SITE, produits: [{ sku: "chandelle-sapin" }], remplacer: true }); j = await r.json(); assert.equal(j.desactives, 2, "import complet : les autres désactivés");
+    assert.equal(bqBD.produits.get(SITE + "|savon-lavande").actif, 0);
+    r = await W.fetch(new Request(API + "/admin"), env, ctx); html = await r.text(); assert.match(html, /<section id="bq" hidden/); assert.match(html, /\/admin\/boutique\/lien/);
+
+    // 11. mode test : compte de test (clé de test), achat-test sans argent réel, avis marqué [TEST]
+    await adm("/admin/boutique/reglages", { site_id: SITE, test: true });
+    r = await adm("/admin/boutique/lien", { site_id: SITE }); assert.equal(r.status, 503, "mode test sans STRIPE_CONNECT_KEY_TEST");
+    const envT = { ...envB, STRIPE_CONNECT_KEY_TEST: "rk_test_mode_test" };
+    waits.length = 0; sent.length = 0;
+    r = await adm("/admin/boutique/lien", { site_id: SITE }, envT); j = await r.json(); assert.equal(j.mode, "test"); assert.equal(j.cree, true);
+    assert.equal(j.courriel, "info@lmsdigital.ca", "mode test : le lien va à LMS"); assert.match(sent.at(-1).subject, /\(test\)$/); assert.equal(sent.at(-1).to[0].email_address.address, "info@lmsdigital.ca");
+    assert.equal(bqBD.boutiques.get(SITE).courriel, "proprio@savonsboreal.ca", "courriel du marchand inchangé");
+    const ACCT_T = j.acct; assert.notEqual(ACCT_T, ACCT); assert.equal(bqBD.boutiques.get(SITE).acct_test, ACCT_T); assert.equal(bqBD.boutiques.get(SITE).acct, ACCT, "compte réel intact");
+    assert.match(SX.appels.at(-1).cle, /rk_test_mode_test/);
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }, { env: envT, ip: "8.8.4.103" }); assert.equal(r.status, 503, "compte de test pas encore actif");
+    Object.assign(SX.comptes.get(ACCT_T), { charges_enabled: true, details_submitted: true });
+    r = await bqHook(ev("account.updated", SX.comptes.get(ACCT_T), { account: ACCT_T, livemode: false }), { env: envT }); assert.equal(r.status, 200);
+    assert.equal(bqBD.boutiques.get(SITE).statut_test, "actif"); assert.equal(bqBD.boutiques.get(SITE).statut, "actif");
+    r = await panier({ lignes: [{ sku: "chandelle-sapin", qte: 1 }] }, { env: envT, ip: "8.8.4.103" }); assert.equal(r.status, 200);
+    assert.equal(SX.sessions.at(-1).compte, ACCT_T, "session sur le compte de test"); assert.ok(SX.taxes.slice(-2).every(x => x.compte === ACCT_T), "taux créés sur le compte de test");
+    const PANIER_T = SX.sessions.at(-1).p.get("metadata[panier]");
+    waits.length = 0; sent.length = 0;
+    r = await bqHook(ev("checkout.session.completed", session("cs_test_bq_t1", { livemode: false, amount_subtotal: 2500, amount_total: 4254, metadata: { site: SITE, panier: PANIER_T } }), { account: ACCT_T, livemode: false }), { env: envT });
+    await Promise.all(waits);
+    assert.equal(bqBD.commandes.get("cs_test_bq_t1").test, 1); assert.match(sent[0].subject, /^\[TEST\] Nouvelle commande/); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca", "achat-test : avis à LMS"); assert.match(sent[0].textbody, /MODE TEST/); assert.match(sent[0].textbody, /dashboard\.stripe\.com\/test\/payments\//);
+    r = await adm("/admin/boutique"); j = await r.json(); assert.equal(j.sites.find(s => s.id === SITE).boutique.ventes_30j.n, 2, "achats-tests exclus des ventes");
+    await adm("/admin/boutique/reglages", { site_id: SITE, test: false });
+
+    // 12. plateforme Connect récente où /v1/accounts est fermé : même compte créé par l'API v2, le reste inchangé
+    r = await admin("/admin/sites", { id: "boutique-v2", nom: "Boutique V2", domaines: ["boutiquev2.ca"], courriel: "proprio@boutiquev2.ca" });
+    SX.v1Ferme = true; r = await adm("/admin/boutique/lien", { site_id: "boutique-v2" }); j = await r.json(); SX.v1Ferme = false;
+    assert.equal(r.status, 200, j.erreur); assert.match(j.acct, ACCT_RE); assert.equal(bqBD.boutiques.get("boutique-v2").acct, j.acct);
+    assert.deepEqual(SX.v2.at(-1), { contact_email: "proprio@boutiquev2.ca", display_name: "Boutique V2", dashboard: "full", identity: { country: "ca" },
+      configuration: { merchant: { capabilities: { card_payments: { requested: true } } } }, defaults: { responsibilities: { fees_collector: "stripe", losses_collector: "stripe" } },
+      metadata: { site: "boutique-v2", plateforme: "lmsdigital" } }, "API v2 : tableau de bord complet, frais et pertes chez Stripe (équivalent Standard)");
+    r = await page("/boutique/boutique-v2/integration/" + j.lien.split("/").pop(), { methode: "POST" }); assert.equal(r.status, 303, "lien d'intégration v1 pour un compte v2");
+    SX.refus = "Your platform needs to complete its platform profile"; r = await adm("/admin/boutique/lien", { site_id: "savons-boreal-x" }); SX.refus = null; assert.equal(r.status, 404);
+    bqBD.boutiques.delete("boutique-v2"); sitesT.delete("boutique-v2");
+    r = await admin("/admin/sites", { id: "boutique-refus", nom: "Refus", domaines: ["refus.ca"], courriel: "proprio@refus.ca" });
+    SX.refus = "Your platform needs to complete its platform profile"; r = await adm("/admin/boutique/lien", { site_id: "boutique-refus" }); SX.refus = null; j = await r.json();
+    assert.equal(r.status, 400); assert.match(j.erreur, /^Stripe a refusé la création du compte : Your platform needs to complete its platform profile/, "erreur de Stripe affichée telle quelle");
+    sitesT.delete("boutique-refus"); bqBD.boutiques.delete("boutique-refus");
+
+    // 13. second secret (bac à sable) accepté ; purge quotidienne
+    r = await bqHook(ev("account.updated", SX.comptes.get(ACCT)), { secret: "whsec_bac", env: { ...envB, STRIPE_CONNECT_WEBHOOK_SECRET_TEST: "whsec_bac" } }); assert.equal(r.status, 200, "secret du bac à sable");
+    const vieux = new Date(Date.now() - 3 * 864e5).toISOString();
+    bqBD.paniers.set("f".repeat(40), { id: "f".repeat(40), site_id: SITE, lignes: "[]", sous_total: 1, frais: 0, test: 0, cree: vieux });
+    bqBD.commandes.set("cs_vieille", { session: "cs_vieille", site_id: SITE, statut: "payee", total: 1, test: 0, cree: new Date(Date.now() - 400 * 864e5).toISOString() });
+    bqBD.boutiques.get(SITE).jeton_expire = vieux;
+    await W.scheduled({ cron: "17 7 * * *", scheduledTime: Date.now() }, envB);
+    assert.ok(!bqBD.paniers.has("f".repeat(40)), "paniers de plus de 2 jours effacés"); assert.ok(!bqBD.commandes.has("cs_vieille"), "commandes de plus de 13 mois effacées");
+    assert.ok(bqBD.commandes.has("cs_test_bq_c1")); assert.equal(bqBD.boutiques.get(SITE).jeton_hash, null, "lien expiré effacé");
+    r = await page("/boutique/" + SITE + "/integration/" + JETON2); assert.equal(r.status, 404);
+  } finally { globalThis.fetch = f0; sitesT.delete(SITE); }
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
