@@ -56,7 +56,10 @@ main:focus{outline:0}
 .pg-promo b{font-weight:600;padding:3px 7px;border-radius:99px;background:rgba(0,0,0,.12)}
 .pg-promo b:empty{display:none}
 .pg-promo-c{display:none}
-@media (max-width:420px){.pg-promo-l{display:none}.pg-promo-c{display:inline}}
+@media (max-width:519px){.pg-promo-l{display:none}.pg-promo-c{display:inline}}
+/* petits écrans : la pastille garde la marge de droite (« Lancement » reste lu par les lecteurs d'écran) */
+@media (max-width:400px){.pg-promo-m{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+@media (max-width:340px){.pg-promo b{display:none}}
 @media (min-width:1100px){
   .pg-entete{position:sticky;top:0;background:color-mix(in srgb,var(--pg-paper) 88%,transparent);-webkit-backdrop-filter:saturate(1.3) blur(14px);backdrop-filter:saturate(1.3) blur(14px);box-shadow:0 1px 0 transparent;transition:box-shadow .3s;view-transition-name:pg-entete}
   .pg-entete.ombre{box-shadow:0 1px 0 var(--pg-line)}
@@ -118,7 +121,7 @@ main:focus{outline:0}
 .pg-menu-l em{font:500 11.5px var(--pg-fs);font-style:normal;padding:4px 8px;border-radius:99px;background:rgba(255,91,35,.16);color:#FFB394;white-space:nowrap}
 .pg-menu-cta{grid-template-columns:38px minmax(0,1fr);margin-top:10px;padding:14px;border-radius:18px;background:var(--pg-sig);color:var(--pg-ink)!important}
 .pg-menu-cta .pg-menu-emb{--ek:var(--pg-ink);--ep:var(--pg-sig);--es:#fff}
-.pg-menu-cta small{color:color-mix(in srgb,var(--pg-ink) 75%,transparent)}
+.pg-menu-cta small{color:#331E19;color:color-mix(in srgb,var(--pg-ink) 86%,transparent)}
 .pg-menu-cta:focus-visible{outline:2px solid var(--pg-paper);outline-offset:3px}
 .pg-menu-c{display:flex;flex-wrap:wrap;gap:6px 18px;margin:14px 0 0;font-size:14px}
 .pg-menu-c a{color:var(--pg-nmut)!important;text-underline-offset:3px}
@@ -205,6 +208,13 @@ html.menu-ouvert{overflow:hidden}
 .ac-fp{position:absolute;right:0;bottom:0;width:23%;aspect-ratio:9/19.5}
 .ac-leg{position:absolute;left:0;bottom:0;display:flex;align-items:center;gap:8px;margin:0;max-width:72%;font:500 13px/1.3 var(--pg-fs);color:var(--pg-mut)}
 .ac-leg-d{width:7px;height:7px;flex:none;border-radius:50%;background:var(--pg-sig)}
+.ac-pause{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;margin:-12px -8px -12px -14px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--pg-ink);cursor:pointer}
+.ac-pause[hidden]{display:none}
+.ac-pause:not([hidden])+.ac-leg-d{display:none}
+.ac-pause svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.ac-pause .ac-pause-j{display:none;fill:currentColor;stroke-width:1.6}
+.ac-pause.arret .ac-pause-p{display:none}.ac-pause.arret .ac-pause-j{display:block}
+.ac-pause:hover{background:rgba(18,20,23,.07)}
 @media (max-width:560px){.ac-ctas .btn{flex:1 1 150px;padding-inline:16px}.ac-hero-v{padding:0 9% 12% 0}.ac-fp{width:27%}}
 @media (min-width:1000px){.ac-hero-g{grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);gap:clamp(32px,4vw,80px)}.ac-hero{padding-top:clamp(24px,3vw,56px)}}
 
@@ -223,7 +233,7 @@ html.menu-ouvert{overflow:hidden}
 .pg-carte:active{transform:scale(.98);transition-duration:.15s}
 .pg-carte-go{background:var(--pg-sig);box-shadow:none}
 .pg-carte-go .emb{--ek:var(--pg-ink);--ep:var(--pg-sig);--es:#fff}
-.pg-carte-go .pg-carte-d{color:color-mix(in srgb,var(--pg-ink) 78%,transparent)}
+.pg-carte-go .pg-carte-d{color:#331E19;color:color-mix(in srgb,var(--pg-ink) 86%,transparent)}
 .pg-carte-go:hover{box-shadow:0 26px 40px -24px rgba(176,58,11,.6)}
 .pg-carte-go:focus-visible{outline-color:var(--pg-ink)}
 @media (max-width:359px){.pg-cartes{grid-template-columns:1fr}}
@@ -264,7 +274,7 @@ html.menu-ouvert{overflow:hidden}
 .pg-suite-a{background:var(--pg-card);box-shadow:inset 0 0 0 1px var(--pg-line);color:var(--pg-ink)!important}
 .pg-suite-go{grid-template-columns:minmax(0,1fr);grid-template-areas:"k" "b" "d";background:var(--pg-sig);color:var(--pg-ink)!important}
 .pg-suite-k{grid-area:k;margin-bottom:10px;font:500 14px var(--pg-fs);color:var(--pg-mut)}
-.pg-suite-go .pg-suite-k,.pg-suite-go .pg-suite-d{color:color-mix(in srgb,var(--pg-ink) 76%,transparent)}
+.pg-suite-go .pg-suite-k,.pg-suite-go .pg-suite-d{color:#331E19;color:color-mix(in srgb,var(--pg-ink) 86%,transparent)}
 .pg-suite-emb{grid-area:e;width:52px;height:52px}
 .pg-suite-a b,.pg-suite-go b{grid-area:b;font:700 clamp(25px,2.6vw,36px)/1.02 var(--pg-fd);letter-spacing:-.035em}
 .pg-suite-d{grid-area:d;font-size:14.5px;line-height:1.45;color:var(--pg-mut)}
@@ -426,4 +436,28 @@ html.menu-ouvert{overflow:hidden}
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
   .pg-dock,.pg-menu-in,.pg-menu-l li,.pg-menu-cta,.pg-menu::backdrop{transition:none!important}
   .emb .mv,.emb .mv2{transition:none!important;animation:none!important}
+}
+
+/* ---------------------------------------------------------------- cibles tactiles d'au moins 44 px (cellulaire, tablette, écrans tactiles) */
+@media (pointer:coarse),(max-width:1099px){
+  .pg-entete .pg-logo,.pg-promo,.pg-skip,.pg-lien,.pg-sujets a{min-height:44px}
+  .pg-sujets a{height:44px}
+  .pg-skip{display:inline-flex;align-items:center}
+  .pg-menu-c{gap:0 18px;margin-top:8px}
+  .pg-menu-c a{display:inline-flex;align-items:center;min-height:44px}
+  .pg-pied-n ul{gap:6px}
+  .pg-pied-c{gap:0}
+  .pg-pied-n a,.pg-pied-c a,.pg-pied .pg-logo{display:inline-flex;align-items:center;min-height:44px;line-height:1.3}
+  .lg-toc li{padding:0}
+  .lg-toc a{display:inline-flex;align-items:center;min-height:44px}
+  .lg-hd nav a{min-height:44px}
+  .filters button,.cfg-filters button,.cfg-likes button{height:44px}
+  .pals{grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px}
+  .pals button{height:44px}
+  .pg-fil a{display:inline-flex;align-items:center;min-height:44px;margin-block:-12px}
+  .bc-f>label.custom-c{display:flex;align-items:center;min-height:44px}
+  .custom-c input{width:44px;height:44px}
+  .sel select{min-height:44px}
+  .cfg-mini{min-height:44px;align-content:center}
+  .final .link{display:inline-flex;align-items:center;min-height:44px}
 }

@@ -39,6 +39,7 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 3. Commit et push : GitHub Pages publie automatiquement.
 
 Images faites en code (favicon, icône Apple, logo 512 px, image de partage 1200 × 630) : `python3 tools/images.py`, puis `python3 tools/build.py`.
+Captures des réalisations (`assets/img/realisations/`) : tailles de 480 et 800 px (WebP et JPEG) pour `srcset`, faites avec Pillow : `python3 tools/realisations.py` après avoir changé un original de 1200 px.
 
 ## Vérifier
 - `python3 -m http.server 8765`, puis `python3 tools/e2e_site.py` (parcours du configurateur, Kit acheté depuis `/marque/`, liens entre les pages, fiabilité de l'envoi), puis `E2E_DIR=/tmp/e2e node worker/test.mjs`.
