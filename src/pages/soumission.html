@@ -16,21 +16,27 @@ suite: faq
 faq_titre: Questions sur le prix et le paiement
 scripts: apercus marque site
 -->
-<!-- CONFIGURATEUR : 4 étapes, total en direct, soumission à payer en ligne -->
+<!-- CONFIGURATEUR : 4 étapes, total en direct, soumission à payer en ligne.
+     L'étape 1 est écrite ici telle que site.js l'affiche à une première visite (titre, recommandation, étapes, boutons) : elle
+     s'affiche dès le premier rendu, sans attendre site.js (LCP), et sans fondu (classe « ini », retirée par site.js au premier
+     changement d'étape). Arrivée qui ouvrira une autre étape ou un autre texte (?modele=, ?gamme=, ?existant=, ?marque=, ?mel=,
+     ?forfait=, projet gardé plus loin que l'étape 1, soumission déjà envoyée dans l'onglet) : le contenu du formulaire
+     et le résumé restent invisibles (classe « cfg-att ») jusqu'à DOMContentLoaded, quand site.js a affiché la bonne étape. Aucun texte faux à l'écran. -->
+<script>(function(){var h=document.documentElement,a=false;try{var q=new URLSearchParams(location.search);a=["modele","existant","gamme","marque","mel","forfait"].some(function(k){return q.has(k)});if(!a){var s=JSON.parse(localStorage.getItem("lms-projet")||"null");a=!!(s&&s.st&&s.st.depart&&s.st.step&&s.st.step!=="depart")}if(!a)a=!!sessionStorage.getItem("lms-envoi")}catch(e){}if(a){h.classList.add("cfg-att");document.addEventListener("DOMContentLoaded",function(){h.classList.remove("cfg-att")})}})()</script>
 <section class="cfg" id="configurateur" aria-labelledby="configurateur-t">
   <h2 class="sr" id="configurateur-t">Composer mon projet</h2>
   <div class="cfg-grid wrap">
     <noscript><p class="nojs">Le configurateur a besoin de JavaScript. Écrivez-nous à <a href="mailto:{{COURRIEL}}">{{COURRIEL}}</a> : on vous répond en moins de 24 h.</p></noscript>
     <form class="cfg-form" id="cfgForm" novalidate>
       <div class="cfg-top" id="cfgTop">
-        <div class="cfg-top-r"><button type="button" class="cfg-back" id="cfgPrev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Retour</button><p class="cfg-prog" id="cfgProg">Étape 1 sur 4 · Point de départ</p></div>
+        <div class="cfg-top-r"><button type="button" class="cfg-back" id="cfgPrev" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Retour</button><p class="cfg-prog" id="cfgProg">Étape 1 sur 4 · Point de départ</p></div>
         <div class="cfg-bar" aria-hidden="true"><i id="cfgBar"></i></div>
-        <ol class="cfg-steps" id="cfgSteps" aria-label="Étapes"></ol>
+        <ol class="cfg-steps" id="cfgSteps" aria-label="Étapes"><li class="on" aria-current="step"><span><em>1</em>Point de départ</span></li><li><span><em>2</em>Design et options</span></li><li><span><em>3</em>Mise en ligne</span></li><li><span><em>4</em>Coordonnées</span></li></ol>
       </div>
-      <div class="cfg-pane on" data-k="depart">
+      <div class="cfg-pane on ini" data-k="depart">
         <h3 class="cfg-q" tabindex="-1">Par quoi commence-t-on ?</h3>
         <p class="cfg-reco"><b>Recommandé : le modèle de votre métier.</b> Sa structure est déjà pensée pour faire sonner votre téléphone, et c'est la façon la plus rapide et la moins chère d'être en ligne.</p>
-        <div id="cfgExBloc"></div>
+        <div id="cfgExBloc">{{CFG_EX}}</div>
         <div class="cfg-filters" id="cfgFilters"></div><div class="cfg-tpls" id="cfgTpls"></div>
       </div>
       <div class="cfg-pane" data-k="existant">
@@ -93,10 +99,10 @@ scripts: apercus marque site
         <div class="cfg-rass" id="cfgRass"></div>
         <p class="legal">Vos renseignements servent seulement à préparer votre projet et votre soumission. Ils ne sont jamais vendus. Détails dans notre <a href="{{R}}confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a> ; responsable : {{RESPONSABLE}}. Si vous acceptez la soumission, nos <a href="{{R}}conditions.html" target="_blank" rel="noopener">conditions de service</a> s'appliquent.</p>
       </div>
-      <div class="cfg-nav" id="cfgNav"><a class="cfg-mini" id="cfgMini" href="#cfgSum"></a><span class="cfg-err" id="cfgErr" role="alert"></span><button type="button" class="btn" id="cfgNext">Continuer</button></div>
+      <div class="cfg-nav" id="cfgNav"><a class="cfg-mini" id="cfgMini" href="#cfgSum"><small>Votre total s'affiche ici</small></a><span class="cfg-err" id="cfgErr" role="alert"></span><button type="button" class="btn" id="cfgNext"><span class="l-l">Continuer vers le design</span><span class="l-c">Continuer</span><svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
       <div class="cfg-done" id="cfgDone" hidden tabindex="-1"></div>
     </form>
-    <aside class="cfg-sum" id="cfgSum" aria-label="Résumé de votre projet" tabindex="-1"></aside>
+    <aside class="cfg-sum" id="cfgSum" aria-label="Résumé de votre projet" tabindex="-1"><span class="kicker">Votre projet</span><p class="sum-vide">Choisissez un modèle, le sur mesure, votre site actuel ou seulement votre marque : <!--lancement-->le prix de lancement<!--/lancement--><!--regulier-->le prix<!--/regulier--> s'affiche ici, en direct.</p></aside>
     <p class="sr" id="cfgLive" aria-live="polite"></p>
   </div>
 </section>

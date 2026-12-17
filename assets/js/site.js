@@ -899,7 +899,8 @@
       const sansRefs = this.st.depart === "marque" || (this.st.depart === "existant" && this.exMode() !== "refaire");
       $("#cfgRefsSlot").hidden = sansRefs;
       $("#cfgPlusRefs").hidden = dansEtape || sansRefs;
-      $$(".cfg-pane").forEach(p => p.classList.toggle("on", p.dataset.k === k));
+      // « ini » : l'étape 1 écrite dans la page s'affiche sans fondu ; quittée une fois, elle revient avec le fondu, comme les autres
+      $$(".cfg-pane").forEach(p => { const on = p.dataset.k === k; p.classList.toggle("on", on); if (!on) p.classList.remove("ini"); });
       this.etapes();
       this.err.textContent = "";
       if (o.defil) this.montrer(o);

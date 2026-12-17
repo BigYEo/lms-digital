@@ -65,7 +65,12 @@
 .gd-cta-n{display:block;margin-top:12px;font-size:15px;color:var(--pg-mut)}
 .gd-sources{margin-top:48px;padding-top:4px;border-top:1px solid var(--pg-line);font-size:15.5px;line-height:1.5}
 .gd-sources h2{margin-top:26px;font-size:22px}
-.gd-sources li{margin-bottom:8px}
+.gd-sources li{margin-bottom:22px}
+/* liens des sources : 45 px de haut au doigt. Remplissage vertical d'un lien en ligne : les lignes ne bougent pas ; position relative :
+   la zone passe devant la ligne suivante du même élément (texte après le lien) ; 22 px entre deux sources : les zones de deux liens
+   voisins ne se chevauchent pas. Au clavier, sans remplissage : l'anneau reste autour du texte, comme avant. */
+.gd-sources a{position:relative;padding-block:13px}
+.gd-sources a:focus-visible{padding-block:0}
 
 /* colonne de droite (ordinateur) : prix et autres guides ; au cellulaire, la barre du bas et « Étape suivante » suffisent */
 .gd-cote{display:none}
