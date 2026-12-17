@@ -19,6 +19,8 @@
  *    GET  /admin/acces       état des accès, alertes, réglages (clé ADMIN_KEY).
  *    POST /admin/acces       { demande, type, etat: "recu" | "attente" | "envoye" | "aucun" } : LMS confirme l'accès reçu (ou corrige) ;
  *                            { reglages: { google_courriel, meta_id } } : identifiants de LMS (vide = retirer).
+ *    Retour acces_recu de la production (retours.js, sans clé d'administration) : même effet que « Reçu » (statut recu) ou
+ *    « Remettre à faire » (statut refuse) de /admin, par accMarquer ; sa note paraît sur la carte du client dans /admin.
  *    Tâche aux 5 minutes : suivi créé pour chaque commande payée (dépôt ou paiement complet) qui a l'un de ces forfaits ;
  *    rappel au client à J+3 puis à J+7 si rien n'est fait (ni invitation envoyée, ni « je n'en ai pas »), de 9 h à 19 h (heure du
  *    Québec), priorité « normal », 2 par passage. Chaque rappel est réservé dans la base AVANT l'envoi : jamais deux fois le même.
@@ -161,6 +163,8 @@ const ACC_SQL_ADMIN = "SELECT a.demande, a.google, a.google_maj, a.meta, a.meta_
 const ACC_SQL_PURGE = "DELETE FROM acces_comptes WHERE NOT EXISTS (SELECT 1 FROM demandes d WHERE d.id = acces_comptes.demande) " +
   "OR (maj < ?1 AND EXISTS (SELECT 1 FROM demandes d WHERE d.id = acces_comptes.demande AND d.statut = 'fermee'))";
 const ACC_SQL_REGLAGES = "SELECT cle, valeur FROM etat WHERE cle IN ('acces_google_courriel', 'acces_meta_id')";
+// Dernier retour acces_recu de la production par demande et plateforme (trace de retours.js : id « acces|<demande>|<plateforme> »).
+const ACC_SQL_PRODUCTION = "SELECT demande, service, donnees, maj FROM rt_traces WHERE type = 'acces' ORDER BY maj DESC LIMIT 600";
 const ACC_SQL_REGLER = "INSERT INTO etat (cle, valeur) VALUES (?1, ?2) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
 /** Changement d'un type (colonne choisie dans une liste fermée). Le client ne touche jamais à un accès déjà confirmé par LMS. */
 const accSqlEtat = (t, client) => `UPDATE acces_comptes SET ${t} = ?1, ${t}_maj = ?2, maj = ?2 WHERE demande = ?3 AND ${t} IS NOT NULL` + (client ? ` AND ${t} <> 'recu'` : "");
@@ -200,7 +204,10 @@ export function accFiche(d, ligne, R, quand) {
   return { demande: d.id, entreprise: d.entreprise, debut: ligne.debut, rappels: { j3: ligne.rappel3 || null, j7: ligne.rappel7 || null }, ...t, ecrit: quand,
     consigne: "Vérifier les accès avant de produire. Ne rien publier pour un compte dont l'état n'est pas « recu ». " +
       "« envoye » : accepter l'invitation avec le compte de LMS (Google : courriel d'invitation ou business.google.com ; Meta : la Page et le compte Instagram du client paraissent dans le portefeuille de LMS), " +
-      "puis POST /admin/acces { \"demande\", \"type\", \"etat\": \"recu\" } (ou /admin › Accès aux comptes › Reçu). " +
+      "puis écrire le retour acces_recu dans lms-production/retours/<AAAA-MM-JJ>-acces_recu-<demande>-<plateforme>.json : " +
+      "{ \"type\": \"acces_recu\", \"demande\", \"plateforme\": \"google\" | \"meta\", \"statut\": \"recu\" } ; invitation introuvable ou refusée : " +
+      "\"statut\": \"refuse\" avec une \"note\" (l'accès redevient « attente » : le client la refait), puis écrire au client (B.3). " +
+      "README de lms-production, section Retours ; jamais de route /admin. " +
       "« aucun » : guider le client (PROCEDURES.md 1.7 pour la fiche Google, 4.5 pour Meta). « attente » : rappels automatiques à J+3 et J+7, puis relance (modèle B.3). " +
       "Jamais de mot de passe." };
 }
@@ -209,6 +216,21 @@ function accEnFile(env, d, ligne, R, quand) {
   const chemin = cheminClient(d.id) + "/acces.json";
   return [env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(chemin),
     env.DB.prepare(SQL_SORTIE).bind(chemin, texteBase64(JSON.stringify(accFiche(d, ligne, R, quand), null, 2)), "Accès aux comptes · " + d.id, quand)];
+}
+
+/**
+ * Marque un accès, exactement comme les boutons de /admin (« Reçu », « Remettre à faire ») : état et date, puis acces.json
+ * remplacé dans la file de production (d : la demande, { id, entreprise } ; null : file inchangée). Un état « recu » arrête
+ * les rappels J+3 et J+7 et le client ne peut plus le défaire ; « attente » remet l'étape à faire par le client.
+ * extra(avant) : requêtes ajoutées au même lot D1 (tout ou rien), par exemple la trace et l'étape d'un retour de production.
+ * Rend { avant, apres } ou { erreur } (aucun suivi de cet accès pour cette demande).
+ */
+export async function accMarquer(env, d, demande, type, etat, quand, extra = () => []) {
+  const ligne = await accLire(env, demande);
+  if (!ligne || !ligne[type]) return { erreur: "Aucun suivi de cet accès pour cette demande." };
+  const apres = { ...ligne, [type]: etat, [type + "_maj"]: quand, maj: quand };
+  await env.DB.batch([env.DB.prepare(accSqlEtat(type, false)).bind(etat, quand, demande), ...(d ? accEnFile(env, d, apres, await accReglages(env), quand) : []), ...extra(ligne[type])]);
+  return { avant: ligne[type], apres };
 }
 
 /** Crée le suivi d'une commande s'il manque (et ajoute un type devenu nécessaire). Retourne la ligne, ou null si rien n'est requis. */
@@ -401,12 +423,13 @@ const accHtml = (html, status = 200) => new Response(html, { status, headers: AC
 const accMessage = (titre, texte) => `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${accEsc(titre)} · LMS Digital</title></head>` +
   `<body style="font:16px/1.55 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#18181B"><h1 style="font-size:24px">${accEsc(titre)}</h1><p>${accEsc(texte)}</p><p style="color:#6B6B73;font-size:14px">LMS Digital · info@lmsdigital.ca · 819 921-2085</p></body></html>`;
 
-/** Alertes de /admin pour un suivi. */
+/** Alertes de /admin pour un suivi. x.production : derniers retours acces_recu par plateforme ({ statut, note, maj }). */
 function accAlertes(x, R, maintenant) {
   const a = [], t = +maintenant, age = (Date.parse(x.debut) || t) <= t - 7 * 864e5 ? 7 : (Date.parse(x.debut) || t) <= t - 3 * 864e5 ? 3 : 0;
   for (const k of ACC_TYPES) {
-    const e = x[k], nom = ACC_NOMS[k].court;
-    if (e === "envoye") a.push(`${nom} : invitation envoyée par le client le ${accDate(x[k + "_maj"])} : l'accepter avec le compte de LMS, puis « Reçu ».`);
+    const e = x[k], nom = ACC_NOMS[k].court, pr = x.production && x.production[k];
+    if (e === "attente" && pr && pr.statut === "refuse" && (!x[k + "_maj"] || pr.maj >= x[k + "_maj"])) a.push(`${nom} : la production n'a pas pu accepter l'invitation le ${accDate(pr.maj)}${pr.note ? " (" + pr.note + ")" : ""} : remise à faire par le client.`);
+    else if (e === "envoye") a.push(`${nom} : invitation envoyée par le client le ${accDate(x[k + "_maj"])} : l'accepter avec le compte de LMS, puis « Reçu ».`);
     else if (e === "aucun") a.push(`${nom} : le client n'en a pas encore : le guider (PROCEDURES.md ${k === "google" ? "1.7" : "4.5"}).`);
     else if (e === "attente" && !R[k]) a.push(`${nom} : identifiant de LMS manquant : envoyer les instructions par courriel au client, ou remplir le réglage ci-dessus.`);
     else if (e === "attente" && age === 7) a.push(`${nom} : rien après 7 jours et 2 rappels : appeler le client.`);
@@ -482,15 +505,21 @@ async function accAdmin(req, env, o) {
       return accJson({ ok: true, reglages: await accReglages(env) });
     }
     if (typeof b.demande !== "string" || !ACC_TYPES.includes(b.type) || !ACC_ETATS.includes(b.etat)) return accJson({ ok: false, erreur: "Demande, type (google ou meta) ou état (recu, attente, envoye, aucun) invalide." }, 400);
-    const ligne = await accLire(env, b.demande);
-    if (!ligne || !ligne[b.type]) return accJson({ ok: false, erreur: "Aucun suivi de cet accès pour cette demande." }, 404);
     const d = await o.lireDemande(env, b.demande);
-    const quand = maintenant.toISOString(), apres = { ...ligne, [b.type]: b.etat, [b.type + "_maj"]: quand, maj: quand };
-    await env.DB.batch([env.DB.prepare(accSqlEtat(b.type, false)).bind(b.etat, quand, b.demande), ...(d ? accEnFile(env, d, apres, await accReglages(env), quand) : [])]);
-    return accJson({ ok: true, acces: apres });
+    const r = await accMarquer(env, d, b.demande, b.type, b.etat, maintenant.toISOString());
+    if (r.erreur) return accJson({ ok: false, erreur: r.erreur }, 404);
+    return accJson({ ok: true, acces: r.apres });
   }
   const R = await accReglages(env);
   const { results } = await env.DB.prepare(ACC_SQL_ADMIN).all();
-  const acces = (results || []).map(x => { const alertes = accAlertes(x, R, maintenant); return { ...x, page: x.jeton ? "https://api.lmsdigital.ca/s/" + x.jeton + "/acces" : null, jeton: undefined, alertes }; });
+  const prod = {};
+  try {
+    for (const p of (await env.DB.prepare(ACC_SQL_PRODUCTION).all()).results || []) {
+      let x = {}; try { x = JSON.parse(p.donnees || "{}"); } catch { /* trace illisible */ }
+      const q = prod[p.demande] = prod[p.demande] || {};
+      if (ACC_TYPES.includes(p.service) && !q[p.service]) q[p.service] = { statut: x.statut || null, note: x.note || null, maj: p.maj };
+    }
+  } catch (e) { console.log("Accès aux comptes (retours de la production) :", e && e.message); }
+  const acces = (results || []).map(x => { const y = { ...x, production: prod[x.demande] || {} }, alertes = accAlertes(y, R, maintenant); return { ...y, page: x.jeton ? "https://api.lmsdigital.ca/s/" + x.jeton + "/acces" : null, jeton: undefined, alertes }; });
   return accJson({ ok: true, reglages: R, a_traiter: acces.filter(x => x.alertes.length && x.statut !== "fermee").length, acces });
 }

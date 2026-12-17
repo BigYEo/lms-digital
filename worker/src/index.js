@@ -8,7 +8,8 @@
  * POST /admin/statut         change le statut d'une demande (nouvelle, maquette, soumission, client, fermee).
  * POST /admin/stripe/sync    synchronise le catalogue (data/catalogue.json) vers Stripe, par lots.
  * POST /admin/facturer       crée et envoie la facture Stripe d'une demande (depot, solde ou complet).
- * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
+ * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe) ; la production le fait aussi, sans clé,
+ *                            par le retour mise_en_ligne_faite (retours.js), avec la même fonction (demarrerForfaits).
  * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours ;
  *                            { id, envoyer: true } : l'envoie aussi au client par courriel (demandes sur mesure, après l'étude).
  * POST /admin/ajustements    supplément ou rabais sur une demande (options « dès »), avant l'acceptation.
@@ -49,7 +50,7 @@ import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtud
 import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
 import { accTables, accRouter, accTache, accPourDepart } from "./acces.js";
 import { bqRouter, bqTables, bqPurger } from "./boutique.js";
-import { rtTables, rtTraiter, rtRouter, rtPurger } from "./retours.js";
+import { rtTables, rtTraiter, rtRouter, rtPurger, RT_SQL_EN_LIGNE_TOUS, rtEnLigneParDemande } from "./retours.js";
 import { domTables, domQuotidien, domRouter } from "./domaines.js";
 import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger } from "./figer.js";
 import { fiAssurerSchema, fiVerifier, fiMemeAppareil } from "./fiabilite.js";
@@ -267,8 +268,9 @@ async function creerTables(env) {
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
   "ON CONFLICT(id) DO UPDATE SET statut = excluded.statut, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
-const enregistrerFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
-  .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString()).run();
+const requeteFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
+  .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString());
+const enregistrerFacture = (env, f) => requeteFacture(env, f).run();
 async function lireDemande(env, id) {
   const r = await env.DB.prepare("SELECT id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees FROM demandes WHERE id = ?1").bind(id).first();
   if (!r) return null;
@@ -303,6 +305,7 @@ async function liste(req, env) {
   const { results: dps } = await env.DB.prepare("SELECT demande, maj, soumis FROM departs").all();
   const { results: nfs } = await env.DB.prepare("SELECT demande, COUNT(*) AS n FROM fichiers WHERE role = 'photo' GROUP BY demande").all();
   const { results: srt } = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(pousse) AS p FROM sortie").all();
+  const enLigneDe = rtEnLigneParDemande((await env.DB.prepare(RT_SQL_EN_LIGNE_TOUS).all()).results);   // sites mis en ligne (retour mise_en_ligne_faite)
   const depDe = Object.fromEntries((dps || []).map(x => [x.demande, { maj: x.maj, soumis: x.soumis }])), photosDe = Object.fromEntries((nfs || []).map(x => [x.demande, x.n]));
   const ajDe = Object.fromEntries((aj || []).map(x => [x.demande, JSON.parse(x.lignes || "[]")]));
   const origine = new URL(req.url).origin, soumDe = {};
@@ -314,7 +317,7 @@ async function liste(req, env) {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, prix_figes: fgResume(fige), etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
+    return { ...r, donnees, prix_figes: fgResume(fige), etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null, en_ligne: enLigneDe[r.id] || null };
   }) });
 }
 async function statut(req, env) {
@@ -350,6 +353,25 @@ async function adminFacturer(req, env) {
     return json({ ok: true, envoyee: r.envoyee, ecart, facture: { id: f.id, numero: f.number, montant: (f.total ?? 0) / 100, url: f.hosted_invoice_url, statut: f.status } });
   } catch (e) { return erreur(e); }
 }
+/**
+ * Démarre les forfaits mensuels d'une demande : bouton « Démarrer les forfaits mensuels » de /admin (POST /admin/abonner) et
+ * retour mise_en_ligne_faite de la production (retours.js). d : lireDemande (prix figés compris) ; fs : facturesDe.
+ * Déjà démarrés (abonnement pas annulé) : { deja }, rien n'est créé. Sinon abonnement Stripe (clé d'idempotence
+ * lms-abonnement-<demande> : un nouvel essai dans les 24 h rend le même abonnement) noté dans factures.
+ * Rend { abonnement: { id, statut, mensuel_avant_taxes } } ; lance une ErreurStripe (vide, sans_cle, sync…) sinon.
+ * ensuite(abonnement) : requêtes D1 écrites dans le même lot que la facture (retours.js : l'étape notée, une sous-requête de moins).
+ */
+async function demarrerForfaits(env, d, fs, { ensuite } = {}) {
+  const deja = fs.find(f => f.type === "abonnement" && !["canceled", "incomplete_expired"].includes(f.statut));
+  if (deja) return { deja };
+  const r = await abonner(env, catalogue, d, { client: (fs.find(f => f.client) || {}).client });
+  const s = r.abonnement;
+  const mensuel = (s.items && s.items.data || []).reduce((t, i) => t + ((i.price && i.price.unit_amount) || 0) * (i.quantity || 1), 0) / 100;
+  const abonnement = { id: s.id, statut: s.status, mensuel_avant_taxes: mensuel };
+  const f = { id: s.id, demande: d.id, type: "abonnement", statut: s.status || "active", montant: mensuel, client: r.client };
+  if (ensuite) await env.DB.batch([requeteFacture(env, f), ...ensuite(abonnement)]); else await enregistrerFacture(env, f);
+  return { abonnement };
+}
 async function adminAbonner(req, env) {
   if (!(await autorise(req, env))) return refuse();
   const b = await corpsJson(req);
@@ -358,13 +380,10 @@ async function adminAbonner(req, env) {
   const d = await lireDemande(env, b.id);
   if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
   const fs = await facturesDe(env, d.id);
-  if (fs.some(f => f.type === "abonnement" && !["canceled", "incomplete_expired"].includes(f.statut))) return json({ ok: false, erreur: "Les forfaits mensuels sont déjà démarrés." }, 409);
   try {
-    const r = await abonner(env, catalogue, d, { client: (fs.find(f => f.client) || {}).client });
-    const s = r.abonnement;
-    const mensuel = (s.items && s.items.data || []).reduce((t, i) => t + ((i.price && i.price.unit_amount) || 0) * (i.quantity || 1), 0) / 100;
-    await enregistrerFacture(env, { id: s.id, demande: d.id, type: "abonnement", statut: s.status || "active", montant: mensuel, client: r.client });
-    return json({ ok: true, abonnement: { id: s.id, statut: s.status, mensuel_avant_taxes: mensuel } });
+    const r = await demarrerForfaits(env, d, fs);
+    if (r.deja) return json({ ok: false, erreur: "Les forfaits mensuels sont déjà démarrés." }, 409);
+    return json({ ok: true, abonnement: r.abonnement });
   } catch (e) { return erreur(e); }
 }
 
@@ -480,7 +499,7 @@ async function fileCommande(env, d, origine) {
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
       `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,
       "Copier le site tel quel, l'installer sur l'hébergement LMS (HTTPS), créer la fiche du site (/admin/sites) pour la surveillance, puis brancher le domaine.",
-      "À la mise en ligne : « Démarrer les forfaits mensuels » dans /admin."
+      "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
     ] } : {}) };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
 }
@@ -755,7 +774,7 @@ const OUTILS_PA = { envoyerCourriel, assurerTables, catalogue, courriels };
 /** Ce dont l'accès aux comptes des clients (acces.js) a besoin. */
 const OUTILS_ACC = { envoyerCourriel, autorise, assurerTables, lireDemande, facturesDe, catalogue, courriels };
 /** Ce dont les retours de la production (retours.js) et les rappels de domaines (domaines.js) ont besoin. */
-const OUTILS_RT = { envoyerCourriel, assurerTables, autorise, hacher, lireDemande, facturesDe, assurerSoumission, enregistrerFacture, catalogue, courriels };
+const OUTILS_RT = { envoyerCourriel, assurerTables, autorise, hacher, lireDemande, facturesDe, assurerSoumission, enregistrerFacture, demarrerForfaits, catalogue, courriels };
 
 async function router(req, env, ctx) {
     const url = new URL(req.url);
