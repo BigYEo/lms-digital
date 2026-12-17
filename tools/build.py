@@ -99,6 +99,10 @@ for _g in cat["gammes"]:
     for _o, _txt in (_g.get("sans_inclus") or {}).items():
         if _o not in OPT or not isinstance(_txt, str) or not _txt.strip():
             raise SystemExit(f"Catalogue : gamme {_g['id']} › sans_inclus › {_o} : option inconnue, ou texte vide")
+    # « desc_inclus » : description de l'option dans la rangée « Compris dans le … » (ex. la Rédaction couvre toutes les pages, pas une)
+    for _o, _txt in (_g.get("desc_inclus") or {}).items():
+        if _o not in OPT or _o not in (_g.get("sans_inclus") or {}) or not isinstance(_txt, str) or not _txt.strip():
+            raise SystemExit(f"Catalogue : gamme {_g['id']} › desc_inclus › {_o} : option inconnue ou non comprise dans la gamme (sans_inclus), ou texte vide")
 
 def tpl_prix(t):
     g = GAM[t["gamme"]]

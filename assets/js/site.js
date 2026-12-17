@@ -627,6 +627,8 @@
   const INCL_TOUS = [...new Set(Object.values(INCL_GAMME).flat())];
   const inclG = st => (INCL_GAMME[st.gamme] || []).filter(o => OPT[o]);
   const sansInclus = (g, o) => (GAM[g] && GAM[g].sans_inclus && GAM[g].sans_inclus[o]) || "On ne fera pas cette partie : le total ne change pas.";
+  // Description d'une option comprise dans la gamme (catalogue gammes[].desc_inclus, ex. la Rédaction couvre toutes les pages) ; sinon celle de l'option.
+  const descInclus = (g, o) => (GAM[g] && GAM[g].desc_inclus && GAM[g].desc_inclus[o.id]) || o.desc;
   // Options sans lesquelles un modèle n'a plus de sens (catalogue : templates[].requises, ex. la Boutique de la boutique de dropshipping) :
   // toujours dans le projet, verrouillées, raison affichée, facturées. Même règle que le serveur (stripe.js › optionsEffectives).
   const requises = t => (t && t.requises ? Object.keys(t.requises).filter(o => OPT[o]) : []);
@@ -1056,7 +1058,7 @@
           const tag = o.etude && !lock && !modG ? '<span class="rec rec-e">sur étude</span>' : "";
           const sans = on ? "" : modG ? `<small class="o-sans">${esc(sansInclus(s.gamme, o.id))}</small>`
             : modT ? `<small class="o-sans">${esc((t.sans_option && t.sans_option[o.id]) || "Le modèle montrera cette section sans cette fonction.")}</small>` : "";
-          return ligne("data-o", o.id, on, o.nom, o.desc + (o.etude && !lock && !modG ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || modT || modG || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : modG ? " mod incg" : modT ? " mod" : "", sans);
+          return ligne("data-o", o.id, on, o.nom, (modG ? descInclus(s.gamme, o) : o.desc) + (o.etude && !lock && !modG ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || modT || modG || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : modG ? " mod incg" : modT ? " mod" : "", sans);
         };
         const autres = CAT.options.filter(g => g.groupe !== "Marque").map(g => ({ groupe: g.groupe, items: g.items.filter(o => !rec.includes(o.id) && !inc.includes(o.id) && !incG.includes(o.id)) })).filter(g => g.items.length);
         const n = autres.reduce((a, g) => a + g.items.length, 0) + CAT.createur_marque.forfaits.length;

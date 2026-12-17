@@ -91,6 +91,10 @@
         "redaction": "Vous fournissez vos textes ; on les met en page.",
         "anglais": "Votre site sera en français seulement."
       },
+      "desc_inclus": {
+        "redaction": "On écrit les textes de toutes vos pages, pensés pour Google.",
+        "anglais": "Tout le site traduit en anglais, avec un bouton FR / EN."
+      },
       "regulier": 1999
     }
   ],
