@@ -4,6 +4,7 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 
 - **Enregistre** chaque demande dans une base D1 (gratuite) ;
 - **Limite les abus** : 5 demandes par 10 minutes par visiteur, champ piège pour les robots, origines autorisées seulement ;
+- **Reconnaît les doublons** : un nouvel essai de la même demande (même référence, même appareil, 30 minutes) reçoit la même réponse, sans deuxième demande ni courriel (voir « Fiabilité de la commande ») ;
 - **Ne garde jamais l'adresse IP** : seulement une empreinte salée ;
 - **Envoie les courriels** (accusé de réception au client et avis à info@) avec ZeptoMail, dès que le secret `ZEPTO_TOKEN` existe, sous un plafond commun par jour avec priorités (voir « Courriels : plafond commun ») ;
 - **Page privée** `https://api.lmsdigital.ca/admin` (clé `ADMIN_KEY`) pour voir les demandes et changer leur statut ;
@@ -33,7 +34,8 @@ au déploiement : changer un drapeau `etude` demande un nouveau déploiement (au
 **Panier standard** (Kit de marque compris), avec `STRIPE_KEY` et une commande valide (articles connus, total positif) :
 - `POST /demande` crée la soumission tout de suite et répond `201 { ok, ref, soumission: "https://api.lmsdigital.ca/s/<jeton>" }` ;
 - même protection que pour le kit : le lien n'est renvoyé qu'au même appareil (empreinte d'IP salée de la demande). Un renvoi du même
-  appareil donne `{ ok, ref, doublon: true, soumission }` ; d'un autre appareil, `{ ok, ref, doublon: true }` seulement ;
+  appareil dans les 30 minutes donne `200 { ok, ref, doublon: true, soumission }` (voir « Fiabilité de la commande ») ; la même référence
+  d'un autre appareil devient une autre demande, sous une nouvelle référence du serveur (jamais le lien de la première) ;
 - le client reçoit **la soumission par courriel** à la place de l'accusé « maquette d'ici 48 h » : les 4 étapes, un seul lien, le dépôt,
   le solde à l'approbation, la date de validité. LMS reçoit l'avis habituel, avec le lien envoyé ;
 - sans `STRIPE_KEY` ou si la commande ne se chiffre pas : rien ne change (accusé de réception, soumission créée dans /admin).
@@ -119,6 +121,34 @@ Une soumission émise garde ses prix, même si `data/catalogue.json` change ou q
   d'avant cette mise à jour.
 - **Sous-requêtes** : +1 lecture D1 par accès à une demande ; +1 écriture à l'émission et à l'acceptation ; migration : +2 une seule fois ;
   /admin : +1 pour toutes les demandes. Purge quotidienne : les lignes figées d'une demande détruite partent avec elle.
+
+## Fiabilité de la commande (`src/fiabilite.js`)
+
+Test réel du 16 décembre : le navigateur abandonnait à 20 s (démarrage à froid du Worker, réseau), le site ouvrait tout seul un courriel,
+et le deuxième essai créait une demande en double. Trois corrections :
+
+- **Site** (`assets/js/site.js`) : délai de 45 s, message « Envoi en cours… votre soumission arrive » après 3 s, aucun double envoi.
+  En cas d'échec : bouton « Réessayer l'envoi » et, à côté, un lien « Envoyer par courriel » que le client clique lui-même (plus
+  jamais d'ouverture automatique). Une même demande garde la même référence `projet.ref` et la même date à chaque essai, même après
+  un rechargement (sessionStorage `lms-envoi-ref`, selon le contenu : une demande modifiée reçoit une nouvelle référence).
+- **Doublons** (`POST /demande`) : une demande déjà reçue avec la même `projet.ref`, du même appareil (`ip_hash`), depuis moins de
+  30 minutes → `200 { ok, ref, doublon: true, soumission? , etude? }` : même code, même lien, rien de recréé, aucun courriel renvoyé.
+  Même référence d'un autre appareil, ou après 30 minutes : traitée normalement, sous une nouvelle référence du serveur si la sienne
+  est prise (la référence envoyée par le site reste dans `donnees.ref` : le renvoi suivant est reconnu aussi). Deux envois simultanés :
+  une seule demande. La limite anti-abus et le doublon se vérifient **en une requête** sur l'index `idx_demandes_ip (ip_hash, recu)` ;
+  un renvoi n'est jamais refusé par la limite.
+- **Démarrage à froid** : `assurerTables` lit `VERSION_SCHEMA` dans la table `meta` en **une** requête ; à jour, rien d'autre.
+  Sinon (table `meta` absente, ancienne version) : toutes les créations de tous les modules (`creerTables` dans `index.js`, les
+  colonnes ajoutées après coup comprises, « duplicate column » ignorée), puis la version est notée. Une version plus récente (Worker
+  plus neuf pendant un déploiement) n'est jamais remplacée. La tâche aux 5 minutes fait la migration **en premier** après un
+  déploiement (et rien d'autre à ce passage : 42 requêtes, sous le plafond de 50) ; une vraie demande ne la paie que si elle arrive
+  avant ce passage (repli sûr). Mesure (tests) : `POST /demande` sur un isolat neuf, 54 allers-retours D1 dont 42 pour le schéma →
+  13 dont 1. Le Worker crée aussi la table `demandes` et ses index (sans rien écraser) : `schema.sql` reste la référence.
+
+**Monter `VERSION_SCHEMA`** (`worker/src/fiabilite.js`, format `AAAA-MM-JJ-n`) à chaque table, colonne, index ou rangée de
+démonstration ajoutée ou changée dans `creerTables` ou un `xxTables` : sinon les bases déjà à jour ne la verraient jamais. Le test
+« empreinte du schéma » (`FI_EMPREINTE` dans `worker/test.mjs`) échoue tant que ce n'est pas fait (« monte VERSION_SCHEMA »), puis
+donne la ligne exacte à recopier.
 
 ## État
 Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur `main` : dossier `/worker`, commande `npx wrangler deploy`. Base D1 `lms-demandes` reliée.

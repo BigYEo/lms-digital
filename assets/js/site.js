@@ -489,6 +489,10 @@
   const LIKES = ["Couleurs", "Mise en page", "Animations", "Photos", "Textes", "Simplicité", "Boutique", "Réservation"];
   const CLE = "lms-projet", SCHEMA = 2;           // 2 : aucun forfait mensuel coché d'avance (les anciens états sont ignorés)
   const CLE_ENVOI = "lms-envoi";                  // dernier envoi de l'onglet (sessionStorage) : retrouver sa soumission après un retour arrière
+  const CLE_REF = "lms-envoi-ref";                // référence de la demande en cours (sessionStorage) : chaque essai renvoie la même, le serveur reconnaît le doublon
+  const DELAI_ENVOI = 45000, ATTENTE = [3000, 15000];   // délai d'envoi (serveur qui démarre, réseau cellulaire) ; messages d'attente
+  // Empreinte courte du contenu d'une demande (FNV-1a) : même contenu, même référence ; contenu modifié, nouvelle référence.
+  const empreinte = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); };
   const ORDRE = ["depart", "refs", "design", "mel", "coords"];
   const NOMS = { depart: "Point de départ", refs: "Vos références", design: "Design et options", mel: "Mise en ligne", coords: "Coordonnées" };
   const INCL_GAMME = { haut: ["redaction", "anglais"] };   // déjà compris dans la gamme Haut de gamme : jamais facturés deux fois
@@ -836,15 +840,37 @@
       this.raf = requestAnimationFrame(pas);
     },
     sauver() { try { localStorage.setItem(CLE, JSON.stringify({ v: CAT.version, p: SCHEMA, st: this.st })); } catch (e) { /* stockage indisponible */ } },
+    // Référence de la demande : créée au premier essai, gardée pour tous les essais du même contenu (et après un rechargement,
+    // en sessionStorage) : le serveur reconnaît alors le doublon (même référence, même appareil, 30 minutes) et renvoie la même réponse.
+    refEnvoi(donnees) {
+      const sig = empreinte(JSON.stringify(donnees));
+      let x = this.refCourante;
+      if (!x) try { x = JSON.parse(sessionStorage.getItem(CLE_REF) || "null"); } catch (e) { x = null; }
+      if (!x || x.sig !== sig || !RE_REF.test(x.ref || "") || typeof x.date !== "string" || !(Date.now() - x.t < 864e5)) {
+        const ici = new Date();
+        x = { sig, t: Date.now(), date: ici.toISOString(), ref: "LMS-" + ici.toISOString().slice(2, 10).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, "X") };
+      }
+      this.refCourante = x;
+      try { sessionStorage.setItem(CLE_REF, JSON.stringify(x)); } catch (e) { /* stockage indisponible : gardée en mémoire pour l'onglet */ }
+      return x;
+    },
+    // Message d'attente rassurant (pas une erreur) dans la barre du bas.
+    attente(m) { this.err.classList.toggle("info", !!m); this.err.setAttribute("role", m ? "status" : "alert"); this.err.textContent = m || ""; },
     async envoyer() {
+      if (this.envoi) return;                     // jamais deux envois à la fois (double clic, bouton « Réessayer »)
       const s = this.st, f = this.form, k = this.totaux(), t = T[s.depart], site = k.site, etu = this.etudeOpts();
       const v = n => (f[n] ? f[n].value.trim() : "");
-      const code = "LMS-" + new Date().toISOString().slice(2, 10).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, "X");
       const refs = [1, 2, 3].map(i => this.url(v("ref" + i))).filter(Boolean);
       const depart = t ? `${t.metier} : ${t.type}` : s.depart === "sur-mesure" ? "Sur mesure" : "Seulement ma marque";
       const d = s.marque && s.marque.design, tel = v("telephone");
       const marqueTxt = s.marque ? `${FM[s.marque.forfait].nom} (${fmt(FM[s.marque.forfait].prix)})` + (d ? ` · logo « ${d.nom} », style ${d.perso}, symbole ${d.sym}${d.sym === "icone" ? " " + d.ico : ""}, disposition ${d.lay}, couleurs ${d.couleurs.ink} / ${d.couleurs.ac} / ${d.couleurs.paper}` : "") : "Aucune";
       const message = [v("message"), tel ? `Téléphone : ${tel}` : ""].filter(Boolean).join("\n\n");
+      const donnees = {
+        entreprise: v("entreprise"), nom: v("nom"), contact: v("courriel"), telephone: tel, site_web: v("site_web"), metier: depart, message, options: site ? s.opts.map(o => OPT[o].nom).join(", ") : "",
+        projet: { ref: "", version: CAT.version, date: "", depart: s.depart, gamme: site ? s.gamme : null, options: site ? s.opts : [], mise_en_ligne: site ? s.mel : null, domaine: site ? s.domaine : null, forfaits_mensuels: site ? s.plans : [], marque: s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, telephone: tel || null, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: k.txC / 100, total: k.totalC / 100, mensuel: k.mens } }
+      };
+      const re = this.refEnvoi(donnees), code = re.ref;
+      donnees.projet.ref = code; donnees.projet.date = re.date;
       const lignes = [
         `Demande ${code}`, "",
         `Entreprise : ${v("entreprise")}`, `Nom : ${v("nom")}`, `Courriel : ${v("courriel")}`, tel ? `Téléphone : ${tel}` : "", `Région : ${s.region === "ON" ? "Ontario" : "Québec"}`, "",
@@ -862,10 +888,6 @@
         k.mens ? `Ensuite : ${fmt(k.mens)} par mois` : ""
       ].filter(x => x !== "");
       const texte = lignes.join("\n");
-      const donnees = {
-        entreprise: v("entreprise"), nom: v("nom"), contact: v("courriel"), telephone: tel, site_web: v("site_web"), metier: depart, message, options: site ? s.opts.map(o => OPT[o].nom).join(", ") : "",
-        projet: { ref: code, version: CAT.version, date: new Date().toISOString(), depart: s.depart, gamme: site ? s.gamme : null, options: site ? s.opts : [], mise_en_ligne: site ? s.mel : null, domaine: site ? s.domaine : null, forfaits_mensuels: site ? s.plans : [], marque: s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, telephone: tel || null, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: k.txC / 100, total: k.totalC / 100, mensuel: k.mens } }
-      };
       const g = site ? GAM[s.gamme] : null, fm = s.marque ? FM[s.marque.forfait] : null;
       const kitSeul = s.depart === "marque" && !!s.marque && s.marque.forfait === "kit";
       const r = { envoye: false, lien: "", etude: false, erreur: "", ref: code, kind: site ? "site" : kitSeul ? "kit" : "marque",
@@ -873,10 +895,12 @@
       if (CONFIG.endpoint) {
         this.envoi = true; this.next.disabled = true; this.next.setAttribute("aria-busy", "true");
         this.next.innerHTML = '<span class="l-l">Envoi en cours…</span><span class="l-c">Envoi…</span>';
+        // Un serveur qui démarre peut prendre plusieurs secondes : on rassure, on attend jusqu'à 45 s.
+        const minuteries = [setTimeout(() => this.attente("Envoi en cours… votre soumission arrive."), ATTENTE[0]),
+          setTimeout(() => this.attente("Envoi en cours… votre soumission arrive. C'est un peu plus long que d'habitude : gardez cette page ouverte."), ATTENTE[1])];
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), DELAI_ENVOI);
         try {
-          const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 20000);
           const rep = await fetch(CONFIG.endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(donnees), signal: ctl.signal });
-          clearTimeout(to);
           const j = await rep.json().catch(() => ({}));
           if (rep.ok && j && j.ok !== false) {
             r.envoye = true;
@@ -886,11 +910,12 @@
             if (!r.etude && typeof j.soumission === "string" && RE_SOUM.test(j.soumission)) r.lien = j.soumission;
           } else if (j && typeof j.erreur === "string") r.erreur = j.erreur.slice(0, 160);
         } catch (e) { r.envoye = false; }
-        this.envoi = false; this.next.disabled = false; this.next.removeAttribute("aria-busy"); this.etapes();
+        finally { clearTimeout(to); minuteries.forEach(clearTimeout); }
+        this.attente(""); this.envoi = false; this.next.disabled = false; this.next.removeAttribute("aria-busy"); this.etapes();
       }
+      // Échec : jamais d'ouverture automatique du courriel ; l'écran de fin offre « Réessayer l'envoi » (même référence) et un lien courriel.
       const mailto = `mailto:${CONFIG.courriel}?subject=${encodeURIComponent(`Demande ${code} · ${v("entreprise")}`)}&body=${encodeURIComponent(texte)}`;
-      if (!r.envoye) { const a = document.createElement("a"); a.href = mailto; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
-      else { try { sessionStorage.setItem(CLE_ENVOI, JSON.stringify({ ...r, t: Date.now() })); } catch (e) { /* stockage indisponible */ } }
+      if (r.envoye) { try { sessionStorage.setItem(CLE_ENVOI, JSON.stringify({ ...r, t: Date.now() })); } catch (e) { /* stockage indisponible */ } }
       this.fin(r, { prenom: v("nom").split(/\s+/)[0], courriel: v("courriel"), texte, mailto });
     },
     // retour arrière depuis la soumission (même onglet) : on retrouve l'écran de fin et son lien
@@ -909,9 +934,9 @@
       const etapes = L => `<h4 class="done-h">La suite</h4><ol class="done-steps">${L.map(([b, x], i) => `<li${i === 0 ? ' class="on"' : ""}><span class="ds-n" aria-hidden="true">${i + 1}</span><div><b>${b}</b><span>${x}</span></div></li>`).join("")}</ol>`;
       let kicker, titre, intro, cta = "", note = "", suite = "";
       if (!r.envoye) {
-        kicker = "Envoi à terminer"; titre = `Presque fini${c.prenom ? ", " + esc(c.prenom) : ""}.`;
-        intro = `L'envoi automatique n'a pas fonctionné${r.erreur ? ` : ${esc(r.erreur)}` : ""}. Votre logiciel de courriel devrait s'être ouvert avec le résumé de votre projet : envoyez-le et on vous répond en moins de 24 h. Vous pouvez aussi réessayer.`;
-        cta = `<button type="button" class="btn btn-big" id="cfgRetry">Réessayer l'envoi${AR}</button>${c.mailto ? `<a class="btn btn-o" href="${esc(c.mailto)}">Ouvrir le courriel</a>` : ""}`;
+        kicker = `Envoi à terminer · ${esc(r.ref)}`; titre = `Presque fini${c.prenom ? ", " + esc(c.prenom) : ""}.`;
+        intro = `L'envoi n'a pas pu se terminer${r.erreur ? ` : ${esc(r.erreur)}` : " (connexion lente ou interrompue)"}. Vos choix sont gardés : réessayez l'envoi. Votre demande garde le même numéro, elle ne sera pas reçue en double. Vous pouvez aussi nous l'envoyer par courriel ; on vous répond en moins de 24 h.`;
+        cta = `<button type="button" class="btn btn-big" id="cfgRetry">Réessayer l'envoi${AR}</button>${c.mailto ? `<a class="btn btn-o" href="${esc(c.mailto)}">Envoyer par courriel</a>` : ""}`;
       } else if (r.etude) {
         kicker = `Projet reçu · ${esc(r.ref)}`; titre = `${merci} On étudie votre projet.`;
         intro = `${r.etu && r.etu.length ? `Votre projet comprend ${esc(r.etu.join(", "))}, qui demande une étude.` : "Votre projet demande une courte étude."} On vous envoie votre soumission d'ici 24 h${a}, avec le prix confirmé. Aucun paiement avant que vous l'ayez acceptée.`;
@@ -947,7 +972,7 @@
         ${suite}<div class="ctas ctas-2">${sec}</div>`;
       const copier = (id, val, ok) => { const b = $("#" + id); b && b.addEventListener("click", () => { navigator.clipboard && navigator.clipboard.writeText(val).then(() => { b.textContent = ok; }, () => {}); }); };
       copier("cfgCopyLien", r.lien, "Lien copié"); copier("cfgCopy", c.texte || "", "Résumé copié");
-      const ret = $("#cfgRetry"); if (ret) ret.addEventListener("click", () => { this.rouvrir(); this.envoyer(); });
+      const ret = $("#cfgRetry"); if (ret) ret.addEventListener("click", () => { if (this.envoi || ret.disabled) return; ret.disabled = true; this.rouvrir(); this.envoyer(); });
       $("#cfgEdit").addEventListener("click", () => { try { sessionStorage.removeItem(CLE_ENVOI); } catch (e) { /* stockage indisponible */ } this.rouvrir(); this.aller("coords", { defil: true }); });
       if (!repris) {
         const rt = done.getBoundingClientRect(), off = desk() ? 96 : 80;

@@ -52,6 +52,7 @@ import { bqRouter, bqTables, bqPurger } from "./boutique.js";
 import { rtTables, rtTraiter, rtRouter, rtPurger } from "./retours.js";
 import { domTables, domQuotidien, domRouter } from "./domaines.js";
 import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger } from "./figer.js";
+import { fiAssurerSchema, fiVerifier, fiMemeAppareil } from "./fiabilite.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -172,33 +173,44 @@ async function recevoir(req, env, ctx) {
   let d; try { d = JSON.parse(brut); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400, h); }
   const { demande, erreur } = valider(d);
   if (erreur) return json({ ok: false, erreur }, 400, h);
-  const ref = demande.ref || nouvelleRef();
+  let ref = demande.ref || nouvelleRef();
   if (demande.piege) return json({ ok: true, ref }, 200, h);       // robot : on fait semblant
 
   const ip = req.headers.get("CF-Connecting-IP") || "inconnue";
   const ipHash = await hacher(ip, env.SEL_IP);
-  const depuis = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM demandes WHERE ip_hash = ?1 AND recu > ?2").bind(ipHash, depuis).first();
-  if (n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes. Réessayez dans quelques minutes." }, 429, h);
+  // Une seule requête (fiabilite.js) : limite anti-abus et même demande (même référence, même appareil) reçue depuis 30 minutes.
+  // Un nouvel essai du site (délai dépassé, réseau coupé) reçoit la même réponse : rien n'est recréé, aucun courriel ne repart.
+  const v = await fiVerifier(env, ipHash, demande.ref);
+  let doublon = !!v.deja;
+  if (doublon) ref = v.deja;
+  else if (v.n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes. Réessayez dans quelques minutes." }, 429, h);
 
-  const recu = new Date().toISOString();
-  const res = await env.DB.prepare(
+  const donnees = JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options });   // $.ref : la référence envoyée par le site
+  const inserer = id => env.DB.prepare(
     "INSERT OR IGNORE INTO demandes (id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees, ip_hash) VALUES (?1, ?2, 'nouvelle', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
-  ).bind(ref, recu, demande.entreprise, demande.nom, demande.contact, demande.region, demande.total, demande.mensuel,
-    JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options }), ipHash).run();
+  ).bind(id, new Date().toISOString(), demande.entreprise, demande.nom, demande.contact, demande.region, demande.total, demande.mensuel, donnees, ipHash).run();
+  for (let essai = 0; !doublon; essai++) {
+    const res = await inserer(ref);
+    if (!(res.meta && res.meta.changes === 0)) break;
+    // Référence déjà prise : même appareil depuis moins de 30 minutes (deux envois simultanés) → la même demande ;
+    // sinon (autre appareil, ou plus de 30 minutes) → nouvelle demande, sous une nouvelle référence du serveur.
+    if (essai === 0 && await fiMemeAppareil(env, ref, ipHash)) doublon = true;
+    else if (essai < 3) ref = nouvelleRef();
+    else return json({ ok: false, erreur: "Envoi impossible pour le moment. Réessayez dans un instant." }, 503, h);
+  }
   // Parcours (parcours.js) : panier standard (Kit de marque compris) → soumission tout de suite, le client paie sans attendre ;
-  // option « sur étude » → demande à l'étude, soumission envoyée après l'étude. Même appareil seulement :
-  // une référence devinée ne donne jamais accès à la soumission d'un autre.
+  // option « sur étude » → demande à l'étude, soumission envoyée après l'étude. Même appareil seulement : la demande « ref »
+  // vient d'être enregistrée pour cet appareil, ou a été retrouvée avec son empreinte d'IP ; une référence devinée ne donne
+  // jamais accès à la soumission d'un autre.
   let soumission, dd = null, c = null, so = null, etude = [];
   try {
-    const proprio = await env.DB.prepare("SELECT ip_hash FROM demandes WHERE id = ?1").bind(ref).first();
-    dd = proprio && proprio.ip_hash === ipHash ? await lireDemande(env, ref) : null;
+    dd = await lireDemande(env, ref);
     etude = dd ? paEtude(catalogue, dd.donnees) : [];
     c = dd && !etude.length && env.STRIPE_KEY ? paCommandeValide(catalogue, dd) : null;
     if (c) { so = await assurerSoumission(env, dd); if (so.statut !== "acceptee") soumission = new URL(req.url).origin + "/s/" + so.jeton; }
   } catch (e) { console.log("Parcours de la demande :", e && e.message); }
   const suite = { ...(soumission ? { soumission } : {}), ...(etude.length ? { etude: true } : {}) };
-  if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true, ...suite }, 200, h);
+  if (doublon) return json({ ok: true, ref, doublon: true, ...suite }, 200, h);
 
   if (etude.length) await paMettreAlEtude(env, dd, etude, OUTILS_PA, ctx);
   else ctx.waitUntil(notifier(env, { ...demande, ref }, soumission ? { url: soumission, d: dd, so, c } : null).catch(() => {}));
@@ -214,8 +226,17 @@ async function autorise(req, env) {
   return x === y;
 }
 let tablesPretes = false;
-async function assurerTables(env) {
-  if (tablesPretes) return;
+/** Garde du schéma (fiabilite.js) : une seule lecture si VERSION_SCHEMA est déjà notée dans la base, sinon creerTables puis la version.
+ *  La tâche aux 5 minutes la fait en premier après un déploiement. Rend null (isolat déjà prêt) ou { a_jour } / { migre }. */
+async function assurerTables(env, o) {
+  if (tablesPretes) return null;
+  const r = await fiAssurerSchema(env, creerTables, o);
+  tablesPretes = true;
+  return r;
+}
+/** Toutes les créations (tables, index, colonnes, rangées de démonstration) de tous les modules : seulement quand VERSION_SCHEMA change.
+ *  Une création ajoutée ou changée ici (ou dans un xxTables) : monte VERSION_SCHEMA (fiabilite.js) ; le test « empreinte du schéma » le rappelle. */
+async function creerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS factures (id TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, statut TEXT NOT NULL, montant REAL, url TEXT, numero TEXT, client TEXT, cree TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_factures_demande ON factures (demande)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
@@ -763,6 +784,10 @@ export default {
     return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
   },
   async scheduled(evt, env) {
+    // Garde du schéma (fiabilite.js) en premier : après un déploiement, c'est la tâche qui fait la migration, pas une vraie demande.
+    // Une migration prend une quarantaine de requêtes : aux 5 minutes, le reste attend le passage suivant (plafond de 50 sous-requêtes).
+    try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *") return; } }
+    catch (e) { console.log("Schéma D1 :", e && e.message); }
     if (evt.cron === "17 7 * * *") {
       const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
       await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'etude', 'maquette', 'soumission', 'fermee')").bind(limite).run();
