@@ -544,7 +544,8 @@ def jsonld(p, page):
 # ---------------------------------------------------------------- guides : /guides/ et ses articles (src/guides/)
 # Ajout groupé : rien au-dessus ne change. src/guides/index.html est la liste ; chaque autre fichier est un article, avec le
 # même en-tête <!--page … --> que les pages, plus : guide: article, ordre, sujet, publie et maj (AAAA-MM-JJ), resume,
-# suite (clé du guide à lire ensuite), suite_texte. Les montants viennent du catalogue ({{DES_MIN}}, {{GD_…}}).
+# suite (clé du guide à lire ensuite), suite_texte, cta (facultatif : soumission/?modele=…). Les montants viennent du catalogue
+# ({{DES_MIN}}, {{GD_…}}, {{GD_OPT_…}}, {{GD_TPL_…}}…).
 # Les guides entrent dans PAGES : la boucle de rendu les écrit et les met au sitemap ; la navigation principale ne change pas.
 # Pour les articles seulement : tête de page (fil à 3 niveaux, sommaire), « Étape suivante » vers /soumission/, JSON-LD Article.
 # Pour /guides/ : JSON-LD CollectionPage. Le pied de page de toutes les pages reçoit un lien « Guides » après « Questions ».
@@ -594,13 +595,36 @@ R.update({
     "GD_GALERIE": prix(OPT["galerie"]["prix"]), "GD_SOUMISSION": prix(OPT["soumission"]["prix"]),
     "GD_TPL_TOITURE": prix(tpl_prix(_TPL["toiture-soumission"])[0]), "GD_TPL_CHARPENTE": prix(tpl_prix(_TPL["charpente-portfolio"])[0]),
 })
+# Montants par identifiant du catalogue, pour tous les articles (jamais de montant écrit à la main) : {{GD_OPT_<option>}}
+# (« dès » si l'option l'est), {{GD_OPT_<option>_MOIS}} (mensualité), {{GD_TPL_<modèle>}} (design du modèle, options incluses),
+# {{GD_PL_<forfait mensuel>}}, {{GD_MEL_<mise en ligne>}}. Identifiant en majuscules, « - » devient « _ ». Prix de lancement
+# jusqu'à solde.fin, puis prix réguliers : le catalogue a déjà basculé plus haut (prix_reguliers), le texte suit tout seul.
+_GID = lambda i: i.upper().replace("-", "_")
+for _o in OPT.values():
+    R[f"GD_OPT_{_GID(_o['id'])}"] = prix(_o["prix"], _o.get("des"))
+    if _o.get("mensuel"): R[f"GD_OPT_{_GID(_o['id'])}_MOIS"] = prix(_o["mensuel"])
+for _t in cat["templates"]: R[f"GD_TPL_{_GID(_t['id'])}"] = prix(tpl_prix(_t)[0])
+for _f in cat["forfaits"]: R[f"GD_PL_{_GID(_f['id'])}"] = prix(_f["prix"])
+for _f in cat["mise_en_ligne"]["forfaits"]: R[f"GD_MEL_{_GID(_f['id'])}"] = prix(_f["prix"])
+
+# Liens vers le configurateur dans les articles : soumission/?modele=…, ?gamme=… ou ?mel=… (ce que site.js lit à l'arrivée).
+# En-tête « cta: » (facultatif) : adresse du bouton « Obtenir mon prix » de l'article (colonne de droite et « Étape suivante »),
+# pour ouvrir le configurateur avec le bon modèle déjà choisi. Un identifiant inconnu arrête la génération.
+_GD_PARAM = {"modele": _TPL, "gamme": GAM, "mel": {f["id"]: f for f in cat["mise_en_ligne"]["forfaits"]}}
+def _gd_cta(p):
+    c = (p.get("cta") or "soumission/").strip()
+    assert re.fullmatch(r"soumission/(\?(modele|gamme|mel)=[a-z0-9-]+)?", c), f"{p['cle']} : cta invalide ({c})"
+    return RR + c
+for _g in GUIDES:
+    for _k, _v in re.findall(r"soumission/\?(modele|gamme|mel)=([a-z0-9-]+)", _g["corps"] + " " + (_g.get("cta") or "")):
+        assert _v in _GD_PARAM[_k], f"{_g['cle']} : {_k}={_v} absent du catalogue"
 
 def _gd_cote(g):
     autres = "".join(f'<li><a href="{lien(x["cle"])}">{fr(E(x["h1"]))}</a></li>' for x in GUIDES if x is not g)
     return f'''<aside class="gd-cote" aria-label="Votre projet et autres guides">
   <div class="pg-ticket"><span class="pg-ticket-l">Design du site</span>{solde(ESS["prix"], ESS["regulier"], True, "px pg-ticket-px")}
     <span class="pg-ticket-n"><!--lancement-->Prix de lancement jusqu'au {E(SOLDE["fin_texte"])}. <!--/lancement-->Avant taxes.</span>
-    <a class="btn pg-ticket-cta" href="{RR}soumission/">Obtenir mon prix</a></div>
+    <a class="btn pg-ticket-cta" href="{_gd_cta(g)}">Obtenir mon prix</a></div>
   <nav class="gd-autres" aria-label="Autres guides"><p>Autres guides</p><ul>{autres}</ul></nav>
 </aside>'''
 for g in GUIDES:
@@ -624,7 +648,7 @@ def _gd_suite(p):
     return f'''<section class="pg-suite" aria-label="Étape suivante">
   <div class="wrap pg-suite-g">
     <a class="pg-suite-a" href="{lien(n["cle"])}"><span class="pg-suite-k">Guide suivant</span>{emb("guides", "pg-suite-emb")}<b>{fr(E(n["nom"]))}</b><span class="pg-suite-d">{fr(E(n["resume"]))}</span>{FLECHE}</a>
-    <a class="pg-suite-go" href="{RR}soumission/"><span class="pg-suite-k">Étape suivante</span><b>Obtenir mon prix</b><span class="pg-suite-d">{fr(E(p.get("suite_texte") or "Votre total s'affiche en direct. Rien à payer avant d'avoir lu votre soumission."))}</span>{FLECHE}</a>
+    <a class="pg-suite-go" href="{_gd_cta(p)}"><span class="pg-suite-k">Étape suivante</span><b>Obtenir mon prix</b><span class="pg-suite-d">{fr(E(p.get("suite_texte") or "Votre total s'affiche en direct. Rien à payer avant d'avoir lu votre soumission."))}</span>{FLECHE}</a>
   </div>
 </section>'''
 

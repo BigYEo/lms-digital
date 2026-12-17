@@ -13,7 +13,7 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 | `/realisations/` | Jessiclean, Scellant XTRA, LMStrack | Nos réalisations |
 | `/soumission/` | Configurateur en 4 étapes et tous les prix (destination de « Obtenir mon prix ») | Votre prix, tout de suite |
 | `/faq/` | Toutes les questions, par sujet | Vos questions, nos réponses |
-| `/guides/` et 4 articles | Guides (prix, Loi 25, construction, Google), avec sources ; lien dans le pied de page et sur `/faq/`, hors navigation principale | Nos guides pour bien choisir |
+| `/guides/` et 8 articles | Guides (prix, Loi 25, construction, Google, Facebook ou site, nom de domaine .ca, restaurants, déneigement), avec sources ; lien dans le pied de page et sur `/faq/`, hors navigation principale | Nos guides pour bien choisir |
 | `/conditions.html`, `/confidentialite.html` | Pages légales (adresses inchangées) | — |
 
 ## Fichiers
@@ -21,7 +21,7 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 - `src/pages/<page>.html` : un en-tête `<!--page … -->` (titre, description, H1, sous-titre, sujets de la page, page suivante, scripts) puis le contenu.
 - `src/pages/_faq.html` : toutes les questions ; `data-pages` dit sur quelles pages chacune s'affiche aussi. Les montants viennent du catalogue (`{{…}}`).
 - `src/legal/` : textes légaux, rendus dans le même gabarit, sans script.
-- `src/guides/` : `index.html` (liste) et un fichier par article (en-tête `<!--page … -->` plus `guide: article`, `ordre`, `sujet`, `publie`, `maj`, `resume`, `suite`). Rendus par le bloc « guides » de `tools/build.py` (fil à 3 niveaux, JSON-LD Article, « Étape suivante » vers `/soumission/`), styles dans `assets/css/guides.css`. Mettre à jour `maj` quand un article change.
+- `src/guides/` : `index.html` (liste) et un fichier par article (en-tête `<!--page … -->` plus `guide: article`, `ordre`, `sujet`, `publie`, `maj`, `resume`, `suite`, et `cta` facultatif, par exemple `soumission/?modele=resto-reservation`). Rendus par le bloc « guides » de `tools/build.py` (fil à 3 niveaux, JSON-LD Article, « Étape suivante » vers `/soumission/`, avec le modèle déjà choisi si `cta` le dit), styles dans `assets/css/guides.css`. Montants : jamais écrits à la main, toujours `{{GD_OPT_<option>}}`, `{{GD_TPL_<modèle>}}`, `{{GD_PL_<forfait>}}`, `{{GD_MEL_<mise en ligne>}}` (identifiants du catalogue en majuscules, `-` devient `_`) et `<!--lancement-->…<!--/lancement-->` : ils passent seuls aux prix réguliers après `solde.fin`. Un `?modele=`, `?gamme=` ou `?mel=` inconnu arrête la génération. Mettre à jour `maj` quand un article change.
 - `data/catalogue.json` : source unique des modèles, gammes, options, forfaits et du créateur de marque.
 - `assets/css/site.css`, `apercus.css` : styles des sections ; `assets/css/pages.css` : navigation, têtes de page, cartes, transitions entre pages.
 - `assets/js/nav.js` (toutes les pages) : menu cellulaire, mémoire de l'onglet (nom de l'entreprise, logo créé, domaine vérifié), aperçu de l'accueil.
