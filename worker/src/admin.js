@@ -108,6 +108,11 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <h2>Domaines</h2><p class="sub" id="dm-maj">Chargement…</p><div class="tw" id="dm-l"></div>
 <h2 style="margin-top:28px">Retours de la production</h2><p class="sub" id="rt-maj">Chargement…</p><div class="a" style="margin:0 0 10px"><button class="btn" id="rt-go">Traiter un passage maintenant</button></div><div class="tw" id="rt-l"></div><div class="tw" id="rt-t"></div>
 </section>
+<!-- Conservation et destruction des renseignements (conservation.js, Loi 25) -->
+<section id="cs" hidden style="margin-top:34px">
+<style>#cs h2{font-size:22px;margin:0 0 4px}#cs .cs-b{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}#cs .cs-b h3{font-size:15px;margin:0 0 6px}#cs ul{margin:4px 0 0;padding-left:20px}#cs li{margin:2px 0}#cs code{font-size:12.5px;overflow-wrap:anywhere}</style>
+<h2>Conservation des renseignements (Loi 25)</h2><p class="sub" id="cs-maj">Chargement…</p><div class="a" style="margin:0 0 10px"><button class="btn" id="cs-go">Faire un passage maintenant</button></div><div id="cs-l"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -435,6 +440,43 @@ $("rt").addEventListener("click",async ev=>{if(ev.target.id!=="rt-go")return;con
 $("rt").addEventListener("focusin",ev=>{if(ev.target.matches("select"))occupe=true});$("rt").addEventListener("focusout",ev=>{if(ev.target.matches("select"))occupe=false});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Conservation et destruction des renseignements (/admin/conservation) : section chargée avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),6000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const dt=x=>x?new Date(x).toLocaleString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium",timeStyle:"short"}):"";
+const jr=x=>x?new Date(x).toLocaleDateString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium"}):"";
+const GH={fait:"retirés du dépôt",simulation:"seraient retirés (simulation)",rien:"rien à retirer",rien_a_faire:"pas de ménage aujourd'hui",pas_branche:"GITHUB_TOKEN pas branché",reporte:"reporté au prochain passage",erreur:"erreur",garde_fou:"garde-fou : rien retiré"};
+const RA={non_retenue:"demande non retenue, 12 mois",fermee:"dossier fermé depuis 30 jours"};
+const liste=(t,l,f)=>'<div class="cs-b"><h3>'+e(t)+' ('+l.length+')</h3>'+(l.length?'<ul>'+l.map(x=>'<li>'+f(x)+'</li>').join("")+'</ul>':'<p class="m" style="margin:0">Aucun.</p>')+'</div>';
+let SIM=true;
+function rendre(j){SIM=j.simulation;const r=j.regles||{},b=j.bilan;
+$("cs-maj").innerHTML=(j.simulation?'<span class="p open">Simulation</span> rien n\'est détruit ni fermé : le bilan montre ce qui le serait. Pour passer en réel : CONSERVATION_SIMULATION = "0" dans wrangler.toml, puis déployer.':'<span class="p paid">Actif</span> les durées de la politique sont appliquées chaque jour à 07 h 17 UTC.')+(b?' · Dernier passage : '+e(dt(b.quand)):' · Aucun passage encore.');
+const regles='<div class="cs-b"><h3>Durées appliquées</h3><ul><li>Demande non retenue : détruite '+e(r.demande_jours)+' jours après sa réception.</li><li>Dossier client livré, sans abonnement actif : fermé après '+e(r.fermeture_jours)+' jours sans activité ('+e(r.abandon_jours)+' jours s\'il n\'est pas livré), puis détruit '+e(r.destruction_jours)+' jours après la fermeture (aussi une fermeture faite à la main).</li><li>Factures et pièces comptables : gardées '+e(r.fiscal_ans)+' ans après la fin de l\'exercice (fin d\'exercice '+e(r.fin_exercice)+') ; pièces antérieures au '+e(jr(r.limite_fiscale))+' : détruites.</li><li>Dépôt de production : dossier d\'un client détruit retiré ; demande de modification retirée '+e(r.modification_jours)+' jours après sa fermeture.</li></ul></div>';
+if(!b){$("cs-l").innerHTML=regles;return}
+const v=b.simulation?"à détruire":"détruites",o=Object.entries(b.orphelins||{}),g=b.github||{};
+$("cs-l").innerHTML=(b.restant?'<p class="m">Il en reste : la suite au prochain passage (lots bornés, plafond de 50 sous-requêtes).</p>':'')+
+liste("Demandes "+v,b.detruites||[],x=>'<b>'+e(x.id)+'</b> · '+e(RA[x.raison]||x.raison)+(x.comptable?' · <span class="p paid">factures gardées '+e(r.fiscal_ans)+' ans</span>':''))+
+liste(b.simulation?"Dossiers à fermer automatiquement":"Dossiers fermés automatiquement",b.fermetures||[],x=>'<b>'+e(x.id)+'</b> · '+(x.motif==="livre"?"livré":"sans activité")+' · dernière activité '+e(jr(x.derniere))+' · destruction '+e(r.destruction_jours)+' jours après la fermeture')+
+liste(b.simulation?"Fermetures à la main à noter":"Fermetures à la main notées",b.fermetures_manuelles||[],x=>'<b>'+e(x)+'</b>')+
+(b.rouverts&&b.rouverts.length?liste("Dossiers rouverts (rien n'est détruit)",b.rouverts,x=>'<b>'+e(x)+'</b>'):'')+
+liste("Sites de dossiers "+v,b.sites||[],x=>'<code>'+e(x)+'</code>')+
+liste("Archives comptables échues ("+v+")",b.archives_echues||[],x=>'<b>'+e(x)+'</b>')+
+'<div class="cs-b"><h3>Lignes orphelines '+e(v)+'</h3>'+(o.length?'<ul>'+o.map(([t,n])=>'<li><code>'+e(t)+'</code> : '+e(n)+'</li>').join("")+'</ul>':'<p class="m" style="margin:0">Aucune.</p>')+'</div>'+
+'<div class="cs-b"><h3>Dépôt de production (GitHub)</h3><p style="margin:0">'+e(GH[g.etat]||g.etat||"—")+(g.erreur?' · '+e(g.erreur):'')+(g.commit?' · commit <code>'+e(g.commit)+'</code>':'')+(g.derniere?' · dernière lecture '+e(dt(g.derniere)):'')+'</p>'+
+((g.dossiers||[]).length||(g.modifications||[]).length?'<ul>'+(g.dossiers||[]).map(x=>'<li><code>clients/'+e(x)+'/</code></li>').join("")+(g.modifications||[]).map(x=>'<li><code>'+e(x)+'/</code></li>').join("")+'</ul>':'')+'</div>'+
+(b.ancienne_purge?'<p class="m">Pendant la simulation, l\'ancienne purge continue : '+e(b.ancienne_purge)+'.</p>':'')+
+'<p class="m">'+e((b.stats||{}).archives||0)+' archive(s) comptable(s) · '+e((b.stats||{}).dossiers_fermes||0)+' dossier(s) fermé(s) en attente de destruction · '+e((b.stats||{}).file_github||0)+' modification(s) en file pour le dépôt · '+e(b.sous_requetes)+' sous-requêtes au dernier passage.</p>'+regles}
+async function charger(){if($("app").hidden||!cle()){$("cs").hidden=true;return}const j=await api("/admin/conservation");$("cs").hidden=false;if(!j.ok){$("cs-maj").textContent=j.erreur||"Conservation indisponible.";return}rendre(j)}
+$("cs-go").addEventListener("click",async()=>{if(!SIM&&!confirm("Mode réel : ce passage détruit pour de vrai ce qui est arrivé à échéance. Continuer ?"))return;const b=$("cs-go");b.disabled=true;const j=await api("/admin/conservation",{passer:true});b.disabled=false;msg(j.ok?"Passage fait"+(j.bilan&&j.bilan.simulation?" (simulation : rien n'est détruit).":"."):(j.erreur||"Erreur."));charger()});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setTimeout(charger,50);
 }
 </script></body></html>`;
 

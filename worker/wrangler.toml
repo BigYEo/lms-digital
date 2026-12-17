@@ -19,6 +19,14 @@ GITHUB_DEPOT = "BigYEo/lms-production"
 # Numéros de taxes imprimés au bas des factures Stripe (publics, pas des secrets)
 TPS_NO = "732314604 RT0001"
 TVQ_NO = "1229579556 TQ0001"
+# Conservation et destruction des renseignements (src/conservation.js, Loi 25) : SIMULATION au premier déploiement.
+# "1" : rien n'est détruit ni fermé, le bilan de ce qui le serait est dans /admin › Conservation (et le journal du Worker) ;
+# l'ancienne purge des demandes de plus de 12 mois continue comme avant. Après vérification du bilan : mettre "0", puis déployer.
+CONSERVATION_SIMULATION = "1"
+# Fin de l'exercice financier de 13952983 Canada inc. (MM-JJ) : les factures sont gardées 6 ans après la fin de leur exercice.
+# CONSERVATION_FIN_EXERCICE = "12-31"
+# Branche du dépôt de production nettoyée par la conservation (défaut : main)
+# GITHUB_BRANCHE = "main"
 # Accès aux comptes des clients (src/acces.js) : compte Google de LMS (gestionnaire des fiches Google des clients)
 # et ID du portefeuille Meta Business de LMS (accès partenaire). Publics, pas des secrets. Tant qu'ils sont absents,
 # le questionnaire dit « on vous envoie les instructions par courriel » (aussi réglables dans /admin › Accès aux comptes).

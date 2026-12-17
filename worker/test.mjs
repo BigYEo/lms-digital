@@ -133,6 +133,11 @@ const bqBD = { boutiques: new Map(), produits: new Map(), paniers: new Map(), co
 const fiMetaT = { existe: false, v: new Map() };
 const FI_MOCK = /^(SELECT valeur FROM meta |INSERT INTO meta |CREATE TABLE IF NOT EXISTS meta |SELECT \(SELECT COUNT\(\*\) FROM demandes WHERE ip_hash)/;
 { const p = DB.prepare; DB.prepare = sql => FI_MOCK.test(sql) ? fiRequete(sql, fiMetaT) : p.call(DB, sql); }
+/* D1 simulée : conservation (conservation.js) — son SQL (CS_SQL_TOUTES) ne rend rien ici ; il tourne sur un vrai SQLite dans la section « conservation », à la fin.
+   Son SQL touche les tables de tous les modules : ce filtre reste devant ceux qu'on ajoute plus loin (accesseur : chaque nouveau filtre passe dessous). */
+const CSM = await import(new URL("./src/conservation.js", import.meta.url).href);
+{ let dessous = DB.prepare; Object.defineProperty(DB, "prepare", { configurable: true, enumerable: true, set(f) { dessous = f; },
+  get() { const d = dessous; return sql => CSM.CS_SQL_TOUTES.has(sql) ? csRequete(sql) : d.call(DB, sql); } }); }
 const svSiteSupprime = id => !sitesT.has(id);
 function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() { throw new Error("SQL non simulé (surveillance, first) : " + sql); },
@@ -4157,7 +4162,7 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   const { createHash } = await import("node:crypto");
   // Empreinte du schéma : toutes les créations de la migration (tables, index, colonnes, rangées de démonstration), triées.
   // Elle change → monte VERSION_SCHEMA (worker/src/fiabilite.js), puis recopie ici les deux valeurs données par le message d'erreur.
-  const FI_EMPREINTE = { version: "2026-12-16-1", hash: "5947adcbc483982c" };
+  const FI_EMPREINTE = { version: "2026-12-16-2", hash: "c07684f4d551bb02" };
   const envZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const projetFi = { depart: "toiture-soumission", gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } };
   const commande = (ref, o = {}) => ({ ...bonne, entreprise: "Toitures Fiables", nom: "Rémi Fiable", contact: "remi@exemple.ca", projet: { ref, ...projetFi, ...o } });
@@ -4292,6 +4297,380 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   // Après la tâche, un isolat neuf : une seule requête pour le schéma.
   b = base(m5); x = await envoyer(commande("LMS-261216-FRO3"), "9.9.2.3", b.e, await isolat()); assert.equal(x.status, 201); assert.equal(b.c.schema(), 1);
   console.log(`Fiabilité : POST /demande sur un isolat neuf : ${mesure.avant[0]} requêtes D1 dont ${mesure.avant[1]} pour le schéma (base sans version) → ${mesure.apres[0]} dont ${mesure.apres[1]} (base à jour) ; migration par la tâche : ${mesure.cron} ; empreinte ${mesure.empreinte} (VERSION_SCHEMA ${FI.VERSION_SCHEMA})`);
+}
+
+/* ------------------------------------------------------------------ conservation et destruction des renseignements (conservation.js, Loi 25) */
+/* Ailleurs dans ce fichier (base simulée par du texte), le SQL du module ne rend rien : csRequete. Ici, une vraie base SQLite (node:sqlite) :
+   tout le SQL du module tourne pour vrai, sur les tables créées par la migration du Worker (isolat neuf). GitHub : petit dépôt Git simulé. */
+function csRequete(sql) {
+  // Dernière réconciliation du dépôt : jamais périmée (aucun appel GitHub de ce module dans les autres sections, quelle que soit leur date).
+  const l = sql === CSM.CS_SQL_ETAT ? [{ cle: "conservation_github", valeur: JSON.stringify({ quand: "9999-12-31T00:00:00.000Z", etat: "rien", simulation: true }) }] : [];
+  return { bind() { return this; }, async first() { return l[0] || null; }, async all() { return { results: l, meta: {} }; }, async run() { return { results: l, meta: { changes: 0 } }; } };
+}
+{
+  const emettre = process.emitWarning;                      // « SQLite is an experimental feature » : sans intérêt ici
+  process.emitWarning = (w, ...a) => (String((w && w.message) || w).includes("SQLite") ? undefined : emettre.call(process, w, ...a));
+  const { DatabaseSync } = await import("node:sqlite");
+  process.emitWarning = emettre;
+  const { createHash } = await import("node:crypto");
+  const CS = CSM;
+  /** D1 sur SQLite : prepare/bind/first/all/run/batch ; c.n compte les allers-retours (un lot = 1), comme Cloudflare. */
+  const csBase = () => {
+    const db = new DatabaseSync(":memory:"), c = { n: 0, sql: [] };
+    const exec = (st, sql, a) => {
+      c.sql.push(sql);
+      if (st.columns().length) return { results: st.all(...a).map(r => ({ ...r })), success: true, meta: { changes: 0 } };
+      const r = st.run(...a); return { results: [], success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
+    };
+    const DBs = {
+      prepare(sql) {
+        let st = null;                                       // préparée à l'exécution, comme D1 (un lot crée une table, puis son index)
+        const w = { _a: [], bind(...a) { w._a = a.map(v => (v === undefined ? null : typeof v === "boolean" ? Number(v) : v)); return w; },
+          _x() { st = st || db.prepare(sql); return exec(st, sql, w._a); },
+          async first(col) { c.n++; const r = w._x().results[0]; return r ? (col ? r[col] : r) : null; },
+          async all() { c.n++; return w._x(); }, async run() { c.n++; return w._x(); } };
+        return w;
+      },
+      async batch(ws) { c.n++; db.exec("SAVEPOINT lot"); try { const out = ws.map(w => w._x()); db.exec("RELEASE lot"); return out; } catch (e) { db.exec("ROLLBACK TO lot"); db.exec("RELEASE lot"); throw e; } }
+    };
+    return { db, c, DB: DBs };
+  };
+  let csN = 0;
+  const csIsolat = async () => (await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat conservation " + (++csN)).toString("base64"))).default;
+  const csAdmin = (W2, e, methode = "GET", corps, cleAdmin = "cle-test-123456") => W2.fetch(new Request("https://api.lmsdigital.ca/admin/conservation", { method: methode,
+    headers: { ...(cleAdmin ? { Authorization: "Bearer " + cleAdmin } : {}), ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
+  /** Base neuve : toutes les tables de tous les modules, créées par la migration d'un isolat neuf du Worker (GET /admin/conservation). */
+  const csNeuve = async () => {
+    const b = csBase(), W2 = await csIsolat(), e = { ...env, DB: b.DB };
+    const r = await csAdmin(W2, e); assert.equal(r.status, 200); const j = await r.json();
+    assert.deepEqual([j.ok, j.simulation, j.bilan, j.github], [true, true, null, false], "variable absente : simulation ; aucun bilan encore");
+    for (const t of ["cs_dossiers", "cs_archives", "cs_github", "demandes", "factures", "soumissions", "portail_morceaux", "bq_boutiques", "rt_traces"]) assert.ok(b.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(t), "table créée par la migration : " + t);
+    b.c.n = 0; b.c.sql.length = 0;
+    return { ...b, W2, e };
+  };
+  const ins = (db, t, o) => { const k = Object.keys(o); db.prepare(`INSERT INTO ${t} (${k.join(", ")}) VALUES (${k.map(() => "?").join(", ")})`).run(...k.map(x => o[x] ?? null)); };
+  const nb = (db, t, w = "1", ...a) => db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${w}`).get(...a).n;
+  const un = (db, sql, ...a) => { const r = db.prepare(sql).get(...a); return r ? { ...r } : null; };
+  const J = (t, j) => new Date(+t - j * 864e5).toISOString();
+  const T = Date.parse("2028-06-15T07:17:00.000Z");
+  const reel = { CONSERVATION_SIMULATION: "0" };
+  const passer = (b, t, extra = {}, o = {}) => CS.csQuotidien({ ...b.e, ...extra }, { maintenant: new Date(t), ...o });
+  const silence = async f => { const l = console.log, journal = []; console.log = (...a) => journal.push(a.join(" ")); try { return [await f(), journal]; } finally { console.log = l; } };
+  // Tables liées à une demande, et tables de son site (id = la demande en minuscules).
+  const LIEES = ["soumissions", "ajustements", "prix_figes", "soumission_rappels", "departs", "fichiers", "acces_comptes"];
+  const DU_SITE = [["messages", "site"], ["modif_demandes"], ["modif_liens"], ["modif_temps"], ["surveillance"], ["surveillance_jours"], ["dom_reglages"], ["dom_rappels"], ["rdv_reglages"], ["rdv"],
+    ["chat_reglages"], ["chat_compteurs"], ["portail_reglages"], ["portail_clients"], ["portail_documents"], ["portail_morceaux", "document_id"], ["bq_boutiques"], ["bq_produits"]];
+  /** Un dossier complet : demande, tables liées (empreinte d'IP de l'acceptation, questionnaire, photo…), factures, et son site avec toutes ses tables. */
+  const dossier = (db, id, { recu, statut = "client", factures = [], approbation = null, site = false, message = null, departMaj = null } = {}) => {
+    ins(db, "demandes", { id, recu, statut, entreprise: "Entreprise " + id, nom: "Marie Tremblay", contact: "marie@exemple.ca", region: "QC", total: 1000, mensuel: 39, donnees: JSON.stringify({ depart: "site", message: "privé" }), ip_hash: "empreinte-" + id });
+    ins(db, "soumissions", { jeton: "j" + id, demande: id, cree: recu, expire: recu, statut: "acceptee", accepte_le: recu, accepte_ip: "ip-" + id });
+    ins(db, "ajustements", { demande: id, lignes: "[]", maj: recu });
+    ins(db, "prix_figes", { cle: "f" + id, demande: id, fige_le: recu, version: "1", periode: "lancement", source: "soumission", prix: "{}" });
+    ins(db, "soumission_rappels", { cle: "r" + id, demande: id, envoye: recu });
+    ins(db, "departs", { demande: id, donnees: '{"telephone":"819 555-0101"}', cree: recu, maj: departMaj || recu, soumis: recu });
+    ins(db, "fichiers", { id: "p" + id, demande: id, role: "photo", nom: "a.jpg", type: "image/jpeg", taille: 1, chemin: "clients/" + id + "/photos/01-a.jpg", cree: recu });
+    ins(db, "acces_comptes", { demande: id, google: "attente", debut: recu, maj: recu });
+    ins(db, "sortie", { chemin: "clients/" + id + "/questionnaire.json", contenu: null, message: "Questionnaire · " + id, cree: recu, pousse: 1 });
+    ins(db, "sortie", { chemin: "clients/" + id + "/photos/01-a.jpg", contenu: "AAAA", message: "Photo · " + id, cree: recu, pousse: 0 });
+    if (approbation) ins(db, "rt_traces", { id: "approbation|" + id, type: "approbation", demande: id, site_id: id.toLowerCase(), donnees: '{"ip_hash":"x"}', etat: approbation.etat, cree: approbation.maj, maj: approbation.maj });
+    for (const f of factures) ins(db, "factures", { id: f.id, demande: id, type: f.type, statut: f.statut, montant: 100, url: "https://invoice.stripe.com/i/x", numero: f.numero ?? null, client: "cus_1", cree: f.cree });
+    if (site) {
+      const s = id.toLowerCase(), q = recu;
+      ins(db, "sites", { id: s, nom: "Site " + id, domaines: '["exemple.ca"]', courriel: "marie@exemple.ca", actif: 1, cree: q });
+      ins(db, "messages", { site: s, recu: message || q, donnees: '{"nom":"Visiteur"}', ip_hash: "v" });
+      ins(db, "modif_demandes", { id: s + "/2027-01-02-1", site_id: s, jour: "2027-01-02", n: 1, mois: "2027-01", recue: q, statut: "faite", description: "Changer le téléphone", maj: q, ferme: q });
+      ins(db, "modif_liens", { site_id: s, jeton_hash: "h" + s, cree: q }); ins(db, "modif_temps", { site_id: s, mois: "2027-01", minutes: 5 });
+      ins(db, "surveillance", { site_id: s, url: "https://exemple.ca" }); ins(db, "surveillance_jours", { site_id: s, jour: "2028-01-01", verifs: 1, reussites: 1 });
+      ins(db, "dom_reglages", { site_id: s, abonnement: "auto", maj: q }); ins(db, "dom_rappels", { cle: "d" + s, site_id: s, domaine: "exemple.ca", expire: q, seuil: 30, statut: "envoye", quand: q });
+      ins(db, "rdv_reglages", { site_id: s, services: "[]", horaires: "{}", maj: q });
+      ins(db, "rdv", { id: "rv" + s, site_id: s, service: "x", debut: q, fin: q, nom: "Client du commerce", courriel: "c@exemple.ca", jeton_hash: "jh" + s, cree: q });
+      ins(db, "chat_reglages", { site_id: s, nom_assistant: "Léa", ton: "chaleureux", fiche: "{}", maj: q }); ins(db, "chat_compteurs", { site_id: s, jour: "2028-01-01", messages: 3 });
+      ins(db, "portail_reglages", { site_id: s, maj: q }); ins(db, "portail_clients", { id: "pc" + s, site_id: s, nom: "Client du portail", courriel: "p@exemple.ca", cree: q });
+      ins(db, "portail_documents", { id: "doc" + s, site_id: s, client_id: "pc" + s, nom: "contrat.pdf", type: "application/pdf", taille: 1, morceaux: 1, cree: q });
+      ins(db, "portail_morceaux", { document_id: "doc" + s, n: 0, contenu: "AAAA" });
+      ins(db, "bq_boutiques", { site_id: s, courriel: "marchand@exemple.ca", cree: q, maj: q }); ins(db, "bq_produits", { site_id: s, sku: "a", nom: "Produit", prix: 100, maj: q });
+      ins(db, "bq_commandes", { session: "cs_" + s, site_id: s, acct: "acct_1", statut: "payee", total: 100, cree: J(T, 30), maj: J(T, 30) });
+      ins(db, "sortie", { chemin: "clients/" + s + "/modifications/2027-01-02-1/demande.json", contenu: null, message: "Modification", cree: q, pousse: 1 });
+    }
+  };
+  const resteDossier = (db, id) => Object.fromEntries([["demandes", nb(db, "demandes", "id = ?", id)], ...LIEES.map(t => [t, nb(db, t, "demande = ?", id)]),
+    ["rt_traces", nb(db, "rt_traces", "demande = ?", id)], ["sortie", nb(db, "sortie", "chemin LIKE ?", "clients/" + id + "/%")]].filter(([, n]) => n > 0));
+  const resteSite = (db, s) => Object.fromEntries([["sites", nb(db, "sites", "id = ?", s)], ...DU_SITE.map(([t, c = "site_id"]) => [t, c === "document_id" ? nb(db, t, "document_id = ?", "doc" + s) : nb(db, t, c + " = ?", s)]),
+    ["sortie", nb(db, "sortie", "chemin LIKE ?", "clients/" + s + "/%")]].filter(([, n]) => n > 0));
+  const statut = (db, id) => (un(db, "SELECT statut FROM demandes WHERE id = ?", id) || {}).statut;
+  const facture = (id, type, statut, cree, numero = "LMS-" + id) => ({ id, type, statut, cree, numero });
+  /** Le jeu d'essai : chaque règle, à T (15 juin 2028). */
+  const semer = db => {
+    dossier(db, "LMS-270615-NR01", { recu: J(T, 366), statut: "soumission" });                         // non retenue, 12 mois passés
+    dossier(db, "LMS-270812-NR02", { recu: J(T, 300), statut: "soumission" });                         // non retenue, 10 mois : gardée
+    dossier(db, "LMS-270512-NR03", { recu: J(T, 400), statut: "soumission", factures: [facture("in_nr03", "depot", "open", J(T, 399)), { id: "in_brouillon", type: "depot", statut: "draft", cree: J(T, 399), numero: null }] });
+    dossier(db, "LMS-260101-LIV1", { recu: J(T, 800), site: true, message: J(T, 150), approbation: { etat: "feu_vert", maj: J(T, 500) }, factures: [
+      facture("in_liv1_d", "depot", "paid", J(T, 790)), facture("in_liv1_s", "solde", "paid", J(T, 500)), facture("in_liv1_m", "mensuel", "paid", J(T, 100)),
+      { id: "sub_liv1", type: "abonnement", statut: "canceled", cree: J(T, 499), numero: null }] });
+    dossier(db, "LMS-260101-ACT1", { recu: J(T, 800), site: true, approbation: { etat: "feu_vert", maj: J(T, 500) }, factures: [facture("in_act1", "solde", "paid", J(T, 500)), { id: "sub_act1", type: "abonnement", statut: "active", cree: J(T, 499), numero: null }] });
+    dossier(db, "LMS-260101-REC1", { recu: J(T, 800), factures: [facture("in_rec1", "solde", "paid", J(T, 500)), facture("in_rec1_m", "mensuel", "paid", J(T, 80))] });
+    dossier(db, "LMS-260101-ABN1", { recu: J(T, 420), factures: [facture("in_abn1", "depot", "paid", J(T, 400))] });           // jamais livré, 400 jours sans activité
+    dossier(db, "LMS-260101-ENC1", { recu: J(T, 220), factures: [facture("in_enc1", "depot", "paid", J(T, 200))] });           // en production
+    dossier(db, "LMS-260101-MSG1", { recu: J(T, 800), site: true, message: J(T, 10), factures: [facture("in_msg1", "solde", "paid", J(T, 300))] });   // formulaire encore utilisé
+    dossier(db, "LMS-260101-MAN1", { recu: J(T, 500), statut: "fermee", factures: [facture("in_man1", "depot", "paid", J(T, 480))] });            // fermée à la main
+    dossier(db, "LMS-260101-ROU1", { recu: J(T, 800), statut: "fermee", factures: [facture("in_rou1", "solde", "paid", J(T, 600))] });            // fermée puis rouverte
+    // Orphelins laissés par l'ancienne purge (seule la ligne de demandes partait).
+    ins(db, "soumissions", { jeton: "jOLD1", demande: "LMS-250101-OLD1", cree: J(T, 900), expire: J(T, 870), statut: "acceptee", accepte_le: J(T, 900), accepte_ip: "ip-old" });
+    ins(db, "departs", { demande: "LMS-250101-OLD1", donnees: '{"adresse":"1 rue"}', cree: J(T, 900), maj: J(T, 900) });
+    ins(db, "sortie", { chemin: "clients/LMS-250101-OLD1/etude.json", contenu: null, message: "Étude", cree: J(T, 900), pousse: 1 });
+    ins(db, "factures", { id: "in_old_2020", demande: "LMS-200301-OLD2", type: "depot", statut: "paid", montant: 50, numero: "OLD-1", cree: "2020-03-01T12:00:00.000Z" });
+    ins(db, "factures", { id: "in_old_2023", demande: "LMS-230201-OLD3", type: "depot", statut: "paid", montant: 50, numero: "OLD-2", cree: "2023-02-01T12:00:00.000Z" });
+    ins(db, "factures", { id: "sub_old", demande: "LMS-230201-OLD3", type: "abonnement", statut: "canceled", cree: "2023-02-01T12:00:00.000Z" });
+    ins(db, "sites", { id: "lms-250101-old1", nom: "Ancien", domaines: "[]", courriel: "a@exemple.ca", actif: 1, cree: J(T, 900) });
+    ins(db, "messages", { site: "lms-250101-old1", recu: J(T, 20), donnees: "{}", ip_hash: "v" });
+    ins(db, "sites", { id: "toitures-gagnon", nom: "Toitures Gagnon", domaines: "[]", courriel: "t@exemple.ca", actif: 1, cree: J(T, 900) });   // fiche faite à la main : jamais touchée
+    // Demande de modification d'un site vivant, fermée depuis 400 jours : son dossier GitHub est noté pour le ménage.
+    ins(db, "sites", { id: "lms-270101-viva", nom: "Vivant", domaines: "[]", courriel: "v@exemple.ca", actif: 1, cree: J(T, 500) });
+    dossier(db, "LMS-270101-VIVA", { recu: J(T, 60), factures: [facture("in_viva", "depot", "paid", J(T, 59))] });
+    ins(db, "modif_demandes", { id: "lms-270101-viva/2027-05-12-1", site_id: "lms-270101-viva", jour: "2027-05-12", n: 1, mois: "2027-05", recue: J(T, 401), statut: "faite", description: "x", maj: J(T, 400), ferme: J(T, 400) });
+    ins(db, "modif_demandes", { id: "lms-270101-viva/2028-06-01-1", site_id: "lms-270101-viva", jour: "2028-06-01", n: 1, mois: "2028-06", recue: J(T, 14), statut: "recue", description: "y", maj: J(T, 14) });
+  };
+  const csCopie = db => Object.fromEntries(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()
+    .map(({ name }) => [name, JSON.stringify(db.prepare(`SELECT * FROM ${name}`).all().map(r => ({ ...r })).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))))]));
+
+  // 0. Limite fiscale (6 ans après la fin de l'exercice), fin d'exercice, mode simulation.
+  assert.equal(CS.csLimiteFiscale(Date.parse("2033-01-05T00:00:00Z"), "12-31"), "2027-01-01T00:00:00.000Z", "le 5 janvier 2033, les pièces de 2026 ont passé leurs 6 ans");
+  assert.equal(CS.csLimiteFiscale(Date.parse("2032-12-31T12:00:00Z"), "12-31"), "2026-01-01T00:00:00.000Z", "le 31 décembre 2032, celles de 2026 sont encore gardées");
+  assert.equal(CS.csLimiteFiscale(Date.parse("2033-01-01T00:00:00.001Z"), "12-31"), "2027-01-01T00:00:00.000Z");
+  assert.equal(CS.csLimiteFiscale(Date.parse("2034-05-01T00:00:00Z"), "03-31"), "2028-04-01T00:00:00.000Z", "exercice au 31 mars");
+  assert.equal(CS.csLimiteFiscale(Date.parse("2034-03-31T23:00:00Z"), "03-31"), "2027-04-01T00:00:00.000Z");
+  assert.deepEqual(["03-31", "02-29", "13-01", "1231", ""].map(f => CS.csFinExercice({ CONSERVATION_FIN_EXERCICE: f })), ["03-31", "12-31", "12-31", "12-31", "12-31"]);
+  assert.deepEqual([{}, { CONSERVATION_SIMULATION: "1" }, { CONSERVATION_SIMULATION: "0" }, { CONSERVATION_SIMULATION: " non " }, { CONSERVATION_SIMULATION: "oui" }].map(CS.csSimulation), [true, true, false, false, true],
+    "seul « 0 » (ou false, non, off) arrête la simulation ; absente : simulation");
+  assert.match(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8"), /^CONSERVATION_SIMULATION = "1"$/m, "simulation activée dans wrangler.toml pour le premier déploiement");
+
+  // 1. Route d'administration : clé obligatoire ; règles ; page /admin.
+  let B = await csNeuve();
+  assert.equal((await csAdmin(B.W2, B.e, "GET", null, "")).status, 401, "sans clé : refusé");
+  assert.equal((await csAdmin(B.W2, B.e, "GET", null, "mauvaise-cle-12345")).status, 401);
+  assert.equal((await csAdmin(B.W2, B.e, "POST", { passer: false })).status, 400);
+  assert.equal((await csAdmin(B.W2, B.e, "PUT")).status, 405);
+  let j = await (await csAdmin(B.W2, B.e)).json();
+  assert.deepEqual([j.regles.demande_jours, j.regles.fermeture_jours, j.regles.abandon_jours, j.regles.destruction_jours, j.regles.modification_jours, j.regles.fiscal_ans, j.regles.fin_exercice], [365, 90, 365, 30, 365, 6, "12-31"]);
+  const pageAdmin = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx)).text();
+  assert.ok(pageAdmin.includes('<section id="cs" hidden') && pageAdmin.includes('api("/admin/conservation")') && pageAdmin.includes('CONSERVATION_SIMULATION = "0"'), "section Conservation dans /admin");
+
+  // 2. Mode réel, sans GitHub : chaque durée, au jour près.
+  semer(B.db);
+  ins(B.db, "cs_dossiers", { demande: "LMS-260101-ROU1", ferme_le: J(T, 10), motif: "manuelle", maj: J(T, 10) });
+  B.db.prepare("UPDATE demandes SET statut = 'client' WHERE id = 'LMS-260101-ROU1'").run();      // rouvert dans /admin depuis
+  B.c.n = 0; let [bilan, journal] = await silence(() => passer(B, T, reel));
+  assert.equal(bilan.simulation, false); assert.equal(B.c.n, 2, "un passage sans ménage GitHub : 2 sous-requêtes (lecture groupée, écriture groupée)"); assert.equal(bilan.sous_requetes, 2);
+  assert.deepEqual(bilan.detruites, [{ id: "LMS-270512-NR03", raison: "non_retenue", comptable: true }, { id: "LMS-270615-NR01", raison: "non_retenue", comptable: false }]);
+  assert.deepEqual(resteDossier(B.db, "LMS-270615-NR01"), {}, "demande non retenue de 12 mois : détruite avec soumission (empreinte d'IP), ajustements, prix figés, rappel, questionnaire, photos, accès, file de production");
+  assert.equal(nb(B.db, "demandes", "id = 'LMS-270812-NR02'"), 1, "10 mois : gardée"); assert.equal(Object.keys(resteDossier(B.db, "LMS-270812-NR02")).length, 9, "et toutes ses tables liées");
+  // Exception légale : facture numérotée gardée, brouillon retiré ; archive sans coordonnées ni questionnaire ni empreinte.
+  assert.deepEqual(resteDossier(B.db, "LMS-270512-NR03"), {});
+  assert.deepEqual(un(B.db, "SELECT id, numero, montant, statut FROM factures WHERE demande = 'LMS-270512-NR03'"), { id: "in_nr03", numero: "LMS-in_nr03", montant: 100, statut: "open" }, "facture numérotée gardée");
+  assert.equal(nb(B.db, "factures", "id = 'in_brouillon'"), 0, "brouillon (sans numéro) : pas une pièce comptable, détruit");
+  const arc = un(B.db, "SELECT * FROM cs_archives WHERE demande = 'LMS-270512-NR03'");
+  assert.deepEqual(Object.keys(arc).sort(), ["archive_le", "demande", "entreprise", "mensuel", "recu", "region", "total"], "archive : date, entreprise, province, montants ; rien d'autre");
+  assert.deepEqual([arc.entreprise, arc.region, arc.total, arc.recu], ["Entreprise LMS-270512-NR03", "QC", 1000, J(T, 400)]);
+  // Fermetures automatiques.
+  assert.deepEqual(bilan.fermetures.map(x => [x.id, x.motif]), [["LMS-260101-ABN1", "inactif"], ["LMS-260101-LIV1", "livre"]]);
+  assert.deepEqual(["LIV1", "ABN1", "ACT1", "REC1", "ENC1", "MSG1", "VIVA"].map(x => statut(B.db, "LMS-" + (x === "VIVA" ? "270101" : "260101") + "-" + x)), ["fermee", "fermee", "client", "client", "client", "client", "client"],
+    "livré sans abonnement depuis 90 jours, et 365 jours sans activité : fermés ; abonnement actif, activité récente, en production, formulaire encore utilisé : ouverts");
+  assert.equal(bilan.fermetures.find(x => x.id === "LMS-260101-LIV1").derniere, J(T, 100), "dernière activité : la dernière mensualité");
+  assert.deepEqual(un(B.db, "SELECT motif, ferme_le FROM cs_dossiers WHERE demande = 'LMS-260101-LIV1'"), { motif: "auto:livre", ferme_le: new Date(T).toISOString() });
+  assert.deepEqual(Object.keys(resteDossier(B.db, "LMS-260101-LIV1")).length, 10, "fermé : rien n'est détruit avant 30 jours");
+  assert.deepEqual(bilan.fermetures_manuelles, ["LMS-260101-MAN1"]); assert.deepEqual(un(B.db, "SELECT motif, ferme_le FROM cs_dossiers WHERE demande = 'LMS-260101-MAN1'"), { motif: "manuelle", ferme_le: new Date(T).toISOString() }, "fermeture à la main : date notée");
+  assert.deepEqual(bilan.rouverts, ["LMS-260101-ROU1"]); assert.deepEqual(un(B.db, "SELECT ferme_le, rouvert_le FROM cs_dossiers WHERE demande = 'LMS-260101-ROU1'"), { ferme_le: null, rouvert_le: new Date(T).toISOString() }, "rouvert : plus de fermeture");
+  // Orphelins de l'ancienne purge, et sites de dossiers déjà détruits.
+  assert.deepEqual(bilan.orphelins, { soumissions: 1, departs: 1, sortie: 1, factures: 2 }, "orphelins : comptés avant la destruction");
+  assert.equal(nb(B.db, "soumissions", "demande = 'LMS-250101-OLD1'") + nb(B.db, "departs", "demande = 'LMS-250101-OLD1'") + nb(B.db, "sortie", "chemin LIKE 'clients/LMS-250101-OLD1/%'"), 0, "lignes orphelines détruites (dont l'empreinte d'IP)");
+  assert.deepEqual(B.db.prepare("SELECT id FROM factures WHERE demande LIKE 'LMS-%-OLD_' ORDER BY id").all().map(r => r.id), ["in_old_2023"], "facture orpheline : 2020 détruite (6 ans après 2020 passés), 2023 gardée ; abonnement orphelin retiré");
+  assert.deepEqual(bilan.sites, ["lms-270512-nr03", "lms-270615-nr01", "lms-250101-old1"]); assert.deepEqual(resteSite(B.db, "lms-250101-old1"), {}, "site d'un dossier déjà détruit : retiré avec ses messages");
+  assert.equal(nb(B.db, "sites", "id IN ('toitures-gagnon', 'lms-270101-viva', 'demo-toiture')"), 3, "fiches faites à la main, vivantes et démos : gardées");
+  assert.deepEqual(B.db.prepare("SELECT chemin, du FROM cs_github ORDER BY chemin").all().map(r => ({ ...r })), [
+    ...["act1", "liv1", "msg1"].map(x => ({ chemin: "clients/lms-260101-" + x + "/modifications/2027-01-02-1", du: new Date(Date.parse(J(T, 800)) + 365 * 864e5).toISOString() })),
+    { chemin: "clients/lms-270101-viva/modifications/2027-05-12-1", du: new Date(Date.parse(J(T, 400)) + 365 * 864e5).toISOString() }], "modifications fermées depuis 12 mois (moins 7 jours) : notées pour le dépôt, échéance 12 mois après la fermeture");
+  assert.match(journal.join("\n"), /^Conservation : 2 demande\(s\) détruites \(LMS-270512-NR03 : factures gardées, LMS-270615-NR01\) · 2 dossier\(s\) fermé\(s\)/m, "journal du Worker");
+  assert.ok(!/Marie|marie@|Tremblay|ip-/.test(journal.join("\n")), "aucun renseignement personnel dans le journal");
+  assert.deepEqual(JSON.parse(un(B.db, "SELECT valeur FROM etat WHERE cle = 'conservation_bilan'").valeur).detruites, bilan.detruites, "bilan gardé pour /admin");
+  j = await (await csAdmin(B.W2, { ...B.e, ...reel })).json(); assert.deepEqual([j.simulation, j.bilan.quand], [false, new Date(T).toISOString()]);
+  // Idempotent : le même passage refait ne détruit rien de plus.
+  const avantBis = csCopie(B.db); B.c.n = 0;
+  [bilan] = await silence(() => passer(B, T + 60e3, reel));
+  assert.deepEqual([bilan.detruites, bilan.fermetures, bilan.orphelins, bilan.sites], [[], [], {}, []]);
+  const apresBis = csCopie(B.db); for (const t of Object.keys(avantBis)) if (!["etat", "cs_dossiers"].includes(t)) assert.equal(apresBis[t], avantBis[t], "deuxième passage : rien de changé dans " + t);
+
+  // 3. 30 jours après la fermeture : destruction ; le site du dossier et toutes ses tables partent ; les factures restent.
+  assert.equal(Object.keys(resteSite(B.db, "lms-260101-liv1")).length, 20, "site du dossier : complet avant");
+  [bilan] = await silence(() => passer(B, T + 29 * 864e5, reel)); assert.deepEqual(bilan.detruites, [], "29 jours : rien");
+  [bilan] = await silence(() => passer(B, T + 31 * 864e5, reel));
+  assert.deepEqual(bilan.detruites.map(x => [x.id, x.raison, x.comptable]), [["LMS-260101-ABN1", "fermee", true], ["LMS-260101-LIV1", "fermee", true], ["LMS-260101-MAN1", "fermee", true]]);
+  for (const id of ["LMS-260101-LIV1", "LMS-260101-ABN1", "LMS-260101-MAN1"]) assert.deepEqual(resteDossier(B.db, id), {}, "dossier fermé depuis 30 jours : détruit (" + id + ")");
+  assert.deepEqual(resteSite(B.db, "lms-260101-liv1"), {}, "site du dossier : fiche, formulaire, modifications, surveillance, domaine, rendez-vous, assistant, portail (documents compris), boutique");
+  assert.equal(nb(B.db, "bq_commandes", "site_id = 'lms-260101-liv1'"), 1, "commandes de boutique : leurs 13 mois (boutique.js)");
+  assert.equal(nb(B.db, "rt_traces", "id = 'approbation|LMS-260101-LIV1'"), 0, "trace d'approbation (empreinte d'IP) détruite avec le dossier");
+  assert.deepEqual(B.db.prepare("SELECT id FROM factures WHERE demande = 'LMS-260101-LIV1' ORDER BY id").all().map(r => r.id), ["in_liv1_d", "in_liv1_m", "in_liv1_s"], "factures numérotées gardées ; abonnement retiré");
+  assert.equal(nb(B.db, "cs_archives"), 4); assert.equal(nb(B.db, "cs_dossiers", "demande IN ('LMS-260101-LIV1', 'LMS-260101-ABN1', 'LMS-260101-MAN1')"), 0);
+  assert.equal(statut(B.db, "LMS-260101-ROU1"), "client", "rouvert : ni détruit ni refermé (la réouverture compte comme une activité)");
+  [bilan] = await silence(() => passer(B, T + 89 * 864e5, reel)); assert.equal(statut(B.db, "LMS-260101-ROU1"), "client");
+  [bilan] = await silence(() => passer(B, T + 91 * 864e5, reel)); assert.equal(statut(B.db, "LMS-260101-ROU1"), "fermee", "90 jours après la réouverture sans activité : refermé");
+
+  // 4. Exception des factures : 6 ans après la fin de l'exercice de la dernière facture, puis tout part.
+  const tFin = d => Date.parse(d);
+  [bilan] = await silence(() => passer(B, tFin("2033-12-31T12:00:00Z"), reel));
+  assert.equal(nb(B.db, "cs_archives", "demande = 'LMS-270512-NR03'"), 1, "facture du 12 mai 2027 : gardée jusqu'au 31 décembre 2033");
+  [bilan] = await silence(() => passer(B, tFin("2033-12-31T12:00:00Z"), { ...reel, CONSERVATION_FIN_EXERCICE: "03-31" }));
+  [bilan] = await silence(() => passer(B, tFin("2034-01-02T07:17:00Z"), { ...reel, CONSERVATION_FIN_EXERCICE: "03-31" }));
+  assert.equal(nb(B.db, "cs_archives", "demande = 'LMS-270512-NR03'"), 1, "exercice au 31 mars : l'exercice de mai 2027 finit le 31 mars 2028, gardée jusqu'au 31 mars 2034");
+  [bilan] = await silence(() => passer(B, tFin("2034-01-02T07:17:00Z"), reel));
+  assert.ok(bilan.archives_echues.includes("LMS-270512-NR03")); assert.equal(nb(B.db, "cs_archives", "demande = 'LMS-270512-NR03'") + nb(B.db, "factures", "demande = 'LMS-270512-NR03'"), 0, "2 janvier 2034 : archive et factures détruites");
+  assert.equal(nb(B.db, "cs_archives", "demande = 'LMS-260101-LIV1'"), 1, "dernière facture de mars 2028 : gardée jusqu'au 31 décembre 2034");
+  assert.equal(nb(B.db, "factures", "id = 'in_old_2023'"), 0, "orpheline de 2023 : détruite après 2029");
+
+  // 5. Simulation : rien n'est détruit ni fermé ; le bilan dit ce qui le serait. L'ancienne purge des demandes continue, seule.
+  B = await csNeuve(); semer(B.db);
+  const avant = csCopie(B.db), d0 = B.db.prepare("SELECT id, recu, statut FROM demandes").all().map(r => ({ ...r }));
+  [bilan, journal] = await silence(() => passer(B, T, { CONSERVATION_SIMULATION: "1" }));
+  const apres = csCopie(B.db);
+  for (const t of Object.keys(avant)) if (!["demandes", "etat", "cs_github"].includes(t)) assert.equal(apres[t], avant[t], "simulation : rien de changé dans " + t);
+  const ancienne = d0.filter(d => d.recu < J(T, 365) && ["nouvelle", "etude", "maquette", "soumission", "fermee"].includes(d.statut)).map(d => d.id).sort();
+  assert.deepEqual(d0.map(d => d.id).filter(id => !B.db.prepare("SELECT 1 FROM demandes WHERE id = ?").get(id)).sort(), ancienne, "seule l'ancienne purge a touché aux demandes (comme avant ce module)");
+  for (const r of B.db.prepare("SELECT id, statut FROM demandes").all()) assert.equal(r.statut, d0.find(d => d.id === r.id).statut, "simulation : aucun statut changé (" + r.id + ")");
+  assert.equal(nb(B.db, "cs_github"), 4, "seule autre écriture : la file des modifications (modif.js les efface de D1 à 12 mois)");
+  assert.deepEqual([bilan.simulation, bilan.detruites.map(x => x.id), bilan.fermetures.map(x => x.id), bilan.fermetures_manuelles], [true, ["LMS-270512-NR03", "LMS-270615-NR01"], ["LMS-260101-ABN1", "LMS-260101-LIV1"], ["LMS-260101-ROU1", "LMS-260101-MAN1"]], "le bilan dit ce qui serait fait");
+  assert.ok(bilan.ancienne_purge && bilan.orphelins.soumissions === 1);
+  assert.match(journal.join("\n"), /^Conservation \(simulation, rien n'est détruit\) : 2 demande\(s\) à détruire/m);
+  j = await (await csAdmin(B.W2, B.e)).json(); assert.deepEqual([j.simulation, j.bilan.simulation, j.bilan.detruites.length], [true, true, 2], "/admin montre le dernier bilan");
+
+  // 6. Dépôt GitHub de production : petit dépôt Git simulé (objets, arbres, commits, référence).
+  const depot = () => {
+    const obj = new Map(), refs = new Map(), appels = []; let n = 0, course = null;
+    const sha = x => createHash("sha1").update(JSON.stringify(x)).digest("hex");
+    const arbre = l => { const e = l.map(x => ({ path: x.path, mode: x.mode, type: x.type, sha: x.sha })).sort((a, b) => (a.path < b.path ? -1 : 1)); const s = sha(["tree", e]); obj.set(s, { type: "tree", e }); return s; };
+    const construire = o => arbre(Object.entries(o).map(([k, v]) => typeof v === "string" ? { path: k, mode: "100644", type: "blob", sha: (s => (obj.set(s, { type: "blob" }), s))(sha(["blob", v])) } : { path: k, mode: "040000", type: "tree", sha: construire(v) }));
+    const commit = (tree, parents) => { const s = sha(["commit", tree, parents, ++n]); obj.set(s, { type: "commit", tree, parents }); return s; };
+    const chemins = (t, pre = "") => obj.get(t).e.flatMap(x => x.type === "tree" ? chemins(x.sha, pre + x.path + "/") : [pre + x.path]);
+    const rep = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { "Content-Type": "application/json" } });
+    async function f(url, init = {}) {
+      const u = new URL(url), m = (init.method || "GET").toUpperCase();
+      assert.equal(u.origin, "https://api.github.com"); assert.match(init.headers.Authorization, /^Bearer gh_test$/);
+      const p = u.pathname.replace(/^\/repos\/BigYEo\/lms-production/, ""), b = init.body ? JSON.parse(init.body) : null; let x;
+      appels.push(m + " " + p.replace(/[0-9a-f]{40}/g, "…"));
+      if (m === "GET" && p === "/branches/main") { const c = refs.get("main"); return rep({ name: "main", commit: { sha: c, commit: { tree: { sha: obj.get(c).tree } } } }); }
+      if (m === "GET" && (x = p.match(/^\/git\/trees\/([0-9a-f]{40})$/))) { const t = obj.get(x[1]); return t && t.type === "tree" ? rep({ sha: x[1], tree: t.e.map(e => ({ ...e, url: "https://api.github.com/x" })), truncated: false }) : rep({ message: "Not Found" }, 404); }
+      if (m === "POST" && p === "/git/trees") {
+        for (const e of b.tree) { assert.ok(!e.path.includes("/") && typeof e.sha === "string" && obj.has(e.sha), "arbre : noms simples et objets existants, jamais de « sha: null »"); assert.ok(["040000", "100644"].includes(e.mode)); }
+        const base = b.base_tree ? obj.get(b.base_tree).e.filter(e => !b.tree.some(y => y.path === e.path)) : [];
+        return rep({ sha: arbre([...base, ...b.tree]) }, 201);
+      }
+      if (m === "POST" && p === "/git/commits") { assert.equal(obj.get(b.tree).type, "tree"); assert.ok(!/LMS-|lms-/.test(b.message), "aucun code de client dans le message du commit"); const s = commit(b.tree, b.parents); if (course) { course(); course = null; } return rep({ sha: s }, 201); }
+      if (m === "PATCH" && p === "/git/refs/heads/main") { assert.equal(b.force, false, "avance rapide seulement"); if (obj.get(b.sha).parents[0] !== refs.get("main")) return rep({ message: "Update is not a fast forward" }, 422); refs.set("main", b.sha); return rep({ object: { sha: b.sha } }); }
+      return rep({ message: "Not Found" }, 404);
+    }
+    return { obj, refs, appels, f, init(o) { refs.set("main", commit(construire(o), [])); }, chemins: () => chemins(obj.get(refs.get("main")).tree),
+      pousser(o) { refs.set("main", commit(construire(o), [refs.get("main")])); }, course(fn) { course = fn; } };
+  };
+  const ARBRE = {
+    "README.md": "# production", retours: { ".gitkeep": "" }, etat: { "serveur.json": "{}" },
+    clients: {
+      ".gitkeep": "",
+      "LMS-270101-VIVA": { "commande.json": "{}", "production.json": "{}" },
+      "LMS-260101-MORT": { "questionnaire.json": "{}", photos: { "01-a.jpg": "jpg", "02-b.jpg.partie-1": "p1", "02-b.jpg.partie-2": "p2" } },
+      "lms-260101-mort": { modifications: { "2026-02-01-1": { "demande.json": "{}" } } },
+      "lms-270101-viva": { modifications: { "2027-05-12-1": { "demande.json": "{}", "01-plan.pdf": "pdf" }, "2028-06-01-1": { "demande.json": "{}" } } },
+      "toitures-gagnon": { modifications: { "2026-01-01-1": { "demande.json": "{}" } } }
+    }
+  };
+  const f0 = globalThis.fetch;
+  try {
+    B = await csNeuve(); const G = depot(); G.init(ARBRE); globalThis.fetch = G.f;
+    ins(B.db, "sites", { id: "lms-270101-viva", nom: "Vivant", domaines: "[]", courriel: "v@exemple.ca", actif: 1, cree: J(T, 500) });
+    dossier(B.db, "LMS-270101-VIVA", { recu: J(T, 60), factures: [facture("in_viva", "depot", "paid", J(T, 59))] });
+    const gh = { ...reel, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" }, tete0 = G.refs.get("main");
+    // a) simulation : lecture seulement.
+    [bilan] = await silence(() => passer(B, T, { ...gh, CONSERVATION_SIMULATION: "1" }));
+    assert.deepEqual([bilan.github.etat, bilan.github.dossiers], ["simulation", ["LMS-260101-MORT", "lms-260101-mort"]], "simulation : le bilan dit quels dossiers seraient retirés");
+    assert.ok(G.appels.every(a => a.startsWith("GET ")) && G.refs.get("main") === tete0, "simulation : aucune écriture dans le dépôt");
+    // b) réel : un commit, avance rapide, seulement les dossiers sans dossier vivant dans D1.
+    G.appels.length = 0; B.c.n = 0;
+    [bilan] = await silence(() => passer(B, T + 1000, gh));
+    assert.equal(bilan.github.etat, "fait", JSON.stringify(bilan.github)); assert.deepEqual(bilan.github.dossiers, ["LMS-260101-MORT", "lms-260101-mort"]);
+    assert.deepEqual(G.appels, ["GET /branches/main", "GET /git/trees/…", "GET /git/trees/…", "POST /git/trees", "POST /git/trees", "POST /git/commits", "PATCH /git/refs/heads/main"], "3 lectures, 2 arbres, 1 commit, 1 référence");
+    assert.equal(B.c.n, 4, "D1 : lecture, écriture, dossiers vivants, bilan"); assert.ok(bilan.sous_requetes === B.c.n + G.appels.length && bilan.sous_requetes <= CS.CS_BUDGET, "budget : " + bilan.sous_requetes);
+    assert.equal(G.obj.get(G.refs.get("main")).parents[0], tete0, "parent : la tête d'avant");
+    assert.deepEqual(G.chemins().filter(c => /MORT|mort/.test(c)), [], "dossiers d'un client détruit : retirés (photos en parties comprises)");
+    assert.deepEqual(G.chemins().sort(), ["README.md", "clients/.gitkeep", "clients/LMS-270101-VIVA/commande.json", "clients/LMS-270101-VIVA/production.json",
+      "clients/lms-270101-viva/modifications/2027-05-12-1/01-plan.pdf", "clients/lms-270101-viva/modifications/2027-05-12-1/demande.json", "clients/lms-270101-viva/modifications/2028-06-01-1/demande.json",
+      "clients/toitures-gagnon/modifications/2026-01-01-1/demande.json", "etat/serveur.json", "retours/.gitkeep"], "le reste du dépôt est intact");
+    // c) demande de modification fermée depuis 12 mois : notée à un passage (aucun appel GitHub), retirée au suivant ; l'autre reste.
+    ins(B.db, "modif_demandes", { id: "lms-270101-viva/2027-05-12-1", site_id: "lms-270101-viva", jour: "2027-05-12", n: 1, mois: "2027-05", recue: J(T, 401), statut: "faite", description: "x", maj: J(T, 400), ferme: J(T, 400) });
+    ins(B.db, "modif_demandes", { id: "lms-270101-viva/2028-06-01-1", site_id: "lms-270101-viva", jour: "2028-06-01", n: 1, mois: "2028-06", recue: J(T, 14), statut: "recue", description: "y", maj: J(T, 14) });
+    G.appels.length = 0;
+    [bilan] = await silence(() => passer(B, T + 0.5 * 864e5, gh)); assert.deepEqual([G.appels.length, nb(B.db, "cs_github"), bilan.modifications_notees], [0, 1, 1], "notée, ménage au passage suivant");
+    G.appels.length = 0; B.c.n = 0;
+    [bilan] = await silence(() => passer(B, T + 864e5, gh));
+    assert.deepEqual([bilan.github.etat, bilan.github.dossiers, bilan.github.modifications], ["fait", [], ["clients/lms-270101-viva/modifications/2027-05-12-1"]]);
+    assert.deepEqual(G.chemins().filter(c => c.includes("/modifications/")).sort(), ["clients/lms-270101-viva/modifications/2028-06-01-1/demande.json", "clients/toitures-gagnon/modifications/2026-01-01-1/demande.json"]);
+    assert.equal(nb(B.db, "cs_github"), 0, "file vidée après le commit");
+    assert.equal(G.appels.length, 11, "3 lectures, 2 lectures du site, 2 arbres du site, 2 arbres, commit, référence");
+    assert.ok(B.c.n + G.appels.length <= CS.CS_BUDGET, "pire cas (un site de modifications) sous le budget : " + (B.c.n + G.appels.length));
+    // d) idempotent : rien à faire → aucun appel ; passage manuel → 3 lectures, rien d'écrit.
+    G.appels.length = 0; const tete1 = G.refs.get("main");
+    [bilan] = await silence(() => passer(B, T + 2 * 864e5, gh)); assert.deepEqual([G.appels.length, bilan.github.etat], [0, "rien_a_faire"], "rien à faire : aucun appel GitHub");
+    [bilan] = await silence(() => passer(B, T + 2 * 864e5, gh, { manuel: true }));
+    assert.deepEqual([bilan.github.etat, G.appels.filter(a => !a.startsWith("GET ")).length, G.refs.get("main")], ["rien", 0, tete1], "déjà propre : rien d'écrit");
+    // e) la production pousse pendant le ménage : GitHub refuse (pas une avance rapide), rien n'est perdu, le passage suivant réussit.
+    const sansMorts = { ...ARBRE, clients: { ...Object.fromEntries(Object.entries(ARBRE.clients).filter(([k]) => !/MORT|mort/.test(k))), "lms-270101-viva": { modifications: { "2028-06-01-1": { "demande.json": "{}" } } }, "LMS-260202-MOR2": { "etude.json": "{}" } } };
+    G.pousser(sansMorts); let teteProd = null;
+    G.course(() => { G.pousser({ ...sansMorts, "README.md": "# modifié par la production" }); teteProd = G.refs.get("main"); });
+    [bilan] = await silence(() => passer(B, T + 3 * 864e5, gh, { manuel: true }));
+    assert.deepEqual([bilan.github.etat, /422/.test(bilan.github.erreur), G.refs.get("main")], ["erreur", true, teteProd], "commit concurrent : refusé, nouvel essai au passage suivant");
+    assert.ok(G.chemins().includes("clients/LMS-260202-MOR2/etude.json"));
+    [bilan] = await silence(() => passer(B, T + 4 * 864e5, gh, { manuel: true }));
+    assert.deepEqual([bilan.github.etat, bilan.github.dossiers], ["fait", ["LMS-260202-MOR2"]]); assert.ok(!G.chemins().some(c => c.includes("MOR2")));
+    assert.equal(G.obj.get(G.refs.get("main")).parents[0], teteProd, "le commit de la production est gardé (le ménage passe par-dessus)");
+    // f) garde-fou : D1 vide (base perdue, mauvaise base) → rien n'est retiré.
+    B.db.exec("DELETE FROM demandes"); G.appels.length = 0; const tete2 = G.refs.get("main");
+    [bilan] = await silence(() => passer(B, T + 5 * 864e5, gh, { manuel: true }));
+    assert.deepEqual([bilan.github.etat, G.refs.get("main"), G.appels.filter(a => !a.startsWith("GET ")).length], ["garde_fou", tete2, 0], "garde-fou : " + bilan.github.erreur);
+    // g) le 1er du mois : ménage reporté (rapports mensuels de la surveillance dans la même tâche), sauf passage manuel.
+    G.appels.length = 0; B.db.exec("DELETE FROM etat WHERE cle = 'conservation_github'");
+    [bilan] = await silence(() => passer(B, Date.parse("2028-07-01T07:17:00Z"), gh)); assert.deepEqual([bilan.github.etat, G.appels.length], ["reporte", 0]);
+    // h) sans jeton : rien, proprement.
+    [bilan] = await silence(() => passer(B, T + 6 * 864e5, reel)); assert.equal(bilan.github.etat, "pas_branche");
+
+    // 7. Budget de sous-requêtes : beaucoup de travail d'un coup → lots bornés, sous CS_BUDGET, la suite au passage suivant.
+    B = await csNeuve(); const G2 = depot(); globalThis.fetch = G2.f;
+    const vivants = {}, morts = {};
+    for (let i = 0; i < 30; i++) { const id = "LMS-270101-V" + String(i).padStart(3, "0"); dossier(B.db, id, { recu: J(T, 30) }); vivants[id] = { "commande.json": "{}" }; }
+    for (let i = 0; i < 24; i++) { const id = "LMS-260101-N" + String(i).padStart(3, "0"); dossier(B.db, id, { recu: J(T, 400 + i), statut: "nouvelle" }); morts[id] = { "etude.json": "{}" }; }
+    for (let i = 0; i < 14; i++) dossier(B.db, "LMS-260101-L" + String(i).padStart(3, "0"), { recu: J(T, 800), factures: [facture("in_l" + i, "solde", "paid", J(T, 200))] });
+    const anciens = {}; for (let i = 0; i < 22; i++) anciens["LMS-250101-O" + String(i).padStart(3, "0")] = { "etude.json": "{}" };   // laissés par l'ancienne purge
+    G2.init({ clients: { ".gitkeep": "", ...vivants, ...morts, ...anciens } });
+    const passes = [];
+    for (let k = 0; k < 4; k++) {
+      B.c.n = 0; G2.appels.length = 0;
+      [bilan] = await silence(() => passer(B, T + k * 864e5, { ...reel, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" }));
+      const total = B.c.n + G2.appels.length; passes.push([bilan.detruites.length, bilan.fermetures.length, (bilan.github.dossiers || []).length, total, bilan.restant]);
+      assert.ok(total <= CS.CS_BUDGET && bilan.sous_requetes === total, `passage ${k + 1} : ${total} sous-requêtes (plafond du module ${CS.CS_BUDGET})`);
+      assert.ok(bilan.detruites.length <= CS.CS_LOT && bilan.fermetures.length <= CS.CS_LOT && (bilan.github.dossiers || []).length <= CS.CS_GH_LOT);
+    }
+    assert.deepEqual(passes.map(p => p.slice(0, 3)), [[10, 10, 20], [10, 4, 20], [4, 0, 6], [0, 0, 0]], "10 demandes et 10 fermetures par passage ; dépôt : 20 dossiers par commit : " + JSON.stringify(passes));
+    assert.deepEqual(passes.map(p => p[4]), [true, true, false, false], "« restant » tant qu'il en reste");
+    assert.equal(nb(B.db, "demandes", "id LIKE 'LMS-260101-N%'"), 0); assert.deepEqual(G2.chemins().filter(c => /-N0|-O0/.test(c)), [], "dossiers détruits et anciens orphelins retirés du dépôt");
+    assert.equal(G2.chemins().filter(c => c.includes("-V0")).length, 30, "dossiers vivants gardés");
+    console.log("Conservation : sous-requêtes par passage chargé " + passes.map(p => p[3]).join(", ") + " (plafond du module " + CS.CS_BUDGET + ") ; passage ordinaire 2");
+
+    // 8. La tâche quotidienne du Worker appelle la conservation (avant la purge des modifications) ; la tâche aux 5 minutes, jamais.
+    globalThis.fetch = f0; B = await csNeuve(); semer(B.db);
+    await silence(() => B.W2.scheduled({ cron: "*/5 * * * *", scheduledTime: T }, B.e)); assert.equal(un(B.db, "SELECT valeur FROM etat WHERE cle = 'conservation_bilan'"), null, "aux 5 minutes : rien");
+    B.c.sql.length = 0;
+    [, journal] = await silence(() => B.W2.scheduled({ cron: "17 7 * * *", scheduledTime: T }, { ...B.e, ...reel }));
+    const b8 = JSON.parse(un(B.db, "SELECT valeur FROM etat WHERE cle = 'conservation_bilan'").valeur);
+    assert.deepEqual([b8.simulation, b8.detruites.map(x => x.id)], [false, ["LMS-270512-NR03", "LMS-270615-NR01"]], journal.filter(l => /Conservation/.test(l)).join("\n"));
+    assert.ok(B.c.sql.indexOf(CS.CS_SQL_NOTER_MODIFS) >= 0 && B.c.sql.indexOf(CS.CS_SQL_NOTER_MODIFS) < B.c.sql.findIndex(s => s.startsWith("DELETE FROM modif_demandes WHERE (ferme IS NOT NULL")), "modifications notées avant que modif.js ne les efface");
+    assert.equal(nb(B.db, "cs_github"), 4);
+  } finally { globalThis.fetch = f0; }
+  console.log("Conservation : durées, exception des factures (6 ans après l'exercice), fermeture automatique, dépôt GitHub (un commit), simulation, idempotence et budget vérifiés sur une vraie base SQLite");
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
