@@ -509,7 +509,7 @@ el("svl").innerHTML=SV.map(s=>{const st=!s.surveille?["",!s.domaine?"Sans domain
 const dispo=s.dispo_30j==null?"—":String(s.dispo_30j).replace(".",",")+" %",exp=s.jours_avant_expiration;
 const det=s.surveille?(s.etat==="attente"&&!s.en_ligne?"Attend la mise en ligne du domaine · vérifié "+svDepuis(s.derniere_verif):"Disponibilité 30 jours : "+dispo+" · vérifié "+svDepuis(s.derniere_verif)+(s.ms!=null&&s.etat==="ok"?" ("+s.ms+" ms)":"")+(s.etat==="panne"?" · "+(s.detail||"erreur")+" · depuis "+new Date(s.depuis).toLocaleString("fr-CA",{dateStyle:"medium",timeStyle:"short"}):"")+(s.pannes_30j?" · "+s.pannes_30j+" panne"+(s.pannes_30j>1?"s":"")+" en 30 jours":"")+(s.rapport?"":" · rapport mensuel coupé")):"";
 return '<div class="svr" data-sv="'+e(s.id)+'"><div><span class="p '+st[0]+'">'+e(st[1])+'</span> <b>'+e(s.nom)+'</b> '+(s.domaine?'<a class="mut" href="'+e(s.url)+'" target="_blank" rel="noopener">'+e(s.domaine)+'</a>':'')+(det?'<div class="mut">'+e(det)+'</div>':'')+(exp!=null&&exp<=30?'<p class="w">Domaine : '+(exp<0?"échu depuis "+(-exp)+" jour"+(exp<-1?"s":""):"renouvellement dans "+exp+" jour"+(exp>1?"s":""))+'</p>':'')+'</div>'+
-'<div class="a"><label class="mut">Domaine expire le <input type="date" data-svexp value="'+e(s.domaine_expire||"")+'"></label>'+(s.domaine&&s.actif?'<button class="btn" data-svon="'+(s.surveiller?0:1)+'">'+(s.surveiller?"Couper la surveillance":"Activer la surveillance")+'</button>':'')+'</div></div>'}).join("")}
+'<div class="a"><label class="mut">Domaine expire le <input type="date" data-svexp value="'+e(s.domaine_expire||"")+'"></label>'+(s.domaine_expire_source==="rdap"?'<span class="mut small">date lue chez le registre'+(s.domaine_verifie?" le "+e(new Date(s.domaine_verifie).toLocaleDateString("fr-CA",{dateStyle:"medium"})):"")+'</span>':'')+(s.domaine&&s.actif?'<button class="btn" data-svon="'+(s.surveiller?0:1)+'">'+(s.surveiller?"Couper la surveillance":"Activer la surveillance")+'</button>':'')+'</div></div>'}).join("")}
 el("svl").addEventListener("change",async ev=>{const i=ev.target.closest("[data-svexp]");if(!i)return;const id=i.closest("[data-sv]").dataset.sv;i.blur();const j=await api("/admin/surveillance",{id,domaine_expire:i.value||null});toast(j.ok?(i.value?"Date d'expiration du domaine enregistrée : rappel 30 jours puis 7 jours avant.":"Date d'expiration retirée."):(j.erreur||"Erreur."));svCharger()});
 el("svl").addEventListener("click",async ev=>{const b=ev.target.closest("[data-svon]");if(!b)return;const id=b.closest("[data-sv]").dataset.sv,on=b.dataset.svon==="1";if(!on&&!confirm("Couper la surveillance de ce site ? Plus d'alerte de panne ni de rapport mensuel au client."))return;b.disabled=true;const j=await api("/admin/surveillance",{id,surveiller:on});toast(j.ok?(on?"Surveillance activée.":"Surveillance coupée."):(j.erreur||"Erreur."));svCharger()});
 /* ---- fin de la surveillance ---- */
@@ -534,7 +534,7 @@ const avec=R.sites.filter(s=>s.reglages),sans=R.sites.filter(s=>!s.reglages),n=a
 $("rv-maj").textContent=n+" rendez-vous à venir · "+avec.length+" site"+(avec.length>1?"s":"")+" avec la prise de rendez-vous"+(c.actifs?" · courriels des rendez-vous aujourd'hui : "+c.n+" / "+c.plafond:" · courriels pas encore branchés");
 $("rv-l").innerHTML=avec.map(s=>'<article class="c" data-rv-site="'+e(s.id)+'"><div class="top"><div><b>'+e(s.nom)+'</b><span class="st'+(s.reglages.actif?' client">Actif':'">En pause')+'</span></div><a href="'+e(s.lien)+'" target="_blank" rel="noopener">Page de réservation</a></div>'+
 (s.rdv.length?'<ul class="li">'+s.rdv.map(r=>'<li><span><b>'+e(r.quand)+'</b> · '+e(r.service)+'<br>'+e(r.nom)+' · <a href="mailto:'+e(r.courriel)+'">'+e(r.courriel)+'</a>'+(r.telephone?' · <a href="tel:'+e(String(r.telephone).replace(/[^\d+]/g,""))+'">'+e(r.telephone)+'</a>':'')+(r.note?'<br><span class="mut">'+e(r.note)+'</span>':'')+'</span><span><button class="btn" data-rv-annuler="'+e(r.id)+'">Annuler</button></span></li>').join("")+'</ul>':'<p class="m">Aucun rendez-vous à venir.</p>')+
-'<details'+(ouverts.includes(s.id)?' open':'')+'><summary>Réglages (services, horaires, congés)</summary><textarea data-rv-json rows="14" spellcheck="false" aria-label="Réglages de '+e(s.nom)+' en JSON">'+e(JSON.stringify(s.reglages,null,2))+'</textarea><div class="a"><button class="btn pri" data-rv-sauver>Enregistrer</button></div><p class="small mut">Jours : dim, lun, mar, mer, jeu, ven, sam. Plages « 09:00-12:00 ». Pas : 15, 30 ou 60 min. Délai en heures, horizon en jours. Congés : dates AAAA-MM-JJ. « actif » à 0 : prise de rendez-vous en pause.</p></details></article>').join("")+
+'<details'+(ouverts.includes(s.id)?' open':'')+'><summary>Réglages (services, horaires, congés)</summary><textarea data-rv-json rows="14" spellcheck="false" aria-label="Réglages de '+e(s.nom)+' en JSON">'+e(JSON.stringify(s.reglages,null,2))+'</textarea><div class="a"><button class="btn pri" data-rv-sauver>Enregistrer</button></div><p class="small mut">Jours : dim, lun, mar, mer, jeu, ven, sam. Plages « 09:00-12:00 ». Pas : 15, 30 ou 60 min. Délai en heures, horizon en jours. Congés : dates AAAA-MM-JJ, en plus des jours fériés du Québec, toujours exclus (« feries » : false pour les ouvrir ; « feries_26dec » : true pour fermer aussi le 26 décembre). « actif » à 0 : prise de rendez-vous en pause.</p></details></article>').join("")+
 (sans.length?'<div class="a"><select id="rv-nouveau" aria-label="Site sans prise de rendez-vous">'+sans.map(s=>'<option value="'+e(s.id)+'">'+e(s.nom)+' ('+e(s.id)+')</option>').join("")+'</select><button class="btn" data-rv-activer>Activer la prise de rendez-vous</button></div>':"")}
 $("rv-l").addEventListener("click",async ev=>{
 const a=ev.target.closest("[data-rv-annuler]");if(a){if(!confirm("Annuler ce rendez-vous ? Le client et le commerce recevront un avis par courriel."))return;a.disabled=true;const j=await api("/admin/rdv/annuler",{id:a.dataset.rvAnnuler});if(!j.ok){msg(j.erreur||"Erreur.");a.disabled=false;return}msg("Rendez-vous annulé : le client et le commerce sont avisés.");charger();return}
@@ -1017,15 +1017,18 @@ async function pousserSortie(env, { lot = LOT_SORTIE } = {}) {
  *   - SV_ECHECS_ALERTE échecs de suite : un seul courriel « Site en panne » à NOTIFIER ; au retour, « Site rétabli »
  *     avec la durée. Le client n'est jamais avisé d'une panne : LMS Digital s'en occupe.
  *   - Compteur par site et par jour (vérifications / réussites) : la disponibilité du mois et des 30 derniers jours.
- * Chaque jour (cron quotidien) : purge (400 jours), rappels de renouvellement des domaines (30 puis 7 jours avant),
- *   et à partir du 1er, le rapport du mois précédent à chaque client (SV_RAPPORTS_JOUR par jour au plus, la suite
- *   les jours suivants), avec une copie groupée à NOTIFIER. Chaque envoi est noté : rien ne part deux fois.
+ * Chaque jour (cron quotidien) : purge (400 jours), date d'expiration des domaines lue par RDAP (SV_RDAP_JOUR domaines
+ *   au plus, en rotation, seulement si la date est inconnue ou proche), rappels de renouvellement des domaines (30 puis
+ *   7 jours avant), et à partir du 1er, le rapport du mois précédent à chaque client (SV_RAPPORTS_JOUR par jour au plus,
+ *   la suite les jours suivants), avec une copie groupée à NOTIFIER. Chaque envoi est noté : rien ne part deux fois.
+ * RDAP (RFC 9083) : https://rdap.org/domain/<domaine> redirige vers le registre (CIRA pour .ca, Verisign pour .com) ;
+ *   on lit l'événement « expiration ». Seul le nom de domaine du client est envoyé ; rien sur les visiteurs.
  *
  * Aucun import : l'envoi de courriel (envoyerCourriel de index.js) est passé en paramètre.
  * Tout le code finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés sv / SV_.
  */
 const SQL_SURVEILLANCE = [
-  "CREATE TABLE IF NOT EXISTS surveillance (site_id TEXT PRIMARY KEY, url TEXT, etat TEXT NOT NULL DEFAULT 'attente', depuis TEXT, echecs INTEGER NOT NULL DEFAULT 0, premier_echec TEXT, derniere_verif TEXT, ms INTEGER, code INTEGER, detail TEXT, methode TEXT, alerte INTEGER NOT NULL DEFAULT 0, en_ligne TEXT, surveiller INTEGER NOT NULL DEFAULT 1, rapport INTEGER NOT NULL DEFAULT 1, domaine_expire TEXT, maj TEXT)",
+  "CREATE TABLE IF NOT EXISTS surveillance (site_id TEXT PRIMARY KEY, url TEXT, etat TEXT NOT NULL DEFAULT 'attente', depuis TEXT, echecs INTEGER NOT NULL DEFAULT 0, premier_echec TEXT, derniere_verif TEXT, ms INTEGER, code INTEGER, detail TEXT, methode TEXT, alerte INTEGER NOT NULL DEFAULT 0, en_ligne TEXT, surveiller INTEGER NOT NULL DEFAULT 1, rapport INTEGER NOT NULL DEFAULT 1, domaine_expire TEXT, maj TEXT, domaine_expire_source TEXT, domaine_verifie TEXT)",
   "CREATE TABLE IF NOT EXISTS surveillance_jours (site_id TEXT NOT NULL, jour TEXT NOT NULL, verifs INTEGER NOT NULL DEFAULT 0, reussites INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, jour))",
   "CREATE TABLE IF NOT EXISTS surveillance_pannes (site_id TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT, PRIMARY KEY (site_id, debut))",
   "CREATE TABLE IF NOT EXISTS surveillance_envois (cle TEXT PRIMARY KEY, site_id TEXT NOT NULL, type TEXT NOT NULL, periode TEXT NOT NULL, quand TEXT NOT NULL)"
@@ -1036,13 +1039,31 @@ const SV_ECHECS_ALERTE = 2;
 const SV_RETENTION_JOURS = 400;
 const SV_RAPPELS_DOMAINE = [30, 7];  // jours avant l'expiration du domaine
 const SV_RAPPORTS_JOUR = 12;         // rapports mensuels par jour (variable SURVEILLANCE_RAPPORTS_JOUR pour changer)
-const SV_RAPPORTS_MAX = 40;                 // jamais plus par passage : 50 sous-requêtes, 100 courriels par jour chez ZeptoMail
+const SV_RAPPORTS_MAX = 40;                 // jamais plus par passage : 50 sous-requêtes, 100 courriels par jour chez ZeptoMail (moins les requêtes RDAP du jour)
+const SV_RDAP = "https://rdap.org/domain/";   // redirige vers le registre du domaine (bootstrap IANA)
+const SV_RDAP_JOUR = 3;              // domaines interrogés par jour au plus (3 sous-requêtes chacun au pire)
+const SV_RDAP_FENETRE = 45;          // seulement si la date est inconnue ou passe dans moins de 45 jours
+const SV_RDAP_DELAI_MS = 5000;
+const SV_RDAP_REDIRECTIONS = 2;
+const SV_RDAP_MAX_OCTETS = 262144;
+const SV_SUFFIXES_2 = new Set(["qc.ca", "on.ca", "bc.ca", "ab.ca", "sk.ca", "mb.ca", "nb.ca", "ns.ca", "pe.ca", "nl.ca", "nt.ca", "nu.ca", "yk.ca", "gc.ca", "co.uk", "org.uk", "com.au"]);
 const SV_FUSEAU = "America/Toronto";
 const SV_PAGE_ADMIN = "https://api.lmsdigital.ca/admin";
 const SV_AGENT = "LMS-Digital-Surveillance/1.0 (+https://lmsdigital.ca)";
 const SV_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
-const SV_SQL_SITES = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif, v.url, v.etat, v.depuis, v.echecs, v.premier_echec, v.derniere_verif, v.ms, v.code, v.detail, v.methode, v.alerte, v.en_ligne, v.surveiller, v.rapport, v.domaine_expire " +
+const SV_SQL_SITES = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif, v.url, v.etat, v.depuis, v.echecs, v.premier_echec, v.derniere_verif, v.ms, v.code, v.detail, v.methode, v.alerte, v.en_ligne, v.surveiller, v.rapport, v.domaine_expire, v.domaine_expire_source, v.domaine_verifie " +
   "FROM sites s LEFT JOIN surveillance v ON v.site_id = s.id WHERE s.id NOT LIKE 'demo-%' ORDER BY s.id";
+/** Colonnes ajoutées après coup (source de la date d'expiration, dernière lecture RDAP) ; appelé par assurerTables. */
+const SV_SQL_COLONNES = ["ALTER TABLE surveillance ADD COLUMN domaine_expire_source TEXT", "ALTER TABLE surveillance ADD COLUMN domaine_verifie TEXT"];
+// Ne touche ni la date ni sa source si une saisie à la main est arrivée entre la lecture et l'écriture (domaine_expire IS ?5).
+const SV_SQL_RDAP = "INSERT INTO surveillance (site_id, domaine_expire, domaine_expire_source, domaine_verifie, maj) VALUES (?1, ?2, ?3, ?4, ?4) " +
+  "ON CONFLICT(site_id) DO UPDATE SET domaine_expire = excluded.domaine_expire, domaine_expire_source = excluded.domaine_expire_source, domaine_verifie = excluded.domaine_verifie WHERE surveillance.domaine_expire IS ?5";
+const SV_SQL_OUBLIER_RAPPELS = "DELETE FROM surveillance_envois WHERE site_id = ?1 AND type = 'domaine' AND periode < ?2";
+
+/** Ajoute les colonnes à une base créée avant la lecture RDAP. Déjà là : SQLite refuse (« duplicate column ») et on passe. */
+async function svColonnes(env) {
+  await Promise.allSettled(SV_SQL_COLONNES.map(async s => env.DB.prepare(s).run()));
+}
 const SV_SQL_COMPTEURS = "SELECT site_id, SUM(verifs) AS verifs, SUM(reussites) AS reussites FROM surveillance_jours WHERE jour >= ?1 AND jour < ?2 GROUP BY site_id";
 const SV_SQL_PANNES = "SELECT site_id, debut, fin FROM surveillance_pannes WHERE debut < ?2 AND (fin IS NULL OR fin >= ?1) ORDER BY debut";
 
@@ -1096,7 +1117,9 @@ function svLigne(x) {
     surveille: actif && !!domaine && surveiller && !/^demo-/.test(x.id),
     etat: x.etat || "attente", depuis: x.depuis || null, echecs: Number(x.echecs) || 0, premier_echec: x.premier_echec || null,
     derniere_verif: x.derniere_verif || null, ms: x.ms == null ? null : Number(x.ms), code: x.code == null ? null : Number(x.code), detail: x.detail || "",
-    methode: x.url === url ? x.methode || null : null, alerte: Number(x.alerte) === 1, en_ligne: x.en_ligne || null, domaine_expire: x.domaine_expire || null
+    methode: x.url === url ? x.methode || null : null, alerte: Number(x.alerte) === 1, en_ligne: x.en_ligne || null, domaine_expire: x.domaine_expire || null,
+    // Date inscrite avant la lecture RDAP : saisie à la main.
+    domaine_expire_source: x.domaine_expire ? (x.domaine_expire_source === "rdap" ? "rdap" : "manuel") : null, domaine_verifie: x.domaine_verifie || null
   };
 }
 async function svSites(env) { return ((await env.DB.prepare(SV_SQL_SITES).all()).results || []).map(svLigne); }
@@ -1211,8 +1234,112 @@ function svCourrielRetour(liste) {
   };
 }
 
+/* ------------------------------------------------------------------ date d'expiration des domaines (RDAP) */
+/** Domaine enregistré auprès du registre : boutique.exemple.ca → exemple.ca ; garde les suffixes à deux niveaux connus (exemple.qc.ca). */
+function svDomaineRacine(d) {
+  const l = String(d || "").toLowerCase().replace(/\.$/, "").split(".");
+  if (l.length < 2 || !l.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x))) return "";
+  return l.slice(-(l.length >= 3 && SV_SUFFIXES_2.has(l.slice(-2).join(".")) ? 3 : 2)).join(".");
+}
+
+/**
+ * Lit la date d'expiration d'une réponse RDAP (RFC 9083) : objet « domain », tableau « events », événement dont
+ * eventAction vaut « expiration » (eventDate en RFC 3339). Rend { date: AAAA-MM-JJ } ou { erreur }. La date est celle du
+ * registre en UTC, comme l'affichent les registraires (Cloudflare) : une date saisie à la main d'après eux concorde.
+ */
+function svRdapExpiration(j, domaine) {
+  if (!j || typeof j !== "object" || Array.isArray(j)) return { erreur: "réponse illisible" };
+  if (j.objectClassName != null && j.objectClassName !== "domain") return { erreur: "pas un objet domaine" };
+  if (typeof j.ldhName === "string" && j.ldhName.toLowerCase().replace(/\.$/, "") !== domaine) return { erreur: "réponse pour un autre domaine" };
+  const t = (Array.isArray(j.events) ? j.events : [])
+    .filter(e => e && typeof e.eventAction === "string" && e.eventAction.toLowerCase() === "expiration" && typeof e.eventDate === "string")
+    .map(e => Date.parse(e.eventDate)).filter(x => Number.isFinite(x) && x > Date.UTC(2000, 0, 1) && x < Date.UTC(2100, 0, 1));
+  return t.length ? { date: new Date(Math.max(...t)).toISOString().slice(0, 10) } : { erreur: "aucune date d'expiration" };
+}
+
+/**
+ * Interroge RDAP pour un domaine : suit au plus SV_RDAP_REDIRECTIONS redirections (HTTPS seulement), délai court par
+ * requête. Ne lance jamais d'erreur : { date } ou { erreur } ; { inconnu: true } si le Worker est à court de sous-requêtes.
+ * requetes : nombre de sous-requêtes utilisées.
+ */
+async function svRdap(domaine) {
+  let url = SV_RDAP + domaine, requetes = 0;
+  const jeter = async r => { if (r.body) try { await r.body.cancel(); } catch { /* déjà lu */ } };
+  try {
+    for (let sauts = 0; ; sauts++) {
+      const ac = new AbortController(), minuterie = setTimeout(() => ac.abort(), SV_RDAP_DELAI_MS);
+      try {
+        requetes++;
+        const r = await fetch(url, { method: "GET", redirect: "manual", signal: ac.signal, headers: { "Accept": "application/rdap+json, application/json", "User-Agent": SV_AGENT } });
+        if ([301, 302, 303, 307, 308].includes(r.status)) {
+          await jeter(r);
+          const loc = r.headers.get("Location");
+          if (!loc) return { erreur: "redirection sans adresse", requetes };
+          if (sauts >= SV_RDAP_REDIRECTIONS) return { erreur: "trop de redirections", requetes };
+          const suite = new URL(loc, url);
+          if (suite.protocol !== "https:") return { erreur: "redirection hors HTTPS", requetes };
+          url = suite.href;
+          continue;
+        }
+        if (r.status !== 200) { await jeter(r); return { erreur: "HTTP " + r.status, requetes }; }
+        if (Number(r.headers.get("Content-Length")) > SV_RDAP_MAX_OCTETS) { await jeter(r); return { erreur: "réponse trop longue", requetes }; }
+        const texte = await r.text();
+        if (texte.length > SV_RDAP_MAX_OCTETS) return { erreur: "réponse trop longue", requetes };
+        let j = null;
+        try { j = JSON.parse(texte); } catch { return { erreur: "réponse illisible", requetes }; }
+        return { ...svRdapExpiration(j, domaine), requetes };
+      } finally { clearTimeout(minuterie); }
+    }
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (/subrequest/i.test(msg)) return { inconnu: true, requetes };
+    return { erreur: e && (e.name === "AbortError" || e.name === "TimeoutError") ? `délai dépassé (${SV_RDAP_DELAI_MS / 1000} s)` : "aucune réponse (" + msg.slice(0, 80) + ")", requetes };
+  }
+}
+
+/** Nouvelle date à garder : une date saisie à la main n'est jamais remplacée par une plus ancienne ; une date RDAP suit le registre. */
+function svDateRetenue(actuelle, source, lue) {
+  if (!lue) return actuelle || null;
+  if (!actuelle || source === "rdap" || lue > actuelle) return lue;
+  return actuelle;
+}
+
+/**
+ * Tâche quotidienne : lit par RDAP la date d'expiration d'au plus SV_RDAP_JOUR domaines par jour, en rotation (jamais
+ * interrogé d'abord, puis le plus ancien), seulement si la date est inconnue ou passe dans moins de SV_RDAP_FENETRE jours.
+ * Date repoussée (domaine renouvelé) : les rappels déjà envoyés pour l'ancienne date sont effacés. Met à jour « sites ».
+ */
+async function svMajDomaines(env, sites, maintenant = new Date()) {
+  const aujourdhui = svJour(maintenant), quand = maintenant.toISOString();
+  const auj = s => !!s.domaine_verifie && svJour(new Date(s.domaine_verifie)) === aujourdhui;
+  const restant = SV_RDAP_JOUR - sites.filter(auj).length;            // la tâche peut repasser le même jour : jamais plus de 3 par jour
+  const bilan = { interroges: 0, maj: 0, echecs: 0, requetes: 0 };
+  if (restant <= 0) return bilan;
+  const choix = sites.filter(s => s.actif && svDomaineRacine(s.domaine) && !auj(s) && (!s.domaine_expire || svEcartJours(aujourdhui, s.domaine_expire) < SV_RDAP_FENETRE))
+    .sort((a, b) => (a.domaine_verifie || "").localeCompare(b.domaine_verifie || "") || a.id.localeCompare(b.id))
+    .slice(0, restant);
+  if (!choix.length) return bilan;
+  const res = await Promise.all(choix.map(s => svRdap(svDomaineRacine(s.domaine))));
+  const ecrits = [];
+  choix.forEach((s, i) => {
+    const r = res[i];
+    bilan.requetes += r.requetes || 0;
+    if (r.inconnu) return;                                             // à court de sous-requêtes : on réessaiera
+    bilan.interroges++;
+    if (r.erreur) { bilan.echecs++; console.log(`RDAP ${svDomaineRacine(s.domaine)} : ${r.erreur}`); }
+    const date = svDateRetenue(s.domaine_expire, s.domaine_expire_source, r.date);
+    const change = date !== s.domaine_expire, source = change ? "rdap" : s.domaine_expire_source;
+    ecrits.push(env.DB.prepare(SV_SQL_RDAP).bind(s.id, date, source, quand, s.domaine_expire));
+    if (change && s.domaine_expire && date > s.domaine_expire) ecrits.push(env.DB.prepare(SV_SQL_OUBLIER_RAPPELS).bind(s.id, date));   // renouvelé : les rappels repartiront
+    if (change) bilan.maj++;
+    Object.assign(s, { domaine_expire: date, domaine_expire_source: source, domaine_verifie: quand });
+  });
+  await svLot(env, ecrits);
+  return bilan;
+}
+
 /* ------------------------------------------------------------------ tâche quotidienne */
-/** Purge, rappels de domaine et rapports mensuels. Chaque envoi est noté dans surveillance_envois (jamais deux fois). */
+/** Purge, dates d'expiration (RDAP), rappels de domaine et rapports mensuels. Chaque envoi est noté dans surveillance_envois (jamais deux fois). */
 async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}) {
   const limite = new Date(+maintenant - SV_RETENTION_JOURS * 864e5);
   await svLot(env, [
@@ -1223,6 +1350,9 @@ async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}) {
   ]);
   const aujourdhui = svJour(maintenant), periode = svMoisDecale(svMoisDe(aujourdhui), -1);
   const sites = await svSites(env);
+  // Dates d'expiration lues chez le registre (RDAP), avant les rappels : un domaine renouvelé n'en reçoit plus.
+  const rdap = await svMajDomaines(env, sites, maintenant)
+    .catch(e => { console.log("RDAP :", e && e.message); return { interroges: 0, maj: 0, echecs: 0, requetes: SV_RDAP_JOUR * (SV_RDAP_REDIRECTIONS + 1) }; });
   const { results: dejaL } = await env.DB.prepare("SELECT cle, type, quand FROM surveillance_envois WHERE (type = 'rapport' AND periode = ?1) OR type = 'domaine'").bind(periode).all();
   const deja = new Set((dejaL || []).map(x => x.cle));
   const noter = (cle, site, type, per) => env.DB.prepare("INSERT OR IGNORE INTO surveillance_envois (cle, site_id, type, periode, quand) VALUES (?1, ?2, ?3, ?4, ?5)").bind(cle, site, type, per, maintenant.toISOString());
@@ -1246,10 +1376,10 @@ async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}) {
   const debutJ = periode + "-01", finJ = svMoisDecale(periode, 1) + "-01";
   const debutI = svMinuit(debutJ).toISOString(), finI = svMinuit(finJ).toISOString();
   const attente = sites.filter(s => s.surveille && s.rapport && s.en_ligne && s.en_ligne < finI && SV_COURRIEL.test(s.courriel) && !deja.has(`rapport|${periode}|${s.id}`));
-  const bilan = { domaines: rappels.length, rapports: 0, restants: 0 };
+  const bilan = { domaines: rappels.length, rapports: 0, restants: 0, rdap };
   if (!attente.length) return bilan;
   const voulu = Math.floor(Number(env.SURVEILLANCE_RAPPORTS_JOUR));
-  const limiteJour = Math.min(voulu > 0 ? voulu : SV_RAPPORTS_JOUR, SV_RAPPORTS_MAX);
+  const limiteJour = Math.min(voulu > 0 ? voulu : SV_RAPPORTS_JOUR, SV_RAPPORTS_MAX - rdap.requetes);   // les requêtes RDAP comptent dans les 50
   const debutAujourdhui = svMinuit(aujourdhui).toISOString();
   const budget = limiteJour - (dejaL || []).filter(x => x.type === "rapport" && x.quand >= debutAujourdhui).length;
   const cpt = Object.fromEntries(((await env.DB.prepare(SV_SQL_COMPTEURS).bind(debutJ, finJ).all()).results || []).map(x => [x.site_id, x]));
@@ -1287,7 +1417,8 @@ function svCourrielDomaines(liste) {
     corps: [
       ...liste.map(({ s, jours }) => `${s.domaine} (${s.nom}) : échéance le ${svDate(s.domaine_expire)}, ${quand(jours)}.`), "",
       "Cloudflare Registrar renouvelle tout seul si le renouvellement automatique est activé et que la carte au dossier est valide : vérifie-le dans Cloudflare › Gestion de domaines.",
-      "Une fois renouvelé, inscris la nouvelle date d'expiration dans la page d'administration (Sites surveillés) : " + SV_PAGE_ADMIN
+      "Une fois le domaine renouvelé, la nouvelle date est lue toute seule chez le registre (RDAP) dans les jours suivants, et les rappels repartent pour la prochaine échéance.",
+      "Au besoin, inscris-la dans la page d'administration (Sites surveillés) : " + SV_PAGE_ADMIN
     ].join("\n")
   };
 }
@@ -1321,12 +1452,14 @@ const svPublic = (s, c30 = {}, p30 = 0, aujourdhui = "") => ({
   id: s.id, nom: s.nom, domaine: s.domaine, url: s.url, actif: s.actif, surveiller: s.surveiller, rapport: s.rapport, surveille: s.surveille,
   etat: s.etat, depuis: s.depuis, echecs: s.echecs, derniere_verif: s.derniere_verif, ms: s.ms, code: s.code, detail: s.detail, en_ligne: s.en_ligne,
   dispo_30j: Number(c30.verifs) > 0 ? Math.floor(Number(c30.reussites) / Number(c30.verifs) * 10000) / 100 : null, verifs_30j: Number(c30.verifs) || 0, pannes_30j: p30,
-  domaine_expire: s.domaine_expire, jours_avant_expiration: s.domaine_expire && aujourdhui ? svEcartJours(aujourdhui, s.domaine_expire) : null
+  domaine_expire: s.domaine_expire, jours_avant_expiration: s.domaine_expire && aujourdhui ? svEcartJours(aujourdhui, s.domaine_expire) : null,
+  domaine_expire_source: s.domaine_expire_source, domaine_verifie: s.domaine_verifie
 });
 
 /**
  * GET  /admin/surveillance : état de chaque site client (hors démos), disponibilité sur 30 jours.
  * POST /admin/surveillance : { id, surveiller?: bool, rapport?: bool, domaine_expire?: "AAAA-MM-JJ" | null }.
+ *   Une date inscrite ici est « manuel » : la lecture RDAP ne la remplace que par une date plus tardive.
  * La clé d'administration est vérifiée par index.js avant l'appel.
  */
 async function svAdmin(req, env, { maintenant = new Date() } = {}) {
@@ -1346,15 +1479,17 @@ async function svAdmin(req, env, { maintenant = new Date() } = {}) {
       if (expire && !(/^\d{4}-\d{2}-\d{2}$/.test(expire) && new Date(svUtc(expire)).toISOString().slice(0, 10) === expire)) return svJson({ ok: false, erreur: "Date d'expiration du domaine invalide (AAAA-MM-JJ)." }, 400);
     }
     const quand = maintenant.toISOString();
-    const qs = [env.DB.prepare("INSERT INTO surveillance (site_id, surveiller, rapport, domaine_expire, maj) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(site_id) DO UPDATE SET surveiller = excluded.surveiller, rapport = excluded.rapport, domaine_expire = excluded.domaine_expire, maj = excluded.maj")
-      .bind(s.id, surveiller ? 1 : 0, rapport ? 1 : 0, expire, quand)];
+    const source = b.domaine_expire !== undefined ? (expire ? "manuel" : null) : s.domaine_expire_source;   // saisie à la main : protégée des dates RDAP plus anciennes
+    const qs = [env.DB.prepare("INSERT INTO surveillance (site_id, surveiller, rapport, domaine_expire, maj, domaine_expire_source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(site_id) DO UPDATE SET surveiller = excluded.surveiller, rapport = excluded.rapport, domaine_expire = excluded.domaine_expire, maj = excluded.maj, domaine_expire_source = excluded.domaine_expire_source")
+      .bind(s.id, surveiller ? 1 : 0, rapport ? 1 : 0, expire, quand, source)];
+    if (expire && s.domaine_expire && expire > s.domaine_expire) qs.push(env.DB.prepare(SV_SQL_OUBLIER_RAPPELS).bind(s.id, expire));   // renouvelé : les rappels repartiront
     if (s.surveiller && !surveiller) {
       // Surveillance coupée : on ferme la panne en cours et on repart à zéro (aucun « Site rétabli » à la reprise).
       qs.push(env.DB.prepare("UPDATE surveillance_pannes SET fin = ?2 WHERE site_id = ?1 AND fin IS NULL").bind(s.id, quand));
       qs.push(env.DB.prepare("UPDATE surveillance SET etat = 'attente', depuis = ?2, echecs = 0, premier_echec = NULL, alerte = 0 WHERE site_id = ?1").bind(s.id, quand));
     }
     await svLot(env, qs);
-    const n = { ...s, surveiller, rapport, domaine_expire: expire, surveille: s.actif && !!s.domaine && surveiller };
+    const n = { ...s, surveiller, rapport, domaine_expire: expire, domaine_expire_source: source, surveille: s.actif && !!s.domaine && surveiller };
     if (s.surveiller && !surveiller) Object.assign(n, { etat: "attente", depuis: quand, echecs: 0, alerte: false });
     return svJson({ ok: true, site: svPublic(n, {}, 0, aujourdhui) });
   }
@@ -1487,6 +1622,8 @@ function pageMerci(site, erreur = "") {
  * Tâches planifiées : rappel environ 24 h avant (aux 5 minutes, quelques-uns à la fois) ; purge 90 jours après la date.
  *
  * Heures : calculées dans le fuseau du site (America/Toronto) avec Intl, heure avancée comprise ; enregistrées en UTC (ISO).
+ * Jours fériés du Québec (Loi sur les normes du travail, liste de la CNESST) exclus automatiquement, calculés pour toute
+ *   année (réglage « feries », vrai par défaut ; « feries_26dec » ajoute le 26 décembre). Les « conges » s'y ajoutent.
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
 
@@ -1517,17 +1654,19 @@ const RV_DEMO = {
 };
 
 const RV_SQL_TABLES = [
-  "CREATE TABLE IF NOT EXISTS rdv_reglages (site_id TEXT PRIMARY KEY, actif INTEGER NOT NULL DEFAULT 1, services TEXT NOT NULL, horaires TEXT NOT NULL, conges TEXT NOT NULL DEFAULT '[]', pas_min INTEGER NOT NULL DEFAULT 30, delai_h INTEGER NOT NULL DEFAULT 12, horizon_j INTEGER NOT NULL DEFAULT 60, fuseau TEXT NOT NULL DEFAULT 'America/Toronto', adresse TEXT, maj TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS rdv_reglages (site_id TEXT PRIMARY KEY, actif INTEGER NOT NULL DEFAULT 1, services TEXT NOT NULL, horaires TEXT NOT NULL, conges TEXT NOT NULL DEFAULT '[]', pas_min INTEGER NOT NULL DEFAULT 30, delai_h INTEGER NOT NULL DEFAULT 12, horizon_j INTEGER NOT NULL DEFAULT 60, fuseau TEXT NOT NULL DEFAULT 'America/Toronto', adresse TEXT, maj TEXT NOT NULL, feries INTEGER, feries_26dec INTEGER)",
   "CREATE TABLE IF NOT EXISTS rdv (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, service TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, nom TEXT NOT NULL, courriel TEXT NOT NULL, telephone TEXT, note TEXT, statut TEXT NOT NULL DEFAULT 'confirme', jeton_hash TEXT NOT NULL, rappel_envoye INTEGER NOT NULL DEFAULT 0, ip_hash TEXT, cree TEXT NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_rdv_creneau ON rdv (site_id, debut) WHERE statut = 'confirme'",
   "CREATE INDEX IF NOT EXISTS idx_rdv_debut ON rdv (debut)",
   "CREATE TABLE IF NOT EXISTS rdv_envois (jour TEXT PRIMARY KEY, n INTEGER NOT NULL)"
 ];
+/** Colonnes ajoutées après coup (jours fériés) : NULL dans les réglages déjà en base, lu comme « fériés exclus, 26 décembre ouvert ». */
+const RV_SQL_COLONNES = ["ALTER TABLE rdv_reglages ADD COLUMN feries INTEGER", "ALTER TABLE rdv_reglages ADD COLUMN feries_26dec INTEGER"];
 const RV_SQL_DEMO = "INSERT OR IGNORE INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj) VALUES (?1, 1, ?2, ?3, '[]', ?4, ?5, ?6, 'America/Toronto', NULL, ?7)";
-const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) " +
-  "ON CONFLICT(site_id) DO UPDATE SET actif = excluded.actif, services = excluded.services, horaires = excluded.horaires, conges = excluded.conges, pas_min = excluded.pas_min, delai_h = excluded.delai_h, horizon_j = excluded.horizon_j, fuseau = excluded.fuseau, adresse = excluded.adresse, maj = excluded.maj";
-const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj FROM rdv_reglages ORDER BY site_id";
-const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
+const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) " +
+  "ON CONFLICT(site_id) DO UPDATE SET actif = excluded.actif, services = excluded.services, horaires = excluded.horaires, conges = excluded.conges, pas_min = excluded.pas_min, delai_h = excluded.delai_h, horizon_j = excluded.horizon_j, fuseau = excluded.fuseau, adresse = excluded.adresse, maj = excluded.maj, feries = excluded.feries, feries_26dec = excluded.feries_26dec";
+const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec FROM rdv_reglages ORDER BY site_id";
+const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, g.feries, g.feries_26dec FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
 const RV_SQL_OCCUPES = "SELECT debut, fin FROM rdv WHERE site_id = ?1 AND statut = 'confirme' AND fin > ?2 AND debut < ?3";
 const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip";
 // Vérifie le chevauchement dans la même instruction que l'insertion (atomique) ; l'index unique (site_id, debut) est le filet de sécurité.
@@ -1550,6 +1689,53 @@ async function rvTables(env) {
     env.DB.prepare(RV_SQL_DEMO).bind(RV_DEMO.site_id, JSON.stringify(RV_DEMO.services), JSON.stringify(RV_DEMO.horaires), RV_DEMO.pas_min, RV_DEMO.delai_h, RV_DEMO.horizon_j, "2026-12-16T00:00:00.000Z")];
   if (typeof env.DB.batch === "function") await env.DB.batch(q);
   else for (const s of q) await s.run();
+  // Base créée avant les jours fériés : ajoute les colonnes (en parallèle, hors du lot) ; déjà là, SQLite refuse (« duplicate column ») et on passe.
+  await Promise.allSettled(RV_SQL_COLONNES.map(async s => env.DB.prepare(s).run()));
+}
+
+/* ------------------------------------------------------------------ jours fériés du Québec */
+const rvIso = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10);
+const rvJourSem = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).getUTCDay();          // 0 dimanche … 6 samedi
+/** Dimanche de Pâques (calendrier grégorien, algorithme anonyme de Meeus, Jones et Butcher) : AAAA-MM-JJ. */
+function rvPaques(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return rvIso(y, Math.floor(n / 31), (n % 31) + 1);
+}
+/** n-ième lundi d'un mois. */
+const rvLundi = (y, mois, n) => rvIso(y, mois, 1 + ((8 - rvJourSem(y, mois, 1)) % 7) + 7 * (n - 1));
+const rvFeriesCache = new Map();
+/**
+ * Jours fériés du Québec d'une année : Map AAAA-MM-JJ → nom. Liste de la CNESST (Loi sur les normes du travail, art. 60,
+ * et Loi sur la fête nationale) : 1er janvier, Vendredi saint et lundi de Pâques (les deux : l'employeur choisit l'un ou
+ * l'autre, la plupart des commerces ferment les deux), Journée nationale des patriotes (lundi qui précède le 25 mai),
+ * 24 juin (s'il tombe un dimanche, congé le 25 juin), 1er juillet (s'il tombe un dimanche, férié le 2 juillet ; dans
+ * ces deux cas, le dimanche reste fermé aussi), fête du Travail (1er lundi de septembre), Action de grâce (2e lundi
+ * d'octobre), 25 décembre ; 26 décembre en option (pas un jour férié de la loi).
+ */
+function rvFeriesQuebec(y, avec26 = false) {
+  const cle = y + (avec26 ? "+" : "");
+  let f = rvFeriesCache.get(cle);
+  if (f) return f;
+  const paques = Date.parse(rvPaques(y) + "T00:00:00Z"), decale = n => new Date(paques + n * 864e5).toISOString().slice(0, 10);
+  const recul = (rvJourSem(y, 5, 25) + 6) % 7 || 7;                                    // jours entre le lundi précédent et le 25 mai
+  f = new Map([
+    [rvIso(y, 1, 1), "Jour de l'An"], [decale(-2), "Vendredi saint"], [decale(1), "Lundi de Pâques"],
+    [rvIso(y, 5, 25 - recul), "Journée nationale des patriotes"], [rvIso(y, 6, 24), "Fête nationale du Québec"], [rvIso(y, 7, 1), "Fête du Canada"],
+    [rvLundi(y, 9, 1), "Fête du Travail"], [rvLundi(y, 10, 2), "Action de grâce"], [rvIso(y, 12, 25), "Noël"]
+  ]);
+  if (rvJourSem(y, 6, 24) === 0) f.set(rvIso(y, 6, 25), "Fête nationale du Québec (congé reporté)");
+  if (rvJourSem(y, 7, 1) === 0) f.set(rvIso(y, 7, 2), "Fête du Canada (congé reporté)");
+  if (avec26) f.set(rvIso(y, 12, 26), "Lendemain de Noël");
+  if (rvFeriesCache.size > 50) rvFeriesCache.clear();
+  rvFeriesCache.set(cle, f);
+  return f;
+}
+/** Nom du jour férié qui ferme cette date selon les réglages du site, sinon "". Réglage absent (ancien) : fériés exclus. */
+function rvFerie(reg, date) {
+  if (!reg || reg.feries === false || !rvDateValide(date)) return "";
+  return rvFeriesQuebec(Number(date.slice(0, 4)), reg.feries_26dec === true).get(date) || "";
 }
 
 /* ------------------------------------------------------------------ heures locales (Intl, heure avancée comprise) */
@@ -1606,12 +1792,12 @@ const rvFuseau = f => (RV_FUSEAUX[f] ? f : "America/Toronto");
 
 /**
  * Heures libres d'une journée locale pour un service : [{ debut, fin, heure, minutes }] (debut et fin en UTC ISO).
- * Respecte les plages du jour de semaine, les congés, le pas, le délai minimum, l'horizon et les rendez-vous occupés [{ debut, fin }].
+ * Respecte les plages du jour de semaine, les jours fériés, les congés, le pas, le délai minimum, l'horizon et les rendez-vous occupés [{ debut, fin }].
  */
 function rvCreneaux(reg, service, date, maintenant = Date.now(), occupes = [], limite = Infinity) {
   if (!service || !rvDateValide(date)) return [];
   const f = rvFuseau(reg.fuseau), auj = rvAujourdhui(maintenant, f);
-  if (date < auj || date > rvPlusJours(auj, reg.horizon_j) || (reg.conges || []).includes(date)) return [];
+  if (date < auj || date > rvPlusJours(auj, reg.horizon_j) || (reg.conges || []).includes(date) || rvFerie(reg, date)) return [];
   const plages = (reg.horaires || {})[RV_JOURS[new Date(date + "T00:00:00Z").getUTCDay()]] || [];
   if (!plages.length) return [];
   const duree = service.duree_min, min = maintenant + reg.delai_h * 3600e3, lo = rvNaif(date, 0) - 864e5, hi = lo + 3 * 864e5;
@@ -1684,13 +1870,17 @@ function rvValiderReglages(b) {
   if (horizon_j === null) return { erreur: "Horizon : un nombre de jours entier, de 1 à 365." };
   const fuseau = b.fuseau == null || b.fuseau === "" ? "America/Toronto" : String(b.fuseau);
   if (!RV_FUSEAUX[fuseau]) return { erreur: "Fuseau non pris en charge (ex. America/Toronto)." };
-  return { reglages: { site_id, actif: b.actif === false || b.actif === 0 ? 0 : 1, services, horaires, conges: [...new Set(cg)].sort(), pas_min, delai_h, horizon_j, fuseau, adresse: rvT(b.adresse, 200) || null } };
+  const oui = (v, defaut) => v == null || v === "" ? defaut : v === true || v === 1 || v === "1" ? true : v === false || v === 0 || v === "0" ? false : null;
+  const feries = oui(b.feries, true), feries_26dec = oui(b.feries_26dec, false);
+  if (feries === null || feries_26dec === null) return { erreur: "feries et feries_26dec : true ou false." };
+  return { reglages: { site_id, actif: b.actif === false || b.actif === 0 ? 0 : 1, services, horaires, conges: [...new Set(cg)].sort(), pas_min, delai_h, horizon_j, fuseau, adresse: rvT(b.adresse, 200) || null, feries, feries_26dec } };
 }
-/** Ligne de la base → réglages utilisables (null si illisibles). */
+/** Ligne de la base → réglages utilisables (null si illisibles). feries absent (réglages d'avant) : vrai ; feries_26dec absent : faux. */
 function rvDepuisLigne(r) {
   try {
     return { site_id: r.site_id || r.id, actif: Number(r.actif) ? 1 : 0, services: JSON.parse(r.services), horaires: JSON.parse(r.horaires), conges: JSON.parse(r.conges || "[]"),
-      pas_min: Number(r.pas_min), delai_h: Number(r.delai_h), horizon_j: Number(r.horizon_j), fuseau: rvFuseau(r.fuseau), adresse: r.adresse || null };
+      pas_min: Number(r.pas_min), delai_h: Number(r.delai_h), horizon_j: Number(r.horizon_j), fuseau: rvFuseau(r.fuseau), adresse: r.adresse || null,
+      feries: r.feries == null ? true : Number(r.feries) === 1, feries_26dec: Number(r.feries_26dec) === 1 };
   } catch { return null; }
 }
 const rvService = (reg, id) => reg.services.find(s => s.id === id) || null;
@@ -1764,9 +1954,10 @@ function rvPageReservation(site, reg, v) {
 <label for="rv-service">Service</label><select id="rv-service" name="service">${reg.services.map(s => `<option value="${rvEsc(s.id)}"${s.id === v.service.id ? " selected" : ""}>${rvEsc(s.nom)} (${rvDuree(s.duree_min)})</option>`).join("")}</select>
 <label for="rv-date">Date</label><input id="rv-date" type="date" name="date" value="${rvEsc(v.date)}" min="${auj}" max="${rvPlusJours(auj, reg.horizon_j)}" required>
 <button class="btn sec">Voir les heures libres</button>${jours}</form>`;
+  const ferie = v.date ? rvFerie(reg, v.date) : "";
   const heures = v.creneaux.length
     ? v.creneaux.map((c, i) => `<label><input type="radio" name="debut" value="${c.debut}"${i ? "" : " required"}${c.debut === val.debut ? " checked" : ""}><span>${c.heure}</span></label>`).join("")
-    : '<p class="mut">Aucune heure libre ce jour-là. Choisissez une autre date.</p>';
+    : `<p class="mut">${ferie ? `Jour férié (${rvEsc(ferie)}) : aucune heure ce jour-là.` : "Aucune heure libre ce jour-là."} Choisissez une autre date.</p>`;
   const resa = v.date ? `<form id="rv-reserver" method="post" action="${base}">${cache}<input type="hidden" name="service" value="${rvEsc(v.service.id)}">
 <fieldset><legend id="rv-legende">2. Heure · ${rvEsc(rvJourLong(v.date))}</legend><div class="heures" id="rv-heures">${heures}</div><p class="small mut">Heures en ${RV_FUSEAUX[f]}.</p></fieldset>
 <div id="rv-coord"${v.creneaux.length ? "" : " hidden"}><fieldset><legend>3. Vos coordonnées</legend>
@@ -1810,7 +2001,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp
 g.addEventListener("change",function(){var s=g.elements.service.value,d=g.elements.date.value,m=++n;if(!s||!/^\\d{4}-\\d{2}-\\d{2}$/.test(d))return;z.setAttribute("aria-busy","true");
 fetch(g.getAttribute("action")+"/creneaux?service="+encodeURIComponent(s)+"&date="+d,{headers:{Accept:"application/json"}}).then(function(r){return r.json()}).then(function(j){if(m!==n)return;if(!j.ok){g.submit();return}
 f.elements.service.value=s;l.textContent="2. Heure · "+j.date_longue;
-z.innerHTML=j.creneaux.length?j.creneaux.map(function(c,i){return'<label><input type="radio" name="debut" value="'+esc(c.debut)+'"'+(i?"":" required")+"><span>"+esc(c.heure)+"</span></label>"}).join(""):'<p class="mut">Aucune heure libre ce jour-là. Choisissez une autre date.</p>';
+z.innerHTML=j.creneaux.length?j.creneaux.map(function(c,i){return'<label><input type="radio" name="debut" value="'+esc(c.debut)+'"'+(i?"":" required")+"><span>"+esc(c.heure)+"</span></label>"}).join(""):'<p class="mut">'+(j.ferie?"Jour férié ("+esc(j.ferie)+") : aucune heure ce jour-là.":"Aucune heure libre ce jour-là.")+' Choisissez une autre date.</p>';
 if(k)k.hidden=!j.creneaux.length;z.removeAttribute("aria-busy");try{var u=new URL(location.href);u.searchParams.set("service",s);u.searchParams.set("date",d);history.replaceState(null,"",u)}catch(e){}}).catch(function(){g.submit()})})})();`;
 
 /* ------------------------------------------------------------------ courriels */
@@ -1916,7 +2107,7 @@ async function rvCreneauxJson(req, env, site, reg, h) {
   const maintenant = Date.now(), jour0 = Date.parse(date + "T00:00:00Z");
   const creneaux = rvCreneaux(reg, svc, date, maintenant, await rvOccupes(env, site.id, Math.max(maintenant, jour0 - 864e5), jour0 + 2 * 864e5));
   return rvJson({ ok: true, site: site.id, service: svc, date, date_longue: rvJourLong(date), fuseau: reg.fuseau,
-    creneaux: creneaux.map(c => ({ debut: c.debut, fin: c.fin, heure: c.heure })), services }, 200, h);
+    creneaux: creneaux.map(c => ({ debut: c.debut, fin: c.fin, heure: c.heure })), ferie: rvFerie(reg, date) || null, services }, 200, h);
 }
 
 async function rvReserver(req, env, ctx, o, site, reg, h) {
@@ -2001,7 +2192,7 @@ async function rvAdminReglages(req, env, o) {
     const s = await env.DB.prepare("SELECT id, nom FROM sites WHERE id = ?1").bind(g.site_id).first();
     if (!s) return rvJson({ ok: false, erreur: "Site introuvable : créez d'abord sa fiche (POST /admin/sites)." }, 404);
     await env.DB.prepare(RV_SQL_REGLER).bind(g.site_id, g.actif, JSON.stringify(g.services), JSON.stringify(g.horaires), JSON.stringify(g.conges),
-      g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, new Date().toISOString()).run();
+      g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, new Date().toISOString(), g.feries ? 1 : 0, g.feries_26dec ? 1 : 0).run();
     return rvJson({ ok: true, reglages: g, lien: new URL(req.url).origin + "/r/" + g.site_id });
   }
   const voulu = new URL(req.url).searchParams.get("site");
@@ -2260,6 +2451,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
   for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
+  await svColonnes(env);                                 // surveillance : colonnes de la lecture RDAP (bases créées avant)
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
     .bind(id, nom, JSON.stringify(["lmsdigital.ca"]), env.NOTIFIER || courriels.expediteur.adresse, "2026-12-16T00:00:00.000Z").run();
   await rvTables(env);                                   // rendez-vous en ligne (rdv.js) : tables et réglages de la démo
