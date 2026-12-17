@@ -62,3 +62,85 @@ CREATE TABLE IF NOT EXISTS rdv (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_rdv_creneau ON rdv (site_id, debut) WHERE statut = 'confirme';
 CREATE INDEX IF NOT EXISTS idx_rdv_debut ON rdv (debut);
 CREATE TABLE IF NOT EXISTS rdv_envois (jour TEXT PRIMARY KEY, n INTEGER NOT NULL);  -- courriels des rendez-vous par jour (plafond ZeptoMail)
+
+-- Portail client (src/portail.js ; créées aussi automatiquement par le Worker au premier usage)
+CREATE TABLE IF NOT EXISTS portail_reglages (
+  site_id     TEXT PRIMARY KEY,          -- fiche de la table sites (le courriel du commerce est sites.courriel)
+  actif       INTEGER NOT NULL DEFAULT 1,
+  nom_affiche TEXT,                      -- facultatif, sinon sites.nom
+  couleur     TEXT,                      -- facultative, #RRGGBB
+  maj         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS portail_clients (
+  id        TEXT PRIMARY KEY,            -- c_…
+  site_id   TEXT NOT NULL,
+  nom       TEXT NOT NULL,
+  courriel  TEXT NOT NULL,               -- en minuscules
+  cree      TEXT NOT NULL,
+  retire    TEXT,                        -- date du retrait : données effacées 30 jours plus tard
+  avise_le  TEXT                         -- dernier avis (document, facture) : au plus un aux 10 minutes
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_portail_clients_courriel ON portail_clients (site_id, courriel);
+CREATE TABLE IF NOT EXISTS portail_liens (    -- liens magiques : 20 minutes, une seule fois
+  jeton_hash TEXT PRIMARY KEY,           -- empreinte du jeton (jamais le jeton lui-même)
+  site_id    TEXT NOT NULL,
+  client_id  TEXT,                       -- NULL pour le lien du commerce
+  admin      INTEGER NOT NULL DEFAULT 0,
+  expire     TEXT NOT NULL,
+  utilise    TEXT
+);
+CREATE TABLE IF NOT EXISTS portail_sessions (
+  id_hash   TEXT PRIMARY KEY,            -- empreinte du témoin de session
+  site_id   TEXT NOT NULL,
+  client_id TEXT,                        -- NULL pour une session du commerce
+  admin     INTEGER NOT NULL DEFAULT 0,
+  expire    TEXT NOT NULL,               -- 30 jours (client), 7 jours (commerce)
+  cree      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS portail_demandes (  -- limites anti-abus des demandes de lien (effacées après 1 jour)
+  site_id TEXT NOT NULL,
+  cle     TEXT NOT NULL,                 -- empreinte (site, courriel) ou « admin-cle »
+  ip_hash TEXT NOT NULL,
+  quand   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_portail_demandes_quand ON portail_demandes (quand);
+CREATE TABLE IF NOT EXISTS portail_documents (
+  id        TEXT PRIMARY KEY,            -- d_…
+  site_id   TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  nom       TEXT NOT NULL,
+  type      TEXT NOT NULL,               -- application/pdf, image/jpeg, image/png, image/webp (type réel, vérifié)
+  taille    INTEGER NOT NULL,            -- octets (2 Mo au plus ; 20 Mo par client)
+  morceaux  INTEGER NOT NULL,
+  cree      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_portail_documents_client ON portail_documents (site_id, client_id);
+CREATE TABLE IF NOT EXISTS portail_morceaux (  -- contenu en base64, 1,5 million de caractères par rangée (D1 : 2 Mo au plus par valeur)
+  document_id TEXT NOT NULL,
+  n           INTEGER NOT NULL,
+  contenu     TEXT NOT NULL,
+  PRIMARY KEY (document_id, n)
+);
+CREATE TABLE IF NOT EXISTS portail_factures (
+  id        TEXT PRIMARY KEY,            -- f_…
+  site_id   TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  titre     TEXT NOT NULL,
+  date      TEXT NOT NULL,               -- AAAA-MM-JJ
+  montant   INTEGER NOT NULL,            -- cents, taxes incluses
+  statut    TEXT NOT NULL,               -- a_payer, payee
+  lien      TEXT,                        -- lien de paiement https du commerce (son lien Stripe), facultatif
+  cree      TEXT NOT NULL,
+  maj       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_portail_factures_client ON portail_factures (site_id, client_id);
+CREATE TABLE IF NOT EXISTS portail_messages (  -- copies des messages des clients au commerce (12 mois)
+  id        TEXT PRIMARY KEY,
+  site_id   TEXT NOT NULL,
+  client_id TEXT NOT NULL,
+  corps     TEXT NOT NULL,
+  cree      TEXT NOT NULL,
+  envoye    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_portail_messages_client ON portail_messages (site_id, client_id, cree);
+CREATE TABLE IF NOT EXISTS portail_envois (jour TEXT PRIMARY KEY, n INTEGER NOT NULL);  -- courriels du portail par jour (plafond ZeptoMail)

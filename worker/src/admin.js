@@ -75,6 +75,11 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <style>#rv h2{font-size:22px;margin:0 0 4px}#rv textarea{width:100%;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px;margin-top:8px}#rv .li li{align-items:center}#rv .a select{max-width:100%}</style>
 <h2>Rendez-vous</h2><p class="sub" id="rv-maj">Chargement…</p><div id="rv-l"></div>
 </section>
+<!-- Portail client (portail.js) -->
+<section id="pc" hidden style="margin-top:34px">
+<style>#pc h2{font-size:22px;margin:0 0 4px}#pc .pcl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}#pc .pcl input[type=text]{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:200px;flex:1;max-width:320px}#pc .pcl input[type=color]{width:46px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px}</style>
+<h2>Portail client</h2><p class="sub" id="pc-maj">Chargement…</p><div id="pc-l"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -202,6 +207,36 @@ const a=ev.target.closest("[data-rv-annuler]");if(a){if(!confirm("Annuler ce ren
 const sv=ev.target.closest("[data-rv-sauver]");if(sv){const art=sv.closest("[data-rv-site]");let b;try{b=JSON.parse(art.querySelector("[data-rv-json]").value)}catch(x){msg("JSON invalide : "+x.message);return}b.site_id=art.dataset.rvSite;sv.disabled=true;const j=await api("/admin/rdv-reglages",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;msg("Réglages enregistrés.");charger();return}
 const ac=ev.target.closest("[data-rv-activer]");if(ac){ac.disabled=true;const j=await api("/admin/rdv-reglages",Object.assign({site_id:$("rv-nouveau").value},MODELE));ac.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}msg("Prise de rendez-vous activée : ajuste les services et les horaires dans « Réglages ».");charger()}});
 $("rv-l").addEventListener("focusin",ev=>{if(ev.target.matches("textarea"))occupe=true});$("rv-l").addEventListener("focusout",ev=>{if(ev.target.matches("textarea"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Portail client (portail.js) : section chargée par /admin/portail avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const taille=n=>n<1048576?Math.max(n?1:0,Math.round(n/1024))+" Ko":(n/1048576).toFixed(1).replace(".",",")+" Mo";
+let P=null,occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("pc").hidden=true;$("pc-l").innerHTML="";P=null;return}if(occupe)return;
+const j=await api("/admin/portail");$("pc").hidden=false;if(!j.ok){$("pc-maj").textContent=j.erreur||"Portail client indisponible.";return}P=j;rendre()}
+function rendre(){const avec=P.sites.filter(s=>s.portail),sans=P.sites.filter(s=>!s.portail),c=P.courriels||{},st=P.stockage||{},n=avec.filter(s=>s.portail.actif).length;
+$("pc-maj").textContent=n+" portail"+(n>1?"s":"")+" actif"+(n>1?"s":"")+" · stockage "+taille(st.octets||0)+" sur "+taille(st.plafond||0)+(c.actifs?" · courriels du portail aujourd'hui : "+c.n+" / "+c.plafond:" · courriels pas encore branchés");
+$("pc-l").innerHTML=avec.map(s=>'<article class="c" data-pc-site="'+e(s.id)+'"><div class="top"><div><b>'+e(s.nom)+'</b><span class="st'+(s.portail.actif?' client">Actif':'">Désactivé')+'</span></div><span class="mut small">'+s.portail.clients+' client'+(s.portail.clients>1?"s":"")+' · '+e(taille(s.portail.octets))+'</span></div>'+
+'<p class="m"><a href="'+e(s.portail.lien)+'" target="_blank" rel="noopener">Espace client</a> · <a href="'+e(s.portail.admin)+'" target="_blank" rel="noopener">Administration du commerce</a> (lien magique envoyé à '+e(s.courriel)+')</p>'+
+'<div class="pcl"><input type="text" data-pc-nom maxlength="80" placeholder="Nom affiché (facultatif)" value="'+e(s.portail.nom_affiche||"")+'" aria-label="Nom affiché"><input type="color" data-pc-couleur value="'+e(s.portail.couleur||"#18181B")+'" aria-label="Couleur du site">'+
+'<button class="btn" data-pc-sauver>Enregistrer</button><button class="btn" data-pc-actif="'+(s.portail.actif?0:1)+'">'+(s.portail.actif?"Désactiver":"Réactiver")+'</button></div></article>').join("")+
+(sans.length?'<div class="a"><select id="pc-nouveau" aria-label="Site sans portail client">'+sans.map(s=>'<option value="'+e(s.id)+'">'+e(s.nom)+' ('+e(s.id)+')</option>').join("")+'</select><button class="btn" data-pc-activer>Activer le portail client</button></div>':"")}
+$("pc-l").addEventListener("click",async ev=>{const art=ev.target.closest("[data-pc-site]");
+const sv=ev.target.closest("[data-pc-sauver]");if(sv&&art){const s=P.sites.find(x=>x.id===art.dataset.pcSite),co=art.querySelector("[data-pc-couleur]").value;sv.disabled=true;
+const j=await api("/admin/portail",{site_id:s.id,actif:s.portail.actif,nom_affiche:art.querySelector("[data-pc-nom]").value.trim(),couleur:co&&co.toUpperCase()!=="#18181B"?co:""});sv.disabled=false;occupe=false;msg(j.ok?"Portail enregistré.":(j.erreur||"Erreur."));charger();return}
+const ac=ev.target.closest("[data-pc-actif]");if(ac&&art){const on=ac.dataset.pcActif==="1";if(!on&&!confirm("Désactiver le portail client de ce site ? Ses clients ne pourront plus se connecter (leurs données restent)."))return;ac.disabled=true;
+const j=await api("/admin/portail",{site_id:art.dataset.pcSite,actif:on});msg(j.ok?(on?"Portail réactivé.":"Portail désactivé."):(j.erreur||"Erreur."));charger();return}
+const nv=ev.target.closest("[data-pc-activer]");if(nv){nv.disabled=true;const j=await api("/admin/portail",{site_id:$("pc-nouveau").value,actif:true});nv.disabled=false;msg(j.ok?"Portail client activé : donne au commerce le lien de son administration.":(j.erreur||"Erreur."));charger()}});
+$("pc-l").addEventListener("focusin",ev=>{if(ev.target.matches("input"))occupe=true});$("pc-l").addEventListener("focusout",ev=>{if(ev.target.matches("input"))occupe=false});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }
