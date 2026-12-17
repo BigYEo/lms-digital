@@ -110,7 +110,8 @@ label.ok{display:flex;gap:12px;align-items:flex-start;font-size:15px;cursor:poin
 .btn:hover{background:#000}.btn svg{width:18px;height:18px;flex:none}
 .btn .m{display:block;font-size:14.5px;font-weight:500;opacity:.82}.btn .pt{display:none}
 @media (min-width:640px){.btn{display:inline-flex;width:auto;min-width:340px}.btn .m{display:inline;font-size:inherit;font-weight:inherit;opacity:1}.btn .pt{display:inline}}
-.imp{display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.imp{position:relative;display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.imp::after{content:"";position:absolute;left:0;right:0;top:-4px;bottom:-4px}
 .btn:focus-visible,.imp:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
 .rassure{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:9px;font-size:14px;color:var(--ink2)}
 .rassure li{display:flex;gap:10px;align-items:flex-start}.rassure svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--ok)}

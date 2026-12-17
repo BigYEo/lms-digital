@@ -297,7 +297,9 @@ h2 em,h3 em{font:400 italic 1.04em/1 var(--fi);letter-spacing:-.01em}
 .seg button:active,.icos button:active,.oc:active,.tc:active,.gc:active{transform:scale(.96);transition-duration:.12s}
 .seg button[aria-pressed=true],.icos button[aria-pressed=true],.gc[aria-pressed=true],.tc[aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--ink);background:var(--paper)}
 .icos{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.icos button{aspect-ratio:1;border-radius:10px;display:grid;place-items:center}
+.icos button{position:relative;aspect-ratio:1;border-radius:10px;display:grid;place-items:center}
+/* zone de toucher : la moitié de l'espace entre deux icônes de chaque côté (40 px à l'écran à 360 px, 46 px au doigt), sans chevauchement */
+.icos button::after{content:"";position:absolute;inset:-3px}
 .icos svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .pals{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
 .pals button{height:40px;border:0;border-radius:10px;cursor:pointer;background:linear-gradient(90deg,var(--a) 0 34%,var(--b) 34% 67%,var(--c) 67%);box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);transition:transform .6s var(--spring)}
@@ -423,6 +425,10 @@ h2 em,h3 em{font:400 italic 1.04em/1 var(--fi);letter-spacing:-.01em}
 .cfg-form{min-width:0;padding:clamp(20px,3vw,40px);border-radius:28px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
 .cfg-pane{display:none}
 .cfg-pane.on{display:block;animation:paneIn .7s var(--out)}
+/* étape écrite dans la page (soumission.html) : affichée dès le premier rendu, sans fondu (LCP) ; arrivée vers une autre étape :
+   contenu invisible jusqu'à ce que site.js l'affiche (classe posée par le script de la page, retirée à DOMContentLoaded) */
+.cfg-pane.on.ini{animation:none}
+html.cfg-att #cfgForm>*,html.cfg-att #cfgSum>*{visibility:hidden}
 @keyframes paneIn{from{opacity:0;translate:0 16px}to{opacity:1;translate:0 0}}
 .cfg-pane h3{margin:30px 0 12px;font:600 19px var(--fd);letter-spacing:-.01em}
 .cfg-pane h3:first-child{margin-top:0}
@@ -502,6 +508,11 @@ h2 em,h3 em{font:400 italic 1.04em/1 var(--fi);letter-spacing:-.01em}
 .gamme{display:flex;flex-direction:column;gap:10px;padding:32px;border-radius:28px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
 .gamme.pop{background:var(--ink);color:var(--paper);box-shadow:none}
 .gamme h3{margin:0;font:600 20px var(--fd)}
+/* pastille de rabais : dans le coin, à la hauteur du nom de la gamme. Dans la ligne du prix, elle passait seule sous le prix
+   dès que la carte est étroite (Haut de gamme « dès 999 $ » à 1280 px, toutes les cartes au cellulaire). */
+.gamme{position:relative}
+.gamme:has(.g-px .off) h3{padding-right:64px}
+.gamme .g-px .off{position:absolute;top:34px;right:32px}
 .g-p{font:700 clamp(46px,4.4vw,62px)/1 var(--fd);letter-spacing:-.045em}
 .g-l{font-size:14px;color:var(--sigd)}
 .gamme.pop .g-l{color:var(--sig)}

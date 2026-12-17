@@ -229,6 +229,13 @@ for grp in cat["options"]:
 fo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["texte"])}</span></div><strong>{f'<s>{p["regulier"]}{NB}$</s>' if p["regulier"] > p["prix"] else ""}{p["prix"]}{NB}$<small>/mois</small></strong></li>' for p in cat["forfaits"]) + "</ul>"
 mo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["delai"])} · {E(p["texte"])}</span></div><strong>{f'<s>{p["regulier"]}{NB}$</s>' if p["regulier"] > p["prix"] else ""}{p["prix"]}{NB}$</strong></li>' for p in cat["mise_en_ligne"]["forfaits"]) + "</ul>"
 
+# « J'ai déjà un site » (étape 1 du configurateur) : écrit dans la page avec le même balisage que site.js (CF.init), qui le remplace
+# à l'identique : le haut du configurateur est complet dès le premier rendu, sans attendre site.js.
+EXI = cat.get("existant")
+cfg_ex = ('<button type="button" class="cfg-ex" id="cfgEx" aria-pressed="false"><span class="cfg-ex-i" aria-hidden="true"><svg viewBox="0 0 24 24">'
+          '<rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M3 8.5h18M8 21h8"/></svg></span>'
+          f'<span class="cfg-ex-t"><b>{E(EXI["titre"])}</b><small>{E(EXI["texte"])}</small></span>{FLECHE}</button>') if EXI else ""
+
 refs = "".join(f'<label class="cfg-f ref-f"><span class="sr">Référence {i}</span><b>{i}</b><input type="url" name="ref{i}" inputmode="url" placeholder="https://un-site-que-jaime.com"></label>' for i in (1, 2, 3))
 
 # ---------------------------------------------------------------- forfaits mensuels (page /forfaits/)
@@ -263,7 +270,7 @@ KIT = FMQ["kit"]
 R = {
     "RAIL": "".join(rail), "CHAPITRES": "\n".join(chaps), "BOUTIQUES": "\n".join(bout),
     "FORFAITS_MARQUE": fm, "MISE_EN_LIGNE": mel, "MEL_TEXTE": E(cat["mise_en_ligne"]["texte"]), "MEL_AVERT": E(cat["mise_en_ligne"]["avertissement"]),
-    "GAMMES": "".join(gm), "OPTIONS": '<div class="ol">' + "".join(ol) + "</div>", "FORFAITS": fo, "MEL_LISTE": mo, "REFS": refs,
+    "GAMMES": "".join(gm), "OPTIONS": '<div class="ol">' + "".join(ol) + "</div>", "FORFAITS": fo, "MEL_LISTE": mo, "REFS": refs, "CFG_EX": cfg_ex,
     "FORFAITS_CARTES": forfaits_cartes(),
     "N_TEMPLATES": str(len(cat["templates"])), "N_SHOW": str(len(show)),
     "MAX_OFF": f"{MAX_OFF}{NB}%", "SOLDE_FIN": E(SOLDE["fin_texte"]), "SOLDE_TEXTE": E(SOLDE["texte"]),
