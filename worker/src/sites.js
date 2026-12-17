@@ -10,6 +10,10 @@ export const SQL_SITES = [
   "CREATE INDEX IF NOT EXISTS idx_messages_site ON messages (site, recu)"
 ];
 export const MESSAGES_JOURS = 90;
+/** Sites de démonstration (entreprises fictives) : leurs formulaires marchent vraiment, les messages arrivent à LMS Digital. */
+export const SITES_DEMO = [
+  ["demo-toiture", "Toitures Boréal (démo)"], ["demo-deneigement", "Déneigement Polaire (démo)"], ["demo-resto", "Bistro du Marché (démo)"]
+];
 export const LIMITE_MESSAGES = 5;            // par adresse IP et par site, sur 10 minutes
 export const MAX_OCTETS_MESSAGE = 20000;
 

@@ -48,6 +48,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("DELETE FROM sortie WHERE chemin")) { for (let i = sortieT.length - 1; i >= 0; i--) if (sortieT[i].chemin === this._a[0] && !sortieT[i].pousse) sortieT.splice(i, 1); return { meta: {} }; }
     if (sql.startsWith("UPDATE sortie SET pousse = 1")) { const x = sortieT.find(y => y.id === this._a[0]); Object.assign(x, { pousse: 1, contenu: null, erreur: null }); return { meta: {} }; }
     if (sql.startsWith("UPDATE sortie SET essais")) { const x = sortieT.find(y => y.id === this._a[1]); x.essais++; x.erreur = this._a[0]; return { meta: {} }; }
+    if (sql.startsWith("INSERT OR IGNORE INTO sites")) { const [id, nom, domaines, courriel, cree] = this._a; if (!sitesT.has(id)) sitesT.set(id, { id, nom, domaines, courriel, actif: 1, cree }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO sites")) { const [id, nom, domaines, courriel, actif, cree] = this._a; sitesT.set(id, { id, nom, domaines, courriel, actif, cree: (sitesT.get(id) || {}).cree || cree }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO messages")) { msgs.push({ id: msgs.length + 1, site: this._a[0], recu: this._a[1], donnees: this._a[2], ip_hash: this._a[3], envoye: 0 }); return { meta: { changes: 1, last_row_id: msgs.length } }; }
     if (sql.startsWith("UPDATE messages SET envoye")) { const m = msgs.find(x => x.id === this._a[0]); if (m) m.envoye = 1; return { meta: { changes: m ? 1 : 0 } }; }
@@ -525,6 +526,13 @@ r = await admin("/admin/courriel-test", {}, env); assert.equal(r.status, 400, "s
 sent.length = 0; j = await (await admin("/admin/courriel-test", {}, envF)).json();
 assert.ok(j.ok); assert.equal(sent.at(-1).to[0].email_address.address, "info@lmsdigital.ca"); assert.match(sent.at(-1).subject, /Courriel test/);
 j = await (await admin("/admin/demandes", null, envF)).json(); assert.equal(j.courriel, true);
+
+/* ------------------------------------------------------------------ formulaires des sites de démonstration */
+sent.length = 0; waits.length = 0;
+r = await W.fetch(new Request("https://api.lmsdigital.ca/f/demo-toiture", { method: "POST", headers: { Origin: "https://apercu.lmsdigital.ca", "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "3.3.3.3", Referer: "https://apercu.lmsdigital.ca/demo-toiture/soumission/" }, body: "nom=Prospect&courriel=p%40exemple.ca&message=Essai" }), envF, ctx);
+await Promise.all(waits);
+assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "https://apercu.lmsdigital.ca/demo-toiture/soumission/?envoye=1#contact");
+assert.equal(sent.at(-1).to[0].email_address.address, "info@lmsdigital.ca", "les messages des démos arrivent à LMS");
 
 /* ------------------------------------------------------------------ vérification automatique des branchements */
 sent.length = 0; etat.delete("courriel_verif"); etat.delete("battement_production");
