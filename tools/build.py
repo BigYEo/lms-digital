@@ -541,6 +541,125 @@ def jsonld(p, page):
         if faq: graph.append({"@type": "FAQPage", "@id": u + "#faq", "url": u, "inLanguage": "fr-CA", "mainEntity": faq})
     return json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
+# ---------------------------------------------------------------- guides : /guides/ et ses articles (src/guides/)
+# Ajout groupé : rien au-dessus ne change. src/guides/index.html est la liste ; chaque autre fichier est un article, avec le
+# même en-tête <!--page … --> que les pages, plus : guide: article, ordre, sujet, publie et maj (AAAA-MM-JJ), resume,
+# suite (clé du guide à lire ensuite), suite_texte. Les montants viennent du catalogue ({{DES_MIN}}, {{GD_…}}).
+# Les guides entrent dans PAGES : la boucle de rendu les écrit et les met au sitemap ; la navigation principale ne change pas.
+# Pour les articles seulement : tête de page (fil à 3 niveaux, sommaire), « Étape suivante » vers /soumission/, JSON-LD Article.
+# Pour /guides/ : JSON-LD CollectionPage. Le pied de page de toutes les pages reçoit un lien « Guides » après « Questions ».
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+def date_fr(d):
+    a, m, j = (int(x) for x in d.split("-"))
+    return f"{'1er' if j == 1 else j}{NB}{MOIS[m - 1]} {a}"
+def fr(t):
+    """Espaces insécables avant : ? ! ; et dans les guillemets (le deux-points ne commence jamais une ligne)."""
+    return re.sub(r"« ", "«\u00a0", re.sub(r" ([:?!;»])", "\u00a0\\1", t))
+def mots(h):
+    return len([w for w in _txt(re.sub(r"\{\{[A-Z_0-9]+\}\}", "", h)).split() if re.search(r"\w", w)])
+
+_GD = [lire_page(f) for f in sorted((ROOT / "src/guides").glob("*.html"))]
+GUIDES = sorted((g for g in _GD if g.get("guide") == "article"), key=lambda g: int(g.get("ordre") or 99))
+_GD_LISTE = [g for g in _GD if g.get("guide") == "liste"]
+assert len(_GD_LISTE) == 1 and _GD_LISTE[0]["cle"] == "guides" and GUIDES, "src/guides : index.html (cle: guides, guide: liste) et au moins un article"
+for g in _GD_LISTE + GUIDES:                       # ordre du sitemap : la liste, puis les articles
+    assert g["cle"] not in PAGES, f"guide : clé déjà prise ({g['cle']})"
+    PAGES[g["cle"]] = g
+for g in GUIDES:
+    g["mots"] = mots(g["corps"]); g["lecture"] = max(1, round(g["mots"] / 200))
+
+def _gd_tableau(legende, lignes, col="Forfait"):
+    """(nom, délai, prix, régulier, « dès ») → tableau ; la colonne « lancement » disparaît après solde.fin."""
+    tete = '<th scope="col" class="n">Lancement</th><th scope="col" class="n">Régulier</th>' if not TERMINE else '<th scope="col" class="n">Prix</th>'
+    corps = "".join(f'<tr><th scope="row">{E(n)}<small>{E(d)}</small></th>'
+                    + (f'<td class="n"><b>{prix(p, des)}</b></td><td class="n">{prix(r, des)}</td>' if not TERMINE else f'<td class="n"><b>{prix(r, des)}</b></td>')
+                    + "</tr>" for n, d, p, r, des in lignes)
+    return (f'<div class="gd-tab"><table><caption>{E(legende)}</caption><thead><tr><th scope="col">{col} et délai</th>{tete}</tr></thead>'
+            f'<tbody>{corps}</tbody></table></div>')
+
+def _gd_liste():
+    return '<ol class="gd-liste">' + "".join(f'''<li class="gd-carte"><span class="kicker">{E(g["sujet"])}</span>
+  <h2><a href="{lien(g["cle"])}">{fr(E(g["h1"]))}</a></h2>
+  <p>{fr(E(g["resume"]))}</p>
+  <span class="gd-carte-m">Mis à jour le <time datetime="{g["maj"]}">{date_fr(g["maj"])}</time> · {g["lecture"]}\u00a0min\u00a0de\u00a0lecture</span>{FLECHE}</li>''' for g in GUIDES) + "</ol>"
+
+_LEGALE = {f["id"]: f for f in cat["mise_en_ligne"]["forfaits"]}["legale"]
+_TPL = {t["id"]: t for t in cat["templates"]}
+R.update({
+    "GD_LISTE": _gd_liste(),
+    "GD_GAMMES": _gd_tableau("Design du site : prix avant taxes", [(g["nom"], g["delai"], g["prix"], g["regulier"], g.get("plus")) for g in cat["gammes"]], "Gamme"),
+    "GD_MEL": _gd_tableau("Mise en ligne, payée une seule fois : prix avant taxes", [(f["nom"].replace("Mise en ligne ", "").capitalize(), f["delai"], f["prix"], f["regulier"], False) for f in cat["mise_en_ligne"]["forfaits"]]),
+    "GD_EX_TOTAL": prix(ESS["prix"] + _LEGALE["prix"]), "GD_EX_TOTAL_REG": prix(ESS["regulier"] + _LEGALE["regulier"]),
+    "GD_MEL_LEGALE": prix(_LEGALE["prix"]), "GD_SEO": prix(PLF["seo"]["prix"]), "GD_PAGE": prix(OPT["page"]["prix"]),
+    "GD_GALERIE": prix(OPT["galerie"]["prix"]), "GD_SOUMISSION": prix(OPT["soumission"]["prix"]),
+    "GD_TPL_TOITURE": prix(tpl_prix(_TPL["toiture-soumission"])[0]), "GD_TPL_CHARPENTE": prix(tpl_prix(_TPL["charpente-portfolio"])[0]),
+})
+
+def _gd_cote(g):
+    autres = "".join(f'<li><a href="{lien(x["cle"])}">{fr(E(x["h1"]))}</a></li>' for x in GUIDES if x is not g)
+    return f'''<aside class="gd-cote" aria-label="Votre projet et autres guides">
+  <div class="pg-ticket"><span class="pg-ticket-l">Design du site</span>{solde(ESS["prix"], ESS["regulier"], True, "px pg-ticket-px")}
+    <span class="pg-ticket-n"><!--lancement-->Prix de lancement jusqu'au {E(SOLDE["fin_texte"])}. <!--/lancement-->Avant taxes.</span>
+    <a class="btn pg-ticket-cta" href="{RR}soumission/">Obtenir mon prix</a></div>
+  <nav class="gd-autres" aria-label="Autres guides"><p>Autres guides</p><ul>{autres}</ul></nav>
+</aside>'''
+for g in GUIDES:
+    g["corps"] = f'<div class="wrap gd-g">\n<article class="gd-art">\n{fr(g["corps"].strip())}\n</article>\n{_gd_cote(g)}\n</div>\n'
+PAGES["guides"]["sous"] = fr(PAGES["guides"]["sous"])
+
+def _gd_tete(p):
+    som = [s.split("=", 1) for s in (p.get("sujets") or "").split(" ; ") if "=" in s]
+    suj = ('<nav class="pg-sujets" aria-label="Dans ce guide"><p>Dans ce guide</p><ul>' + "".join(f'<li><a href="#{a.strip()}">{E(t.strip())}</a></li>' for a, t in som) + "</ul></nav>") if som else ""
+    return f'''<header class="pg-tp gd-tp">
+  <div class="wrap">
+    <div class="pg-tp-fil">{emb("guides", "pg-tp-emb", vt=True)}<nav class="pg-fil" aria-label="Fil d'Ariane"><ol><li><a href="{{{{ACCUEIL}}}}">Accueil</a></li><li><a href="{lien("guides")}">{E(PAGES["guides"]["nom"])}</a></li><li><span aria-current="page">{E(p["nom"])}</span></li></ol></nav></div>
+    <h1 class="pg-h1 gd-h1">{fr(E(p["h1"]))}</h1>
+    <p class="gd-meta"><span class="kicker">{E(p["sujet"])}</span><span>Mis à jour le <time datetime="{p["maj"]}">{date_fr(p["maj"])}</time> · {p["lecture"]}\u00a0min\u00a0de\u00a0lecture · Par LMS Digital, Gatineau</span></p>
+    {suj}
+  </div>
+</header>'''
+
+def _gd_suite(p):
+    n = PAGES[p["suite"]]
+    return f'''<section class="pg-suite" aria-label="Étape suivante">
+  <div class="wrap pg-suite-g">
+    <a class="pg-suite-a" href="{lien(n["cle"])}"><span class="pg-suite-k">Guide suivant</span>{emb("guides", "pg-suite-emb")}<b>{fr(E(n["nom"]))}</b><span class="pg-suite-d">{fr(E(n["resume"]))}</span>{FLECHE}</a>
+    <a class="pg-suite-go" href="{RR}soumission/"><span class="pg-suite-k">Étape suivante</span><b>Obtenir mon prix</b><span class="pg-suite-d">{fr(E(p.get("suite_texte") or "Votre total s'affiche en direct. Rien à payer avant d'avoir lu votre soumission."))}</span>{FLECHE}</a>
+  </div>
+</section>'''
+
+def _gd_jsonld(p, page):
+    u, liste = BASE + p["chemin"], BASE + PAGES["guides"]["chemin"]
+    desc = _txt(remplacer(phase(p["description"]), R))
+    fil = [{"@type": "ListItem", "position": 1, "name": "Accueil", "item": SITE},
+           {"@type": "ListItem", "position": 2, "name": PAGES["guides"]["nom"], "item": liste}]
+    if p.get("guide") == "article":
+        fil.append({"@type": "ListItem", "position": 3, "name": p["h1"], "item": u})
+        fiche = {"@type": "Article", "@id": u + "#article", "headline": p["h1"], "description": desc, "url": u, "mainEntityOfPage": u,
+                 "inLanguage": "fr-CA", "datePublished": p["publie"], "dateModified": p["maj"], "wordCount": p["mots"],
+                 "author": {"@id": ORG_ID}, "publisher": {"@id": ORG_ID}, "isPartOf": {"@id": liste + "#guides"}}
+        if OG_IMG_OK: fiche["image"] = SITE + IMG_PARTAGE
+    else:
+        fiche = {"@type": "CollectionPage", "@id": u + "#guides", "url": u, "name": p["h1"], "description": desc, "inLanguage": "fr-CA",
+                 "publisher": {"@id": ORG_ID}, "mainEntity": {"@type": "ItemList", "itemListElement": [
+                     {"@type": "ListItem", "position": i, "url": BASE + g["chemin"], "name": g["h1"]} for i, g in enumerate(GUIDES, 1)]}}
+    graph = [ORG, {"@type": "BreadcrumbList", "itemListElement": fil}, fiche]
+    return json.dumps({"@context": "https://schema.org", "@graph": graph}, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+
+EMB["guides"] = ('<path class="k" d="M4 15a5 5 0 0 1 5-5h12a11 11 0 0 1 11 11v37a8 8 0 0 0-8-8H9a5 5 0 0 1-5-5z"/>'
+                 '<path class="k" d="M60 15a5 5 0 0 0-5-5H43a11 11 0 0 0-11 11v37a8 8 0 0 1 8-8h15a5 5 0 0 0 5-5z"/>'
+                 '<g class="p o5"><rect x="10" y="20" width="15" height="3.2" rx="1.6"/><rect x="10" y="27" width="11" height="3.2" rx="1.6"/><rect x="10" y="34" width="14" height="3.2" rx="1.6"/>'
+                 '<rect x="39" y="27" width="14" height="3.2" rx="1.6"/><rect x="39" y="34" width="10" height="3.2" rx="1.6"/></g>'
+                 '<path class="s mv" d="M43 4h11v21l-5.5-4.2L43 25z"/>')
+_tete_page_base, _suite_base, _jsonld_base, _pied_base = tete_page, suite, jsonld, pied
+def tete_page(p): return _gd_tete(p) if p.get("guide") == "article" else _tete_page_base(p)
+def suite(p): return _gd_suite(p) if p.get("guide") == "article" else _suite_base(p)
+def jsonld(p, page): return _gd_jsonld(p, page) if p.get("guide") else _jsonld_base(p, page)
+def pied():
+    h, faq = _pied_base(), f'<li><a href="{lien("faq")}">{E(PAGES["faq"]["nom"])}</a></li>'
+    assert faq in h, "pied de page : lien « Questions » introuvable, impossible d'y ajouter « Guides »"
+    return h.replace(faq, faq + f'<li><a href="{lien("guides")}">{E(PAGES["guides"]["nom"])}</a></li>', 1)
+
 # ---------------------------------------------------------------- rendu
 GAB = (ROOT / "src/gabarit.html").read_text(encoding="utf-8")
 OG_IMG_OK = (ROOT / IMG_PARTAGE).exists()

@@ -1,0 +1,75 @@
+/* LMS Digital — guides (/guides/ et ses articles) : lecture d'abord, colonne de texte courte, une seule action (Obtenir mon prix).
+   Chargé avant pages.css (jetons --pg-* de pages.css, classes communes .pg-tp, .pg-sujets, .pg-ticket, .pg-suite). */
+.vt-guides{view-transition-name:emb-guides}
+.pg-suite-a:is(:hover,:focus-visible) .emb-guides .mv,.pg-tp:hover .emb-guides .mv{transform:translateY(5px)}
+
+/* ---------------------------------------------------------------- /guides/ : la liste */
+.gd-s{padding-block:clamp(28px,3.6vw,56px)}
+.gd-liste{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.gd-carte{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:20px 58px 22px 20px;border-radius:22px;background:var(--pg-card);box-shadow:inset 0 0 0 1px var(--pg-line);transition:transform .7s var(--pg-spring),box-shadow .3s}
+.gd-carte:hover{transform:translateY(-3px);box-shadow:inset 0 0 0 1.5px var(--pg-ink),0 26px 40px -30px rgba(18,20,23,.5)}
+.gd-carte:focus-within{box-shadow:inset 0 0 0 2px var(--pg-ink)}
+.gd-carte h2{margin:0;font:700 clamp(22px,2.2vw,31px)/1.08 var(--pg-fd);letter-spacing:-.03em;text-wrap:balance}
+.gd-carte h2 a{color:var(--pg-ink);text-decoration:none}
+.gd-carte h2 a::after{content:"";position:absolute;inset:0;border-radius:inherit}
+.gd-carte h2 a:focus-visible{outline:0}
+.gd-carte p{margin:0;max-width:34em;font-size:15.5px;line-height:1.5;color:var(--pg-mut)}
+.gd-carte-m{margin-top:auto;padding-top:4px;font-size:13.5px;color:var(--pg-mut)}
+.gd-carte .ar{position:absolute;right:20px;top:20px;width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .6s var(--pg-spring)}
+.gd-carte:hover .ar{transform:translateX(5px)}
+.gd-s-n{margin:22px 0 0;font-size:15.5px;color:var(--pg-mut)}
+.gd-s-n a{color:var(--pg-ink);text-underline-offset:3px}
+@media (min-width:760px){
+  .gd-liste{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .gd-carte{min-height:240px;padding:28px 68px 28px 28px;border-radius:26px}
+  .gd-carte .ar{right:26px;top:28px}
+}
+
+/* ---------------------------------------------------------------- article : tête */
+.gd-tp .pg-h1.gd-h1{max-width:19em;font-size:clamp(34px,4.4vw,62px);line-height:1.02;letter-spacing:-.04em}
+.gd-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:16px 0 0;font-size:14.5px;line-height:1.4;color:var(--pg-mut)}
+.gd-meta .kicker{color:var(--pg-ink2)}
+
+/* ---------------------------------------------------------------- article : texte */
+.gd-g{display:grid;grid-template-columns:minmax(0,1fr);gap:40px;padding-block:clamp(26px,3.4vw,52px) clamp(36px,4.6vw,72px)}
+.gd-art{min-width:0;max-width:44rem;font-size:18px;line-height:1.65;color:var(--pg-ink)}
+.gd-art>:first-child{margin-top:0}
+.gd-art h2{margin:46px 0 12px;font:700 clamp(25px,2.3vw,32px)/1.12 var(--pg-fd);letter-spacing:-.03em;text-wrap:balance;scroll-margin-top:20px}
+.gd-art p{margin:0 0 16px}
+.gd-art ul,.gd-art ol{margin:0 0 18px;padding-left:22px}
+.gd-art li{margin:0 0 9px;padding-left:2px}
+.gd-art li::marker{color:var(--pg-sigd);font-weight:600}
+.gd-art a{color:var(--pg-sigd);text-underline-offset:3px;text-decoration-thickness:1px}
+.gd-art a:hover{color:var(--pg-ink)}
+.gd-art b{font-weight:600}
+.gd-nw{white-space:nowrap}
+.gd-chapeau{margin-bottom:22px!important;padding-left:16px;border-left:4px solid var(--pg-sig);font-size:clamp(18.5px,1.5vw,21.5px);line-height:1.55;color:var(--pg-ink)}
+.gd-note{padding:14px 18px;border-radius:14px;background:var(--pg-paper2);font-size:16px;line-height:1.55}
+/* tableaux de prix : défilent à l'horizontale sur un petit écran plutôt que d'écraser les colonnes */
+.gd-tab{margin:6px 0 20px;overflow-x:auto;border-radius:16px;background:var(--pg-card);box-shadow:inset 0 0 0 1px var(--pg-line)}
+.gd-tab table{width:100%;border-collapse:collapse;font-size:15.5px;line-height:1.4}
+.gd-tab caption{padding:14px 16px 4px;text-align:left;font:600 14.5px var(--pg-fs);color:var(--pg-ink2)}
+.gd-tab th,.gd-tab td{padding:10px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--pg-line)}
+.gd-tab thead th{font-size:13px;font-weight:600;color:var(--pg-mut);white-space:nowrap}
+.gd-tab tbody th{font-weight:600}
+.gd-tab th small{display:block;margin-top:2px;font-size:13.5px;font-weight:400;color:var(--pg-mut)}
+.gd-tab tbody tr:last-child>*{border-bottom:0}
+.gd-tab .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.gd-tab td.n b{font-weight:700}
+@media (max-width:520px){.gd-tab table{font-size:15px}.gd-tab th,.gd-tab td{padding:10px 12px}.gd-tab thead th{white-space:normal}.gd-tab caption{padding-inline:12px}}
+.gd-sources{margin-top:48px;padding-top:4px;border-top:1px solid var(--pg-line);font-size:15.5px;line-height:1.5}
+.gd-sources h2{margin-top:26px;font-size:22px}
+.gd-sources li{margin-bottom:8px}
+
+/* colonne de droite (ordinateur) : prix et autres guides ; au cellulaire, la barre du bas et « Étape suivante » suffisent */
+.gd-cote{display:none}
+.gd-autres{padding:18px 20px 20px;border-radius:22px;background:var(--pg-card);box-shadow:inset 0 0 0 1px var(--pg-line)}
+.gd-autres p{margin:0 0 10px;font:600 13.5px var(--pg-fs);color:var(--pg-mut)}
+.gd-autres ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.gd-autres a{color:var(--pg-ink);font:600 16px/1.3 var(--pg-fd);letter-spacing:-.01em;text-decoration:none}
+.gd-autres a:hover{color:var(--pg-sigd);text-decoration:underline;text-underline-offset:3px}
+@media (min-width:1000px){
+  .gd-g{grid-template-columns:minmax(0,44rem) minmax(280px,340px);justify-content:space-between;gap:clamp(40px,5vw,96px)}
+  .gd-cote{display:grid;gap:14px;align-content:start;align-self:start;position:sticky;top:96px}
+}
+@media print{.gd-cote,.pg-sujets{display:none}}
