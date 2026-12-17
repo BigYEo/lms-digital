@@ -37,7 +37,7 @@
     "code_postal": "J8Y 1B5",
     "responsable_rp": "Simon Martel",
     "legal_maj": "2026-12-17",
-    "legal_maj_texte": "16 décembre 2026"
+    "legal_maj_texte": "17 décembre 2026"
   },
   "gammes": [
     {
@@ -67,7 +67,7 @@
         "Jusqu'à 5 pages",
         "Design sur mesure, épuré",
         "SEO local page par page",
-        "Google Analytics",
+        "Statistiques de visite sans témoins",
         "Liens vers vos réseaux sociaux"
       ],
       "regulier": 699
@@ -1145,7 +1145,7 @@
         "inclus": [
           "Tout le forfait Express",
           "Politique de confidentialité et responsable des renseignements personnels (Loi 25)",
-          "Bandeau de consentement aux témoins, désactivés par défaut",
+          "Sans témoins de suivi ; bandeau de consentement si vous en ajoutez un jour",
           "Site en français (Charte de la langue française)",
           "Mentions légales : nom légal, NEQ, coordonnées",
           "Conditions d'utilisation",
