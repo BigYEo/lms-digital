@@ -2,7 +2,8 @@
 # Le configurateur est sur /soumission/, le créateur de marque sur /marque/ (le Kit s'achète depuis /marque/).
 # Utilisation : python3 -m http.server 8765 (à la racine du dépôt), puis python3 tools/e2e_site.py, puis E2E_DIR=/tmp/e2e node worker/test.mjs
 # Autre port ou autre dossier (plusieurs copies en parallèle) : E2E_PORT=8781 E2E_DIR=/tmp/e2e-prix python3 tools/e2e_site.py
-# Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude.
+# Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude
+# ou si un site actuel (« J'ai déjà un site ») ne peut pas être chiffré tout de suite (pas de gamme, pas en fichiers HTML).
 import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
 PORT = os.environ.get("E2E_PORT", "8765")
@@ -19,7 +20,9 @@ def api(route, req):
     if req.method == "OPTIONS": return route.fulfill(status=204, headers=h, body="")
     d = json.loads(req.post_data); captures.append(d)
     corps = {"ok": True, "ref": d["projet"]["ref"]}
-    if ETUDE & set(d["projet"].get("options") or []): corps["etude"] = True
+    p, ex = d["projet"], d["projet"].get("existant") or {}
+    etude_ex = p.get("depart") == "existant" and not p.get("gamme") and (ex.get("plateforme") != "html" or ex.get("voie") == "etude" or not p.get("mise_en_ligne"))
+    if ETUDE & set(p.get("options") or []) or etude_ex: corps["etude"] = True
     else: corps["soumission"] = "https://api.lmsdigital.ca/s/" + "a1" * 20
     route.fulfill(status=201, headers=h, body=json.dumps(corps))
 
@@ -72,6 +75,38 @@ def kit(pg):
         if pg.locator("#cfgForm input[name=entreprise]").is_visible(): break
         suivant(pg)
     coords(pg, "Polaire Test", "polaire@exemple.ca", "819 555-0100"); suivant(pg)
+
+# « J'ai déjà un site », depuis /forfaits/ : adresse validée, réponse honnête pour WordPress (pas d'hébergement tel quel),
+# puis site en fichiers HTML : déménagement chiffré (Mise en ligne Express + Hébergement), payé comptant. 5e charge capturée.
+def existant(pg):
+    def ok(cond, msg):
+        if not cond: echecs.append("existant : " + msg)
+    prog = lambda: pg.locator("#cfgProg").inner_text()
+    with pg.expect_navigation(): pg.click('a[href$="soumission/?existant=1"]')
+    pg.wait_for_timeout(800); pg.locator("#configurateur").scroll_into_view_if_needed()
+    ok("?" not in pg.url and "Étape 2" in prog() and "Votre site actuel" in prog(), f"arrivée : {pg.url} · {prog()}")
+    ok(pg.locator("#cfgEx[aria-pressed=true]").count() == 1, "point de départ « J'ai déjà un site » pas choisi")
+    suivant(pg); ok("adresse de votre site actuel" in pg.locator("#cfgErr").inner_text(), "adresse vide acceptée : " + pg.locator("#cfgErr").inner_text())
+    pg.fill("#cfgForm input[name=ex_url]", "monsite"); suivant(pg)
+    ok("incomplète" in pg.locator("#cfgErr").inner_text(), "adresse sans domaine acceptée : " + pg.locator("#cfgErr").inner_text())
+    pg.fill("#cfgForm input[name=ex_url]", "https://www.plomberietest.ca/accueil"); pg.click('[data-exb="heberger"]'); pg.wait_for_timeout(200); suivant(pg)
+    ok("avec quoi votre site est fait" in pg.locator("#cfgErr").inner_text(), "plateforme pas demandée : " + pg.locator("#cfgErr").inner_text())
+    pg.click('[data-exp="wordpress"]'); pg.wait_for_timeout(200)
+    ok("Votre total s'affiche ici" in pg.locator("#cfgMini").inner_text(), "un prix avant la recommandation : " + pg.locator("#cfgMini").inner_text())
+    suivant(pg)
+    ok("Notre recommandation" in prog(), "pas à la recommandation : " + prog())
+    hon = pg.locator("#cfgReco .ex-hon").inner_text() if pg.locator("#cfgReco .ex-hon").count() else ""
+    ok("WordPress" in hon and "tel quel" in hon, "WordPress : pas de réponse honnête : " + hon)
+    ok(pg.locator('[data-voie="refaire"][aria-pressed=true]').count() == 1 and pg.locator('[data-voie="etude"]').count() == 1 and pg.locator('[data-voie="demenager"]').count() == 0,
+       "WordPress : il faut « le refaire » (recommandé) ou l'étude, jamais le déménagement tel quel")
+    pg.locator("#cfgReco").screenshot(path=f"{DOSSIER}/existant-wordpress.png")
+    pg.click("#cfgPrev"); pg.wait_for_timeout(300); pg.click('[data-exp="html"]'); pg.wait_for_timeout(200); suivant(pg)
+    mel, heb = next(f for f in CAT["mise_en_ligne"]["forfaits"] if f["id"] == "express"), next(f for f in CAT["forfaits"] if f["id"] == "hebergement")
+    ok(pg.locator('[data-voie="demenager"][aria-pressed=true]').count() == 1, "HTML : déménagement pas recommandé")
+    ok(f'{mel["prix"]}' in pg.locator("#cfgMini").inner_text().replace("\u00a0", " "), "HTML : total de la mise en ligne absent : " + pg.locator("#cfgMini").inner_text())
+    ok(f'{heb["prix"]}' in pg.locator("#cfgSum").inner_text(), "HTML : mensualité d'hébergement absente du résumé")
+    pg.locator("#cfgReco").screenshot(path=f"{DOSSIER}/existant-html.png")
+    suivant(pg); coords(pg, "Plomberie Test", "plomberie@exemple.ca"); suivant(pg)
 
 # ---------------------------------------------------------------- fiabilité de l'envoi (environ 40 s ; E2E_FIABILITE=0 pour sauter)
 # Serveur lent (réponse 25 s après le clic) : la page attend, rassure, puis montre la soumission ; aucun courriel ouvert tout seul.
@@ -150,7 +185,7 @@ def fiabilite(b):
     print(f"--- {nom} : échec, rechargement, nouvel essai → références {etat['refs']}")
     pg.close()
 
-# ---------------------------------------------------------------- d'une page à l'autre (aucun envoi : toujours 4 charges)
+# ---------------------------------------------------------------- d'une page à l'autre (aucun envoi : toujours 5 charges)
 def liens(b):
     nom = "liens"
     def ok(cond, msg):
@@ -187,7 +222,12 @@ def liens(b):
         pg.goto(BASE + ancre); pg.wait_for_timeout(700)
         ok(pg.url.endswith(attendu), f"{ancre} → {pg.url}")
     ok(pg.locator("#t-deneigement-saison").is_visible(), "#t-<modèle> : la bonne fiche n'est pas ouverte")
-    # 5. menu du cellulaire : s'ouvre, mène à la page, marque la page courante
+    # 5. « Vous avez déjà un site ? » sur /mise-en-ligne/ : le parcours s'ouvre avec « Le déménager chez nous » déjà choisi
+    pg.goto(BASE + "mise-en-ligne/"); pg.wait_for_timeout(500)
+    with pg.expect_navigation(): pg.click('a[href$="soumission/?existant=heberger"]')
+    pg.wait_for_timeout(700)
+    ok(pg.locator('[data-exb="heberger"][aria-pressed=true]').count() == 1 and "Étape 2" in pg.locator("#cfgProg").inner_text(), "lien de /mise-en-ligne/ : but pas préchoisi : " + pg.locator("#cfgProg").inner_text())
+    # 6. menu du cellulaire : s'ouvre, mène à la page, marque la page courante
     pg.goto(BASE + "forfaits/"); pg.wait_for_timeout(500)
     pg.click(".pg-dock-menu"); pg.wait_for_timeout(600)
     ok(pg.locator("#pg-menu").is_visible(), "menu pas ouvert")
@@ -206,9 +246,10 @@ with sync_playwright() as p:
     parcours(b, "kit-bureau", 1280, "marque/", kit, "Payer et télécharger mon kit")
     parcours(b, "site-cell", 390, "soumission/", site, "Voir ma soumission et payer le dépôt")
     parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger mon kit")
+    parcours(b, "existant-cell", 390, "forfaits/", existant, "Voir ma soumission et payer")
     liens(b)
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)
 print("charges capturées :", len(captures), "| erreurs :", errs[:5], "| échecs :", echecs)
-sys.exit(1 if errs or echecs or len(captures) != 4 else 0)
+sys.exit(1 if errs or echecs or len(captures) != 5 else 0)

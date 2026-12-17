@@ -156,6 +156,39 @@ export function validerAjustements(liste) {
   return out;
 }
 
+/* ------------------------------------------------------------------ « J'ai déjà un site » (point de départ « existant ») */
+/** Adresse du site actuel : http ou https, un vrai nom de domaine, 300 caractères au plus. Rend l'adresse normalisée, ou null. */
+export function urlExistant(v) {
+  const s = typeof v === "string" ? v.trim() : "";
+  if (!s || s.length > 300 || /\s/.test(s)) return null;
+  let u; try { u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
+  return /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(u.hostname) ? u.href : null;
+}
+/**
+ * Comment se chiffre une demande « J'ai déjà un site » (null pour les autres points de départ) :
+ *  - « refaire »   : une gamme est choisie : un site comme les autres (dépôt de 50 %), avec l'option Migration ;
+ *  - « demenager » : site fait de fichiers HTML (ou étude terminée par la production) : mise en ligne + forfait d'hébergement, payés comptant ;
+ *  - « etude »     : WordPress, Wix et cie, plateforme inconnue, ou étude demandée : pas de prix tout de suite, soumission en 24 h (parcours.js).
+ * Un site WordPress ou Wix ne se déménage jamais tel quel sans étude : le Worker de LMS ne sert que des fichiers statiques.
+ */
+export function modeExistant(p) {
+  if (!p || p.depart !== "existant") return null;
+  if (p.gamme) return "refaire";
+  const e = p.existant && typeof p.existant === "object" ? p.existant : {};
+  if (p.panier_client) return p.mise_en_ligne ? "demenager" : "etude";      // après l'étude : les lignes de la production font foi
+  return e.plateforme === "html" && e.voie !== "etude" && p.mise_en_ligne ? "demenager" : "etude";
+}
+/** Site actuel valide : adresse, but et plateforme connus du catalogue. Lance une ErreurStripe (400) sinon. */
+export function validerExistant(cat, p) {
+  const ex = cat.existant || {}, e = p.existant && typeof p.existant === "object" ? p.existant : {};
+  const non = quoi => { throw new ErreurStripe("Site actuel : " + quoi, 400, "existant_invalide"); };
+  if (!urlExistant(e.url)) non("adresse invalide (ex. https://monsite.ca)");
+  if (!(ex.buts || []).some(b => b.id === e.but)) non("but inconnu « " + String(e.but).slice(0, 40) + " »");
+  if (e.plateforme != null && !(ex.plateformes || []).some(x => x.id === e.plateforme)) non("plateforme inconnue « " + String(e.plateforme).slice(0, 40) + " »");
+  if (e.voie != null && e.voie !== "refaire" && e.voie !== "etude") non("voie inconnue « " + String(e.voie).slice(0, 40) + " »");
+}
+
 export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
   const p = projet || {};
@@ -167,20 +200,36 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
   const px = o => (prixRegulier && nombre(o.regulier) ? o.regulier : o.prix);
   const inconnu = quoi => { throw new ErreurStripe("Article inconnu dans la demande : " + quoi, 400, "article_inconnu"); };
   const lignes = [], mensuels = [];
-  const site = p.depart && p.depart !== "marque";
-  if (site) {
-    const g = GAM[p.gamme] || inconnu("gamme " + p.gamme);
-    lignes.push({ cle: "gamme_" + g.id, nom: `Design : gamme ${g.nom}`, montant: px(g) });
-    for (const id of Array.isArray(p.options) ? p.options : []) {
+  const ex = modeExistant(p);
+  if (ex) validerExistant(cat, p);
+  const site = p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude";
+  // Site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise.
+  const mig = ex === "refaire" ? (((cat.existant || {}).buts || []).find(b => b.id === "refaire") || {}).option || "migration" : null;
+  const opts0 = Array.isArray(p.options) ? p.options : [], opts = mig && !opts0.includes(mig) ? [...opts0, mig] : opts0;
+  const options = () => {
+    for (const id of opts) {
       const o = OPT[id] || inconnu("option " + id);
       lignes.push({ cle: "opt_" + o.id, nom: o.nom + (o.des ? " (prix de départ)" : ""), montant: px(o) });
       if (nombre(o.mensuel)) mensuels.push({ cle: `lms_opt_${o.id}_mensuel_${prixRegulier ? "regulier" : "lancement"}`, nom: o.nom + " (mensuel)", montant: prixRegulier && nombre(o.mensuel_regulier) ? o.mensuel_regulier : o.mensuel });
     }
-    if (p.mise_en_ligne) { const m = MEL[p.mise_en_ligne] || inconnu("mise en ligne " + p.mise_en_ligne); lignes.push({ cle: "mel_" + m.id, nom: m.nom, montant: px(m) }); }
+  };
+  const miseEnLigne = () => { if (p.mise_en_ligne) { const m = MEL[p.mise_en_ligne] || inconnu("mise en ligne " + p.mise_en_ligne); lignes.push({ cle: "mel_" + m.id, nom: m.nom, montant: px(m) }); } };
+  const forfaits = () => {
     for (const id of Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : []) {
       const f = PL[id] || inconnu("forfait " + id);
       mensuels.push({ cle: `lms_forfait_${f.id}_${prixRegulier ? "regulier" : "lancement"}`, nom: "Forfait " + f.nom, montant: px(f) });
     }
+  };
+  if (site) {
+    const g = GAM[p.gamme] || inconnu("gamme " + p.gamme);
+    lignes.push({ cle: "gamme_" + g.id, nom: `Design : gamme ${g.nom}`, montant: px(g) });
+    options(); miseEnLigne(); forfaits();
+  } else if (ex === "demenager") {
+    // Site actuel déménagé tel quel : il reste en ligne chez LMS seulement avec un forfait qui l'héberge.
+    const heb = (cat.existant || {}).hebergent || ["hebergement", "tranquillite"];
+    if (!(Array.isArray(p.forfaits_mensuels) && p.forfaits_mensuels.some(id => heb.includes(id))))
+      throw new ErreurStripe("Site actuel déménagé : il faut un forfait qui l'héberge (" + heb.join(" ou ") + ").", 400, "existant_hebergement");
+    options(); miseEnLigne(); forfaits();
   }
   if (p.marque && p.marque.forfait) {
     const f = FM[p.marque.forfait] || inconnu("forfait de marque " + p.marque.forfait);

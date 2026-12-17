@@ -30,7 +30,24 @@ scripts: apercus marque site
       <div class="cfg-pane on" data-k="depart">
         <h3 class="cfg-q" tabindex="-1">Par quoi commence-t-on ?</h3>
         <p class="cfg-reco"><b>Recommandé : le modèle de votre métier.</b> Sa structure est déjà pensée pour faire sonner votre téléphone, et c'est la façon la plus rapide et la moins chère d'être en ligne.</p>
+        <div id="cfgExBloc"></div>
         <div class="cfg-filters" id="cfgFilters"></div><div class="cfg-tpls" id="cfgTpls"></div>
+      </div>
+      <div class="cfg-pane" data-k="existant">
+        <h3 class="cfg-q" tabindex="-1">Votre site actuel</h3>
+        <p class="hint">Son adresse, puis ce que vous voulez en faire : on vous dit tout de suite ce qu'on peut faire, et à quel prix.</p>
+        <label class="cfg-f cfg-ex-url"><span>Adresse de votre site *</span><input type="url" name="ex_url" inputmode="url" autocomplete="url" spellcheck="false" autocapitalize="off" maxlength="300" placeholder="Ex. : monentreprise.ca" aria-describedby="cfE-ex_url"><small class="cfg-fe" id="cfE-ex_url"></small></label>
+        <h3>Que voulez-vous faire ?</h3>
+        <div class="cfg-gammes cfg-ex-buts" id="cfgExButs" role="group" aria-label="Que voulez-vous faire ?"></div>
+        <div id="cfgExPlatZone" hidden>
+          <h3>Votre site est fait avec…</h3>
+          <p class="hint">C'est souvent écrit en bas de page. Sinon, demandez à la personne qui l'a fait, ou choisissez « Je ne sais pas ».</p>
+          <div class="cfg-ex-plats" id="cfgExPlats" role="group" aria-label="Votre site est fait avec"></div>
+        </div>
+      </div>
+      <div class="cfg-pane" data-k="reco">
+        <h3 class="cfg-q" tabindex="-1" id="cfgRecoH">Notre recommandation</h3>
+        <div id="cfgReco"></div>
       </div>
       <div class="cfg-pane" data-k="refs">
         <h3 class="cfg-q" tabindex="-1">Les sites que vous aimez</h3><p class="hint" id="refHint">Collez l'adresse d'au moins un site dont vous aimez le style : on part de là pour dessiner le vôtre.</p>
@@ -51,10 +68,11 @@ scripts: apercus marque site
         <h3 class="cfg-q" tabindex="-1">Choisissez votre mise en ligne</h3>
         <p class="cfg-reco" id="cfgMelReco"></p>
         <div class="cfg-gammes" id="cfgMel"></div>
-        <h3>Votre nom de domaine <span>(facultatif)</span></h3><p class="hint">Tapez le nom voulu : on vérifie s'il est libre. Vous pourrez le changer avant la mise en ligne.</p>
-        <div class="dom dom-in"><div class="dom-f"><input id="cfgDomIn" name="domaine" placeholder="Ex. : toituresgagnon" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="60" aria-label="Nom de domaine souhaité"><button class="btn btn-sm" type="button" id="cfgDomBtn">Vérifier</button></div><ul class="dom-r" id="cfgDomR" aria-live="polite"></ul></div>
+        <div id="cfgDomZone"><h3>Votre nom de domaine <span>(facultatif)</span></h3><p class="hint">Tapez le nom voulu : on vérifie s'il est libre. Vous pourrez le changer avant la mise en ligne.</p>
+        <div class="dom dom-in"><div class="dom-f"><input id="cfgDomIn" name="domaine" placeholder="Ex. : toituresgagnon" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="60" aria-label="Nom de domaine souhaité"><button class="btn btn-sm" type="button" id="cfgDomBtn">Vérifier</button></div><ul class="dom-r" id="cfgDomR" aria-live="polite"></ul></div></div>
+        <div id="cfgDomEx" hidden><h3>Votre nom de domaine</h3><p class="hint" id="cfgDomExT"></p></div>
         <h3>Après la mise en ligne <span>(par mois, facultatif)</span></h3>
-        <p class="hint">Rien n'est coché d'avance. Votre site doit être hébergé pour rester en ligne : le forfait Hébergement s'en occupe. Vous avez déjà un hébergeur ? Laissez vide et précisez-le dans votre message. Tous les forfaits sont sans engagement : annulables en tout temps, sans frais.</p>
+        <p class="hint" id="cfgPlansHint">Rien n'est coché d'avance. Votre site doit être hébergé pour rester en ligne : le forfait Hébergement s'en occupe. Vous avez déjà un hébergeur ? Laissez vide et précisez-le dans votre message. Tous les forfaits sont sans engagement : annulables en tout temps, sans frais.</p>
         <div class="cfg-plans" id="cfgPlans"></div>
       </div>
       <div class="cfg-pane" data-k="coords">

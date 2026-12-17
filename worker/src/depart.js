@@ -59,14 +59,16 @@ export function validerDepart(o) {
   return { donnees: d };
 }
 /** Ce qu'il faut absolument pour produire : vérifié seulement à l'envoi final. dem = la demande (champs légaux selon la commande). */
+/** Migration d'un ancien site (option, ou site actuel refait) : textes et photos viennent de l'ancien site. */
+const migrationDe = p => !!(p && ((Array.isArray(p.options) && p.options.includes("migration")) || (p.depart === "existant" && p.gamme)));
 export function manquants(d, nbPhotos, dem) {
-  const m = [];
+  const m = [], mig = migrationDe(dem && dem.donnees);
   if (!d.nom_affiche) m.push("le nom de l'entreprise à afficher");
   if (!d.telephone && !d.courriel_public) m.push("un téléphone ou un courriel public");
   if (!d.services.length) m.push("au moins un service");
   if (!d.courriel_formulaire) m.push("le courriel qui recevra les messages du site");
-  if (d.redaction === "moi" && !d.description) m.push("une courte description de l'entreprise (ou choisissez « Écrivez-les pour moi »)");
-  if (!nbPhotos) m.push("au moins une photo (ou écrivez dans les remarques que vous voulez des photos sous licence)");
+  if (d.redaction === "moi" && !d.description && !mig) m.push("une courte description de l'entreprise (ou choisissez « Écrivez-les pour moi »)");
+  if (!nbPhotos && !mig) m.push("au moins une photo (ou écrivez dans les remarques que vous voulez des photos sous licence)");
   m.push(...accLegalManquants(d, accLegalBesoin(dem)));
   return nbPhotos === 0 && /photo/i.test(d.remarques) ? m.filter(x => !x.startsWith("au moins une photo")) : m;
 }
@@ -134,6 +136,10 @@ export function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
   const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
+  // Site actuel (« J'ai déjà un site ») : son adresse, et la migration de ses textes et photos.
+  let actuel = ""; try { const u = p.depart === "existant" && p.existant && typeof p.existant.url === "string" ? p.existant.url.trim() : ""; actuel = u ? new URL(/^https?:\/\//i.test(u) ? u : "https://" + u).hostname.replace(/^www\./, "") : ""; } catch { actuel = ""; }
+  if (!/^[a-z0-9.-]+\.[a-z]{2,24}$/.test(actuel)) actuel = "";
+  const mig = migrationDe(p);
   const init = { donnees: { ...x, services: x.services && x.services.length ? x.services : [{ nom: "", texte: "" }] }, fichiers: fs.map(f => ({ id: f.id, nom: f.nom, role: f.role, taille: f.taille })), soumis: dep && dep.soumis || null, max: MAX_PHOTOS, cible: PARTIE_OCTETS, limite: MAX_OCTETS_FICHIER };
   return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Questionnaire de démarrage · LMS Digital</title>
 <style>
@@ -161,6 +167,7 @@ input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px soli
 <h1>Questionnaire de démarrage</h1>
 <p class="mut">${escD(d.entreprise)} · projet ${escD(d.id)}${tpl ? " · " + escD(tpl.metier) + " : " + escD(tpl.type) : ""}</p>
 <p>Ces informations servent à produire votre site. Écrivez comme vous parlez : ${redac ? "<b>la rédaction est incluse</b>, nous réécrivons tout pour le Web et pour Google." : "nous corrigeons et mettons en forme pour le Web."} Vos réponses sont gardées à mesure : vous pouvez revenir plus tard avec le même lien.</p>
+${mig ? `<p><b>Migration${actuel ? ` de ${escD(actuel)}` : " de votre ancien site"} :</b> on en récupère les textes et les photos. Remplissez seulement ce qui manque ou ce qui change : la description et les photos sont alors facultatives.${actuel ? "" : " Indiquez l'adresse de votre ancien site dans les remarques."}</p>` : ""}
 ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Date(dep.soumis).toLocaleDateString("fr-CA", { timeZone: "America/Toronto" }))}. Vous pouvez encore le modifier et le renvoyer.</div>` : ""}
 <form id="f" novalidate>
 <h2>1. Votre entreprise</h2>
@@ -193,8 +200,8 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <label>Couleurs ou style souhaités<span>Ex. : celles de mon logo, bleu marine et orange, sobre…</span><input type="text" name="couleurs_logo" maxlength="300" value="${val("couleurs_logo")}"></label>
 
 <h2>5. Votre domaine</h2>
-<div class="row2"><label>Domaine souhaité<span>Nous le réservons à votre nom.</span><input type="text" name="domaine_choisi" maxlength="80" value="${val("domaine_choisi", p.domaine || "")}"></label>
-<label>Vous avez déjà un domaine ?<span>Indiquez-le : on vous guidera pour le brancher.</span><input type="text" name="domaine_existant" maxlength="120" value="${val("domaine_existant")}"></label></div>
+<div class="row2"><label>Domaine souhaité<span>Nous le réservons à votre nom.</span><input type="text" name="domaine_choisi" maxlength="80" value="${val("domaine_choisi", actuel ? "" : p.domaine || "")}"></label>
+<label>Vous avez déjà un domaine ?<span>Indiquez-le : on vous guidera pour le brancher.</span><input type="text" name="domaine_existant" maxlength="120" value="${val("domaine_existant", actuel)}"></label></div>
 
 <h2>6. Les textes</h2>
 <div class="choix"><label><input type="radio" name="redaction" value="moi"${x.redaction !== "nous" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${x.redaction === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>

@@ -33,7 +33,8 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 - Cellulaire et tablette : barre du bas (Menu + « Obtenir mon prix »), et un menu qui monte du bas avec de gros libellés et une ligne de description par page. Popover natif : il fonctionne même sans script.
 - Transitions entre pages (`@view-transition`) : l'en-tête reste en place, le soulignement glisse vers la nouvelle page, l'emblème de la carte cliquée suit jusqu'à la tête de page. Désactivées avec « réduire les animations ».
 - Anciens liens à ancre (`/#demarrer`, `/#templates`, `/#prix`…) : redirigés vers la bonne page par un petit script de l'accueil.
-- Un modèle choisi ailleurs ouvre `/soumission/?modele=<id>` (aussi `?gamme=`, `?marque=`, `?mel=`, `?forfait=`, `?domaine=`) ; l'adresse est nettoyée après lecture.
+- Un modèle choisi ailleurs ouvre `/soumission/?modele=<id>` (aussi `?gamme=`, `?marque=`, `?mel=`, `?forfait=`, `?domaine=`, `?existant=1` ou `?existant=<but>`) ; l'adresse est nettoyée après lecture.
+- « J'ai déjà un site » (étape 1 du configurateur, liens « Vous avez déjà un site ? » de `/forfaits/` et `/mise-en-ligne/`) : adresse du site actuel, ce que le client veut (le refaire, le déménager, être trouvé sur Google, le faire entretenir) et avec quoi il est fait, puis une recommandation chiffrée avec les articles du catalogue (Migration, mise en ligne, forfaits), ou une étude en 24 h quand on ne peut pas promettre (WordPress, Wix…). Textes : `data/catalogue.json › existant` ; règles : `worker/README.md`.
 
 ## Modifier
 1. Modifier `data/catalogue.json` ou une page de `src/pages/`.
@@ -44,7 +45,7 @@ Images faites en code (favicon, icône Apple, logo 512 px, image de partage 1200
 Captures des réalisations (`assets/img/realisations/`) : tailles de 480 et 800 px (WebP et JPEG) pour `srcset`, faites avec Pillow : `python3 tools/realisations.py` après avoir changé un original de 1200 px.
 
 ## Vérifier
-- `python3 -m http.server 8765`, puis `python3 tools/e2e_site.py` (parcours du configurateur, Kit acheté depuis `/marque/`, liens entre les pages, fiabilité de l'envoi), puis `E2E_DIR=/tmp/e2e node worker/test.mjs`.
+- `python3 -m http.server 8765`, puis `python3 tools/e2e_site.py` (parcours du configurateur, Kit acheté depuis `/marque/`, « J'ai déjà un site » depuis `/forfaits/`, liens entre les pages, fiabilité de l'envoi), puis `E2E_DIR=/tmp/e2e node worker/test.mjs`.
 
 ## Sécurité et vie privée
 - Politique de sécurité du contenu (CSP) générée par `tools/build.py` pour chaque page : seuls nos scripts s'exécutent ; les petits scripts en ligne sont autorisés par leur empreinte. Pages légales : aucun script.

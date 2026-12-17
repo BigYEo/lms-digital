@@ -34,7 +34,7 @@
  */
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
-import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements } from "./stripe.js";
+import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
@@ -45,7 +45,7 @@ import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 import { modifTables, modifRouter, modifPurger, modifAbonnement } from "./modif.js";
 import { iaRouter, iaTables, iaPurger } from "./chat.js";
 import { pcRouter, pcTables, pcPurger } from "./portail.js";
-import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtude, paEnvoyerSoumission, paTache } from "./parcours.js";
+import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtude, paEnvoyerSoumission, paTache, paSiteActuel } from "./parcours.js";
 import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
 import { accTables, accRouter, accTache, accPourDepart } from "./acces.js";
 import { bqRouter, bqTables, bqPurger } from "./boutique.js";
@@ -158,6 +158,7 @@ async function notifier(env, d, lien = null) {
     `Nouvelle demande ${d.ref}`, "",
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${d.metier || "—"}`, `Options : ${d.options || "—"}`,
+    ...((sa => sa ? [`Site actuel : ${sa.url || "adresse invalide"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`] : [])(paSiteActuel(catalogue, d.projet))),
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
   ].join("\n");
@@ -419,8 +420,10 @@ async function assurerSoumission(env, d) {
   }
   return so;
 }
-/** Projet de site (pas seulement une marque) : il a un questionnaire de démarrage. */
-const projetSite = d => !!(d && d.donnees && d.donnees.depart && d.donnees.depart !== "marque");
+/** Projet de site (pas seulement une marque) : il a un questionnaire de démarrage. Un site actuel déménagé tel quel (ou à l'étude) n'en a pas. */
+const projetSite = d => !!(d && d.donnees && d.donnees.depart && d.donnees.depart !== "marque" && !["demenager", "etude"].includes(modeExistant(d.donnees)));
+/** Site actuel déménagé tel quel (« J'ai déjà un site », payé comptant) : fiche de production, pas de questionnaire. */
+const projetDemenage = d => !!(d && d.donnees && modeExistant(d.donnees) === "demenager");
 /** Note de la facture Stripe : où aller après le paiement (kit à télécharger, questionnaire de démarrage). */
 async function lienKit(env, d, origine) {
   if (!avecKit(d) && !projetSite(d)) return "";
@@ -466,8 +469,16 @@ const enFile = (env, chemin, contenuB64, message) => env.DB.prepare(SQL_SORTIE).
 async function fileCommande(env, d, origine) {
   let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+  const sa = paSiteActuel(catalogue, d.donnees);
   const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul, prix_figes: fgResume(d.fige),
-    factures: await facturesDe(env, d.id), questionnaire: so ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString() };
+    factures: await facturesDe(env, d.id), questionnaire: so && projetSite(d) ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString(),
+    ...(sa ? { site_actuel: sa } : {}),
+    ...(sa && sa.mode === "demenager" ? { a_faire: [
+      `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
+      `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,
+      "Copier le site tel quel, l'installer sur l'hébergement LMS (HTTPS), créer la fiche du site (/admin/sites) pour la surveillance, puis brancher le domaine.",
+      "À la mise en ligne : « Démarrer les forfaits mensuels » dans /admin."
+    ] } : {}) };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
 }
 async function departClient(req, env, ctx, jeton, action) {
@@ -606,7 +617,16 @@ async function webhook(req, env, ctx) {
           await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("client", demande).run();
           await assurerTables(env);
           const dp = await lireDemande(env, demande);
-          if (dp && projetSite(dp)) {
+          if (dp && projetDemenage(dp)) {
+            // Site actuel déménagé tel quel : la fiche part à la production, le client apprend la suite (pas de questionnaire).
+            await fileCommande(env, dp, new URL(req.url).origin);
+            const sa = paSiteActuel(catalogue, dp.donnees) || {};
+            if (/@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
+              corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
+                `Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
+                "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
+                "Les mensualités commencent seulement à la mise en ligne.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
+          } else if (dp && projetSite(dp)) {
             const origine = new URL(req.url).origin;
             await fileCommande(env, dp, origine);
             const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();

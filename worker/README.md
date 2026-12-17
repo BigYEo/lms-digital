@@ -89,6 +89,21 @@ Une soumission de plus de 7 jours n'est jamais relancée (pas de rafale au dépl
 et `etude: true` pour le sur mesure ; le message de fin et le bouton doivent suivre (« Voir ma soumission et payer le dépôt » ;
 « Votre soumission arrive d'ici 24 h »).
 
+**« J'ai déjà un site »** (`depart: "existant"`, `donnees.existant = { url, but, plateforme, voie }`, textes dans `catalogue.json › existant`).
+Le serveur chiffre seulement avec des articles existants, selon `stripe.js › modeExistant` (même règle dans `site.js`) :
+
+| Mode | Quand | Lignes | Paiement |
+|---|---|---|---|
+| `refaire` | une gamme est choisie (but « refaire », ou « le refaire » proposé à la recommandation) | gamme + option **Migration** (ajoutée par le serveur si elle manque, jamais deux fois) + mise en ligne ; forfaits choisis | dépôt de 50 %, questionnaire (textes et photos facultatifs : repris de l'ancien site) |
+| `demenager` | site en **fichiers HTML**, sans gamme, avec une mise en ligne | mise en ligne (Express) ; par mois : Hébergement, ou Hébergement + SEO local, ou Tranquillité (un forfait qui héberge est **obligatoire**, sinon 400) | complet ; pas de questionnaire : `commande.json` (avec `site_actuel` et `a_faire`) part à la production et le client reçoit « Prochaine étape » (accès au domaine et aux fichiers) |
+| `etude` | WordPress, Wix/Squarespace/GoDaddy/Shopify, « je ne sais pas », ou étude demandée | aucune | aucun : « Étude de votre site actuel » (`paEtude`), soumission en 24 h ; `etude.json` contient `site_actuel` |
+
+Jamais de promesse impossible : le Worker ne sert que des fichiers statiques, donc un WordPress ou un Wix n'est jamais « déménagé tel quel »
+sans étude. Adresse invalide (`stripe.js › urlExistant`) : la demande est gardée, sans soumission ni étude. Après l'étude, la production
+peut répondre **sans gamme** (`etude_soumission` avec `mel_…` et un forfait qui héberge, plus une ligne sur mesure au besoin, ex. WordPress
+exporté en fichiers statiques) : seulement pour une demande « existant ». Liens d'entrée : `/soumission/?existant=1` (`/forfaits/`) et
+`/soumission/?existant=heberger` (`/mise-en-ligne/`).
+
 **Stripe** : les moyens de paiement offerts sur la page de la facture sont ceux des réglages de facturation
 (Paramètres › Facturation › Factures › Moyens de paiement par défaut). Vérifier que Cartes, Apple Pay et Google Pay y sont activés.
 

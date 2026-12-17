@@ -1169,5 +1169,85 @@
         ]
       }
     ]
+  },
+  "existant": {
+    "titre": "J'ai déjà un site",
+    "texte": "Le refaire sur un modèle, le déménager chez nous, le faire trouver sur Google ou le faire entretenir.",
+    "buts": [
+      {
+        "id": "refaire",
+        "nom": "Le refaire, plus moderne",
+        "texte": "Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel.",
+        "option": "migration"
+      },
+      {
+        "id": "heberger",
+        "nom": "Le déménager chez nous",
+        "texte": "Tel quel, à votre nom : hébergement, cadenas HTTPS et surveillance.",
+        "mise_en_ligne": "express",
+        "forfaits": [
+          "hebergement"
+        ]
+      },
+      {
+        "id": "google",
+        "nom": "Être trouvé sur Google",
+        "texte": "SEO local : fiche Google suivie, une page ou un article par mois, rapport mensuel.",
+        "mise_en_ligne": "express",
+        "forfaits": [
+          "hebergement",
+          "seo"
+        ],
+        "note": "Pour ajouter une page ou un article à votre site chaque mois, on l'héberge chez nous : c'est le forfait Hébergement.",
+        "ailleurs": "Le SEO local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."
+      },
+      {
+        "id": "entretenir",
+        "nom": "Le faire entretenir",
+        "texte": "Tranquillité : hébergement, sauvegardes et 30 minutes de modifications par mois.",
+        "mise_en_ligne": "express",
+        "forfaits": [
+          "tranquillite"
+        ]
+      }
+    ],
+    "plateformes": [
+      {
+        "id": "html",
+        "nom": "Des fichiers HTML",
+        "texte": "Codé à la main, sans tableau de bord pour le modifier."
+      },
+      {
+        "id": "wordpress",
+        "nom": "WordPress",
+        "texte": "Avec un tableau de bord WordPress.",
+        "pourquoi": "WordPress a besoin d'un serveur PHP et d'une base de données. Nos sites tournent sur une plateforme statique, plus rapide et plus sûre, qui ne fait pas tourner WordPress : on ne peut pas l'héberger tel quel."
+      },
+      {
+        "id": "constructeur",
+        "nom": "Wix, Squarespace, GoDaddy ou Shopify",
+        "texte": "Un constructeur de site en ligne, avec abonnement.",
+        "pourquoi": "Ces plateformes ne laissent pas emporter un site : il ne fonctionne que chez elles. On ne peut donc pas le déménager tel quel."
+      },
+      {
+        "id": "inconnu",
+        "nom": "Je ne sais pas",
+        "texte": "Aucun problème : on regarde pour vous.",
+        "pourquoi": "Sans savoir comment votre site est fait, on ne peut pas vous promettre de le déménager tel quel."
+      }
+    ],
+    "hebergent": [
+      "hebergement",
+      "tranquillite"
+    ],
+    "demenagement": [
+      "Votre site copié tel quel, sans rien changer",
+      "Votre domaine transféré à votre nom (.ca ou .com : 1re année incluse)",
+      "Cadenas HTTPS (certificat SSL)",
+      "1 adresse courriel pro configurée",
+      "Google Search Console et fiche Google Business"
+    ],
+    "verification": "Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.",
+    "etude": "On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."
   }
 }
