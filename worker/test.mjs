@@ -953,6 +953,294 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   assert.ok(rvRows.includes(recent) && rvRows.includes(prochain) && rvRows.includes(cible), "les autres restent"); assert.ok(!rvEnvois.has("2020-01-01"), "vieux compteurs effacés");
 }
 
+/* ------------------------------------------------------------------ demandes de modifications des forfaits (modif.js) */
+/* D1 simulée : tables modif_liens, modif_demandes, modif_temps (et la purge de la file « sortie » des modifications) */
+const moLiens = new Map(), moDem = [], moTemps = new Map();
+{
+  const MO_MOCK = /modif_(liens|demandes|temps)|\/modifications\//;
+  const ouverte = x => x.statut === "recue" || x.statut === "en_cours";
+  const moRequete = sql => ({ _a: [], bind(...a) { this._a = a; return this; },
+    async first() {
+      const a = this._a;
+      if (sql.startsWith("SELECT l.site_id")) { const l = [...moLiens.values()].find(x => x.jeton_hash === a[0]), s = l && sitesT.get(l.site_id); return l && s ? { site_id: l.site_id, cree: l.cree, nom: s.nom, domaines: s.domaines, courriel: s.courriel, actif: s.actif } : null; }
+      if (sql.startsWith("SELECT minutes FROM modif_temps")) { const k = a[0] + "|" + a[1]; return moTemps.has(k) ? { minutes: moTemps.get(k) } : null; }
+      if (sql.startsWith("SELECT (SELECT COUNT(*) FROM modif_demandes")) { const d = moDem.filter(x => x.site_id === a[0]), k = a[0] + "|" + a[1]; return { ouvertes: d.filter(ouverte).length, ce_mois: d.filter(x => x.mois === a[1]).length, ce_jour: d.filter(x => x.jour === a[2]).length, minutes: moTemps.has(k) ? moTemps.get(k) : null }; }
+      if (sql.startsWith("SELECT d.id, d.site_id")) { const d = moDem.find(x => x.id === a[0]); if (!d) return null; const s = sitesT.get(d.site_id) || {}; return { ...d, nom: s.nom ?? null, courriel: s.courriel ?? null, domaines: s.domaines ?? null }; }
+      throw new Error("SQL non simulé (modifications, first) : " + sql);
+    },
+    async run() {
+      const a = this._a;
+      if (sql.startsWith("CREATE")) return { meta: {} };
+      if (sql.startsWith("INSERT INTO modif_liens")) { if (moLiens.has(a[0]) && /DO NOTHING$/.test(sql)) return { meta: { changes: 0 } }; moLiens.set(a[0], { site_id: a[0], jeton_hash: a[1], cree: a[2], envoye: null }); return { meta: { changes: 1 } }; }
+      if (sql.startsWith("UPDATE modif_liens SET envoye")) { const l = moLiens.get(a[1]); if (l && l.jeton_hash === a[2]) l.envoye = a[0]; return { meta: { changes: l ? 1 : 0 } }; }
+      if (sql.startsWith("INSERT INTO modif_demandes")) {
+        assert.match(sql, /VALUES \(\?1, \?2, \?3, \?4, \?5, \?6, 'recue', \?7, \?8, \?9, \?10, 0, NULL, \?6, NULL\)$/);
+        if (moDem.some(x => x.id === a[0])) throw new Error("D1_ERROR: UNIQUE constraint failed: modif_demandes.id: SQLITE_CONSTRAINT");
+        const [id, site_id, jour, n, mois, recue, urgence, page, description, fichiers] = a;
+        moDem.push({ id, site_id, jour, n, mois, recue, statut: "recue", urgence, page, description, fichiers, minutes: 0, note: null, maj: recue, ferme: null }); return { meta: { changes: 1 } };
+      }
+      if (sql.startsWith("UPDATE modif_demandes SET statut")) { const d = moDem.find(x => x.id === a[5]); if (d) Object.assign(d, { statut: a[0], minutes: d.minutes + a[1], note: a[2], maj: a[3], ferme: a[4] }); return { meta: { changes: d ? 1 : 0 } }; }
+      if (sql.startsWith("INSERT INTO modif_temps")) { assert.match(sql, /DO UPDATE SET minutes = modif_temps\.minutes \+ excluded\.minutes$/); const k = a[0] + "|" + a[1]; moTemps.set(k, (moTemps.get(k) || 0) + a[2]); return { meta: { changes: 1 } }; }
+      if (sql.startsWith("DELETE FROM modif_demandes")) { for (let i = moDem.length - 1; i >= 0; i--) if ((moDem[i].ferme && moDem[i].ferme < a[0]) || !sitesT.has(moDem[i].site_id)) moDem.splice(i, 1); return { meta: {} }; }
+      if (sql.startsWith("DELETE FROM modif_liens")) { for (const k of [...moLiens.keys()]) if (!sitesT.has(k)) moLiens.delete(k); return { meta: {} }; }
+      if (sql.startsWith("DELETE FROM modif_temps")) { for (const k of [...moTemps.keys()]) if (k.split("|")[1] < a[0]) moTemps.delete(k); return { meta: {} }; }
+      if (sql.startsWith("DELETE FROM sortie WHERE chemin LIKE 'clients/%/modifications/%' AND (pousse = 1 OR cree < ?1)")) {
+        for (let i = sortieT.length - 1; i >= 0; i--) { const x = sortieT[i]; if (/^clients\/[^/]+\/modifications\//.test(x.chemin) && (x.pousse || x.cree < a[0])) sortieT.splice(i, 1); }
+        return { meta: {} };
+      }
+      throw new Error("SQL non simulé (modifications, run) : " + sql);
+    },
+    async all() {
+      const a = this._a;
+      if (sql.startsWith("SELECT id, jour, n, recue")) return { results: moDem.filter(x => x.site_id === a[0]).sort((x, y) => y.recue.localeCompare(x.recue)).slice(0, 30) };
+      if (sql === "SELECT site_id, cree, envoye FROM modif_liens") return { results: [...moLiens.values()].map(({ site_id, cree, envoye }) => ({ site_id, cree, envoye })) };
+      if (sql.startsWith("SELECT id, site_id, jour, n, recue")) return { results: moDem.filter(ouverte).sort((x, y) => x.recue.localeCompare(y.recue)) };
+      if (sql.startsWith("SELECT site_id, minutes FROM modif_temps")) return { results: [...moTemps].filter(([k]) => k.split("|")[1] === a[0]).map(([k, minutes]) => ({ site_id: k.split("|")[0], minutes })) };
+      throw new Error("SQL non simulé (modifications, all) : " + sql);
+    } });
+  const prepareAvantModif = DB.prepare;
+  DB.prepare = sql => MO_MOCK.test(sql) ? moRequete(sql) : prepareAvantModif.call(DB, sql);
+}
+{
+  const MO = await import(new URL("./src/modif.js", import.meta.url).href);
+  const API = "https://api.lmsdigital.ca", envZ = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const jourQc = MO.modifJour(new Date()), moisQc = jourQc.slice(0, 7);
+  assert.equal(jourQc, new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date()), "jour à l'heure du Québec");
+  const pageM = (jt, e = envZ, q = "") => W.fetch(new Request(API + "/m/" + jt + q), e, ctx);
+  const envoyer = (jt, champs, fichiers = [], o = {}) => {
+    const fd = new FormData(); for (const [k, v] of Object.entries(champs)) fd.append(k, v); for (const f of fichiers) fd.append("fichiers", f);
+    return W.fetch(new Request(API + "/m/" + jt, { method: "POST", headers: o.origin === "" ? {} : { Origin: o.origin || API }, body: fd }), o.env || envZ, ctx);
+  };
+  const png = (n = 300) => new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ...new Array(n).fill(1)]);
+  const pdf = n => { const o = new Uint8Array(n); for (let i = 0; i < n; i++) o[i] = (i * 7 + (i >> 9)) & 255; o.set(new TextEncoder().encode("%PDF-1.7\n")); return o; };
+  const fichier = (octets, nom, type) => new File([octets], nom, { type });
+  const lireSortie = c => Buffer.from(sortieT.find(x => x.chemin === c).contenu, "base64");
+  let r, j, html;
+
+  // fonctions pures : vrai type par les octets, nom des fichiers, base64 rapide = base64 standard
+  assert.equal(MO.modifTypeReel(png()), "image/png"); assert.equal(MO.modifTypeReel(pdf(100)), "application/pdf");
+  assert.equal(MO.modifTypeReel(new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 0])), "image/jpeg"); assert.equal(MO.modifTypeReel(new TextEncoder().encode("GIF89a\x01\x00")), "image/gif");
+  assert.equal(MO.modifTypeReel(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])), "image/webp");
+  assert.equal(MO.modifTypeReel(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>")), "", "SVG refusé (il peut contenir du script)");
+  assert.equal(MO.modifTypeReel(new TextEncoder().encode("MZ\x90\x00")), ""); assert.equal(MO.modifTypeReel(new Uint8Array(0)), "");
+  assert.equal(MO.modifNomFichier("Capture d'écran 2026.PNG", "image/png", 1), "01-capture-d-ecran-2026.png"); assert.equal(MO.modifNomFichier("../../x.exe", "application/pdf", 12), "12-x.pdf");
+  for (const n of [0, 1, 2, 3, 4, 5, 1000, 65536]) { const o = crypto.getRandomValues(new Uint8Array(n)); assert.equal(MO.modifBase64(o), Buffer.from(o).toString("base64"), "base64 de " + n + " octets"); }
+
+  // routes d'administration : refusées sans la clé
+  for (const [m, chemin] of [["GET", "/admin/modif"], ["POST", "/admin/modif-lien"], ["POST", "/admin/modif-statut"]]) for (const cle of [null, "Bearer mauvaise-cle-1234"]) {
+    r = await W.fetch(new Request(API + chemin, { method: m, headers: { "Content-Type": "application/json", ...(cle ? { Authorization: cle } : {}) }, body: m === "POST" ? JSON.stringify({ site_id: "demo-toiture", id: "demo-toiture/2026-12-16-1", statut: "faite" }) : undefined }), envZ, ctx);
+    assert.equal(r.status, 401, chemin + (cle ? " avec une mauvaise clé" : " sans clé"));
+  }
+
+  // lien privé : créé, haché, envoyé au courriel du client (sites.courriel)
+  j = await (await admin("/admin/sites", { id: "garage-moreau", nom: "Garage Moreau", domaines: ["garagemoreau.ca"], courriel: "luc@garagemoreau.ca" }, envZ)).json(); assert.ok(j.ok, j.erreur);
+  assert.equal((await admin("/admin/modif-lien", { site_id: "Pas Valide" }, envZ)).status, 400);
+  assert.equal((await admin("/admin/modif-lien", { site_id: "site-fantome" }, envZ)).status, 404, "le site doit exister");
+  sent.length = 0;
+  j = await (await admin("/admin/modif-lien", { site_id: "garage-moreau" }, envZ)).json();
+  assert.ok(j.ok && j.envoye, JSON.stringify(j)); assert.match(j.lien, /^https:\/\/api\.lmsdigital\.ca\/m\/[0-9a-f]{40}$/); assert.equal(j.courriel, "luc@garagemoreau.ca");
+  const jeton1 = j.lien.split("/m/")[1];
+  assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "luc@garagemoreau.ca"); assert.equal(sent[0].subject, "Vos demandes de modifications · Garage Moreau");
+  assert.ok(sent[0].textbody.includes(j.lien), "le lien est dans le courriel"); assert.match(sent[0].textbody, /30 minutes de modifications par mois sur votre site garagemoreau\.ca/); assert.match(sent[0].textbody, /ne le partagez pas/);
+  assert.match(moLiens.get("garage-moreau").jeton_hash, /^[0-9a-f]{64}$/); assert.ok(!JSON.stringify([...moLiens.values()]).includes(jeton1), "jeton gardé haché seulement"); assert.ok(moLiens.get("garage-moreau").envoye, "envoi noté");
+  j = await (await admin("/admin/modif-lien", { site_id: "garage-moreau" }, env)).json();
+  assert.ok(j.ok && !j.envoye); assert.match(j.avis, /ZEPTO_TOKEN/, "sans ZeptoMail : le lien est montré à l'admin"); assert.equal(moLiens.get("garage-moreau").envoye, null);
+  assert.equal((await pageM(jeton1)).status, 404, "lien renouvelé : l'ancien ne marche plus");
+  j = await (await admin("/admin/modif-lien", { site_id: "garage-moreau" }, envZ)).json();
+  const jeton = j.lien.split("/m/")[1], lienM = j.lien;
+
+  // mauvais jeton refusé
+  for (const mauvais of ["0".repeat(40), "pas-un-jeton", jeton.toUpperCase(), jeton.slice(1)]) { r = await pageM(mauvais); assert.equal(r.status, 404, "jeton " + mauvais); assert.match(await r.text(), /Lien introuvable/); }
+
+  // la page : sobre, sans JavaScript
+  r = await pageM(jeton); html = await r.text();
+  assert.equal(r.status, 200); assert.match(html, /Demandes de modifications/); assert.match(html, /Garage Moreau · garagemoreau\.ca/);
+  assert.match(html, /<b>0 min<\/b> utilisée sur 30 ce mois-ci · <b>30 min<\/b> restantes/);
+  assert.match(html, /enctype="multipart\/form-data"/); assert.match(html, /<textarea id="mo-desc" name="description" required/); assert.match(html, /name="page" list="mo-pages"/); assert.match(html, /<option value="Accueil">/);
+  assert.match(html, /value="normale" checked/); assert.match(html, /value="urgente"/); assert.match(html, /information erronée \(téléphone, prix, heures\)/);
+  assert.match(html, /type="file" name="fichiers" multiple accept="image\/jpeg,image\/png,image\/webp,image\/gif,application\/pdf"/); assert.match(html, /name="site_web"/); assert.match(html, /Aucune demande pour l'instant/);
+  assert.ok(!/<script>/.test(html), "aucun script en ligne : la page marche sans JavaScript"); assert.match(html, /<script src="\/m\/modif\.js" defer><\/script>/);
+  assert.match(r.headers.get("Content-Security-Policy"), /frame-ancestors 'none'/); assert.match(r.headers.get("Content-Security-Policy"), /form-action 'self'/); assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow"); assert.equal(r.headers.get("Cache-Control"), "no-store");
+  r = await W.fetch(new Request(API + "/m/modif.js"), envZ, ctx); assert.match(r.headers.get("Content-Type"), /javascript/); new Function(await r.text());
+  sitesT.get("garage-moreau").actif = 0; assert.equal((await pageM(jeton)).status, 403, "site inactif : page fermée"); sitesT.get("garage-moreau").actif = 1;
+
+  // demande avec fichiers : type vérifié, mise en file vers la production, courriels
+  sent.length = 0; waits.length = 0; let nSortie = sortieT.length;
+  r = await envoyer(jeton, { description: "Changer le numéro de téléphone pour le 819 555-0199 <b>partout</b>.", page: "Toutes les pages", urgence: "urgente", site_web: "" },
+    [fichier(png(), "Capture écran.PNG", "image/png"), fichier(pdf(5000), "Nouveau tarif.pdf", "application/octet-stream")]);
+  await Promise.all(waits);
+  const numero1 = jourQc + "-1", dossier1 = "clients/garage-moreau/modifications/" + numero1;
+  assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), lienM + "?envoye=" + numero1, "retour sur la page, sans JavaScript");
+  assert.equal(moDem.length, 1); const d1 = moDem[0];
+  assert.equal(d1.id, "garage-moreau/" + numero1); assert.equal(d1.statut, "recue"); assert.equal(d1.urgence, "urgente"); assert.equal(d1.page, "Toutes les pages"); assert.equal(d1.mois, moisQc);
+  assert.deepEqual(sortieT.slice(nSortie).map(x => x.chemin), [dossier1 + "/01-capture-ecran.png", dossier1 + "/02-nouveau-tarif.pdf", dossier1 + "/demande.json"], "fichiers d'abord, demande.json en dernier");
+  assert.deepEqual(new Uint8Array(lireSortie(dossier1 + "/01-capture-ecran.png")), png(), "fichier intact"); assert.deepEqual(new Uint8Array(lireSortie(dossier1 + "/02-nouveau-tarif.pdf")), pdf(5000), "type annoncé ignoré : le PDF est reconnu par ses octets");
+  const fiche1 = JSON.parse(lireSortie(dossier1 + "/demande.json").toString());
+  assert.equal(fiche1.type, "modification"); assert.equal(fiche1.id, d1.id); assert.deepEqual(fiche1.site, { id: "garage-moreau", nom: "Garage Moreau", domaines: ["garagemoreau.ca"], apercu: "https://apercu.lmsdigital.ca/garage-moreau/" });
+  assert.equal(fiche1.demande, "Changer le numéro de téléphone pour le 819 555-0199 <b>partout</b>."); assert.equal(fiche1.page, "Toutes les pages"); assert.equal(fiche1.urgence, "urgente");
+  assert.deepEqual(fiche1.pieces_jointes, [{ nom: "01-capture-ecran.png", type: "image/png", taille: 308, chemin: dossier1 + "/01-capture-ecran.png" }, { nom: "02-nouveau-tarif.pdf", type: "application/pdf", taille: 5000, chemin: dossier1 + "/02-nouveau-tarif.pdf" }]);
+  assert.deepEqual(fiche1.forfait, { nom: "Tranquillité", minutes_par_mois: 30, mois: moisQc, minutes_utilisees: 0, minutes_restantes: 30 });
+  assert.match(fiche1.consigne, /URGENTE/); assert.match(fiche1.consigne, /Il reste 30 minutes ce mois-ci/); assert.match(fiche1.consigne, /fais seulement la partie qui entre/); assert.match(fiche1.consigne, /propose une soumission/);
+  assert.match(fiche1.consigne, /POST \/admin\/modif-statut/); assert.equal(fiche1.suivi.corps.id, d1.id); assert.ok(!JSON.stringify(fiche1).includes("luc@"), "pas de courriel du client dans la file");
+  assert.equal(sent.length, 2, "avis à LMS et accusé de réception");
+  const avis = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca"), accuse = sent.find(m => m.to[0].email_address.address === "luc@garagemoreau.ca");
+  assert.equal(avis.subject, "URGENT · Modification demandée · Garage Moreau · " + numero1); assert.equal(avis.reply_to[0].address, "luc@garagemoreau.ca", "LMS répond directement au client");
+  assert.ok(avis.textbody.includes(dossier1 + "/demande.json")); assert.match(avis.textbody, /Fichiers : 01-capture-ecran\.png, 02-nouveau-tarif\.pdf/);
+  assert.equal(accuse.subject, "Demande de modification reçue · Garage Moreau · " + numero1); assert.ok(accuse.textbody.includes(lienM), "lien de suivi");
+  assert.match(accuse.textbody, /Urgence : Urgente\. Passe en tête de la file/); assert.match(accuse.textbody, /0 min utilisée sur 30 \(30 min restantes\)/); assert.match(accuse.textbody, /rien n'est facturé sans votre accord/);
+  html = await (await pageM(jeton, envZ, "?envoye=" + numero1)).text();
+  assert.match(html, new RegExp("Demande " + numero1 + " reçue")); assert.match(html, /class="st recue">Reçue/); assert.match(html, /819 555-0199 &lt;b&gt;partout&lt;\/b&gt;/, "texte du client échappé");
+  assert.match(html, /urgente · 2 fichiers/);
+  html = await (await pageM(jeton, envZ, "?envoye=" + encodeURIComponent("<script>alert(1)</script>"))).text(); assert.ok(!html.includes("alert(1)") && !html.includes('class="etat"'), "paramètre inconnu ignoré");
+
+  // refus : faux type, SVG, trop de fichiers, trop lourd, description vide ou trop longue, robot, autre origine, mauvais jeton
+  const nDem = moDem.length; nSortie = sortieT.length; sent.length = 0; waits.length = 0;
+  r = await envoyer(jeton, { description: "Voici la photo du camion", page: "Accueil" }, [fichier(new Uint8Array([1, 2, 3, 4, 5]), "camion.jpg", "image/jpeg")]);
+  assert.equal(r.status, 415); html = await r.text(); assert.match(html, /« camion\.jpg » n&#39;est pas une image \(JPG, PNG, WebP, GIF\) ni un PDF valide/);
+  assert.match(html, />Voici la photo du camion<\/textarea>/, "la description est gardée"); assert.match(html, /name="page" list="mo-pages" maxlength="120" placeholder="[^"]*" value="Accueil"/); assert.match(html, /Choisissez de nouveau vos fichiers/);
+  r = await envoyer(jeton, { description: "Mon logo" }, [fichier(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), "logo.svg", "image/svg+xml")]); assert.equal(r.status, 415, "SVG refusé");
+  r = await envoyer(jeton, { description: "Six photos" }, Array.from({ length: 6 }, (_, i) => fichier(png(), "p" + i + ".png", "image/png"))); assert.equal(r.status, 400); assert.match(await r.text(), /5 fichiers au plus par demande/);
+  r = await envoyer(jeton, { description: "Trop lourd" }, [fichier(pdf(2_500_001), "plan.pdf", "application/pdf")]); assert.equal(r.status, 413); assert.match(await r.text(), /« plan\.pdf » est trop lourd : 2,5 Mo au plus/);
+  r = await envoyer(jeton, { description: "  " }); assert.equal(r.status, 400); assert.match(await r.text(), /Décrivez le changement voulu/);
+  r = await envoyer(jeton, { description: "x".repeat(4001) }); assert.equal(r.status, 400); assert.match(await r.text(), /4000 caractères au plus/);
+  r = await envoyer(jeton, { description: "Achetez nos pilules", site_web: "http://spam.example" }); assert.equal(r.status, 303, "robot : faux succès"); assert.equal(r.headers.get("Location"), lienM);
+  r = await envoyer(jeton, { description: "Depuis un autre site" }, [], { origin: "https://pirate.example" }); assert.equal(r.status, 403, "autre origine refusée");
+  r = await envoyer("0".repeat(40), { description: "Mauvais jeton" }); assert.equal(r.status, 404);
+  r = await W.fetch(new Request(API + "/m/" + jeton, { method: "POST", headers: { Origin: API, "Content-Type": "multipart/form-data; boundary=x", "Content-Length": "14000000" }, body: "--x--" }), envZ, ctx); assert.equal(r.status, 413, "envoi annoncé trop lourd");
+  await Promise.all(waits); assert.equal(moDem.length, nDem); assert.equal(sortieT.length, nSortie, "rien d'enregistré"); assert.equal(sent.length, 0, "aucun courriel");
+
+  // gros fichier : en morceaux, chaque ligne de la file sous la limite de 2 Mo d'une ligne D1, recollés = l'original
+  const grosPdf = pdf(2_400_000);
+  r = await envoyer(jeton, { description: "Mettre le menu PDF en ligne", page: "Menu" }, [fichier(grosPdf, "Menu été.pdf", "application/pdf")]); assert.equal(r.status, 303);
+  const d2 = moDem.at(-1), numero2 = jourQc + "-2", dossier2 = "clients/garage-moreau/modifications/" + numero2; assert.equal(d2.id, "garage-moreau/" + numero2);
+  const parties = sortieT.filter(x => x.chemin.startsWith(dossier2 + "/01-menu-ete.pdf"));
+  assert.deepEqual(parties.map(x => x.chemin), [dossier2 + "/01-menu-ete.pdf.partie-1", dossier2 + "/01-menu-ete.pdf.partie-2"]);
+  assert.ok(sortieT.every(x => !x.contenu || x.contenu.length + x.chemin.length + x.message.length + 30 < 2_000_000), "aucune ligne de la file au-dessus de 2 Mo");
+  assert.deepEqual(Buffer.concat(parties.map(x => Buffer.from(x.contenu, "base64"))), Buffer.from(grosPdf), "les morceaux recollés = le fichier");
+  const fiche2 = JSON.parse(lireSortie(dossier2 + "/demande.json").toString());
+  assert.deepEqual(fiche2.pieces_jointes, [{ nom: "01-menu-ete.pdf", type: "application/pdf", taille: 2_400_000, chemin: dossier2 + "/01-menu-ete.pdf", parties: parties.map(x => x.chemin) }]);
+  assert.match(fiche2.consigne, /recolle-les dans l'ordre \(cat nom\.partie-1 nom\.partie-2 > nom\)/); assert.equal(fiche2.urgence, "normale"); assert.ok(!/URGENTE/.test(fiche2.consigne));
+  assert.deepEqual(JSON.parse(d2.fichiers), [{ nom: "01-menu-ete.pdf", type: "application/pdf", taille: 2_400_000, chemin: dossier2 + "/01-menu-ete.pdf" }]);
+
+  // limites : 10 demandes ouvertes par site, 20 par mois ; numéro déjà pris : le suivant
+  while (moDem.filter(x => x.statut === "recue").length < 10) assert.equal((await envoyer(jeton, { description: "Petite demande " + moDem.length })).status, 303);
+  sent.length = 0; waits.length = 0;
+  r = await envoyer(jeton, { description: "Onzième demande" }); assert.equal(r.status, 429); html = await r.text();
+  assert.match(html, /déjà 10 demandes en attente/); assert.match(html, />Onzième demande<\/textarea>/); await Promise.all(waits); assert.equal(sent.length, 0); assert.equal(moDem.length, 10);
+  for (const x of moDem.slice(2)) Object.assign(x, { statut: "faite", ferme: new Date().toISOString() });            // 2 ouvertes, 10 ce mois-ci
+  const fausses = Array.from({ length: 10 }, (_, i) => ({ ...moDem[2], id: "garage-moreau/" + jourQc + "-9" + i, n: 90 + i })); moDem.push(...fausses);
+  r = await envoyer(jeton, { description: "Vingt et unième" }); assert.equal(r.status, 429); assert.match(await r.text(), /Limite de 20 demandes par mois atteinte/);
+  for (const x of fausses) { x.mois = "2000-01"; x.jour = "2000-01-01"; }                                       // un autre mois ne compte pas
+  const k = moDem.filter(x => x.jour === jourQc).length;
+  moDem.push({ ...moDem[2], id: "garage-moreau/" + jourQc + "-" + (k + 1), jour: "2000-01-02", mois: "2000-01" });   // envoi simultané : ce numéro vient d'être pris
+  r = await envoyer(jeton, { description: "Changer la photo de l'équipe" }); assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), lienM + "?envoye=" + jourQc + "-" + (k + 2), "numéro déjà pris : le suivant");
+  moDem.splice(0, moDem.length, ...moDem.filter(x => !x.jour.startsWith("2000-")));
+  const d3 = moDem.at(-1);
+  { const lot = DB.batch, nD = moDem.length; DB.batch = async () => { throw new Error("D1_ERROR: network"); };
+    r = await envoyer(jeton, { description: "Pendant une panne" }); DB.batch = lot;
+    assert.equal(r.status, 503); assert.match(await r.text(), /n&#39;a pas pu être enregistrée/); assert.equal(moDem.length, nD, "panne de la base : page claire, rien d'enregistré"); }
+
+  // suivi par la production : statut, minutes, note, courriel au client quand c'est fait
+  sent.length = 0;
+  assert.equal((await admin("/admin/modif-statut", { id: d1.id, statut: "termine" }, envZ)).status, 400, "statut inconnu");
+  assert.equal((await admin("/admin/modif-statut", { id: "pas un id", statut: "faite" }, envZ)).status, 400);
+  assert.equal((await admin("/admin/modif-statut", { id: "garage-moreau/2000-01-01-1", statut: "faite" }, envZ)).status, 404);
+  for (const minutes of [-3, 601, 2.5, "dix"]) assert.equal((await admin("/admin/modif-statut", { id: d1.id, statut: "en_cours", minutes }, envZ)).status, 400, "minutes " + minutes);
+  assert.equal((await admin("/admin/modif-statut", { id: d1.id, statut: "faite", note: "x".repeat(2001) }, envZ)).status, 400, "note trop longue");
+  assert.equal((await admin("/admin/modif-statut", { id: d1.id, statut: "faite", note: 12 }, envZ)).status, 400, "note : du texte");
+  assert.equal(d1.statut, "recue", "rien changé par les refus");
+  j = await (await admin("/admin/modif-statut", { id: d1.id, statut: "en_cours", minutes: 5 }, envZ)).json();
+  assert.ok(j.ok, j.erreur); assert.equal(j.demande.statut, "en_cours"); assert.equal(j.minutes_mois, 5); assert.equal(j.minutes_restantes, 25); assert.equal(j.courriel, "aucun"); assert.equal(sent.length, 0, "en cours : aucun courriel");
+  j = await (await admin("/admin/modif-statut", { id: d1.id, statut: "faite", minutes: 7, note: "Numéro changé sur les 5 pages et dans le pied de page." }, envZ)).json();
+  assert.ok(j.ok); assert.equal(j.demande.minutes, 12); assert.equal(j.minutes_mois, 12); assert.equal(j.minutes_restantes, 18); assert.equal(j.courriel, "envoye");
+  assert.equal(d1.statut, "faite"); assert.equal(d1.minutes, 12); assert.ok(d1.ferme); assert.equal(moTemps.get("garage-moreau|" + moisQc), 12);
+  assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "luc@garagemoreau.ca"); assert.equal(sent[0].subject, "Modification faite · Garage Moreau · " + numero1);
+  assert.match(sent[0].textbody, /est faite : les changements sont en ligne sur garagemoreau\.ca/); assert.match(sent[0].textbody, /Précisions :\nNuméro changé sur les 5 pages/);
+  assert.match(sent[0].textbody, /Temps utilisé pour cette demande : 12 min\. Ce mois-ci : 12 min sur 30 \(18 min restantes\)\./);
+  const fermee = d1.ferme;
+  j = await (await admin("/admin/modif-statut", { id: d1.id, statut: "faite" }, envZ)).json();
+  assert.equal(j.courriel, "aucun"); assert.equal(sent.length, 1, "déjà faite : pas de deuxième courriel"); assert.equal(d1.note, "Numéro changé sur les 5 pages et dans le pied de page.", "note gardée"); assert.equal(d1.ferme, fermee);
+  j = await (await admin("/admin/modif-statut", { id: d2.id, statut: "hors_forfait", note: "Le menu en ligne demande une nouvelle page : 39 $ avant taxes (option « Page »)." }, envZ)).json();
+  assert.equal(j.courriel, "envoye"); assert.equal(d2.statut, "hors_forfait"); assert.ok(d2.ferme);
+  assert.match(sent.at(-1).subject, /^Votre demande de modification · hors forfait · Garage Moreau · /); assert.match(sent.at(-1).textbody, /39 \$ avant taxes/); assert.match(sent.at(-1).textbody, /Rien n'est facturé sans votre accord/);
+  j = await (await admin("/admin/modif-statut", { id: d3.id, statut: "faite", minutes: 3 }, env)).json(); assert.equal(j.courriel, "pas_active", "sans ZeptoMail : enregistré, client pas avisé");
+
+  // minutes du mois : page, nouvelle demande, autre mois, temps dépassé
+  html = await (await pageM(jeton)).text();
+  assert.match(html, /<b>15 min<\/b> utilisées sur 30 ce mois-ci · <b>15 min<\/b> restantes/); assert.match(html, /class="st faite">Faite/); assert.match(html, /class="st hors_forfait">Hors forfait/);
+  assert.match(html, /<b>Réponse :<\/b> Numéro changé sur les 5 pages/); assert.match(html, /width:50%/);
+  moTemps.set("garage-moreau|2000-01", 25); html = await (await pageM(jeton)).text(); assert.match(html, /<b>15 min<\/b> utilisées/, "un autre mois ne compte pas");
+  nSortie = sortieT.length;
+  assert.equal((await envoyer(jeton, { description: "Ajouter les heures des Fêtes" })).status, 303);
+  assert.equal(JSON.parse(lireSortie(sortieT.at(-1).chemin).toString()).forfait.minutes_restantes, 15, "demande.json : minutes restantes du mois");
+  const ouverteId = moDem.find(x => x.statut === "recue").id;
+  j = await (await admin("/admin/modif-statut", { id: ouverteId, statut: "en_cours", minutes: 22 }, envZ)).json(); assert.equal(j.minutes_mois, 37); assert.equal(j.minutes_restantes, 0);
+  html = await (await pageM(jeton)).text(); assert.match(html, /<b>37 min<\/b> utilisées sur 30 ce mois-ci · <b>0 min<\/b> restante\./); assert.match(html, /class="jauge plein"/); assert.match(html, /width:100%/);
+  assert.equal((await envoyer(jeton, { description: "Encore une petite chose" })).status, 303);
+  const fiche0 = JSON.parse(lireSortie(sortieT.at(-1).chemin).toString());
+  assert.equal(fiche0.forfait.minutes_restantes, 0); assert.match(fiche0.consigne, /Il ne reste aucune minute ce mois-ci/); assert.match(fiche0.consigne, /propose une soumission \(statut hors_forfait\)/);
+
+  // administration : demandes ouvertes par site, minutes, liens
+  j = await (await admin("/admin/modif", null, envZ)).json();
+  assert.ok(j.ok); assert.equal(j.mois, moisQc); assert.equal(j.minutes_par_mois, 30); assert.equal(j.courriel, true);
+  const sg = j.sites.find(s => s.id === "garage-moreau");
+  assert.ok(sg.lien && sg.lien.envoye); assert.equal(sg.minutes_mois, 37); assert.equal(sg.minutes_restantes, 0); assert.equal(sg.domaine, "garagemoreau.ca");
+  assert.equal(sg.ouvertes.length, moDem.filter(x => x.statut === "recue" || x.statut === "en_cours").length); assert.ok(sg.ouvertes.every(d => d.statut === "recue" || d.statut === "en_cours"));
+  assert.ok(sg.ouvertes.some(d => d.id === ouverteId && d.minutes === 22 && d.dossier === "clients/garage-moreau/modifications/" + d.numero));
+  assert.ok(j.sans_lien.some(s => s.id === "toitures-gagnon")); assert.ok(!j.sans_lien.some(s => s.id === "garage-moreau"));
+  html = await (await W.fetch(new Request(API + "/admin"), envZ, ctx)).text(); assert.match(html, /Demandes de modifications/); assert.match(html, /id="mo-l"/); assert.match(html, /\/admin\/modif-statut/);
+  for (const s of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
+
+  // facturation : abonnement Tranquillité actif → le lien part tout seul, une seule fois
+  const sub = (type, o = {}, avant) => hook({ id: "evt_" + Math.random().toString(16).slice(2), type, data: { object: { id: "sub_tranq", object: "subscription", status: "active", customer: "cus_x", metadata: { demande: "LMS-261216-DEP1", type: "abonnement" },
+    items: { data: [{ price: { lookup_key: "lms_forfait_tranquillite_lancement" } }, { price: { lookup_key: "lms_forfait_hebergement_lancement" } }] }, ...o }, ...(avant ? { previous_attributes: avant } : {}) } });
+  const liensAuto = () => sent.filter(m => /^Vos demandes de modifications/.test(m.subject));
+  sent.length = 0; waits.length = 0;
+  r = await sub("customer.subscription.created", { status: "incomplete" }); await Promise.all(waits); assert.equal(r.status, 200); assert.ok(!moLiens.has("lms-261216-dep1"), "pas encore actif : rien");
+  r = await sub("customer.subscription.created"); await Promise.all(waits);
+  assert.equal(r.status, 200); assert.ok(moLiens.has("lms-261216-dep1"), "lien créé tout seul"); assert.equal(liensAuto().length, 1);
+  assert.equal(liensAuto()[0].to[0].email_address.address, "marc@exemple.ca", "au courriel de la fiche du site"); assert.match(liensAuto()[0].textbody, /https:\/\/api\.lmsdigital\.ca\/m\/[0-9a-f]{40}/);
+  assert.equal(factures.find(f => f.id === "sub_tranq").type, "abonnement", "le webhook enregistre toujours l'abonnement");
+  const hashAuto = moLiens.get("lms-261216-dep1").jeton_hash;
+  await sub("customer.subscription.created"); await sub("customer.subscription.updated", {}, { current_period_end: 1 }); await sub("customer.subscription.updated", {}, { status: "past_due" }); await Promise.all(waits);
+  assert.equal(liensAuto().length, 1, "une seule fois, même si Stripe renvoie l'événement"); assert.equal(moLiens.get("lms-261216-dep1").jeton_hash, hashAuto, "le lien envoyé reste valide");
+  assert.equal((await pageM(liensAuto()[0].textbody.match(/\/m\/([0-9a-f]{40})/)[1])).status, 200, "le lien reçu ouvre la page");
+  await sub("customer.subscription.created", { id: "sub_heb", metadata: { demande: "LMS-261216-FAC1" }, items: { data: [{ price: { lookup_key: "lms_forfait_hebergement_lancement" } }] } }); await Promise.all(waits);
+  assert.ok(!moLiens.has("lms-261216-fac1") && liensAuto().length === 1, "sans Tranquillité : rien");
+  sent.length = 0;
+  await sub("customer.subscription.created", { id: "sub_sans_site", metadata: { demande: "LMS-261216-SOU1" } }); await Promise.all(waits);
+  assert.ok(!moLiens.has("lms-261216-sou1")); assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca", "sans fiche de site : LMS est avisée");
+  assert.match(sent[0].subject, /^Forfait Tranquillité actif : lien des modifications à envoyer · LMS-261216-SOU1/); assert.match(sent[0].textbody, /aucune fiche de site « lms-261216-sou1 »/); assert.match(sent[0].textbody, /POST \/admin\/modif-lien/);
+  // prix sans clé dans l'événement : la demande fait foi
+  r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-TRQ1", depart: "toiture-soumission", gamme: "essentiel", forfaits_mensuels: ["tranquillite"], region: "QC", totaux: { avant_taxes: 79 } } }, { h: { "CF-Connecting-IP": "7.1.1.1" } }), env, ctx); assert.equal(r.status, 201);
+  j = await (await admin("/admin/sites", { id: "lms-261216-trq1", nom: "Toitures TRQ", domaines: ["toiturestrq.ca"], courriel: "trq@exemple.ca" }, envZ)).json(); assert.ok(j.ok);
+  sent.length = 0;
+  await sub("customer.subscription.created", { id: "sub_trq", metadata: { demande: "LMS-261216-TRQ1" }, items: { data: [{ price: { id: "price_x" } }] } }); await Promise.all(waits);
+  assert.ok(moLiens.has("lms-261216-trq1")); assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "trq@exemple.ca");
+
+  // file de production : poussée vers le dépôt (aux 5 minutes), demande.json après ses fichiers
+  const envGHm = { ...envZ, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" };
+  for (let i = 0; i < 30 && sortieT.some(x => !x.pousse); i++) await W.scheduled({ cron: "*/5 * * * *" }, envGHm);
+  assert.ok(!sortieT.some(x => !x.pousse), "file vidée");
+  assert.ok(gh.has(dossier1 + "/demande.json") && gh.has(dossier1 + "/01-capture-ecran.png") && gh.has(dossier2 + "/01-menu-ete.pdf.partie-2"), "dans le dépôt de production");
+  assert.deepEqual(Buffer.from(gh.get(dossier1 + "/02-nouveau-tarif.pdf").contenu, "base64"), Buffer.from(pdf(5000)));
+
+  // purge quotidienne : demandes faites depuis plus de 12 mois, fichiers déjà poussés, vieux compteurs ; le reste est gardé
+  d1.ferme = new Date(Date.now() - 366 * 864e5).toISOString();
+  sortieT.push({ id: 99901, chemin: "clients/garage-moreau/modifications/" + jourQc + "-77/demande.json", contenu: "e30=", message: "pas encore poussé", cree: new Date().toISOString(), pousse: 0, essais: 0, erreur: null });
+  moTemps.set("garage-moreau|2020-01", 10);
+  const autresFichiers = sortieT.filter(x => !/\/modifications\//.test(x.chemin)).length, nOuvertes = moDem.filter(x => x.statut === "recue" || x.statut === "en_cours").length;
+  await W.scheduled({ cron: "17 7 * * *" }, envZ);
+  assert.ok(!moDem.includes(d1), "faite depuis plus de 12 mois : effacée"); assert.ok(moDem.includes(d2), "fermée récemment : gardée");
+  assert.equal(moDem.filter(x => x.statut === "recue" || x.statut === "en_cours").length, nOuvertes, "demandes ouvertes gardées");
+  assert.ok(!sortieT.some(x => /\/modifications\//.test(x.chemin) && x.pousse), "fichiers déjà poussés effacés du serveur"); assert.ok(sortieT.some(x => x.id === 99901), "pas encore poussé : gardé");
+  assert.equal(sortieT.filter(x => !/\/modifications\//.test(x.chemin)).length, autresFichiers, "la file des autres modules n'est pas touchée");
+  assert.ok(!moTemps.has("garage-moreau|2020-01") && !moTemps.has("garage-moreau|2000-01"), "vieux compteurs effacés"); assert.equal(moTemps.get("garage-moreau|" + moisQc), 37, "compteur du mois gardé");
+  sortieT.splice(sortieT.findIndex(x => x.id === 99901), 1);
+  sitesT.delete("lms-261216-trq1"); await W.scheduled({ cron: "17 7 * * *" }, envZ);
+  assert.ok(!moLiens.has("lms-261216-trq1"), "site supprimé : son lien est effacé"); assert.ok(moLiens.has("garage-moreau"));
+}
+
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0;
 if (process.env.E2E_DIR) {

@@ -75,6 +75,11 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <style>#rv h2{font-size:22px;margin:0 0 4px}#rv textarea{width:100%;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px;margin-top:8px}#rv .li li{align-items:center}#rv .a select{max-width:100%}</style>
 <h2>Rendez-vous</h2><p class="sub" id="rv-maj">Chargement…</p><div id="rv-l"></div>
 </section>
+<!-- Demandes de modifications (modif.js) -->
+<section id="mo" hidden style="margin-top:34px">
+<style>#mo h2{font-size:22px;margin:0 0 4px}#mo .mo-d{border-top:1px solid var(--line);padding:10px 0}#mo .mo-t{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;font-size:14px}#mo .mo-s{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}#mo .mo-s select,#mo .mo-s input{height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-size:14px}#mo .mo-s input[type=number]{width:90px}#mo .mo-n{flex:1;min-width:200px}#mo .a select{max-width:100%}</style>
+<h2>Demandes de modifications</h2><p class="sub" id="mo-maj">Chargement…</p><div id="mo-l"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -202,6 +207,43 @@ const a=ev.target.closest("[data-rv-annuler]");if(a){if(!confirm("Annuler ce ren
 const sv=ev.target.closest("[data-rv-sauver]");if(sv){const art=sv.closest("[data-rv-site]");let b;try{b=JSON.parse(art.querySelector("[data-rv-json]").value)}catch(x){msg("JSON invalide : "+x.message);return}b.site_id=art.dataset.rvSite;sv.disabled=true;const j=await api("/admin/rdv-reglages",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;msg("Réglages enregistrés.");charger();return}
 const ac=ev.target.closest("[data-rv-activer]");if(ac){ac.disabled=true;const j=await api("/admin/rdv-reglages",Object.assign({site_id:$("rv-nouveau").value},MODELE));ac.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}msg("Prise de rendez-vous activée : ajuste les services et les horaires dans « Réglages ».");charger()}});
 $("rv-l").addEventListener("focusin",ev=>{if(ev.target.matches("textarea"))occupe=true});$("rv-l").addEventListener("focusout",ev=>{if(ev.target.matches("textarea"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Demandes de modifications (modif.js) : section chargée par /admin/modif avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),6000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const SN={recue:"Reçue",en_cours:"En cours",faite:"Faite",hors_forfait:"Hors forfait"};
+const dt=x=>x?new Date(x).toLocaleDateString("fr-CA",{dateStyle:"long"}):"";
+let M=null,occupe=false;
+const sale=()=>[...document.querySelectorAll("#mo-l [data-mo-note],#mo-l [data-mo-min]")].some(i=>i.value);
+async function charger(force){if($("app").hidden||!cle()){$("mo").hidden=true;$("mo-l").innerHTML="";M=null;return}if(!force&&(occupe||sale()))return;
+const j=await api("/admin/modif");$("mo").hidden=false;if(!j.ok){$("mo-maj").textContent=j.erreur||"Demandes de modifications indisponibles.";return}M=j;rendre()}
+function demande(d){return '<div class="mo-d" data-mo-id="'+e(d.id)+'"><div><b>'+e(d.numero)+'</b> <span class="p '+(d.statut==="en_cours"?"open":"draft")+'">'+e(SN[d.statut]||d.statut)+'</span>'+(d.urgence==="urgente"?' <span class="p echec">Urgente</span>':'')+' <span class="mut small">reçue le '+e(dt(d.recue))+(d.page?' · page : '+e(d.page):'')+(d.minutes?' · '+e(d.minutes)+' min':'')+'</span></div>'+
+'<p class="mo-t">'+e(d.description)+'</p>'+(d.fichiers.length?'<p class="small mut">Fichiers : '+d.fichiers.map(f=>e(f.nom)).join(", ")+' · '+e(d.dossier)+'/</p>':'')+(d.note?'<p class="small">Note : '+e(d.note)+'</p>':'')+
+'<div class="mo-s"><select data-mo-statut aria-label="Statut">'+Object.keys(SN).map(k=>'<option value="'+k+'"'+(k===d.statut?' selected':'')+'>'+SN[k]+'</option>').join("")+'</select><input type="number" min="0" max="600" step="1" placeholder="+ min" data-mo-min aria-label="Minutes à ajouter"><input class="mo-n" type="text" maxlength="2000" placeholder="Note pour le client (envoyée si « Faite » ou « Hors forfait »)" data-mo-note aria-label="Note pour le client"><button class="btn pri" data-mo-sauver>Enregistrer</button></div></div>'}
+function rendre(){const n=M.sites.reduce((t,s)=>t+s.ouvertes.length,0),u=M.sites.reduce((t,s)=>t+s.urgentes,0);
+$("mo-maj").textContent=n+" demande"+(n>1?"s":"")+" ouverte"+(n>1?"s":"")+(u?" dont "+u+" urgente"+(u>1?"s":""):"")+" · "+M.sites.length+" site"+(M.sites.length>1?"s":"")+" avec un lien · "+M.minutes_par_mois+" min par mois (forfait Tranquillité)"+(M.courriel?"":" · courriels pas encore branchés : le lien s'affiche pour l'envoyer toi-même");
+$("mo-l").innerHTML=M.sites.map(s=>'<article class="c" data-mo-site="'+e(s.id)+'"><div class="top"><div><b>'+e(s.nom)+'</b>'+(s.domaine?' <span class="mut small">'+e(s.domaine)+'</span>':'')+'</div><div class="amt">'+e(s.minutes_mois)+' / '+e(M.minutes_par_mois)+' min<small>ce mois-ci · '+e(s.minutes_restantes)+' restantes</small></div></div>'+
+'<p class="f">'+(s.lien?(s.lien.envoye?'<span class="p paid">Lien envoyé</span> le '+e(dt(s.lien.envoye)):'<span class="p open">Lien jamais envoyé</span> créé le '+e(dt(s.lien.cree))):'<span class="p void">Aucun lien</span>')+' · '+e(s.courriel)+' <button class="btn" data-mo-lien="'+e(s.id)+'">'+(s.lien?"Renouveler et renvoyer le lien":"Créer et envoyer le lien")+'</button></p>'+
+(s.ouvertes.length?s.ouvertes.map(demande).join(""):'<p class="m">Aucune demande ouverte.</p>')+'</article>').join("")+
+(M.sans_lien.length?'<div class="a"><select id="mo-nouveau" aria-label="Site sans lien de modifications">'+M.sans_lien.map(s=>'<option value="'+e(s.id)+'">'+e(s.nom)+' ('+e(s.id)+')</option>').join("")+'</select><button class="btn" data-mo-lien="">Créer et envoyer le lien (forfait Tranquillité)</button></div>':"")}
+$("mo-l").addEventListener("click",async ev=>{
+const l=ev.target.closest("[data-mo-lien]");if(l){const id=l.dataset.moLien||($("mo-nouveau")||{}).value;if(!id)return;if(!confirm("Envoyer un lien privé à ce client ? Un ancien lien cesse de fonctionner."))return;
+l.disabled=true;const j=await api("/admin/modif-lien",{site_id:id});l.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}
+if(j.envoye)msg("Lien envoyé à "+j.courriel+".");else{try{await navigator.clipboard.writeText(j.lien)}catch(x){}prompt((j.avis||"Courriel non envoyé.")+" Lien (copié si possible) :",j.lien)}charger(true);return}
+const sv=ev.target.closest("[data-mo-sauver]");if(!sv)return;const d=sv.closest("[data-mo-id]"),st=d.querySelector("[data-mo-statut]").value,mi=d.querySelector("[data-mo-min]").value,no=d.querySelector("[data-mo-note]").value.trim();
+const b={id:d.dataset.moId,statut:st,minutes:mi===""?0:Number(mi)};if(no)b.note=no;
+if((st==="faite"||st==="hors_forfait")&&!confirm(st==="faite"?"Marquer « Faite » ? Le client reçoit un courriel avec la note.":"Marquer « Hors forfait » ? Le client reçoit un courriel avec la note (soumission)."))return;
+sv.disabled=true;const j=await api("/admin/modif-statut",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;
+msg("Enregistré · "+j.minutes_mois+" min utilisées ce mois-ci"+(j.courriel==="envoye"?" · client avisé par courriel":j.courriel==="pas_active"?" · courriels pas branchés : client pas avisé":j.courriel==="echec"?" · courriel au client en échec":""));charger(true)});
+$("mo-l").addEventListener("focusin",ev=>{if(ev.target.matches("input,select"))occupe=true});$("mo-l").addEventListener("focusout",ev=>{if(ev.target.matches("input,select"))occupe=false});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }
