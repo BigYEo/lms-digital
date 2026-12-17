@@ -38,6 +38,8 @@
 .ms .logo{display:inline-flex;align-items:center;gap:10px;font:800 21px/1 var(--fd);letter-spacing:-.01em;color:var(--ink);white-space:nowrap}
 .ms .logo i{width:26px;height:26px;border-radius:7px;background:var(--ac);flex:none;box-shadow:inset -9px -9px 0 color-mix(in srgb,var(--ink) 28%,transparent)}
 .ms .logo-svg svg{height:36px;width:auto;display:block}
+.ms .logo.long{white-space:normal;min-width:0;max-width:440px;font-size:18px;line-height:1.1}
+.ms .nav.center .logo.long{max-width:340px}
 .ms .links{display:flex;gap:30px;font-size:15px;color:var(--mu);font-weight:500}
 .ms .nav-r{display:flex;align-items:center;gap:16px}
 .ms .mburger{display:none}
@@ -257,6 +259,7 @@
   .ms .mburger{display:inline-flex}
   .ms .nav{height:64px}
   .ms .nav .mbtn,.ms .nav .muted{display:none}
+  .ms .logo.long{max-width:none;font-size:16px}
   .ms .nav.center{grid-template-columns:auto 1fr}
   .ms .nav.center .logo{grid-column:1;justify-self:start}
   .ms .nav.center .nav-r{grid-column:2}

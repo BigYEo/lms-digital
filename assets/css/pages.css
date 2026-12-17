@@ -313,6 +313,22 @@ html.menu-ouvert{overflow:hidden}
 .pg-faq-g .pg-h2{margin-bottom:8px;font-size:clamp(24px,2.4vw,34px)}
 .pg .faq summary{padding-block:20px}
 
+/* ---------------------------------------------------------------- /sites/ ouvert par un lien de prospection (site.js › bandeau) */
+.pr-band{background:var(--pg-card);border-bottom:1px solid var(--pg-line)}
+.pr-in{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding-block:14px}
+.pr-t{flex:1 1 340px;min-width:0;margin:0;font:400 16px/1.45 var(--pg-fs);color:var(--pg-ink2);overflow-wrap:anywhere}
+.pr-eb{display:block;margin-bottom:3px;font:600 12px/1.3 var(--pg-fs);letter-spacing:.07em;text-transform:uppercase;color:var(--pg-sigd)}
+.pr-nom{font:700 17px/1.35 var(--pg-fd);letter-spacing:-.01em;color:var(--pg-ink)}
+.pr-ctas{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0}
+.pr-band .btn{height:auto;min-height:48px;max-width:100%;padding:12px 22px;white-space:normal;text-align:center;line-height:1.25;overflow-wrap:anywhere}
+.pr-band .btn-o{background:#fff}
+@media (max-width:640px){
+  .pr-in{padding-block:12px 14px;gap:10px}
+  .pr-ctas{flex:1 1 100%}
+  .pr-cta{flex:1 1 100%}
+  .pr-voir{flex:1 1 100%;min-height:44px!important;padding-block:10px!important}
+}
+
 /* ---------------------------------------------------------------- /sites/ : modèles par métier, une fiche à la fois */
 .onglets .sec-head{padding-bottom:20px}
 .onglets .filters{margin-top:20px}
