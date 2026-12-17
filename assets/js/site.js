@@ -638,6 +638,12 @@
       if (mq && s.marque && window.LMSMarque) { try { const d = LMSMarque.valider(JSON.parse(mq)); if (d) s.marque.design = d; } catch (e) { /* illisible : on garde l'ancien */ } }
       if (location.search) { try { history.replaceState(history.state, "", location.pathname + location.hash); } catch (e) { /* adresse gardée */ } }
       this.maj(); if (k) this.aller(k);
+      // arrivée avec une gamme, une mise en ligne ou un forfait, mais sans point de départ : on confirme le choix gardé à l'étape 1
+      if (!s.depart) {
+        const L = [g && GAM[g] ? `Gamme ${esc(GAM[g].nom)}` : "", ml && MEL[ml] ? esc(MEL[ml].nom) : "", pl && PL[pl] ? `Forfait ${esc(PL[pl].nom)}` : ""].filter(Boolean);
+        const r = $('.cfg-pane[data-k="depart"] .cfg-reco');
+        if (L.length && r) r.innerHTML = `<b>${L.join(" et ")}${NB}: c'est noté.</b> Choisissez maintenant le point de départ de votre site. Recommandé${NB}: le modèle de votre métier, le plus rapide et le moins cher.`;
+      }
     },
     valider(st) {
       if (st.depart && !(T[st.depart] || st.depart === "sur-mesure" || st.depart === "marque")) st.depart = null;
@@ -750,7 +756,7 @@
       if (this.envoi) return;
       const s = this.st, k = s.step, ch = this.chemin();
       const err = (m, el) => { this.err.textContent = m; if (el) el.focus(); return false; };
-      if (k === "depart" && !s.depart) return err("Choisissez d'abord un point de départ : un template, le sur mesure ou seulement votre marque.");
+      if (k === "depart" && !s.depart) return err("Choisissez d'abord un point de départ : un modèle, le sur mesure ou seulement votre marque.");
       if (k === "design" && s.depart === "marque") {
         if (!s.marque) return err("Choisissez un forfait de marque.");
         if (this.exemple()) return err("Votre logo porte encore le nom d'exemple. Personnalisez-le dans le créateur de marque (c'est gratuit), puis revenez ici.");
@@ -795,7 +801,7 @@
       const carte = (attr, id, on, o, rec) => `<button type="button" class="gc gc-r${rec ? " is-rec" : ""}" ${attr}="${id}" aria-pressed="${on}">
         ${rec ? '<span class="gc-rec">Recommandé</span>' : ""}
         <span class="gc-h"><b>${esc(o.nom)}</b>${prom(o) ? `<span class="gc-off">−${pct(o.prix, o.regulier)} %</span>` : ""}</span>
-        <strong>${o.plus ? "<small>dès</small> " : ""}${fmt(o.prix)}${o.plus ? "+" : ""}${prom(o) ? ` <s>${fmt(o.regulier)}${o.plus ? "+" : ""}</s>` : ""}</strong>
+        <strong>${o.plus ? "<small>dès</small> " : ""}${fmt(o.prix)}${prom(o) ? ` <s>${fmt(o.regulier)}</s>` : ""}</strong>
         <small class="gc-d">${esc(o.delai || "")}${o.corrections ? ` · ${pluriel(o.corrections, "ronde")} de corrections` : ""}</small>
         ${o.texte || o.pour ? `<span class="gc-t">${esc(o.texte || o.pour)}</span>` : ""}
         ${o.inclus ? `<span class="gc-l">${o.inclus.map(x => `<span>${CK}${esc(x)}</span>`).join("")}</span>` : ""}
@@ -812,7 +818,7 @@
       } else {
         const gm = this.gMin(), gr = GAM[gm];
         $("#cfgGamH").textContent = "Choisissez la gamme de votre site";
-        $("#cfgGamReco").innerHTML = t ? `<b>Recommandé pour ${esc(t.metier)} : ${esc(gr.nom)}.</b> Ce template est conçu pour cette gamme. ${esc(gr.pour)}`
+        $("#cfgGamReco").innerHTML = t ? `<b>Recommandé pour ${esc(t.metier)} : ${esc(gr.nom)}.</b> Ce modèle est conçu pour cette gamme. ${esc(gr.pour)}`
           : s.depart === "sur-mesure" ? `<b>Recommandé : ${esc(gr.nom)}.</b> Le sur mesure commence à cette gamme : ${esc(gr.inclus[0].toLowerCase())}, ${esc(gr.inclus[1].toLowerCase())}.` : "";
         $("#cfgGammes").innerHTML = CAT.gammes.filter(g => RANG[g.id] >= RANG[gm]).map(g => carte("data-g", g.id, s.gamme === g.id, g, g.id === gm)).join("");
         zone.hidden = false;
@@ -820,7 +826,7 @@
         const rec = t ? t.recommandees.filter(o => OPT[o] && !inc.includes(o) && !incG.includes(o)) : [];
         const rangee = o => {
           const lockT = inc.includes(o.id), lockG = incG.includes(o.id), lock = lockT || lockG;
-          const px = lockT ? `avec ce template · ${fmt(o.prix)}` : lockG ? `inclus · ${esc(GAM[s.gamme].nom)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
+          const px = lockT ? `avec ce modèle · ${fmt(o.prix)}` : lockG ? `inclus · ${esc(GAM[s.gamme].nom)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
           const tag = o.etude && !lock ? '<span class="rec rec-e">sur étude</span>' : "";
           return ligne("data-o", o.id, lock || s.opts.includes(o.id), o.nom, o.desc + (o.etude && !lock ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : "");
         };
@@ -862,7 +868,7 @@
       const s = this.st, k = this.totaux(), t = T[s.depart], etu = this.etudeOpts();
       this.rass(k);
       if (!s.depart) {
-        this.sum.innerHTML = `<span class="kicker">Votre projet</span><p class="sum-vide">Choisissez un template, le sur mesure ou seulement votre marque : ${CAT.solde.termine ? "le prix" : "le prix de lancement"} s'affiche ici, en direct.</p>`;
+        this.sum.innerHTML = `<span class="kicker">Votre projet</span><p class="sum-vide">Choisissez un modèle, le sur mesure ou seulement votre marque : ${CAT.solde.termine ? "le prix" : "le prix de lancement"} s'affiche ici, en direct.</p>`;
         this.mini.innerHTML = `<small>Votre total s'affiche ici</small>`; this.mini.removeAttribute("aria-label"); return;
       }
       const d0 = s.marque && s.marque.design && window.LMSMarque;
@@ -1011,31 +1017,31 @@
       const etapes = L => `<h4 class="done-h">La suite</h4><ol class="done-steps">${L.map(([b, x], i) => `<li${i === 0 ? ' class="on"' : ""}><span class="ds-n" aria-hidden="true">${i + 1}</span><div><b>${b}</b><span>${x}</span></div></li>`).join("")}</ol>`;
       let kicker, titre, intro, cta = "", note = "", suite = "";
       if (!r.envoye) {
-        kicker = `Envoi à terminer · ${esc(r.ref)}`; titre = `Presque fini${c.prenom ? ", " + esc(c.prenom) : ""}.`;
+        kicker = `Envoi à terminer · <span class="nw">${esc(r.ref)}</span>`; titre = `Presque fini${c.prenom ? ", " + esc(c.prenom) : ""}.`;
         intro = `L'envoi n'a pas pu se terminer${r.erreur ? ` : ${esc(r.erreur)}` : " (connexion lente ou interrompue)"}. Vos choix sont gardés : réessayez l'envoi. Votre demande garde le même numéro, elle ne sera pas reçue en double. Vous pouvez aussi nous l'envoyer par courriel ; on vous répond en moins de 24 h.`;
         cta = `<button type="button" class="btn btn-big" id="cfgRetry">Réessayer l'envoi${AR}</button>${c.mailto ? `<a class="btn btn-o" href="${esc(c.mailto)}">Envoyer par courriel</a>` : ""}`;
       } else if (r.etude) {
-        kicker = `Projet reçu · ${esc(r.ref)}`; titre = `${merci} On étudie votre projet.`;
+        kicker = `Projet reçu · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} On étudie votre projet.`;
         intro = `${r.etu && r.etu.length ? `Votre projet comprend ${esc(r.etu.join(", "))}, qui demande une étude.` : "Votre projet demande une courte étude."} On vous envoie votre soumission d'ici 24 h${a}, avec le prix confirmé. Aucun paiement avant que vous l'ayez acceptée.`;
         suite = etapes([["On étudie votre projet", "D'ici 24 h, on confirme ce qu'il faut et le prix exact."], ["Vous recevez votre soumission", "Par courriel. Si elle vous convient, vous payez le dépôt de 50 % en ligne."], ["Questionnaire, aperçu, mise en ligne", "Vos textes et photos, l'aperçu de votre site, puis la mise en ligne à votre approbation."]]);
       } else if (r.lien && r.kind === "kit") {
-        kicker = `Kit prêt · ${esc(r.ref)}`; titre = `${merci} Votre Kit de marque est prêt.`;
+        kicker = `Kit prêt · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre Kit de marque est prêt.`;
         intro = `Acceptez la soumission, payez en ligne (${P(r.premierC)} taxes incluses) et téléchargez vos fichiers tout de suite.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Payer et télécharger mon kit${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel.`;
         suite = etapes([["Vérifier", "Relisez votre soumission : le kit, les taxes et le total."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["Télécharger", esc(FM.kit.inclus.join(" · ")) + "."]]);
       } else if (r.lien && r.kind === "marque") {
-        kicker = `Soumission prête · ${esc(r.ref)}`; titre = `${merci} Votre soumission est prête.`;
+        kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
         intro = `Elle reprend exactement votre commande : ${P(r.premierC)} taxes incluses, payable en ligne.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Voir ma soumission et payer${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel ; elle reste valide 30 jours.`;
         suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et le total."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["On peaufine votre marque", `${esc(r.delai)}, à partir de votre création. Vous approuvez, puis tous les fichiers sont à vous.`]]);
       } else if (r.lien) {
-        kicker = `Soumission prête · ${esc(r.ref)}`; titre = `${merci} Votre soumission est prête.`;
+        kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
         intro = `Elle reprend exactement votre projet. Pour commencer, payez le dépôt de 50 % : <b>${P(r.premierC)}</b> taxes incluses. Le solde, seulement quand votre site vous plaît.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Voir ma soumission et payer le dépôt${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel ; elle reste valide 30 jours.`;
         suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et le dépôt."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer le dépôt", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["Questionnaire", `Vos textes, vos services et vos photos. Puis l'aperçu de votre site en ${esc(r.delai)}${corr}.`]])
           + `<p class="done-apres">Ensuite, vous payez le solde (${P(r.resteC)}) seulement quand vous approuvez votre site, et on le met en ligne à votre nom.</p>`;
       } else {
-        kicker = `Demande reçue · ${esc(r.ref)}`; titre = merci;
+        kicker = `Demande reçue · <span class="nw">${esc(r.ref)}</span>`; titre = merci;
         intro = `Votre demande est bien reçue. On vous envoie votre soumission${a}, en général en moins de 48 h. Vous pourrez alors la payer en ligne.`;
         suite = r.kind === "site"
           ? etapes([["Recevez votre soumission", "Par courriel, avec le prix exact."], ["Payez le dépôt de 50 %", STRIPE], ["Envoyez vos textes et photos", `Puis recevez l'aperçu de votre site${r.delai ? `, prêt en ${esc(r.delai)}` : ""}.`], ["Approuvez et mettez en ligne", "Vous payez le solde seulement quand le site vous plaît."]])

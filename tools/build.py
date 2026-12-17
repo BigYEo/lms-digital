@@ -54,7 +54,7 @@ def prive(texte):
     return re.sub(r"<!--/?prive-->", "", texte)
 
 E = lambda s: html.escape(str(s), quote=True)
-NB = " "
+NB = "\u00a0"     # espace insécable (écrite en échappement : un éditeur ne peut plus la changer en espace ordinaire)
 RR = "{{R}}"          # racine relative de la page (« » à la racine, « ../ » dans un dossier) : remplacée au rendu
 
 def prix(n, des=False):
@@ -173,7 +173,7 @@ for k, t in enumerate(shops):
 </div>''')
     if k == 0:
         bout.append(f'''<div class="panel p-phones" data-id="{t["id"]}" aria-hidden="true" data-nosnippet>
-  <div class="phones">{"".join(f'<figure><div class="frame frame-p"><div class="vp" data-tpl="{t["id"]}" data-dev="p" data-cible="{off}"></div></div><figcaption>{cap}</figcaption></figure>' for off, cap in ((".bundles", "Offres groupées"), (".express", "Paiement en deux touches"), (".ugc", "Avis avec photos")))}</div>
+  <div class="phones" tabindex="-1">{"".join(f'<figure><div class="frame frame-p"><div class="vp" data-tpl="{t["id"]}" data-dev="p" data-cible="{off}"></div></div><figcaption>{cap}</figcaption></figure>' for off, cap in ((".bundles", "Offres groupées"), (".express", "Paiement en deux touches"), (".ugc", "Avis avec photos")))}</div>
 </div>''')
 
 # ---------------------------------------------------------------- forfaits à cartes (marque, mise en ligne)
@@ -197,7 +197,7 @@ gm = []
 for g in cat["gammes"]:
     pop = g["id"] == "minimaliste"
     gm.append(f'''<article class="gamme{" pop" if pop else ""}">
-  <h3>{E(g["nom"])}</h3>{solde(g["prix"], g["regulier"], g.get("plus"), "px g-px", "+" if g.get("plus") else "")}
+  <h3>{E(g["nom"])}</h3>{solde(g["prix"], g["regulier"], g.get("plus"), "px g-px")}
   {"" if TERMINE else f'<span class="g-l">Prix de lancement jusqu&#39;au {E(SOLDE["fin_texte"])}</span>'}
   <p>{E(g["pour"])}</p><ul>{"".join(f"<li>{CHK}{E(x)}</li>" for x in g["inclus"])}</ul>
   <span class="g-d">{E(g["delai"])} · {g["corrections"]} ronde{"s" if g["corrections"] > 1 else ""} de corrections · mise en ligne en sus</span>
@@ -323,7 +323,8 @@ PRIX_PAGE = {
     "boutique": ("Boutique complète", SHOP_MIN[0], SHOP_MIN[1], ""),
     "marque": ("Fichiers de votre logo", KIT["prix"], KIT["regulier"], ""),
     "mise-en-ligne": ("Mise en ligne", MEL_MIN_F["prix"], MEL_MIN_F["regulier"], ""),
-    "forfaits": ("Forfaits mensuels", PL_MIN["prix"], PL_MIN["regulier"], "/mois"),
+    # « dès » des forfaits : l'hébergement, le minimum pour garder un site en ligne (le Courriel pro seul ne le garde pas en ligne)
+    "forfaits": ("Hébergement du site", PLF["hebergement"]["prix"], PLF["hebergement"]["regulier"], "/mois"),
 }
 def prix_sujet(cle):
     return PRIX_PAGE.get(cle) or PRIX_PAGE["sites"]
@@ -364,7 +365,7 @@ def entete(p):
     cle = p["cle"]
     liens = "".join(f'<a href="{lien(c)}"{" aria-current=\"page\"" if c == cle else ""}>{E(PAGES[c]["nav"])}{"<span class=\"pg-u\" aria-hidden=\"true\"></span>" if c == cle else ""}</a>' for c in ORDRE_NAV)
     ici = cle == "soumission"
-    promo = (f'<!--lancement--><a class="pg-promo" href="{RR}soumission/#prix" data-fin="{SOLDE["fin"]}"><span class="pg-promo-l">Prix de lancement : jusqu\'à −{MAX_OFF}{NB}%</span><span class="pg-promo-c">Lancement : −{MAX_OFF}{NB}%</span><b class="pg-promo-j"></b></a><!--/lancement-->')
+    promo = (f'<!--lancement--><a class="pg-promo" href="{RR}soumission/#prix" data-fin="{SOLDE["fin"]}"><span class="pg-promo-l">Prix de lancement : jusqu\'à −{MAX_OFF}{NB}%</span><span class="pg-promo-c"><span class="pg-promo-m">Lancement : </span>−{MAX_OFF}{NB}%</span><b class="pg-promo-j"></b></a><!--/lancement-->')
     return f'''<header class="pg-entete">
   <div class="pg-entete-in">
     <a class="pg-logo" href="{{{{ACCUEIL}}}}" aria-label="LMS Digital, accueil"{" aria-current=\"page\"" if cle == "accueil" else ""}>{LOGO}<span>LMS <b>Digital</b></span></a>
@@ -549,6 +550,13 @@ ANCRES = {"demarrer": "soumission/", "templates": "sites/", "marque": "marque/",
 REDIRECTION = ('<script>(function(){var h=location.hash.slice(1),r=' + json.dumps(ANCRES, separators=(",", ":"))
                + ',d=r[h]||(/^t-[a-z0-9-]+$/.test(h)?"sites/#"+h:"");if(d)location.replace(d)})()</script>')
 
+# Typographie québécoise : espace insécable avant « : ; ? ! » et à l'intérieur des guillemets, pour qu'un signe ne commence
+# jamais une ligne. Seulement dans le texte : balises, attributs, <script> et <style> restent tels quels.
+TYPO = re.compile(r" (?=[:;?!»])|(?<=«) ")
+def typo(page):
+    return "".join(b if b.startswith("<") else TYPO.sub(NB, b)
+                   for b in re.split(r"(<script\b.*?</script>|<style\b.*?</style>|<!--.*?-->|<[^>]*>)", page, flags=re.S))
+
 def rendre(p, contenu, legal=False):
     cle = p["cle"]
     racine = "../" * p["chemin"].count("/")
@@ -582,6 +590,7 @@ def rendre(p, contenu, legal=False):
     page = remplacer(page, {k: v for k, v in R.items() if k != "STATS"})
     page = remplacer(page, {"R": racine, "ACCUEIL": racine or "./"})
     page = page.replace("{{JSONLD}}", jsonld(p, page))
+    page = typo(page)
     page = page.replace("{{CSP}}", csp_legal(page) if legal else csp_site(page))
     reste = re.findall(r"\{\{[A-Z_0-9:]+\}\}", page)
     assert not reste, (cle, reste)

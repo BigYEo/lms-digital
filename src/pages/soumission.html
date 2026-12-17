@@ -11,13 +11,14 @@ og_titre: Composez votre site et voyez votre prix tout de suite
 description: Composez votre site en 4 étapes : le total s'affiche en direct, la soumission tout de suite, et vous payez le dépôt en ligne. Sur mesure : soumission en 24 h.
 h1: Votre prix, tout de suite
 sous: Composez votre projet en 4 étapes. Le total s'affiche en direct, votre soumission dès l'envoi, et vous payez le dépôt en ligne.
-sujets: configurateur=Composer mon projet ; etapes=Après la soumission ; prix=Tous les prix ; questions=Questions
+sujets: configurateur=Composer mon projet ; etapes=Les 4 étapes ; prix=Tous les prix ; questions=Questions
 suite: faq
 faq_titre: Questions sur le prix et le paiement
 scripts: apercus marque site
 -->
 <!-- CONFIGURATEUR : 4 étapes, total en direct, soumission à payer en ligne -->
-<section class="cfg" id="configurateur" aria-label="Composer mon projet">
+<section class="cfg" id="configurateur" aria-labelledby="configurateur-t">
+  <h2 class="sr" id="configurateur-t">Composer mon projet</h2>
   <div class="cfg-grid wrap">
     <noscript><p class="nojs">Le configurateur a besoin de JavaScript. Écrivez-nous à <a href="mailto:{{COURRIEL}}">{{COURRIEL}}</a> : on vous répond en moins de 24 h.</p></noscript>
     <form class="cfg-form" id="cfgForm" novalidate>
@@ -28,7 +29,7 @@ scripts: apercus marque site
       </div>
       <div class="cfg-pane on" data-k="depart">
         <h3 class="cfg-q" tabindex="-1">Par quoi commence-t-on ?</h3>
-        <p class="cfg-reco"><b>Recommandé : le template de votre métier.</b> Sa structure est déjà pensée pour faire sonner votre téléphone, et c'est la façon la plus rapide et la moins chère d'être en ligne.</p>
+        <p class="cfg-reco"><b>Recommandé : le modèle de votre métier.</b> Sa structure est déjà pensée pour faire sonner votre téléphone, et c'est la façon la plus rapide et la moins chère d'être en ligne.</p>
         <div class="cfg-filters" id="cfgFilters"></div><div class="cfg-tpls" id="cfgTpls"></div>
       </div>
       <div class="cfg-pane" data-k="refs">
@@ -85,9 +86,9 @@ scripts: apercus marque site
 <!-- APRÈS LA SOUMISSION -->
 <section class="pg-ccm" aria-labelledby="etapes-t">
   <div class="ccm wrap" id="etapes">
-    <h2 class="pg-h2 ccm-t" id="etapes-t">Après votre soumission, en 4 étapes</h2>
+    <h2 class="pg-h2 ccm-t" id="etapes-t">Votre projet en 4 étapes</h2>
     <ol class="ccm-l">
-      <li><b>Composez votre site</b><span>Template, options et mise en ligne. Le total se met à jour à chaque choix.</span></li>
+      <li><b>Composez votre site</b><span>Modèle, options et mise en ligne. Le total se met à jour à chaque choix.</span></li>
       <li><b>Payez le dépôt de 50&nbsp;%</b><span>Votre soumission s'affiche dès l'envoi. Paiement sécurisé par Stripe.</span></li>
       <li><b>Envoyez textes et photos</b><span>Un court questionnaire, puis on produit votre site et vous en recevez l'aperçu.</span></li>
       <li><b>Approuvez, on met en ligne</b><span>Vous payez le solde seulement quand le site vous plaît.</span></li>

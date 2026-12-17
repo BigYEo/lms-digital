@@ -140,9 +140,18 @@
     document.addEventListener("lms:nom", e => { nom = e.detail || ""; legende(); });
     if (RM) return;                              // mouvement réduit : un seul modèle, immobile
     if ("IntersectionObserver" in window) new IntersectionObserver(es => { vu = es[0].isIntersecting; }).observe(D);
+    // bouton pour arrêter ou relancer le défilement (WCAG 2.2.2 : tout mouvement de plus de 5 s peut être arrêté)
+    let arret = false; const pb = $("#acPause");
+    if (pb) {
+      pb.hidden = false;
+      pb.addEventListener("click", () => {
+        arret = !arret; pb.classList.toggle("arret", arret);
+        $(".sr", pb).textContent = arret ? "Relancer le défilement des modèles" : "Arrêter le défilement des modèles";
+      });
+    }
     const doux = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
     C.ajouter(S => {
-      if (!vu || document.hidden) return;
+      if (!vu || document.hidden || arret) return;
       ecoule += S.dt;
       const m = L[SEQ[i]], p = Math.min(1, ecoule / 4600), y = .34 * doux(Math.min(1, p / .85));
       C.defiler(m.d, y); C.defiler(m.p, y);
