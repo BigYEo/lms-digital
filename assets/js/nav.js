@@ -4,6 +4,7 @@
    - Menu cellulaire : popover natif (fonctionne sans script) ; repli pour les navigateurs qui ne le connaissent pas.
    - Barre du bas : cachée sur /soumission/ quand le configurateur et sa propre barre sont à l'écran.
    - Accueil : aperçu des modèles qui change tout seul (moteur LMSCore de site.js).
+   - Rechargement et retour : la page revient où le visiteur était (position gardée dans l'onglet, « lms-defil »).
    Chargé en premier (defer) ; le reste attend DOMContentLoaded, quand site.js a déjà tourné. */
 (function () {
   "use strict";
@@ -159,6 +160,192 @@
     });
   }
 
-  menu(); entete(); promo();
+  /* ------------------------------------------------------------ position de défilement : rechargement et historique
+     Rechargement (F5, bouton, glisser vers le bas sur cellulaire) ou retour sans cache : la page revient où le visiteur était.
+     Nouvelle visite ou lien vers une autre page : en haut, ou à l'ancre du lien, comme d'habitude (le navigateur s'en charge).
+     Le navigateur le faisait seul, mais trop tôt et mal : avant que site.js monte le configurateur ou le bandeau d'un lien d'aperçu
+     (sur /soumission/ au cellulaire, le visiteur retombait dans les questions, 2 000 px plus bas), avant les polices (15 à 35 px
+     de décalage) et en défilant doucement depuis le haut (scroll-behavior: smooth). Ici, mode manuel :
+     - chaque entrée de l'historique a un identifiant (history.state.lmsDefil, gardé au rechargement et au retour) ; sa position
+       est notée dans l'onglet (sessionStorage « lms-defil », 30 entrées au plus) avec deux repères : l'élément au quart de l'écran
+       (titre, paragraphe, carte…) et le bloc à identifiant qui le contient, plus les volets <details> ouverts ;
+     - au rechargement, elle est rétablie d'un coup à DOMContentLoaded (site.js a monté son contenu), puis tenue sur le repère
+       pendant que la page se stabilise (polices, aperçus, images), jusqu'à ce que le visiteur touche à la page ;
+     - repère introuvable et page changée (autre largeur, autre hauteur), autre adresse, position au-delà de la page : en haut ;
+     - la page reste invisible (classe « rt » posée par le script de la tête, retirée ici, au plus tard après 1,5 s) jusqu'à ce
+       qu'elle soit à sa place : aucun saut visible ; défilement toujours instantané (mouvement réduit respecté d'office) ;
+     - retour avec le cache (bfcache) : la page revient telle quelle, rien à faire (aucun « unload » ici, pour ne pas l'empêcher).
+     Sans sessionStorage ou sans history.scrollRestoration : le navigateur garde la main. Pages légales (aucun script) : idem. */
+  const DEFIL = "lms-defil", ENTREES = 30;
+  const HORS = ".layer, dialog";      // aperçus montés à la demande (leur contenu change), boîtes modales
+  const BLOCS = "h1,h2,h3,h4,h5,h6,p,li,dt,dd,summary,figure,figcaption,blockquote,pre,table,img,label,button,input,select,textarea,a";
+  function defilement() {
+    const html = document.documentElement, rt = v => html.classList.toggle("rt", v);
+    let SS = null;
+    try { SS = window.sessionStorage; SS.setItem(DEFIL, SS.getItem(DEFIL) || "{}"); } catch (e) { SS = null; }
+    if (!SS || !("scrollRestoration" in history)) { rt(false); return; }
+    const lire = () => { try { const o = JSON.parse(SS.getItem(DEFIL) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } };
+    const ecrire = o => { try { SS.setItem(DEFIL, JSON.stringify(o)); } catch (e) { /* stockage plein : position perdue */ } };
+    const oublier = id => { const o = lire(); if (o[id]) { delete o[id]; ecrire(o); } };
+    const adresse = () => location.pathname + location.search;
+    const etat = () => { const s = history.state; return s && typeof s === "object" ? s : null; };
+    // identifiant de l'entrée courante ; une entrée neuve (nouvelle page, lien vers une ancre de la page) en reçoit un
+    function entree() {
+      const s = etat(); if (s && typeof s.lmsDefil === "string") return s.lmsDefil;
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      try { history.replaceState(Object.assign({}, s, { lmsDefil: id }), ""); } catch (e) { return null; }
+      return id;
+    }
+    const typeNav = () => {
+      try { const n = performance.getEntriesByType("navigation")[0]; if (n && n.type) return n.type; } catch (e) { /* ancien navigateur */ }
+      const t = performance.navigation && performance.navigation.type; return t === 1 ? "reload" : t === 2 ? "back_forward" : "navigate";
+    };
+    // positions dans la page, sans les transformations (apparitions) ; ce qui colle à l'écran ne sert pas de repère
+    const haut = el => { let y = 0; for (let e = el; e; e = e.offsetParent) y += e.offsetTop; return y; };
+    const fige = el => { for (let e = el; e && e !== html; e = e.parentElement) { const p = getComputedStyle(e).position; if (p === "sticky" || p === "fixed") return true; } return false; };
+    const max = () => Math.max(0, (document.scrollingElement || html).scrollHeight - innerHeight);
+    const hauteur = () => (document.scrollingElement || html).scrollHeight;
+    const dehors = el => !el.closest(HORS);
+    const empreinte = el => String((el.matches("img") ? el.getAttribute("src") : el.matches("input,select,textarea") ? el.name || el.id : el.textContent) || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    const volets = () => $$("details").filter(dehors);
+    // repères : sous un point de l'écran (près du quart de la hauteur d'abord), le bloc le plus précis (titre, paragraphe, carte…)
+    // et le bloc à identifiant qui le contient ; entre deux paragraphes (marge), on essaie le point suivant
+    function reperes() {
+      const y0 = scrollY; let sec = null;
+      for (const fy of [.25, .3, .2, .4, .12, .5, .6]) for (const fx of [.5, .28, .72]) {
+        let b = null, s = null, ok = true;
+        for (let e = document.elementFromPoint(innerWidth * fx, innerHeight * fy); e && e !== document.body && e !== html; e = e.parentElement) {
+          const p = getComputedStyle(e).position;
+          if (p === "fixed") { ok = false; break; }                              // en-tête, barre du bas, menu, boîte modale
+          if (p === "sticky" || e.matches(HORS)) { b = s = null; continue; }      // ce qui est dessous colle à l'écran ou se remonte
+          if (!(e instanceof HTMLElement)) continue;                              // dessins SVG : pas de position de page
+          if (!b && e.matches(BLOCS)) b = e;
+          else if (!s && e.id) s = e;
+        }
+        if (!ok) continue;
+        if (!b) { if (s && !sec) sec = { id: s.id, o: haut(s) - y0 }; continue; }
+        const t = b.tagName.toLowerCase();
+        const L = [b.id ? { id: b.id, o: haut(b) - y0 } : { t, i: $$(t).filter(dehors).indexOf(b), f: empreinte(b), o: haut(b) - y0 }];
+        if (s) L.push({ id: s.id, o: haut(s) - y0 });
+        return L;
+      }
+      return sec ? [sec] : [];
+    }
+    // position voulue d'après les repères (sinon la position brute, si la page n'a pas changé de largeur ni de hauteur) ; null : impossible
+    function cible(r, memo) {
+      if (!(r.y > 0)) return 0;
+      for (const [k, a] of (r.a || []).entries()) {
+        let el = memo[k];
+        if (!el || !el.isConnected) {
+          el = a.id ? document.getElementById(a.id) : $$(a.t).filter(dehors)[a.i];
+          if (el && a.f != null && empreinte(el) !== a.f) el = null;
+          memo[k] = el;
+        }
+        if (el && el.getClientRects().length && !fige(el)) return Math.round(haut(el) - a.o);
+      }
+      return r.w === innerWidth && Math.abs(hauteur() - r.h) <= Math.max(48, r.h * .02) ? r.y : null;
+    }
+    const aller = y => {
+      const st = html.style, sb = st.scrollBehavior;
+      st.scrollBehavior = "auto"; scrollTo(scrollX, y); st.scrollBehavior = sb;      // jamais de défilement doux ici
+      const C = window.LMSCore; if (C && C.S) C.S.y = C.S.ty = scrollY;              // parallaxe de site.js : à sa place tout de suite
+    };
+    const signaler = (etat, y) => document.dispatchEvent(new CustomEvent("lms:defil", { detail: { etat, y } }));
+
+    let ID = entree(), tenue = false;
+    if (!ID) { rt(false); return; }                                                // historique refusé : le navigateur garde la main
+    // noter la position de l'entrée courante (pas pendant qu'on la rétablit : on garderait une position intermédiaire)
+    function noter() {
+      if (tenue || !ID) return;
+      const o = lire();
+      o[ID] = scrollY < 1 ? { p: adresse(), y: 0, t: Date.now() }                 // en haut : rien à rétablir au rechargement (retour d'une ancre : le haut)
+        : { p: adresse(), y: Math.round(scrollY), w: innerWidth, h: hauteur(), a: reperes(), d: volets().reduce((L, v, i) => (v.open && L.push(i), L), []), t: Date.now() };
+      const ids = Object.keys(o);
+      if (ids.length > ENTREES) ids.sort((x, z) => (o[x].t || 0) - (o[z].t || 0)).slice(0, ids.length - ENTREES).forEach(k => delete o[k]);
+      ecrire(o);
+    }
+
+    // rétablir r, puis tenir la page sur son repère jusqu'à ce qu'elle soit stable ou que le visiteur s'en mêle
+    function retablir(r) {
+      tenue = true;
+      const memo = [], t0 = performance.now(), V = volets();
+      if (Array.isArray(r.d)) V.forEach((v, i) => { const o = r.d.includes(i); if (v.open !== o) v.open = o; });
+      let charge = document.readyState === "complete", polices = !document.fonts, calme = t0, montre = false, raf = 0, ro = null;
+      const marge = () => Math.max(40, innerHeight * .25);              // fin de page un peu plus courte (polices) : on va au bas
+      const GESTES = ["wheel", "touchstart", "keydown", "mousedown"];   // le visiteur défile ou clique : il a la main
+      const geste = () => fin("visiteur", Math.round(scrollY));
+      const fin = (etat, y) => {
+        if (!tenue) return;
+        tenue = false; cancelAnimationFrame(raf); if (ro) ro.disconnect();
+        GESTES.forEach(g => removeEventListener(g, geste, true));
+        rt(false); signaler(etat, y);
+        if (etat === "haut") oublier(ID);
+      };
+      const pas = () => {
+        cancelAnimationFrame(raf);                                                 // appelé aussi par l'observateur : une seule boucle
+        if (!tenue) return;
+        const y = cible(r, memo), m = max(), stable = charge && polices;
+        if (y == null) {                                                           // repère perdu, page changée : en haut
+          if (!montre) { aller(0); return fin("haut", 0); }
+          return fin("garde", Math.round(scrollY));                                // déjà rétablie : on ne saute plus
+        }
+        if (y > m + 1 && !(y - m <= marge())) {                                    // au-delà de la page
+          if (!stable) { raf = requestAnimationFrame(pas); return; }               // la page grandit peut-être encore
+          if (!montre) { aller(0); return fin("haut", 0); }
+          return fin("garde", Math.round(scrollY));
+        }
+        const v = Math.max(0, Math.min(y, m));
+        if (Math.abs(scrollY - v) > 1) { aller(v); calme = performance.now(); }
+        const t = performance.now();
+        if (!montre) {
+          // polices encore en route (créateur de marque…) : le texte va bouger, la page reste invisible encore un peu (250 ms au plus)
+          if (document.fonts && document.fonts.status === "loading" && t - t0 < 250) { raf = requestAnimationFrame(pas); return; }
+          montre = true; rt(false);
+        }
+        if ((stable && t - calme > 600) || t - t0 > 5000) return fin("retablie", Math.round(scrollY));
+        raf = requestAnimationFrame(pas);
+      };
+      GESTES.forEach(g => addEventListener(g, geste, { capture: true, passive: true }));
+      if (!charge) addEventListener("load", () => { charge = true; calme = performance.now(); }, { once: true });
+      if (!polices) document.fonts.ready.then(() => { polices = true; calme = performance.now(); });
+      // hauteur qui change (polices, aperçus, volets) : rattrapé avant le prochain affichage
+      if ("ResizeObserver" in window) { ro = new ResizeObserver(() => { if (tenue) { calme = performance.now(); pas(); } }); ro.observe(document.body); }
+      pas();
+    }
+
+    history.scrollRestoration = "manual";
+    const nav = typeNav();
+    const r = (nav === "reload" || nav === "back_forward") && ID ? lire()[ID] : null;
+    if (r && r.p === adresse() && r.y > 0) {
+      tenue = true;                                                                // rien à noter avant le rétablissement
+      document.addEventListener("DOMContentLoaded", () => retablir(r), { once: true });
+    } else { if (r && r.p !== adresse()) oublier(ID); rt(false); }
+
+    // fin du défilement, page cachée, autre page : position notée (le retour sans cache et le rechargement la retrouvent)
+    let tm = 0;
+    addEventListener("scroll", () => { if (!tenue) { clearTimeout(tm); tm = setTimeout(noter, 200); } }, { passive: true });
+    addEventListener("pagehide", noter);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") noter(); });
+    document.addEventListener("toggle", () => { if (!tenue) { clearTimeout(tm); tm = setTimeout(noter, 200); } }, true);
+    // lien vers une ancre de la page : position notée avant le saut (le retour y revient) ; la nouvelle entrée reçoit son identifiant
+    document.addEventListener("click", e => {
+      const a = e.target.closest && e.target.closest("a[href*='#']");
+      if (a && a.pathname === location.pathname && a.search === location.search && a.hash) { clearTimeout(tm); noter(); }
+    }, true);
+    const changement = () => {
+      const s = etat();
+      if (s && typeof s.lmsDefil === "string") {
+        if (s.lmsDefil === ID) return;
+        ID = s.lmsDefil; history.scrollRestoration = "manual";
+        // retour ou avance dans la même page (ancres) : la position notée de cette entrée
+        const n = lire()[ID];
+        if (n && n.p === adresse()) { const y = cible(n, []); if (y != null) { aller(Math.max(0, Math.min(y, max()))); requestAnimationFrame(() => aller(Math.max(0, Math.min(y, max())))); } }
+      } else { ID = entree(); history.scrollRestoration = "manual"; }
+    };
+    addEventListener("popstate", changement);
+    addEventListener("hashchange", changement);
+  }
+
+  defilement(); menu(); entete(); promo();
   document.addEventListener("DOMContentLoaded", () => { dock(); apparitions(); vignettes(); accueil(); });
 })();

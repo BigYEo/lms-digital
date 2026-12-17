@@ -322,7 +322,7 @@
       if (SH.onglets) {   // une fiche à la fois : on garde les métiers de la catégorie et on ouvre le premier
         SH.rail.forEach(a => { a.parentElement.hidden = f !== "tous" && a.dataset.cat !== f; });
         const i = SH.chaps.findIndex(x => f === "tous" || x.dataset.cat === f);
-        if (i >= 0) shChoisir(i);
+        if (i >= 0) { shChoisir(i); shNoter(); }
         return;
       }
       SH.rail.forEach(a => a.classList.toggle("dim", f !== "tous" && a.dataset.cat !== f));
@@ -363,10 +363,13 @@
     mqDesk.addEventListener("change", () => { if (!desk()) SH.chaps.forEach(c => { proche.unobserve(c); proche.observe(c); }); });
     if (SH.onglets) {
       SH.sel = 0;
-      SH.rail.forEach((a, i) => a.addEventListener("click", e => { e.preventDefault(); shChoisir(i); }));
-      // lien de prospection (?modele=), sinon ancien lien #t-<modèle>, sinon le modèle gardé dans l'onglet
+      SH.rail.forEach((a, i) => a.addEventListener("click", e => { e.preventDefault(); shChoisir(i); shNoter(); }));
+      // fiche choisie dans cet onglet de l'historique (rechargement, retour : la même fiche, à la même place),
+      // sinon lien de prospection (?modele=), sinon ancien lien #t-<modèle>, sinon le modèle gardé dans l'onglet
       const fiche = id => SH.chaps.findIndex(c => c.dataset.id === id);
-      let i = PROSPECT.modele ? fiche(PROSPECT.modele) : -1;
+      const hs = history.state && history.state.lmsFiche;
+      let i = typeof hs === "string" ? fiche(hs) : -1;
+      if (i < 0 && PROSPECT.modele) i = fiche(PROSPECT.modele);
       if (i < 0) i = SH.chaps.findIndex(c => "#" + c.id === location.hash);
       if (i < 0) { const mm = MEMO.lire("lms-modele"); if (mm) i = fiche(mm); }
       if (i > 0) {
@@ -376,6 +379,11 @@
         if (ol && ol.scrollWidth > ol.clientWidth) ol.scrollLeft += li.getBoundingClientRect().left - ol.getBoundingClientRect().left - (parseFloat(getComputedStyle(ol).paddingLeft) || 0);
       }
     }
+  }
+  // fiche choisie par le visiteur : notée dans l'entrée de l'historique (pas dans l'adresse ni dans l'onglet), pour que le
+  // rechargement et le retour rouvrent la même fiche (nav.js › defilement remet ensuite la page à la même place)
+  function shNoter() {
+    try { const s = history.state && typeof history.state === "object" ? history.state : {}; history.replaceState({ ...s, lmsFiche: SH.chaps[SH.sel].dataset.id }, ""); } catch (e) { /* historique refusé */ }
   }
   function shChoisir(i) {
     SH.sel = i; SH.t0 = performance.now();

@@ -2,8 +2,11 @@
 :root{--paper:#F4F1EA;--card:#FBFAF6;--ink:#121417;--mut:#5A5F67;--line:#DAD4C8;--sig:#FF5B23;--sigd:#B03A0B;
   --fd:"Bricolage Grotesque",system-ui,sans-serif;--fs:"Instrument Sans",system-ui,sans-serif;--fm:"JetBrains Mono",ui-monospace,monospace}
 *,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* sans script : le navigateur rétablit lui-même la position au rechargement et au retour ; défilement doux seulement après un clic
+   (sinon il partait du haut et défilait jusqu'à la position gardée, ou jusqu'à l'ancre d'un lien) */
+html{-webkit-text-size-adjust:100%}
+html:focus-within{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html,html:focus-within{scroll-behavior:auto}}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.65 var(--fs);-webkit-font-smoothing:antialiased;overflow-x:clip}
 a{color:var(--sigd);text-underline-offset:3px}
 a:hover{color:var(--ink)}
