@@ -416,7 +416,7 @@ async function bqPanier(req, env, ctx, o, id) {
   const ip = (await o.hacher("boutique|" + (req.headers.get("CF-Connecting-IP") || "inconnue"), env.SEL_IP)).slice(0, 32);
   const maintenant = new Date(), jour = maintenant.toISOString().slice(0, 10), tranche = Math.floor(+maintenant / 600e3);
   const ecrire = await bqLimites(env, ["p|" + id + "|" + ip + "|" + tranche, "j|" + id + "|" + jour], [BQ_PANIERS_IP, BQ_PANIERS_JOUR], [1200e3, 2 * 864e5]);
-  if (!ecrire) return bqJson({ ok: false, code: "limite", erreur: "Trop de tentatives de paiement. Réessayez dans quelques minutes." }, 429, { ...h, "Retry-After": "600" });
+  if (!ecrire) return bqJson({ ok: false, code: "limite", erreur: "Trop de tentatives de paiement. Réessayez dans quelques minutes, ou communiquez directement avec le commerce." }, 429, { ...h, "Retry-After": "600" });
 
   const panier = nouveauJeton(), frais = Math.round(sousTotal * (v.reg.frais_pct || 0) / 100);
   await bqLot(env, [env.DB.prepare(BQ_SQL.panier).bind(panier, id, JSON.stringify(lignes.map(({ sku, qte, prix, nom }) => ({ sku, qte, prix, nom }))), sousTotal, frais, v.test ? 1 : 0, maintenant.toISOString()), ...ecrire]);
@@ -489,7 +489,7 @@ async function bqIntegration(req, env, ctx, o, id, jeton) {
   }
   if (req.method !== "POST") return bqJson({ ok: false, erreur: "Méthode non permise." }, 405);
   const ecrire = await bqLimites(env, ["i|" + id + "|" + Math.floor(Date.now() / 3600e3)], [BQ_LIENS_HEURE], [7200e3]);
-  if (!ecrire) return bqPage("Trop d'essais", "<h1>Trop d'essais</h1><p>Attendez une heure, puis rouvrez le lien reçu par courriel.</p>", 429);
+  if (!ecrire) return bqPage("Trop d'essais", "<h1>Trop d'essais</h1><p>Attendez une heure, puis rouvrez le lien reçu par courriel. Besoin d'aide ? Écrivez à info@lmsdigital.ca.</p>", 429);
   await bqLot(env, ecrire);
   const origine = new URL(req.url).origin, chemin = origine + "/boutique/" + id;
   try {
@@ -764,14 +764,14 @@ var T = EN ? {
   payer: "Checkout", attente: "Redirecting to payment…", securite: "Secure payment by Stripe: you will be redirected to its payment page.",
   ajoute: " added to the cart.", retire: " removed from the cart.", moins: "Decrease the quantity of ", plus: "Increase the quantity of ", qte: "Quantity of ",
   retirer: "Remove", retirerLong: "Remove from the cart: ", max: "Maximum quantity reached.", indisponible: "This product is no longer available.",
-  bientot: "Online ordering opens soon.", reseau: "Connection failed. Please try again in a moment.", limite: "Too many attempts. Please try again in a few minutes."
+  bientot: "Online ordering opens soon.", reseau: "Connection failed. Please try again in a moment.", limite: "Too many attempts. Please try again in a few minutes, or contact the business directly."
 } : {
   panier: "Panier", ouvrir: "Ouvrir le panier", art1: " article", artN: " articles", titre: "Votre panier", fermer: "Fermer le panier", vide: "Votre panier est vide.",
   sousTotal: "Sous-total", tl: "Taxes et livraison calculées à l'étape suivante.", t: "Taxes calculées à l'étape suivante.", l: "Livraison calculée à l'étape suivante.",
   payer: "Passer au paiement", attente: "Redirection vers le paiement…", securite: "Paiement sécurisé par Stripe : vous serez dirigé vers sa page de paiement.",
   ajoute: " ajouté au panier.", retire: " retiré du panier.", moins: "Diminuer la quantité de ", plus: "Augmenter la quantité de ", qte: "Quantité de ",
   retirer: "Retirer", retirerLong: "Retirer du panier : ", max: "Quantité maximale atteinte.", indisponible: "Ce produit n'est plus disponible.",
-  bientot: "La boutique en ligne ouvre bientôt.", reseau: "Connexion impossible. Réessayez dans un instant.", limite: "Trop de tentatives. Réessayez dans quelques minutes."
+  bientot: "La boutique en ligne ouvre bientôt.", reseau: "Connexion impossible. Réessayez dans un instant.", limite: "Trop de tentatives. Réessayez dans quelques minutes, ou communiquez directement avec le commerce."
 };
 var fmt = null;
 try { fmt = new Intl.NumberFormat(EN ? "en-CA" : "fr-CA", { style: "currency", currency: "CAD" }); } catch (e) {}

@@ -33,14 +33,21 @@
  *     demande, ou si plus de CS_GH_GARDE dossiers ET plus de la moitié paraissent orphelins.
  *     Limite : l'historique Git garde les anciennes versions (voir worker/README.md).
  *
+ *  7. Avis au client (Loi 25, art. 12.1) : un dossier fermé AUTOMATIQUEMENT reçoit un courriel CS_AVIS_JOURS (14) jours avant sa
+ *     destruction (fermé depuis 16 jours), avec le moyen de demander une copie, de rouvrir le dossier ou de présenter ses
+ *     observations. Plafond commun des courriels (envois.js), priorité « normal », au plus CS_AVIS_LOT par passage ; un seul avis
+ *     par fermeture (table cs_avis, prise atomique avant l'envoi : deux passages simultanés n'envoient jamais deux avis).
+ *     Contact sans courriel : noté « sans_courriel » (bilan). Courriels pas branchés, ou erreur passagère : nouvel essai au passage
+ *     suivant. Le bilan (avis) donne le code et les dates, jamais les coordonnées.
+ *
  * Simulation (CONSERVATION_SIMULATION, « 1 » dans wrangler.toml ; seul « 0 » l'arrête) : la nouvelle conservation ne détruit rien,
- * ne ferme rien et n'écrit rien dans GitHub ; elle écrit son bilan (ce qui serait détruit) dans etat.conservation_bilan (/admin) et
- * dans le journal du Worker. L'ancienne purge (lignes de demandes non retenues de plus de 12 mois) continue telle quelle, pour ne
- * rien garder plus longtemps qu'avant. Seule autre écriture : la file cs_github des dossiers de modifications (sinon perdus quand
- * modif.js efface les demandes de modifications de 12 mois).
+ * ne ferme rien, n'envoie aucun avis et n'écrit rien dans GitHub ; elle écrit son bilan (ce qui serait détruit, les avis qui seraient
+ * envoyés) dans etat.conservation_bilan (/admin) et dans le journal du Worker. L'ancienne purge (lignes de demandes non retenues de
+ * plus de 12 mois) continue telle quelle, pour ne rien garder plus longtemps qu'avant. Seule autre écriture : la file cs_github des
+ * dossiers de modifications (sinon perdus quand modif.js efface les demandes de modifications de 12 mois).
  *
  * Routes : GET /admin/conservation (règles, dernier bilan) ; POST /admin/conservation { "passer": true } (un passage tout de suite).
- * Dépendances reçues de index.js (o) : autorise, assurerTables.
+ * Dépendances reçues de index.js (o) : autorise, assurerTables, envoyerCourriel (avis de 14 jours).
  * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés cs / CS_.
  */
 import { MODIF_RETENTION_JOURS } from "./modif.js";
@@ -49,6 +56,8 @@ export const CS_DEMANDE_JOURS = 365;         // demande qui ne devient pas un pr
 export const CS_FERMETURE_JOURS = 90;        // dossier livré, sans abonnement actif ni activité : fermé
 export const CS_ABANDON_JOURS = 365;         // dossier sans abonnement actif ni activité (projet abandonné) : fermé
 export const CS_DESTRUCTION_JOURS = 30;      // dossier fermé : détruit
+export const CS_AVIS_JOURS = 14;             // dossier fermé automatiquement : avis au client 14 jours avant la destruction
+export const CS_AVIS_LOT = 3;                // avis par passage (2 sous-requêtes chacun : plafond commun et ZeptoMail)
 export const CS_MODIF_JOURS = MODIF_RETENTION_JOURS;   // dossier GitHub d'une demande de modification, après sa fermeture
 const CS_MODIF_AVANCE_JOURS = 7;             // notée dans cs_github 7 jours avant que modif.js n'efface la demande (passages manqués)
 export const CS_FISCAL_ANS = 6;              // factures et pièces comptables, après la fin de l'exercice
@@ -59,7 +68,7 @@ export const CS_GH_GARDE = 25;               // garde-fou du dépôt (voir plus 
 const CS_GH_JOURS = 7;                       // réconciliation du dépôt au moins une fois par semaine
 const CS_GH_APPELS = 12;                     // pire cas du ménage GitHub (3 lectures, 1 D1, un site de modifications : 4, écriture : 4)
 export const CS_BUDGET = 16;                 // sous-requêtes de ce module par passage, au plus
-const CS_ABONNEMENTS_ACTIFS = "('active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused')";
+export const CS_ABONNEMENTS_ACTIFS = "('active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused')";
 const CS_ID = /^LMS-\d{6}-[A-Z0-9]{4}$/;
 const CS_ID_SITE = /^lms-\d{6}-[a-z0-9]{4}$/;
 const CS_SHA = /^[0-9a-f]{40,64}$/;
@@ -70,8 +79,10 @@ const CS_CHEMIN_MODIF = /^clients\/([a-z0-9][a-z0-9-]{1,40})\/modifications\/(\d
 export const CS_SQL_TABLES = [
   "CREATE TABLE IF NOT EXISTS cs_dossiers (demande TEXT PRIMARY KEY, ferme_le TEXT, motif TEXT, rouvert_le TEXT, maj TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS cs_archives (demande TEXT PRIMARY KEY, recu TEXT, entreprise TEXT, region TEXT, total REAL, mensuel REAL, archive_le TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS cs_github (chemin TEXT PRIMARY KEY, du TEXT NOT NULL, raison TEXT NOT NULL, cree TEXT NOT NULL)"
+  "CREATE TABLE IF NOT EXISTS cs_github (chemin TEXT PRIMARY KEY, du TEXT NOT NULL, raison TEXT NOT NULL, cree TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS cs_avis (demande TEXT PRIMARY KEY, ferme_le TEXT NOT NULL, envoye TEXT NOT NULL, etat TEXT NOT NULL)"
 ];
+const CS_COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
 
 /* ------------------------------------------------------------------ lecture groupée (un seul aller-retour) */
 const CS_IDS = "(SELECT value FROM json_each(?1))";
@@ -99,6 +110,11 @@ export const CS_SQL_A_FERMER = "SELECT id, motif, derniere FROM (SELECT d.id, " 
   "AND (d.statut = 'client' OR EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.statut = 'paid')) " +
   "AND NOT EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.type = 'abonnement' AND f.statut IN " + CS_ABONNEMENTS_ACTIFS + ")) " +
   "WHERE derniere < ?1 AND (motif = 'livre' OR derniere < ?2) ORDER BY derniere, id LIMIT ?3";
+// Fermés automatiquement, destruction dans CS_AVIS_JOURS jours au plus, avis pas encore envoyé pour CETTE fermeture.
+// ?1 fermé avant (maintenant - (30 - 14) jours), ?2 fermé depuis (maintenant - 30 jours : pas encore dû), ?3 lot
+export const CS_SQL_AVIS_DUS = "SELECT d.id, d.nom, d.contact, d.entreprise, c.ferme_le, c.motif FROM cs_dossiers c JOIN demandes d ON d.id = c.demande " +
+  "WHERE d.statut = 'fermee' AND c.motif LIKE 'auto:%' AND c.ferme_le IS NOT NULL AND c.ferme_le < ?1 AND c.ferme_le >= ?2 " +
+  "AND NOT EXISTS (SELECT 1 FROM cs_avis a WHERE a.demande = c.demande AND a.ferme_le = c.ferme_le) ORDER BY c.ferme_le, d.id LIMIT ?3";
 // Fermées à la main (/admin) dont la date n'est pas encore notée ; rouvertes depuis leur fermeture. ?1 lot
 export const CS_SQL_MANUELLES = "SELECT d.id FROM demandes d WHERE d.statut = 'fermee' AND NOT EXISTS (SELECT 1 FROM cs_dossiers c WHERE c.demande = d.id AND c.ferme_le IS NOT NULL) ORDER BY d.recu LIMIT ?1";
 export const CS_SQL_ROUVERTS = "SELECT c.demande AS id FROM cs_dossiers c JOIN demandes d ON d.id = c.demande WHERE c.ferme_le IS NOT NULL AND d.statut <> 'fermee' LIMIT ?1";
@@ -111,7 +127,7 @@ export const CS_SQL_SITES_ORPHELINS = "SELECT id FROM sites WHERE id GLOB '" + C
 /** Lignes liées à une demande (ou à un site) qui n'existe plus : détruites à chaque passage. factures : voir la règle 4 (?1 limite fiscale). */
 const CS_VIVANTES = "(SELECT id FROM demandes WHERE id IS NOT NULL)";      // NOT IN sûr même avec une valeur NULL
 export const CS_ORPHELINS = [
-  ...["soumissions", "ajustements", "departs", "fichiers", "prix_figes", "acces_comptes", "soumission_rappels", "cs_dossiers"].map(t => [t, "demande NOT IN " + CS_VIVANTES]),
+  ...["soumissions", "ajustements", "departs", "fichiers", "prix_figes", "acces_comptes", "soumission_rappels", "cs_dossiers", "cs_avis"].map(t => [t, "demande NOT IN " + CS_VIVANTES]),
   ["rt_traces", "demande IS NOT NULL AND demande NOT IN " + CS_VIVANTES],
   ["sortie", "(chemin GLOB 'clients/" + CS_GLOB_DEMANDE + "/*' AND substr(chemin, 9, 15) NOT IN " + CS_VIVANTES + ") " +
     "OR (chemin GLOB 'clients/" + CS_GLOB_SITE + "/*' AND substr(chemin, 9, 15) NOT IN (SELECT id FROM sites WHERE id IS NOT NULL) AND upper(substr(chemin, 9, 15)) NOT IN " + CS_VIVANTES + ")"],
@@ -164,6 +180,12 @@ export const CS_SQL_ARCHIVES_FIN = ["DELETE FROM factures WHERE demande IN " + C
 export const CS_SQL_NOTER_MODIFS = "INSERT OR IGNORE INTO cs_github (chemin, du, raison, cree) SELECT " + CS_SQL_MODIF_CHEMIN + ", " +
   "strftime('%Y-%m-%dT%H:%M:%fZ', m.ferme, '+" + CS_MODIF_JOURS + " days'), 'modification', ?2 FROM modif_demandes m WHERE m.ferme IS NOT NULL AND m.ferme < ?1";
 export const CS_SQL_FILE_FAITE = "DELETE FROM cs_github WHERE chemin IN " + CS_IDS;
+// Avis de 14 jours. Prise atomique : une ligne revient seulement si cet avis n'était pas déjà pris pour cette fermeture.
+// ?1 demande, ?2 fermée le, ?3 maintenant, ?4 état (en_cours, sans_courriel)
+export const CS_SQL_AVIS_PRENDRE = "INSERT INTO cs_avis (demande, ferme_le, envoye, etat) VALUES (?1, ?2, ?3, ?4) " +
+  "ON CONFLICT(demande) DO UPDATE SET ferme_le = excluded.ferme_le, envoye = excluded.envoye, etat = excluded.etat WHERE cs_avis.ferme_le <> excluded.ferme_le RETURNING demande";
+export const CS_SQL_AVIS_ETAT = "UPDATE cs_avis SET etat = ?2 WHERE demande = ?1";                    // ?1 demande, ?2 envoye, en_file, echec
+export const CS_SQL_AVIS_RELACHER = "DELETE FROM cs_avis WHERE demande = ?1 AND ferme_le = ?2 AND etat = 'en_cours'";   // erreur passagère : nouvel essai
 export const CS_SQL_ECRIRE_BILAN = "INSERT INTO etat (cle, valeur) VALUES ('conservation_bilan', ?1) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
 export const CS_SQL_ECRIRE_GITHUB = "INSERT INTO etat (cle, valeur) VALUES ('conservation_github', ?1) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
 // Ancienne purge (index.js d'avant ce module), gardée telle quelle pendant la simulation. ?1 reçue avant
@@ -178,7 +200,7 @@ export const CS_SQL_TOUTES = new Set([CS_SQL_NON_PROJETS, CS_SQL_FERMES_DUS, CS_
   CS_SQL_SITES_ORPHELINS, CS_SQL_ORPHELINS_COMPTE, CS_SQL_MODIFS_A_NOTER, CS_SQL_FILE_DUE, CS_SQL_ETAT, CS_SQL_STATS, CS_SQL_BILAN, CS_SQL_ROUVRIR,
   CS_SQL_NOTER_MANUELLES, CS_SQL_FERMER, CS_SQL_NOTER_FERMETURES, CS_SQL_ARCHIVER, ...CS_SQL_DETRUIRE, ...CS_SQL_SITE, ...CS_SQL_ARCHIVES_FIN,
   ...CS_ORPHELINS.map(([t, w]) => `DELETE FROM ${t} WHERE ${w}`), CS_SQL_NOTER_MODIFS, CS_SQL_FILE_FAITE, CS_SQL_ECRIRE_BILAN, CS_SQL_ECRIRE_GITHUB,
-  CS_SQL_VIVANTS, CS_SQL_NB_DEMANDES]);
+  CS_SQL_VIVANTS, CS_SQL_NB_DEMANDES, CS_SQL_AVIS_DUS, CS_SQL_AVIS_PRENDRE, CS_SQL_AVIS_ETAT, CS_SQL_AVIS_RELACHER]);
 
 /* ------------------------------------------------------------------ outils */
 /** Plusieurs requêtes en un seul aller-retour (D1 batch : tout ou rien) ; compte les sous-requêtes. */
@@ -219,16 +241,17 @@ export function csLimiteFiscale(maintenant, fin = CS_FIN_EXERCICE) {
 /** Durées appliquées (affichées dans /admin et dans le bilan). */
 export function csRegles(env, maintenant = new Date()) {
   const fin = csFinExercice(env);
-  return { demande_jours: CS_DEMANDE_JOURS, fermeture_jours: CS_FERMETURE_JOURS, abandon_jours: CS_ABANDON_JOURS, destruction_jours: CS_DESTRUCTION_JOURS,
+  return { demande_jours: CS_DEMANDE_JOURS, fermeture_jours: CS_FERMETURE_JOURS, abandon_jours: CS_ABANDON_JOURS, destruction_jours: CS_DESTRUCTION_JOURS, avis_jours: CS_AVIS_JOURS,
     modification_jours: CS_MODIF_JOURS, fiscal_ans: CS_FISCAL_ANS, fin_exercice: fin, limite_fiscale: csLimiteFiscale(maintenant, fin), lot: CS_LOT, lot_github: CS_GH_LOT };
 }
 
 /* ------------------------------------------------------------------ passage quotidien */
 /**
- * Un passage. o.maintenant : l'heure du passage ; o.manuel : passage demandé dans /admin (le ménage GitHub se fait toujours).
+ * Un passage. o.maintenant : l'heure du passage ; o.manuel : passage demandé dans /admin (le ménage GitHub se fait toujours) ;
+ * o.envoyer : envoyerCourriel (index.js), pour les avis de 14 jours (sans lui, ou sans ZEPTO_TOKEN : avis « pas_active », retentés).
  * Rend le bilan (aussi écrit dans etat.conservation_bilan) : ce qui a été détruit, ou ce qui le serait en simulation.
  */
-export async function csQuotidien(env, { maintenant = new Date(), manuel = false } = {}) {
+export async function csQuotidien(env, { maintenant = new Date(), manuel = false, envoyer = null } = {}) {
   const simulation = csSimulation(env), budget = { n: 0 }, quand = csIso(maintenant), regles = csRegles(env, maintenant);
   const P = s => env.DB.prepare(s), lot = CS_LOT + 1;   // un de plus : savoir s'il en reste pour le passage suivant
   const avance = csAvant(maintenant, CS_MODIF_JOURS - CS_MODIF_AVANCE_JOURS);
@@ -244,10 +267,11 @@ export async function csQuotidien(env, { maintenant = new Date(), manuel = false
     P(CS_SQL_MODIFS_A_NOTER).bind(avance),
     P(CS_SQL_FILE_DUE).bind(quand, 50),
     P(CS_SQL_ETAT),
-    P(CS_SQL_STATS)
+    P(CS_SQL_STATS),
+    P(CS_SQL_AVIS_DUS).bind(csAvant(maintenant, CS_DESTRUCTION_JOURS - CS_AVIS_JOURS), csAvant(maintenant, CS_DESTRUCTION_JOURS), CS_AVIS_LOT + 1)
   ], budget);
-  const [nonProjets, fermesDus, aFermer, manuelles, rouverts, archivesEchues, sitesOrphelins, orph, modifs, fileDue, et, stats] = lu.map(csLignes);
-  let restant = [nonProjets, fermesDus, aFermer, archivesEchues, sitesOrphelins].some(l => l.length > CS_LOT);
+  const [nonProjets, fermesDus, aFermer, manuelles, rouverts, archivesEchues, sitesOrphelins, orph, modifs, fileDue, et, stats, avisDus] = lu.map(csLignes);
+  let restant = [nonProjets, fermesDus, aFermer, archivesEchues, sitesOrphelins].some(l => l.length > CS_LOT) || avisDus.length > CS_AVIS_LOT;
 
   // Demandes à détruire : non retenues (12 mois) et dossiers fermés depuis 30 jours ; au plus CS_LOT par passage.
   const vus = new Set(), detruites = [];
@@ -263,8 +287,16 @@ export async function csQuotidien(env, { maintenant = new Date(), manuel = false
   const s0 = stats[0] || {}, o0 = Number(s0.demandes) > 0 ? orph[0] || {} : {};
   const orphelins = Object.fromEntries(CS_ORPHELINS.map(([t]) => [t, Number(o0[t]) || 0]).filter(([, n]) => n > 0));
   const gh0 = csLire((et.find(x => x.cle === "conservation_github") || {}).valeur) || {};
+  // Avis de 14 jours : dans le bilan, le code et les dates seulement ; les coordonnées restent dans contacts (jamais écrites).
+  const contacts = new Map(), avis = [];
+  for (const x of avisDus.slice(0, CS_AVIS_LOT)) {
+    if (!CS_ID.test(String(x.id)) || !x.ferme_le) continue;
+    contacts.set(x.id, { nom: x.nom, contact: x.contact, entreprise: x.entreprise });
+    avis.push({ id: x.id, motif: String(x.motif || "").replace(/^auto:/, ""), ferme_le: x.ferme_le,
+      destruction: csIso(Date.parse(x.ferme_le) + CS_DESTRUCTION_JOURS * 864e5), etat: simulation ? "simulation" : null });
+  }
   const bilan = {
-    quand, simulation, regles, detruites, sites, fermetures,
+    quand, simulation, regles, detruites, sites, fermetures, avis,
     fermetures_manuelles: manuelles.slice(0, CS_LOT).map(x => x.id), rouverts: rouverts.slice(0, CS_LOT).map(x => x.id),
     archives_echues: archives, orphelins, modifications_notees: Number((modifs[0] || {}).n) || 0,
     stats: { archives: Number(s0.archives) || 0, dossiers_fermes: Number(s0.fermes) || 0, plus_ancienne_fermeture: s0.plus_ancienne_fermeture || null, file_github: Number(s0.file_github) || 0 },
@@ -285,6 +317,14 @@ export async function csQuotidien(env, { maintenant = new Date(), manuel = false
     if (Number(s0.demandes) > 0) for (const [t, w] of CS_ORPHELINS) { const q = P(`DELETE FROM ${t} WHERE ${w}`); ecrire.push(w.includes("?1") ? q.bind(regles.limite_fiscale) : q); }
   }
   ecrire.push(P(CS_SQL_NOTER_MODIFS).bind(avance, quand));
+  // Avis de 14 jours (mode réel) : pris dans ce lot (une ligne revient si c'est à nous de l'envoyer), envoyés après le lot.
+  const prises = [], peutEnvoyer = typeof envoyer === "function" && !!env.ZEPTO_TOKEN;
+  if (!simulation) for (const a of avis) {
+    const c = contacts.get(a.id);
+    if (!CS_COURRIEL.test(String(c.contact || "").trim())) { a.etat = "sans_courriel"; ecrire.push(P(CS_SQL_AVIS_PRENDRE).bind(a.id, a.ferme_le, quand, "sans_courriel")); }
+    else if (!peutEnvoyer) a.etat = "pas_active";
+    else { prises.push([ecrire.length, a]); ecrire.push(P(CS_SQL_AVIS_PRENDRE).bind(a.id, a.ferme_le, quand, "en_cours")); }
+  }
 
   // Ménage du dépôt de production : s'il y a du travail, ou une fois par semaine (réconciliation) ; pas le 1er du mois
   // (les rapports mensuels de la surveillance passent dans la même tâche), sauf passage manuel.
@@ -297,9 +337,26 @@ export async function csQuotidien(env, { maintenant = new Date(), manuel = false
   if (!github) {
     bilan.github = { etat: !jeton ? "pas_branche" : premier && due ? "reporte" : "rien_a_faire", derniere: gh0.quand || null };
     bilan.sous_requetes = budget.n + 1;
-    ecrire.push(P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan)));
+    if (!prises.length) ecrire.push(P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan)));
   }
-  await csLot(env, ecrire, budget);
+  const ecrit = await csLot(env, ecrire, budget);
+
+  // Avis de 14 jours pris dans ce lot : envoyés un à un (plafond commun), état noté avec le bilan.
+  const finAvis = [];
+  for (const [i, a] of prises) {
+    if (!csLignes(ecrit[i]).length) { a.etat = "deja_pris"; continue; }                      // un autre passage simultané s'en occupe
+    const c = contacts.get(a.id), m = csCourrielAvis(c, a);
+    let r = null;
+    budget.n += 2;                                                                            // compteur du plafond commun, ZeptoMail
+    try { r = await envoyer(env, { a: String(c.contact).trim(), nom: c.nom || "", objet: m.objet, corps: m.corps, priorite: "normal" }); }
+    catch (e) { console.log("Conservation : avis " + a.id + " :", e && e.message); }
+    a.etat = r && r.ok ? "envoye" : r && r.differe ? "en_file" : r && !r.plafond && r.status >= 400 && r.status < 500 ? "echec" : "erreur";
+    finAvis.push(a.etat === "erreur" ? P(CS_SQL_AVIS_RELACHER).bind(a.id, a.ferme_le) : P(CS_SQL_AVIS_ETAT).bind(a.id, a.etat));
+  }
+  if (!github && prises.length) {
+    bilan.sous_requetes = budget.n + 1;
+    await csLot(env, [...finAvis, P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan))], budget);
+  }
 
   if (github) {
     let r;
@@ -313,7 +370,7 @@ export async function csQuotidien(env, { maintenant = new Date(), manuel = false
     bilan.github = { ...r, derniere: quand };
     if (r.restant) bilan.restant = true;
     bilan.sous_requetes = budget.n + 1;
-    await csLot(env, [faite.length ? P(CS_SQL_FILE_FAITE).bind(JSON.stringify(faite)) : null,
+    await csLot(env, [...finAvis, faite.length ? P(CS_SQL_FILE_FAITE).bind(JSON.stringify(faite)) : null,
       r.etat === "erreur" || r.etat === "reporte" ? null : P(CS_SQL_ECRIRE_GITHUB).bind(JSON.stringify({ quand, etat: r.etat, simulation })),
       P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan))], budget);
   }
@@ -327,9 +384,37 @@ export function csResume(b) {
   const n = Object.values(b.orphelins || {}).reduce((a, x) => a + x, 0), g = b.github || {};
   const verbe = b.simulation ? "à détruire" : "détruites";
   return [`${b.detruites.length} demande(s) ${verbe}${b.detruites.length ? " (" + b.detruites.map(x => x.id + (x.comptable ? " : factures gardées" : "")).join(", ") + ")" : ""}`,
-    `${b.fermetures.length} dossier(s) ${b.simulation ? "à fermer" : "fermé(s)"}`, `${b.archives_echues.length} archive(s) comptable(s) échue(s)`,
+    `${b.fermetures.length} dossier(s) ${b.simulation ? "à fermer" : "fermé(s)"}`,
+    ...((b.avis || []).length ? [`${b.avis.length} avis de destruction ${b.simulation ? "qui seraient envoyés" : "(" + b.avis.map(x => x.id + " : " + x.etat).join(", ") + ")"}`] : []),
+    `${b.archives_echues.length} archive(s) comptable(s) échue(s)`,
     `${n} ligne(s) orpheline(s)`, `GitHub : ${g.etat || "—"}${g.dossiers && g.dossiers.length ? " (" + g.dossiers.length + " dossier(s))" : ""}${g.modifications && g.modifications.length ? " (" + g.modifications.length + " modification(s))" : ""}${g.erreur ? " · " + g.erreur : ""}`,
     `${b.sous_requetes} sous-requêtes${b.restant ? ", la suite au prochain passage" : ""}`].join(" · ");
+}
+
+/** Date longue, heure du Québec (« 15 juin 2028 »). */
+const csDate = iso => new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "America/Toronto" }).format(new Date(iso));
+/**
+ * Avis au client, 14 jours avant la destruction d'un dossier fermé automatiquement (Loi 25, art. 12.1 : décision automatisée,
+ * occasion de présenter ses observations à une personne). c = { nom, entreprise } ; a = { id, motif, ferme_le, destruction }.
+ */
+export function csCourrielAvis(c, a) {
+  const prenom = String((c && c.nom) || "").trim().split(/\s+/)[0] || "";
+  const raison = a.motif === "livre" ? "votre projet est livré, aucun abonnement n'est actif et le dossier était sans activité depuis 90 jours"
+    : "aucun abonnement n'est actif et le dossier était sans activité depuis 12 mois";
+  return {
+    objet: `Votre dossier ${a.id} sera détruit à partir du ${csDate(a.destruction)} · LMS Digital`,
+    corps: [
+      `Bonjour${prenom ? " " + prenom : ""},`, "",
+      `Votre dossier chez LMS Digital (${c && c.entreprise ? c.entreprise + ", " : ""}référence ${a.id}) a été fermé automatiquement le ${csDate(a.ferme_le)} : ${raison}.`, "",
+      `Comme le prévoit notre politique de confidentialité, il sera détruit à partir du ${csDate(a.destruction)} : votre demande, votre soumission, votre questionnaire, vos photos, votre logo et les autres documents de production. Seules vos factures sont gardées, comme l'exigent les lois fiscales.`, "",
+      "Avant cette date, vous pouvez :",
+      "- demander une copie de vos renseignements, dans un format structuré ;",
+      "- rouvrir votre dossier, si votre projet continue ;",
+      "- nous faire part de vos observations : une personne de notre équipe revoit la fermeture.", "",
+      "Pour cela, répondez simplement à ce courriel, ou écrivez à info@lmsdigital.ca (819 921-2085). Sinon, vous n'avez rien à faire.", "",
+      "L'équipe LMS Digital"
+    ].join("\n")
+  };
 }
 
 /* ------------------------------------------------------------------ dépôt GitHub de production */
@@ -342,7 +427,8 @@ const csEntree = e => ({ path: e.path, mode: e.mode, type: e.type, sha: e.sha })
  * a poussé entre-temps, GitHub refuse et le passage suivant recommence). Coût : 3 lectures + 1 D1 + 4 écritures, plus 2 lectures
  * et 2 écritures pour un site dont on retire des demandes de modifications (un site par passage). L'API Contents coûterait une
  * requête par FICHIER (photos en parties comprises), sans commit unique.
- * o : { simulation, file (chemins clients/<site>/modifications/<n> échus), budget, verifier(noms) → { vivants: Set, total } }.
+ * o : { simulation, file (chemins clients/<site>/modifications/<n> échus), budget, verifier(noms) → { vivants: Set, total },
+ *       motif (facultatif : début du message du commit, ex. destruction sur demande, vieprivee.js) }.
  */
 export async function csGithub(env, o) {
   const depot = String(env.GITHUB_DEPOT || "").trim(), branche = String(env.GITHUB_BRANCHE || "main").trim();
@@ -409,7 +495,7 @@ export async function csGithub(env, o) {
     const nc = await appel("POST", "/git/trees", { tree: nouveau });
     const nr = await appel("POST", "/git/trees", { base_tree: racine, tree: [{ path: "clients", mode: cl.mode || "040000", type: "tree", sha: nc.sha }] });
     const quoi = [retirer.size ? retirer.size + " dossier(s) de client" : "", res.modifications.length ? res.modifications.length + " demande(s) de modifications" : ""].filter(Boolean).join(" et ");
-    const co = await appel("POST", "/git/commits", { message: "Conservation (Loi 25) : " + quoi + " retiré(s) à l'échéance de la politique de confidentialité", tree: nr.sha, parents: [tete] });
+    const co = await appel("POST", "/git/commits", { message: (o.motif || "Conservation (Loi 25)") + " : " + quoi + " retiré(s)" + (o.motif ? "" : " à l'échéance de la politique de confidentialité"), tree: nr.sha, parents: [tete] });
     await appel("PATCH", "/git/refs/heads/" + br, { sha: co.sha, force: false });
     return { ...res, etat: "fait", commit: String(co.sha).slice(0, 7) };
   } catch (e) {
@@ -430,7 +516,7 @@ export async function csRouter(req, env, ctx, o) {
   if (req.method === "POST") {
     let b = null; try { b = await req.json(); } catch { /* corps invalide */ }
     if (!b || b.passer !== true) return csJson({ ok: false, erreur: "Envoie { \"passer\": true } pour faire un passage." }, 400);
-    try { return csJson({ ok: true, bilan: await csQuotidien(env, { manuel: true }) }); }
+    try { return csJson({ ok: true, bilan: await csQuotidien(env, { manuel: true, envoyer: o.envoyerCourriel || null }) }); }
     catch (e) { return csJson({ ok: false, erreur: "Passage impossible : " + String(e && e.message || e).slice(0, 200) }, 500); }
   }
   const x = await env.DB.prepare(CS_SQL_BILAN).first();

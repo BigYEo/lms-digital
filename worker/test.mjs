@@ -4177,7 +4177,7 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   const { createHash } = await import("node:crypto");
   // Empreinte du schéma : toutes les créations de la migration (tables, index, colonnes, rangées de démonstration), triées.
   // Elle change → monte VERSION_SCHEMA (worker/src/fiabilite.js), puis recopie ici les deux valeurs données par le message d'erreur.
-  const FI_EMPREINTE = { version: "2026-12-16-2", hash: "c07684f4d551bb02" };
+  const FI_EMPREINTE = { version: "2026-12-17-1", hash: "e8ac9866dbcd598c" };
   const envZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const projetFi = { depart: "toiture-soumission", gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } };
   const commande = (ref, o = {}) => ({ ...bonne, entreprise: "Toitures Fiables", nom: "Rémi Fiable", contact: "remi@exemple.ca", projet: { ref, ...projetFi, ...o } });
@@ -4814,6 +4814,295 @@ function csRequete(sql) {
   const q = await W.fetch(new Request(API + "/s/" + jR + "/depart"), envX, ctx); assert.equal(q.status, 200); html = await q.text();
   assert.ok(html.includes("<b>Migration de plomberieroy.ca :</b>") && html.includes('name="domaine_existant" maxlength="120" value="plomberieroy.ca"'), "questionnaire : site actuel repris");
   console.log("J'ai déjà un site : refaire (Migration), déménagement comptant (prix figés, fiche de production), étude honnête (WordPress) et adresse validée vérifiés");
+}
+
+/* ------------------------------------------------------------------ Loi 25 : avis de 14 jours (conservation.js), exportation et destruction sur demande (vieprivee.js), textes des décisions automatisées */
+/* Sur une vraie base SQLite (node:sqlite), comme la section « conservation » : tables créées par la migration d'un isolat neuf, tout le SQL tourne pour vrai. */
+{
+  const emettre = process.emitWarning;
+  process.emitWarning = (w, ...a) => (String((w && w.message) || w).includes("SQLite") ? undefined : emettre.call(process, w, ...a));
+  const { DatabaseSync } = await import("node:sqlite");
+  process.emitWarning = emettre;
+  const CS = CSM, VP = await import(new URL("./src/vieprivee.js", import.meta.url).href), MOL = await import(new URL("./src/modif.js", import.meta.url).href);
+  /** D1 sur SQLite (prepare/bind/first/all/run/batch) ; c.n compte les allers-retours (un lot = 1). */
+  const lzBase = () => {
+    const db = new DatabaseSync(":memory:"), c = { n: 0 };
+    const exec = (st, a) => st.columns().length ? { results: st.all(...a).map(r => ({ ...r })), success: true, meta: { changes: 0 } }
+      : (r => ({ results: [], success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }))(st.run(...a));
+    const DBs = {
+      prepare(sql) { let st = null; const w = { _a: [], bind(...a) { w._a = a.map(v => (v === undefined ? null : typeof v === "boolean" ? Number(v) : v)); return w; },
+        _x() { st = st || db.prepare(sql); return exec(st, w._a); }, async first() { c.n++; return w._x().results[0] || null; }, async all() { c.n++; return w._x(); }, async run() { c.n++; return w._x(); } }; return w; },
+      async batch(ws) { c.n++; db.exec("SAVEPOINT lot"); try { const out = ws.map(w => w._x()); db.exec("RELEASE lot"); return out; } catch (e) { db.exec("ROLLBACK TO lot"); db.exec("RELEASE lot"); throw e; } }
+    };
+    return { db, c, DB: DBs };
+  };
+  let lzN = 0;
+  const lzIsolat = async () => (await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat loi25 " + (++lzN)).toString("base64"))).default;
+  const lzAdmin = (W2, e, chemin, corps, cleAdmin = "cle-test-123456", methode) => W2.fetch(new Request("https://api.lmsdigital.ca" + chemin, { method: methode || (corps ? "POST" : "GET"),
+    headers: { ...(cleAdmin ? { Authorization: "Bearer " + cleAdmin } : {}), ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
+  /** Base neuve : toutes les tables, créées par la migration d'un isolat neuf (GET /admin/conservation). */
+  const lzNeuve = async (extra = {}) => {
+    const b = lzBase(), W2 = await lzIsolat(), e = { ...env, DB: b.DB, ...extra };
+    assert.equal((await lzAdmin(W2, e, "/admin/conservation")).status, 200);
+    assert.ok(b.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'cs_avis'").get(), "table cs_avis créée par la migration");
+    b.c.n = 0; return { ...b, W2, e };
+  };
+  const ins = (db, t, o) => { const k = Object.keys(o); db.prepare(`INSERT INTO ${t} (${k.join(", ")}) VALUES (${k.map(() => "?").join(", ")})`).run(...k.map(x => o[x] ?? null)); };
+  const nb = (db, t, w = "1", ...a) => db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${w}`).get(...a).n;
+  const un = (db, sql, ...a) => { const r = db.prepare(sql).get(...a); return r ? { ...r } : null; };
+  const silence = async f => { const l = console.log, journal = []; console.log = (...a) => journal.push(a.join(" ")); try { return [await f(), journal]; } finally { console.log = l; } };
+  const T = Date.parse("2028-06-15T07:17:00.000Z"), J = (t, j) => new Date(+t - j * 864e5).toISOString();
+  const csDateT = iso => new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "America/Toronto" }).format(new Date(iso));
+
+  // 1. Avis 14 jours avant la destruction d'un dossier fermé automatiquement.
+  let B = await lzNeuve();
+  const fermer = (id, { ferme, motif = "auto:livre", contact = "client-" + id.slice(-4).toLowerCase() + "@exemple.ca", nom = "Julie Roy" }) => {
+    ins(B.db, "demandes", { id, recu: J(T, 200), statut: "fermee", entreprise: "Plomberie Roy", nom, contact, region: "QC", total: 500, mensuel: 0, donnees: "{}", ip_hash: "x" });
+    ins(B.db, "factures", { id: "in_" + id, demande: id, type: "complet", statut: "paid", montant: 500, numero: "N-" + id, cree: J(T, 190) });
+    ins(B.db, "cs_dossiers", { demande: id, ferme_le: ferme, motif, maj: ferme });
+  };
+  fermer("LMS-280101-AVI1", { ferme: J(T, 20) });                                         // 16 jours passés : avis dû
+  fermer("LMS-280101-AVI2", { ferme: J(T, 17), motif: "auto:inactif", contact: "819 555-0101" });   // contact par téléphone
+  fermer("LMS-280101-AVI3", { ferme: J(T, 10) });                                         // trop tôt (avis à 16 jours)
+  fermer("LMS-280101-AVI4", { ferme: J(T, 20), motif: "manuelle" });                       // fermé à la main : décision humaine, pas d'avis
+  fermer("LMS-280101-AVI5", { ferme: J(T, 31) });                                         // destruction due : trop tard pour un avis
+  const envois = [];
+  let reponse = () => ({ ok: true, status: 200 });
+  const envoyer = async (e, m) => { envois.push(m); return reponse(m); };
+  const passe = (extra, t = T, o = {}) => silence(() => CS.csQuotidien({ ...B.e, ...extra }, { maintenant: new Date(t), envoyer, ...o }));
+  const zep = { ZEPTO_TOKEN: "Zoho-enczapikey test" }, reel = { CONSERVATION_SIMULATION: "0" };
+  // a) Simulation : le bilan dit quels avis seraient envoyés ; rien n'est envoyé ni écrit.
+  let [bilan, journal] = await passe({ ...zep, CONSERVATION_SIMULATION: "1" });
+  assert.deepEqual(bilan.avis.map(x => [x.id, x.etat, x.motif]), [["LMS-280101-AVI1", "simulation", "livre"], ["LMS-280101-AVI2", "simulation", "inactif"]], "simulation : avis qui seraient envoyés");
+  assert.equal(bilan.avis[0].destruction, new Date(Date.parse(J(T, 20)) + 30 * 864e5).toISOString(), "date de destruction : 30 jours après la fermeture");
+  assert.deepEqual([envois.length, nb(B.db, "cs_avis")], [0, 0], "simulation : aucun avis envoyé, rien d'écrit");
+  assert.match(journal.join("\n"), /2 avis de destruction qui seraient envoyés/);
+  let j = await (await lzAdmin(B.W2, B.e, "/admin/conservation")).json(); assert.deepEqual([j.regles.avis_jours, j.bilan.avis.length, j.bilan.avis[0].etat], [14, 2, "simulation"], "/admin montre les avis du bilan");
+  // b) Réel sans courriels branchés : rien d'envoyé, nouvel essai au passage suivant ; contact sans courriel : noté une fois.
+  [bilan] = await passe(reel);
+  assert.deepEqual(bilan.avis.map(x => [x.id, x.etat]), [["LMS-280101-AVI1", "pas_active"], ["LMS-280101-AVI2", "sans_courriel"]]);
+  assert.deepEqual(B.db.prepare("SELECT demande, etat FROM cs_avis").all().map(r => [r.demande, r.etat]), [["LMS-280101-AVI2", "sans_courriel"]]);
+  assert.equal(nb(B.db, "demandes", "id = 'LMS-280101-AVI5'"), 0, "le dossier fermé depuis 31 jours est détruit, sans avis");
+  // c) Réel avec courriels : un seul avis, au bon client, priorité normale ; moyen de demander une copie, de rouvrir, d'être revu par une personne.
+  B.c.n = 0; [bilan, journal] = await passe({ ...reel, ...zep }, T + 3600e3);
+  assert.deepEqual(bilan.avis.map(x => [x.id, x.etat]), [["LMS-280101-AVI1", "envoye"]]);
+  assert.equal(envois.length, 1); const av = envois[0];
+  assert.deepEqual([av.a, av.nom, av.priorite], ["client-avi1@exemple.ca", "Julie Roy", "normal"]);
+  assert.equal(av.objet, `Votre dossier LMS-280101-AVI1 sera détruit à partir du ${csDateT(bilan.avis[0].destruction)} · LMS Digital`);
+  for (const x of ["Bonjour Julie,", "fermé automatiquement le " + csDateT(J(T, 20)), "votre projet est livré", "demander une copie de vos renseignements", "rouvrir votre dossier",
+    "une personne de notre équipe revoit la fermeture", "info@lmsdigital.ca", "Seules vos factures sont gardées"]) assert.ok(av.corps.includes(x), "avis : « " + x + " »\n" + av.corps);
+  assert.equal(un(B.db, "SELECT etat FROM cs_avis WHERE demande = 'LMS-280101-AVI1'").etat, "envoye");
+  assert.deepEqual([B.c.n, bilan.sous_requetes], [3, 5], "lecture, écriture (prise), état et bilan : 3 allers-retours D1 ; avec le courriel (plafond commun et ZeptoMail) : 5 sous-requêtes");
+  assert.ok(!/client-avi1|Julie|Roy|@/.test(journal.join("\n") + JSON.stringify(bilan)), "ni courriel ni nom dans le journal et le bilan");
+  assert.match(journal.join("\n"), /1 avis de destruction \(LMS-280101-AVI1 : envoye\)/);
+  // d) Pas de doublon : les passages suivants n'envoient rien de plus.
+  [bilan] = await passe({ ...reel, ...zep }, T + 2 * 3600e3); [bilan] = await passe({ ...reel, ...zep }, T + 864e5);
+  assert.deepEqual([envois.length, bilan.avis.length], [1, 0], "un seul avis par fermeture");
+  // e) Deux passages simultanés : la prise atomique laisse partir un seul avis.
+  fermer("LMS-280101-AVI6", { ferme: J(T, 18) });
+  const [[b1, b2]] = await silence(() => Promise.all([1, 2].map(k => CS.csQuotidien({ ...B.e, ...reel, ...zep }, { maintenant: new Date(T + 864e5 + k), envoyer }))));
+  assert.equal(envois.filter(m => m.objet.includes("AVI6")).length, 1, "passages simultanés : un seul avis");
+  assert.deepEqual([b1.avis[0].etat, b2.avis[0].etat].sort(), ["deja_pris", "envoye"]);
+  // f) Erreur passagère : relâché, envoyé au passage suivant ; refus définitif de ZeptoMail (4xx) : noté, pas renvoyé.
+  fermer("LMS-280101-AVI7", { ferme: J(T, 19) });
+  reponse = () => ({ ok: false, status: 503, detail: "panne" });
+  [bilan] = await passe({ ...reel, ...zep }, T + 864e5 + 3);
+  assert.deepEqual([bilan.avis.map(x => x.etat), nb(B.db, "cs_avis", "demande = 'LMS-280101-AVI7'")], [["erreur"], 0], "erreur passagère : rien de noté");
+  reponse = () => ({ ok: true, status: 200 });
+  [bilan] = await passe({ ...reel, ...zep }, T + 864e5 + 4); assert.deepEqual(bilan.avis.map(x => [x.id, x.etat]), [["LMS-280101-AVI7", "envoye"]], "repris au passage suivant");
+  fermer("LMS-280101-AVI8", { ferme: J(T, 19) });
+  reponse = () => ({ ok: false, status: 422, detail: "adresse refusée" });
+  [bilan] = await passe({ ...reel, ...zep }, T + 864e5 + 5); assert.deepEqual(bilan.avis.map(x => x.etat), ["echec"]);
+  reponse = () => ({ ok: false, plafond: true, differe: true, status: 429 });
+  [bilan] = await passe({ ...reel, ...zep }, T + 864e5 + 6); assert.deepEqual(bilan.avis, [], "refus définitif : noté, jamais renvoyé");
+  // g) Plafond du jour atteint : mis en file par envois.js (part demain), noté.
+  fermer("LMS-280101-AVI9", { ferme: J(T, 19) });
+  [bilan] = await passe({ ...reel, ...zep }, T + 864e5 + 7); assert.deepEqual(bilan.avis.map(x => x.etat), ["en_file"]);
+  reponse = () => ({ ok: true, status: 200 });
+  // h) Rouvert puis refermé automatiquement (nouvelle date de fermeture) : nouvel avis.
+  const nAvant = envois.length;
+  B.db.prepare("UPDATE cs_dossiers SET ferme_le = ? WHERE demande = 'LMS-280101-AVI1'").run(J(T + 864e5, 16.5));
+  [bilan] = await passe({ ...reel, ...zep }, T + 864e5 + 8);
+  assert.deepEqual([bilan.avis.map(x => x.id), envois.length - nAvant], [["LMS-280101-AVI1"], 1], "nouvelle fermeture : nouvel avis");
+  // i) Par le Worker : la tâche quotidienne et le passage manuel de /admin envoient l'avis par le plafond commun et ZeptoMail.
+  fermer("LMS-280101-AVJA", { ferme: J(T, 18) });
+  sent.length = 0;
+  await silence(() => B.W2.scheduled({ cron: "17 7 * * *", scheduledTime: T }, { ...B.e, ...reel, ...zep }));
+  let z = sent.filter(m => /^Votre dossier LMS-280101-AVJA sera détruit/.test(m.subject));
+  assert.equal(z.length, 1, "tâche quotidienne : avis envoyé par ZeptoMail"); assert.equal(z[0].to[0].email_address.address, "client-avja@exemple.ca");
+  fermer("LMS-280101-AVJB", { ferme: J(Date.now(), 18) });
+  sent.length = 0;
+  [j] = await silence(async () => (await lzAdmin(B.W2, { ...B.e, ...reel, ...zep }, "/admin/conservation", { passer: true })).json());
+  assert.ok(j.ok && j.bilan.avis.some(x => x.id === "LMS-280101-AVJB" && x.etat === "envoye"), JSON.stringify(j.bilan && j.bilan.avis));
+  assert.equal(sent.filter(m => m.subject.includes("LMS-280101-AVJB")).length, 1, "passage manuel (/admin) : avis envoyé");
+  // j) Le dossier détruit emporte sa ligne cs_avis (orphelins).
+  [bilan] = await passe({ ...reel, ...zep }, T + 40 * 864e5);
+  assert.equal(nb(B.db, "cs_avis", "demande IN ('LMS-280101-AVI2', 'LMS-280101-AVI6')"), 0, "lignes d'avis détruites avec leur dossier");
+
+  // 2. Exportation et destruction sur demande.
+  const JET = "ab".repeat(20), JET2 = "cd".repeat(20), JET3 = "ef".repeat(20), Q = "2028-03-01T12:00:00.000Z";
+  const dossier = (db, id, o = {}) => {
+    const s = id.toLowerCase();
+    ins(db, "demandes", { id, recu: Q, statut: o.statut || "client", entreprise: "Plomberie Roy", nom: "Julie Roy", contact: "julie@exemple.ca", region: "QC", total: 1000, mensuel: 39,
+      donnees: JSON.stringify({ depart: "site", gamme: "essentiel", message: "Mon message privé", ref: id }), ip_hash: "IPHASH-DEMANDE-" + id });
+    ins(db, "soumissions", { jeton: o.jeton || JET, demande: id, cree: Q, expire: Q, statut: "acceptee", accepte_le: Q, accepte_ip: "IPHASH-ACCEPTATION-" + id });
+    ins(db, "ajustements", { demande: id, lignes: '[{"description":"Rabais","montant":-50}]', maj: Q });
+    ins(db, "prix_figes", { cle: id + "|" + Q, demande: id, emise: Q, fige_le: Q, version: "2026-12-16h", periode: "lancement", source: "soumission", prix: '{"lignes":[]}' });
+    ins(db, "soumission_rappels", { cle: id + "|" + Q, demande: id, envoye: Q, ok: 1 });
+    ins(db, "departs", { demande: id, donnees: '{"telephone":"819 555-0101","jeton":"NE-PAS-COPIER"}', cree: Q, maj: Q, soumis: Q });
+    ins(db, "fichiers", { id: "f" + id, demande: id, role: "photo", nom: "01-a.jpg", type: "image/jpeg", taille: 10, chemin: "clients/" + id + "/photos/01-a.jpg", cree: Q });
+    ins(db, "acces_comptes", { demande: id, google: "recu", debut: Q, maj: Q });
+    ins(db, "factures", { id: "in_" + id, demande: id, type: "depot", statut: "paid", montant: 500, url: "https://invoice.stripe.com/i/SECRET-" + id, numero: "LMS-0001-" + id, client: "cus_1", cree: Q });
+    ins(db, "factures", { id: "brouillon_" + id, demande: id, type: "solde", statut: "draft", montant: 500, client: "cus_1", cree: Q });
+    ins(db, "factures", { id: "sub_" + id, demande: id, type: "abonnement", statut: o.abonnement || "canceled", montant: 39, client: "cus_1", cree: Q });
+    ins(db, "rt_traces", { id: "approbation|" + id, type: "approbation", demande: id, site_id: s, donnees: JSON.stringify({ apercu: "https://apercu.lmsdigital.ca/" + s + "/", ip_hash: "IPHASH-APPROBATION" }), etat: "feu_vert", cree: Q, maj: Q });
+    ins(db, "sortie", { chemin: "clients/" + id + "/questionnaire.json", contenu: "Q09OVEVOVS1TRUNSRVQ=", message: "Questionnaire", cree: Q, pousse: 0 });
+    ins(db, "sortie", { chemin: "clients/" + s + "/modifications/2028-03-02-1/demande.json", contenu: null, message: "Modification", cree: Q, pousse: 1 });
+    ins(db, "cs_dossiers", { demande: id, rouvert_le: Q, maj: Q });
+    ins(db, "sites", { id: s, nom: "Plomberie Roy", domaines: '["plomberieroy.ca"]', courriel: "julie@exemple.ca", actif: 1, cree: Q });
+    ins(db, "messages", { site: s, recu: Q, donnees: '{"nom":"Visiteur Tremblay","message":"Bonjour"}', ip_hash: "IPHASH-MESSAGE", envoye: 1 });
+    ins(db, "modif_demandes", { id: s + "/2028-03-02-1", site_id: s, jour: "2028-03-02", n: 1, mois: "2028-03", recue: Q, statut: "faite", description: "Changer le téléphone", minutes: 5, maj: Q, ferme: Q });
+    ins(db, "modif_liens", { site_id: s, jeton_hash: "JETONHASH-MODIF-" + s, cree: Q }); ins(db, "modif_temps", { site_id: s, mois: "2028-03", minutes: 5 });
+    ins(db, "rdv_reglages", { site_id: s, services: "[]", horaires: "{}", maj: Q });
+    ins(db, "rdv", { id: "rv" + s, site_id: s, service: "inspection", debut: Q, fin: Q, nom: "Client du commerce", courriel: "c@exemple.ca", jeton_hash: "JETONHASH-RDV-" + s, ip_hash: "IPHASH-RDV", cree: Q });
+    ins(db, "chat_reglages", { site_id: s, nom_assistant: "Léa", ton: "chaleureux", fiche: "{}", maj: Q });
+    ins(db, "chat_conversations", { site_id: s, conversation: "CONV-ID", quand: Q, question: "Vos heures ?", reponse: "9 h à 17 h", expire: Q });
+    ins(db, "portail_reglages", { site_id: s, maj: Q }); ins(db, "portail_clients", { id: "pc" + s, site_id: s, nom: "Client portail", courriel: "p@exemple.ca", cree: Q });
+    ins(db, "portail_documents", { id: "doc" + s, site_id: s, client_id: "pc" + s, nom: "contrat.pdf", type: "application/pdf", taille: 3, morceaux: 1, cree: Q });
+    ins(db, "portail_morceaux", { document_id: "doc" + s, n: 0, contenu: "UE9SVEFJTC1DT05URU5V" });
+    ins(db, "portail_liens", { jeton_hash: "JETONHASH-PORTAIL-" + s, site_id: s, client_id: "pc" + s, expire: Q });
+    ins(db, "portail_sessions", { id_hash: "IDHASH-SESSION-" + s, site_id: s, client_id: "pc" + s, expire: Q, cree: Q });
+    ins(db, "bq_boutiques", { site_id: s, acct: "acct_1", courriel: "julie@exemple.ca", jeton_hash: "JETONHASH-BOUTIQUE-" + s, cree: Q, maj: Q });
+    ins(db, "bq_commandes", { session: "cs_SESSION_" + s, site_id: s, acct: "acct_1", statut: "payee", total: 100, cree: Q, maj: Q });
+  };
+  const ID = "LMS-280301-EXP1", SITE = ID.toLowerCase(), AUTRE = "LMS-280301-AUTR";
+  B = await lzNeuve(); dossier(B.db, ID); dossier(B.db, AUTRE, { jeton: JET2 });
+  // a) Exportation : clé obligatoire ; code valide ; un seul aller-retour D1.
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID, null, "")).status, 401, "exportation sans clé : refusée");
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID, null, "mauvaise-cle-12345")).status, 401);
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID, { x: 1 })).status, 405);
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=LMS-1")).status, 400);
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=LMS-280301-ZZZZ")).status, 404, "rien de gardé : 404");
+  B.c.n = 0; let r = await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID.toLowerCase());
+  assert.equal(r.status, 200); assert.equal(B.c.n, 1, "exportation : un seul aller-retour D1");
+  assert.equal(r.headers.get("Content-Disposition"), `attachment; filename="export-${ID}.json"`); assert.equal(r.headers.get("Cache-Control"), "no-store");
+  const texteExport = await r.text(), x = JSON.parse(texteExport), R = x.renseignements, Si = x.site;
+  assert.deepEqual([x.ok, x.format, x.demande, x.id_site], [true, "lms-digital/export-1", ID, SITE]);
+  assert.deepEqual([R.demande.nom, R.demande.contact, R.demande.donnees.message, "ip_hash" in R.demande], ["Julie Roy", "julie@exemple.ca", "Mon message privé", false]);
+  assert.match(R.demande.empreinte_ip, /^présente : empreinte non réversible/, "empreinte d'IP décrite, pas copiée");
+  assert.deepEqual(Object.keys(R.soumissions[0]).sort(), ["accepte_le", "cree", "empreinte_ip", "expire", "statut"], "soumission : jamais le jeton du lien");
+  assert.deepEqual([R.questionnaire.donnees.telephone, "jeton" in R.questionnaire.donnees], ["819 555-0101", false], "questionnaire lu ; clés secrètes retirées des colonnes JSON");
+  assert.deepEqual([R.ajustements.lignes[0].montant, R.prix_figes.length, R.rappels_soumission.length, R.acces_comptes.google, R.fichiers[0].chemin], [-50, 1, 1, "recu", "clients/" + ID + "/photos/01-a.jpg"]);
+  assert.deepEqual(R.factures.map(f => [f.id, f.numero, f.lien_stripe]).sort(), [["brouillon_" + ID, null, false], ["in_" + ID, "LMS-0001-" + ID, true], ["sub_" + ID, null, false]], "factures : lien Stripe indiqué, pas copié");
+  assert.ok(R.factures.every(f => !("url" in f)));
+  assert.deepEqual([R.traces_production[0].donnees.apercu, "ip_hash" in R.traces_production[0].donnees], ["https://apercu.lmsdigital.ca/" + SITE + "/", false]);
+  assert.deepEqual(R.file_production.map(f => [f.chemin, f.octets_en_attente]), [["clients/" + ID + "/questionnaire.json", 20], ["clients/" + SITE + "/modifications/2028-03-02-1/demande.json", null]], "file de production : chemins, pas le contenu");
+  assert.deepEqual([R.dossier_conservation.rouvert_le, R.avis_destruction, R.archive_comptable], [Q, null, null]);
+  assert.deepEqual([Si.site.nom, Si.site.domaines, Si.formulaire_messages[0].donnees.nom, Si.modifications[0].description, Si.modifications_lien.cree, Si.rendez_vous[0].nom, Si.assistant_conversations[0].question,
+    Si.portail_clients[0].nom, Si.portail_documents[0].nom, Si.boutique.courriel, Si.boutique_commandes[0].total],
+    ["Plomberie Roy", ["plomberieroy.ca"], "Visiteur Tremblay", "Changer le téléphone", Q, "Client du commerce", "Vos heures ?", "Client portail", "contrat.pdf", "julie@exemple.ca", 100], "tables du site : toutes là");
+  for (const secret of [JET, "IPHASH-", "JETONHASH-", "IDHASH-", "SECRET-", "Q09OVEVOVS1TRUNSRVQ=", "UE9SVEFJTC1DT05URU5V", "NE-PAS-COPIER", "cs_SESSION", "CONV-ID", "ADMIN", "cle-test"])
+    assert.ok(!texteExport.includes(secret), "exportation : aucun jeton ni secret en clair (" + secret + ")");
+  assert.ok(!texteExport.includes(JET2) && !texteExport.includes(AUTRE), "rien de l'autre dossier");
+  assert.ok(x.omis.length >= 4 && x.ailleurs.some(a => /7 jours/.test(a)) && /Portabilité/.test(x.portabilite) && x.tronques.length === 0);
+  // b) Destruction : clé, code et confirmation exigés ; rien n'est touché sinon.
+  const compte = () => B.db.prepare("SELECT (SELECT COUNT(*) FROM demandes) + (SELECT COUNT(*) FROM soumissions) + (SELECT COUNT(*) FROM sites) + (SELECT COUNT(*) FROM factures) AS n").get().n;
+  const n0 = compte();
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/detruire", { demande: ID, confirmation: ID }, "")).status, 401, "destruction sans clé : refusée");
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/detruire", null, "cle-test-123456", "GET")).status, 405);
+  r = await lzAdmin(B.W2, B.e, "/admin/detruire", { demande: ID }); assert.equal(r.status, 400); assert.match((await r.json()).erreur, /Confirmation exigée/);
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/detruire", { demande: ID, confirmation: AUTRE })).status, 400, "mauvaise confirmation : refusée");
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/detruire", { demande: "LMS-1", confirmation: "LMS-1" })).status, 400);
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/detruire", { demande: "LMS-280301-ZZZZ", confirmation: "LMS-280301-ZZZZ" })).status, 404);
+  dossier(B.db, "LMS-280301-ABON", { jeton: JET3, abonnement: "active" });
+  r = await lzAdmin(B.W2, B.e, "/admin/detruire", { demande: "LMS-280301-ABON", confirmation: "LMS-280301-ABON" });
+  assert.equal(r.status, 409, "abonnement actif : refusé"); assert.match((await r.json()).erreur, /abonnement Stripe est encore actif/);
+  assert.equal(nb(B.db, "demandes", "id = 'LMS-280301-ABON'"), 1);
+  assert.equal(compte(), n0 + 6, "refus : rien de détruit");
+  // c) Destruction confirmée : tout part, sauf les factures numérotées et l'archive comptable ; l'autre dossier, la démo et les commandes de boutique restent.
+  B.c.n = 0; let jd; [jd] = await silence(async () => (await lzAdmin(B.W2, B.e, "/admin/detruire", { demande: ID, confirmation: ` ${ID} ` })).json());
+  assert.equal(jd.ok, true, JSON.stringify(jd)); assert.ok(B.c.n <= 3, "destruction : " + B.c.n + " allers-retours D1 (lecture, lot, file GitHub)");
+  const LIEES = ["soumissions", "ajustements", "prix_figes", "soumission_rappels", "departs", "fichiers", "acces_comptes", "rt_traces", "cs_dossiers", "cs_avis"];
+  assert.equal(nb(B.db, "demandes", "id = ?", ID), 0);
+  for (const t of LIEES) assert.equal(nb(B.db, t, "demande = ?", ID), 0, "détruit : " + t);
+  assert.equal(nb(B.db, "sortie", "chemin LIKE ?", "clients/" + ID + "/%") + nb(B.db, "sortie", "chemin LIKE ?", "clients/" + SITE + "/%"), 0, "file de production : retirée (rien ne sera poussé)");
+  for (const [t, c = "site_id"] of [["sites", "id"], ["messages", "site"], ["modif_demandes"], ["modif_liens"], ["modif_temps"], ["rdv_reglages"], ["rdv"], ["chat_reglages"], ["chat_conversations"],
+    ["portail_reglages"], ["portail_clients"], ["portail_documents"], ["portail_liens"], ["portail_sessions"], ["bq_boutiques"], ["rt_traces"]]) assert.equal(nb(B.db, t, c + " = ?", SITE), 0, "site détruit : " + t);
+  assert.equal(nb(B.db, "portail_morceaux", "document_id = ?", "doc" + SITE), 0, "documents du portail : contenu détruit");
+  assert.equal(nb(B.db, "bq_commandes", "site_id = ?", SITE), 1, "commandes de boutique : leurs 13 mois (boutique.js), comme conservation.js");
+  assert.deepEqual(B.db.prepare("SELECT id FROM factures WHERE demande = ? ORDER BY id").all(ID).map(f => f.id), ["in_" + ID], "facture numérotée gardée ; brouillon et abonnement retirés");
+  assert.deepEqual(un(B.db, "SELECT entreprise, region, total FROM cs_archives WHERE demande = ?", ID), { entreprise: "Plomberie Roy", region: "QC", total: 1000 }, "archive comptable, sans coordonnées");
+  assert.deepEqual([jd.garde, jd.detruit.demandes, jd.detruit.soumissions, jd.detruit.factures_sans_numero, jd.detruit.file_production, jd.detruit.sites, jd.detruit.portail_morceaux],
+    [{ factures: 1, archive_comptable: true }, 1, 1, 2, 2, 1, 1]);
+  assert.deepEqual([jd.github.etat, jd.github.file], ["pas_branche", true]); assert.deepEqual(un(B.db, "SELECT raison FROM cs_github WHERE chemin = ?", "clients/" + ID), { raison: "destruction" }, "dépôt : dans la file de conservation.js");
+  assert.equal(nb(B.db, "demandes", "id = ?", AUTRE) + nb(B.db, "soumissions", "demande = ?", AUTRE) + nb(B.db, "sites", "id = ?", AUTRE.toLowerCase()), 3, "l'autre dossier est intact");
+  assert.equal(nb(B.db, "sites", "id LIKE 'demo-%'") > 0, true, "démos intactes");
+  assert.equal((await lzAdmin(B.W2, B.e, "/admin/detruire", { demande: ID, confirmation: ID })).status, 404, "déjà détruite : 404");
+  // d) Après la destruction, l'exportation montre ce qui reste (factures et archive comptable).
+  const xr = await (await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID)).json();
+  assert.deepEqual([xr.renseignements.demande, xr.renseignements.factures.map(f => f.id), xr.renseignements.archive_comptable.entreprise, xr.site.site], [null, ["in_" + ID], "Plomberie Roy", null]);
+  // e) Avec GitHub : les deux dossiers retirés tout de suite, en un commit ; les autres dossiers du dépôt restent.
+  const ID2 = "LMS-280301-GIT1", h = c => c.repeat(40), gh2 = [];
+  dossier(B.db, ID2, { jeton: "12".repeat(20) });
+  const f0 = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    const p = new URL(String(u)).pathname.replace("/repos/BigYEo/lms-production", ""), m = (o.method || "GET").toUpperCase(), b = o.body ? JSON.parse(o.body) : null;
+    gh2.push([m, p, b]);
+    if (p === "/branches/main") return Response.json({ commit: { sha: h("c"), commit: { tree: { sha: h("a") } } } });
+    if (p === "/git/trees/" + h("a")) return Response.json({ tree: [{ path: "clients", mode: "040000", type: "tree", sha: h("b") }, { path: "README.md", mode: "100644", type: "blob", sha: h("d") }], truncated: false });
+    if (p === "/git/trees/" + h("b")) return Response.json({ tree: [ID2, ID2.toLowerCase(), AUTRE].map((n, i) => ({ path: n, mode: "040000", type: "tree", sha: h(String(i + 1)) })).concat([{ path: ".gitkeep", mode: "100644", type: "blob", sha: h("e") }]), truncated: false });
+    if (p === "/git/trees" && m === "POST") return Response.json({ sha: b.base_tree ? h("7") : h("6") }, { status: 201 });
+    if (p === "/git/commits" && m === "POST") return Response.json({ sha: h("8") }, { status: 201 });
+    if (p === "/git/refs/heads/main" && m === "PATCH") return Response.json({ object: { sha: b.sha } });
+    return new Response("{}", { status: 404 });
+  };
+  try { [jd] = await silence(async () => (await lzAdmin(B.W2, { ...B.e, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" }, "/admin/detruire", { demande: ID2, confirmation: ID2 })).json()); }
+  finally { globalThis.fetch = f0; }
+  assert.deepEqual([jd.ok, jd.github.etat, jd.github.dossiers, jd.github.file], [true, "fait", [ID2, ID2.toLowerCase()], undefined], JSON.stringify(jd.github));
+  const arbre = gh2.find(([m, p, b]) => m === "POST" && p === "/git/trees" && !b.base_tree)[2].tree.map(e => e.path);
+  assert.deepEqual(arbre, [AUTRE, ".gitkeep"], "seuls les deux dossiers de la demande sont retirés du dépôt");
+  const commit = gh2.find(([m, p]) => m === "POST" && p === "/git/commits")[2];
+  assert.ok(/^Destruction sur demande \(Loi 25\) : 2 dossier\(s\) de client retiré\(s\)$/.test(commit.message) && !/LMS-|lms-/.test(commit.message), commit.message);
+  assert.equal(gh2.find(([m]) => m === "PATCH")[2].force, false, "avance rapide seulement");
+  assert.equal(nb(B.db, "cs_github", "chemin = ?", "clients/" + ID2), 0, "fait tout de suite : rien dans la file");
+  // f) Page /admin : section Conservation avec l'exportation et la destruction (code à retaper).
+  const pageAdm = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx)).text();
+  assert.ok(pageAdm.includes('id="vp-exp"') && pageAdm.includes('id="vp-det"') && pageAdm.includes('"/admin/export?demande="') && pageAdm.includes('api("/admin/detruire",{demande:id,confirmation:')
+    && pageAdm.includes("Pour confirmer, retapez le code de la demande") && pageAdm.includes("VPID=/^LMS-\\d{6}-[A-Z0-9]{4}$/"), "boutons Exporter et Détruire dans la section Conservation");
+
+  // 3. Textes des décisions automatisées (art. 12.1) et refus anti-abus avec un autre moyen de joindre une personne.
+  const dStd = { ...dSou, ajustements: [] }, so0 = { jeton: "0".repeat(40), cree: new Date().toISOString(), expire: new Date(Date.now() + 30 * 864e5).toISOString(), statut: "envoyee", accepte_le: null };
+  let t = SO.soTexteCalcul(CAT, dStd);
+  assert.equal(t.titre, "Comment ce prix est calculé.");
+  assert.match(t.texte, /^Ce prix est calculé automatiquement à partir des choix de votre panier, aux prix (de lancement|réguliers) de notre catalogue \(selon la date de réception de votre demande\), plus les taxes du Québec\. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : écrivez à info@lmsdigital\.ca \(objet : « Revoir ma soumission »\)\.$/);
+  assert.match(SO.soTexteCalcul(CAT, { ...dStd, region: "ON", ajustements: [{ description: "x", montant: 10 }] }).texte, /panier et des ajustements indiqués, .* taxes de l'Ontario/);
+  const dIA = { ...dStd, donnees: { ...dStd.donnees, panier_client: { gamme: "essentiel", options: [] } } };
+  t = SO.soTexteCalcul(CAT, dIA);
+  assert.equal(t.titre, "Comment cette soumission a été préparée.");
+  for (const s of ["étudié et chiffré par notre outil d'intelligence artificielle", "sans intervention humaine", "quels renseignements ont servi et les principaux facteurs du prix", "faire corriger ces renseignements",
+    "le président de LMS Digital revoit votre soumission", "info@lmsdigital.ca", "Rien n'est à payer avant votre acceptation."]) assert.ok(t.texte.includes(s), "étude : « " + s + " »");
+  assert.ok(!SO.soTexteCalcul(CAT, dIA, true).texte.includes("Rien n'est à payer"), "acceptée : pas de « rien à payer »");
+  let page = SO.pageSoumission(CAT, dStd, so0, { env: {} });
+  assert.match(page, /<p class="calcul"><b>Comment ce prix est calculé\.<\/b> Ce prix est calculé automatiquement/);
+  assert.ok(page.includes(`<a href="mailto:info@lmsdigital.ca?subject=${encodeURIComponent("Revoir ma soumission S-" + dStd.id.replace(/^LMS-/, ""))}">info@lmsdigital.ca</a>`), "lien pour demander qu'une personne revoie la soumission");
+  page = SO.pageSoumission(CAT, dIA, so0, { env: {} }); assert.match(page, /Comment cette soumission a été préparée\.<\/b> Votre projet sur mesure a été étudié/);
+  const cStd = SO.chiffrer(CAT, dStd);
+  let m = PA.paCourrielSoumission(CAT, dStd, "https://api.lmsdigital.ca/s/x", so0, cStd, "nouvelle");
+  assert.ok(m.corps.includes("Comment ce prix est calculé. Ce prix est calculé automatiquement") && m.corps.indexOf("Comment ce prix") < m.corps.indexOf("Une question ?"), "courriel de la soumission");
+  assert.ok(!PA.paCourrielSoumission(CAT, dStd, "https://api.lmsdigital.ca/s/x", so0, cStd, "rappel").corps.includes("Comment ce prix"), "rappel : déjà dit");
+  m = PA.paCourrielSoumission(CAT, dIA, "https://api.lmsdigital.ca/s/x", so0, SO.chiffrer(CAT, dIA), "etude");
+  assert.ok(m.corps.includes("Comment cette soumission a été préparée. Votre projet sur mesure a été étudié et chiffré par notre outil d'intelligence artificielle") && m.corps.includes("Rien n'est à payer avant votre acceptation."), "courriel de l'étude");
+  const dMo = { recue: "2026-12-10T15:00:00.000Z", jour: "2026-12-10", n: 1, nom: "Garage Moreau", domaines: '["garagemoreau.ca"]' };
+  m = MOL.modifCourrielSuivi(dMo, "hors_forfait", "Nouvelle page : 59 $ avant taxes.", 20, 25);
+  assert.ok(m.corps.includes("Le temps de chaque demande est estimé par notre outil de production. Si vous n'êtes pas d'accord avec cette estimation ou avec le classement « hors forfait », répondez à ce courriel : le président de LMS Digital la revoit.")
+    && m.corps.includes("Rien n'est facturé sans votre accord."), "courriel « hors forfait »");
+  assert.ok(!MOL.modifCourrielSuivi(dMo, "faite", "", 5, 5).corps.includes("classement « hors forfait »"));
+  // Refus anti-abus : un autre moyen de joindre une personne.
+  for (let i = 0; i < 6; i++) r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261217-LZ0" + i } }, { h: { "CF-Connecting-IP": "9.8.7.6" } }), env, ctx);
+  j = await r.json(); assert.equal(r.status, 429); assert.match(j.erreur, /^Trop de demandes depuis cet appareil\. .*info@lmsdigital\.ca : une personne vous répondra\.$/); assert.ok(j.erreur.length <= 160, "affiché en entier par le configurateur");
+  for (let i = 0; i < 6; i++) r = await formu({ nom: "Flood", courriel: "f@b.ca", message: "y" + i }, { json: true, ip: "9.9.7.7" });
+  assert.equal(r.status, 429); assert.match((await r.json()).erreur, /communiquez directement avec Toitures Gagnon\.$/);
+  console.log("Loi 25 : avis 14 jours avant la destruction (simulation, réel, sans doublon, reprise), exportation (aucun jeton en clair) et destruction sur demande (confirmation, factures gardées, dépôt), textes des décisions automatisées vérifiés");
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

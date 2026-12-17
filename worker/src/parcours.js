@@ -11,7 +11,7 @@
  *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours.
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
-import { chiffrer, soEtapes, enDollars, dateLongue } from "./soumission.js";
+import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul } from "./soumission.js";
 import { lignesProjet, enSolde, modeExistant, urlExistant } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
@@ -87,6 +87,8 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
       acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)} : ses prix sont garantis jusqu'à cette date.`,
       // prix figés (figer.js) : une soumission qui en remplace une échue le dit
       quand !== "rappel" && d.fige && d.fige.remplace && d.fige.remplace.emise && d.fige.remplace.expiree ? `Elle remplace la soumission du ${dateLongue(d.fige.remplace.emise)}, expirée le ${dateLongue(d.fige.remplace.expiree)} : elle est calculée aux prix en vigueur aujourd'hui.` : ""].filter(Boolean).join("\n"), "",
+    // Loi 25, art. 12.1 : comment le prix est établi et qui peut le revoir (pas dans le rappel : déjà dit à l'envoi).
+    quand === "rappel" ? "" : (t => t.titre + " " + t.texte + "\n")(soTexteCalcul(cat, d, acceptee)),
     quand === "rappel" ? "Si le projet n'est plus d'actualité, aucun problème : c'est le seul rappel que vous recevrez.\n" : "",
     "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
     "L'équipe LMS Digital"

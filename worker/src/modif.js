@@ -185,7 +185,7 @@ export function modifPage(site, jeton, v) {
   const temps = `<h2>Temps de modification · ${modifEsc(modifNomMois(v.maintenant))}</h2>
 <div class="jauge${restantes ? "" : " plein"}" role="img" aria-label="${utilisees} minutes utilisées sur ${MODIF_MINUTES_MOIS}"><i style="width:${pct}%"></i></div>
 <p><b>${utilisees} min</b> utilisée${utilisees > 1 ? "s" : ""} sur ${MODIF_MINUTES_MOIS} ce mois-ci · <b>${restantes} min</b> restante${restantes > 1 ? "s" : ""}.</p>
-<p class="small mut">Votre forfait Tranquillité comprend ${MODIF_MINUTES_MOIS} minutes de modifications par mois ; le compteur repart à zéro le 1er. Si une demande dépasse le temps restant, nous faisons ce qui entre, ou nous vous proposons une soumission pour le reste. Rien n'est facturé sans votre accord.</p>`;
+<p class="small mut">Votre forfait Tranquillité comprend ${MODIF_MINUTES_MOIS} minutes de modifications par mois ; le compteur repart à zéro le 1er. Si une demande dépasse le temps restant, nous faisons ce qui entre, ou nous vous proposons une soumission pour le reste. Rien n'est facturé sans votre accord. Le temps de chaque demande est estimé par notre outil de production : si vous n'êtes pas d'accord avec une estimation ou avec le classement « hors forfait », écrivez à <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> et le président de LMS Digital la revoit.</p>`;
   const urgences = Object.entries(MODIF_URGENCES).map(([k, u]) => `<label class="choix"><input type="radio" name="urgence" value="${k}"${k === urg ? " checked" : ""}><span><b>${u.nom}</b><br><span class="small mut">${modifEsc(u.texte)}</span></span></label>`).join("");
   const form = `<form id="mo-form" method="post" action="/m/${modifEsc(jeton)}" enctype="multipart/form-data"><h2>Nouvelle demande</h2>
 <label for="mo-desc">Que voulez-vous changer ?</label><p class="small mut" id="mo-desc-aide">Soyez précis : le texte à remplacer et le nouveau texte, la photo à changer, le prix, les heures… Une demande par sujet, c'est plus simple à suivre.</p>
@@ -277,6 +277,7 @@ export function modifCourrielSuivi(d, statut, note, minutesDemande, utilisees) {
   return { objet: `Votre demande de modification · hors forfait · ${d.nom} · ${num}`, corps: modifLignes([
     "Bonjour,", "", `Votre demande de modification du ${quand} (${num}) dépasse ce qui est inclus dans votre forfait Tranquillité (${MODIF_MINUTES_MOIS} minutes de modifications par mois).`, "",
     note ? "Précisions et soumission :\n" + note : "Nous vous proposons une soumission pour ce travail.", "", minutesDemande ? temps : null, minutesDemande ? "" : null,
+    "Le temps de chaque demande est estimé par notre outil de production. Si vous n'êtes pas d'accord avec cette estimation ou avec le classement « hors forfait », répondez à ce courriel : le président de LMS Digital la revoit.",
     "Rien n'est facturé sans votre accord. Répondez à ce courriel pour accepter la soumission, la modifier ou en discuter.", "", ...MODIF_SIGNATURE]) };
 }
 
@@ -356,7 +357,7 @@ async function modifRecevoir(req, env, ctx, o, site, jeton) {
 
   const maintenant = new Date(), jour = modifJour(maintenant), mois = jour.slice(0, 7);
   const lim = (await env.DB.prepare(MODIF_SQL_LIMITES).bind(site.id, mois, jour).first()) || {};
-  if ((lim.ouvertes || 0) >= MODIF_MAX_OUVERTES) return echec(429, `Vous avez déjà ${MODIF_MAX_OUVERTES} demandes en attente. Attendez qu'elles soient faites, ou regroupez vos changements dans une demande existante en nous écrivant.`, d, fichiers.length > 0);
+  if ((lim.ouvertes || 0) >= MODIF_MAX_OUVERTES) return echec(429, `Vous avez déjà ${MODIF_MAX_OUVERTES} demandes en attente. Attendez qu'elles soient faites, ou regroupez vos changements dans une demande existante en nous écrivant à info@lmsdigital.ca.`, d, fichiers.length > 0);
   if ((lim.ce_mois || 0) >= MODIF_MAX_MOIS) return echec(429, `Limite de ${MODIF_MAX_MOIS} demandes par mois atteinte. Écrivez-nous à info@lmsdigital.ca pour la suite.`, d, fichiers.length > 0);
 
   // Fichiers : vrai type lu dans les octets, nom simplifié, encodés une seule fois (morceaux de PARTIE_OCTETS octets au plus, depart.js).

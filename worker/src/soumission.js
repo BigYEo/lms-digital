@@ -47,6 +47,21 @@ export function chiffrer(cat, d) {
   return { calc, type, lignes, sous, tx, total, premier, reste: total - premier, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
 }
 
+/**
+ * Loi 25, art. 12.1 (dossier de conformité, pièce 06, section 3) : comment le prix est établi, et qui peut revoir la soumission.
+ * Étude sur mesure chiffrée par l'outil de production (retours.js : donnees.panier_client) ou soumission calculée par le catalogue.
+ * Texte brut (courriels de parcours.js) ; la page l'échappe. acceptee : sans « Rien n'est à payer avant votre acceptation ».
+ */
+export function soTexteCalcul(cat, d, acceptee = false) {
+  const p = (d && d.donnees) || {}, courriel = (cat.contact && cat.contact.courriel) || "info@lmsdigital.ca", nom = (cat.entreprise && cat.entreprise.nom_commercial) || "LMS Digital";
+  const revoir = `écrivez à ${courriel} (objet : « Revoir ma soumission »)`;
+  if (p.panier_client && typeof p.panier_client === "object") return { titre: "Comment cette soumission a été préparée.",
+    texte: `Votre projet sur mesure a été étudié et chiffré par notre outil d'intelligence artificielle, à partir de votre message et de votre panier${p.depart === "existant" && p.existant ? " et de votre site actuel" : ""}, sans intervention humaine. Sur demande, on vous dit quels renseignements ont servi et les principaux facteurs du prix, vous pouvez faire corriger ces renseignements, et le président de ${nom} revoit votre soumission : ${revoir}.${acceptee ? "" : " Rien n'est à payer avant votre acceptation."}` };
+  const lancement = d.fige && d.fige.periode ? d.fige.periode === "lancement" : enSolde(cat, d.recu);
+  return { titre: "Comment ce prix est calculé.",
+    texte: `Ce prix est calculé automatiquement à partir des choix de votre panier${(d.ajustements || []).length ? " et des ajustements indiqués" : ""}, aux ${lancement ? "prix de lancement" : "prix réguliers"} de notre catalogue (selon la date de réception de votre demande), plus les taxes ${d.region === "ON" ? "de l'Ontario" : "du Québec"}. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : ${revoir}.` };
+}
+
 /** Kit de marque fabriqué dans le navigateur (design enregistré avec la commande). */
 const soAvecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.forfait === "kit" && d.donnees.marque.design && typeof d.donnees.marque.design === "object");
 /** Les 4 étapes du parcours, selon la commande (aussi reprises dans les courriels de parcours.js). */
@@ -104,6 +119,7 @@ label.ok{display:flex;gap:12px;align-items:flex-start;font-size:15px;cursor:poin
 .lien2{display:inline-block;margin-top:12px;font-size:14.5px}
 .suite{margin:6px 0 0;padding-left:22px;color:var(--ink2)}.suite li{margin:5px 0;padding-left:2px}
 ul.bon{padding-left:20px;margin:6px 0;font-size:14px;color:var(--ink2)}ul.bon li{margin:4px 0}
+.calcul{margin:16px 0 0;font-size:13.5px;color:var(--ink2)}
 .parties{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin:30px 0 0;padding-top:20px;border-top:1px solid var(--line);font-size:14px}
 .parties h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 6px}.parties p{margin:0}
 footer{margin-top:20px;text-align:center;font-size:12.5px;color:var(--mut)}
@@ -168,6 +184,8 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     <tr class="tot"><td>Total mensuel, taxes incluses</td><td>${enDollars(c.totalM)} /mois</td></tr></table>` : "";
   const des = c.lignes.some(l => / \(prix de départ\)$/.test(l.nom)) ? `<li>Les options marquées « prix de départ » sont au prix minimum ; si votre projet demande plus, nous vous écrivons avant tout travail supplémentaire.</li>` : "";
   const numeros = [env.TPS_NO ? `TPS ${escS(env.TPS_NO)}` : "", env.TVQ_NO ? `TVQ ${escS(env.TVQ_NO)}` : ""].filter(Boolean).join(" · ");
+  const tc = soTexteCalcul(cat, d, acceptee), courrielC = escS(cat.contact.courriel);
+  const calcul = `<p class="calcul"><b>${escS(tc.titre)}</b> ${escS(tc.texte).replace(courrielC, `<a href="mailto:${courrielC}?subject=${encodeURIComponent("Revoir ma soumission " + no)}">${courrielC}</a>`)}</p>`;
 
   const rassure = `<ul class="rassure">
     <li>${ICO.cadenas}<span>Paiement sécurisé par Stripe : carte de crédit ou de débit, ou Apple Pay et Google Pay si votre appareil les offre. Nous ne voyons jamais votre numéro de carte.</span></li>
@@ -240,6 +258,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   <table>${lignes}<tr class="st st1"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
   ${paie}
   ${mens}
+  ${calcul}
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
