@@ -360,7 +360,7 @@ def options_modele(b):
         pg.route("**/*", routeur)
         pg.goto(BASE + "sites/"); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
         # 1. lien d'aperçu Déneigement, puis « Obtenir mon prix pour … » : étape 2, options du modèle cochées d'avance, modifiables
-        pg.goto(lien(nom="Déneigement Bélair", modele="deneigement-saison", ville="Cantley")); pg.wait_for_timeout(800)
+        pg.goto(lien(nom="Déneigement Exemple", modele="deneigement-saison", ville="Cantley")); pg.wait_for_timeout(800)
         with pg.expect_navigation(): pg.click("#apercuPour .pr-cta")
         pg.wait_for_timeout(900)
         ok(pg.locator('#cfgTpls .tc[data-id="deneigement-saison"][aria-pressed="true"]').count() == 1 and "Étape 2" in txt(pg, "#cfgProg"), f"{vw} px : Déneigement pas choisi ou pas à l'étape 2 : {txt(pg, '#cfgProg')}")
@@ -393,8 +393,8 @@ def options_modele(b):
         pg.click("#cfgPrev"); pg.wait_for_timeout(300); pg.click('#cfgTpls .tc[data-id="deneigement-saison"]'); pg.wait_for_timeout(300); suivant(pg)
         ok(presse(pg, "soumission") == "false" and presse(pg, "paiements") == "false" and f"{sans} $" in txt(pg, "#sumTot"), f"{vw} px : modèle recliqué : options revenues")
         # 4. mise en ligne et domaine, coordonnées, envoi intercepté : plus ces options, total du site
-        suivant(pg); pg.fill("#cfgDomIn", "deneigementbelairtest"); pg.wait_for_timeout(1200); suivant(pg)
-        n0 = len(captures); coords(pg, "Déneigement Bélair", f"belair{vw}@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
+        suivant(pg); pg.fill("#cfgDomIn", "deneigementexempletest"); pg.wait_for_timeout(1200); suivant(pg)
+        n0 = len(captures); coords(pg, "Déneigement Exemple", f"exemple{vw}@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
         d = captures[-1] if len(captures) == n0 + 1 else {"projet": {}}
         ok(d["projet"].get("depart") == "deneigement-saison" and not {"soumission", "paiements"} & set(d["projet"].get("options") or [1]) and d["projet"].get("totaux", {}).get("avant_taxes") == sans,
            f"{vw} px : envoi : {json.dumps(d.get('projet', {}).get('options'))} · {d.get('projet', {}).get('totaux')}")
@@ -406,7 +406,7 @@ def options_modele(b):
         pg.wait_for_timeout(1000)
         ok(pg.locator("#cfgDone").is_hidden(), f"{vw} px : l'écran de fin de l'envoi précédent est revenu")
         ok(pg.locator('#cfgTpls .tc[data-id="charpente-portfolio"][aria-pressed="true"]').count() == 1 and METIER["charpente-portfolio"] in txt(pg, "#cfgSum .sum-t"), f"{vw} px : mauvais modèle après le lien Charpentes : {txt(pg, '#cfgSum .sum-t')}")
-        ok("deneigementbelair" not in txt(pg, "#cfgSum") and not pg.evaluate("sessionStorage.getItem('lms-domaine')"), f"{vw} px : le domaine de l'autre entreprise a suivi")
+        ok("deneigementexemple" not in txt(pg, "#cfgSum") and not pg.evaluate("sessionStorage.getItem('lms-domaine')"), f"{vw} px : le domaine de l'autre entreprise a suivi")
         ok(pg.input_value('#cfgForm input[name="entreprise"]') == "Ébénisterie Exemple", f"{vw} px : nom : {pg.input_value('#cfgForm input[name=entreprise]')}")
         if vw >= 980: pg.locator("#cfgForm").screenshot(path=f"{DOSSIER}/{nom}-lien-charpentes-{vw}.png")
         # 6. le dernier modèle choisi par le visiteur gagne ensuite (rechargement, puis de nouveau le bouton du menu)

@@ -5322,7 +5322,7 @@ function csRequete(sql) {
 
   // 3. Bout en bout : demande sans les options du modèle → soumission au total du site, LMS averti, production sans ces fonctions
   sent.length = 0; waits.length = 0;
-  const corpsO = (ref, options, ip) => W.fetch(req({ ...bonne, entreprise: "Déneigement Bélair", nom: "Luc Bélair", contact: "luc.belair@exemple.ca", metier: `${den.metier} : ${den.type}`, options: options.map(o => OPTO(o).nom).join(", "),
+  const corpsO = (ref, options, ip) => W.fetch(req({ ...bonne, entreprise: "Déneigement Exemple", nom: "Luc Exemple", contact: "luc.exemple@exemple.ca", metier: `${den.metier} : ${den.type}`, options: options.map(o => OPTO(o).nom).join(", "),
     projet: { ref, ...projO(options), totaux: { avant_taxes: S.lignesProjet(CAT, projO(options)).total } } }, { h: { "CF-Connecting-IP": ip } }), envO, ctx);
   let r = await corpsO("LMS-261217-OP01", [], "4.6.1.1"), j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/, "soumission tout de suite");
@@ -5345,7 +5345,7 @@ function csRequete(sql) {
   assert.ok(!sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca").textbody.includes("retirées"), "modèle complet : rien à signaler");
 
   // 4. Questionnaire de démarrage : la rédaction commandée (option ou Haut de gamme) est cochée d'avance ; une réponse gardée l'emporte
-  const dQ = o => ({ id: "LMS-261217-OPQ1", entreprise: "Déneigement Bélair", region: "QC", donnees: projO([], o) });
+  const dQ = o => ({ id: "LMS-261217-OPQ1", entreprise: "Déneigement Exemple", region: "QC", donnees: projO([], o) });
   const radio = (d, dep = null) => (DPO.pageDepart(CAT, d, "a1".repeat(20), dep, []).match(/name="redaction" value="(moi|nous)" checked/) || [])[1];
   assert.deepEqual([radio(dQ({})), radio(dQ({ options: ["redaction"] })), radio(dQ({ gamme: "haut" })), radio(dQ({ options: ["redaction"] }), { donnees: { redaction: "moi" } })], [undefined, "nous", "nous", "moi"], "sans rédaction commandée : pas de choix « Écrivez-les pour moi »");
   console.log("Options d'un modèle : recommandées et décochables (lignes, prix « dès », avis à LMS, fiche de production), Migration et options de gamme jamais facturées deux fois, rédaction commandée cochée au questionnaire");
