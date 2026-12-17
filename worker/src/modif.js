@@ -311,9 +311,10 @@ async function modifCreerLien(env, o, site, { remplacer = true, origine = "https
   const r = await env.DB.prepare(remplacer ? MODIF_SQL_LIEN_REMPLACER : MODIF_SQL_LIEN_SI_ABSENT).bind(site.id, hash, quand).run();
   if (!remplacer && !(r && r.meta && r.meta.changes)) return { deja: true };
   const lien = origine + "/m/" + jeton, c = modifCourrielLien(site, lien);
-  const res = await o.envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps });
-  if (res && res.ok) await env.DB.prepare(MODIF_SQL_LIEN_ENVOYE).bind(new Date().toISOString(), site.id, hash).run();
-  return { lien, envoye: !!(res && res.ok), statut: res && res.status, detail: res && res.detail, saute: !!(res && res.saute) };
+  // Connexion par lien : critique. Lien durable (pas un code de 20 minutes) : au plafond commun, il part demain par la file d'attente.
+  const res = await o.envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, priorite: "critique" });
+  if (res && (res.ok || res.differe)) await env.DB.prepare(MODIF_SQL_LIEN_ENVOYE).bind(new Date().toISOString(), site.id, hash).run();
+  return { lien, envoye: !!(res && res.ok), differe: !!(res && res.differe), statut: res && res.status, detail: res && res.detail, saute: !!(res && res.saute) };
 }
 
 /**
@@ -325,7 +326,7 @@ export async function modifActiverTranquillite(env, siteId, o, { demande = "" } 
   const id = String(siteId || "").toLowerCase();
   const site = ID_SITE.test(id) ? await env.DB.prepare(MODIF_SQL_SITE).bind(id).first() : null;
   if (!modifActif(site) || !MODIF_COURRIEL.test(site.courriel || "")) {
-    await o.envoyerCourriel(env, { a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: `Forfait Tranquillité actif : lien des modifications à envoyer · ${demande || id}`,
+    await o.envoyerCourriel(env, { priorite: "normal", a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: `Forfait Tranquillité actif : lien des modifications à envoyer · ${demande || id}`,
       corps: modifLignes([`Le forfait Tranquillité ${demande ? "de la demande " + demande + " " : ""}vient de devenir actif, mais ${!site ? `aucune fiche de site « ${id} » n'existe` : !modifActif(site) ? `la fiche du site « ${id} » est inactive` : `la fiche du site « ${id} » n'a pas de courriel valide`}.`, "",
         "Le lien de la page des demandes de modifications n'est donc pas parti.", "Crée ou corrige la fiche (POST /admin/sites), puis envoie le lien : POST /admin/modif-lien { \"site_id\": \"…\" } ou la section « Demandes de modifications » de /admin."]) });
     return { saute: "sans_site", site: id };
@@ -407,8 +408,8 @@ async function modifRecevoir(req, env, ctx, o, site, jeton) {
     }
     const lien = soi + "/m/" + jeton, cr = modifCourrielRecu(site, dem, utilisees, lien), ca = modifCourrielAvis(site, dem, utilisees);
     ctx.waitUntil((async () => {
-      await o.envoyerCourriel(env, { a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: ca.objet, corps: ca.corps, repondreA: site.courriel, repondreNom: site.nom });
-      if (MODIF_COURRIEL.test(site.courriel || "")) await o.envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: cr.objet, corps: cr.corps });
+      await o.envoyerCourriel(env, { a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: ca.objet, corps: ca.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "bas" });   // copie : la demande est déjà dans la file de production
+      if (MODIF_COURRIEL.test(site.courriel || "")) await o.envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: cr.objet, corps: cr.corps, priorite: "normal" });
     })().catch(e => console.log("Modifications " + id + " : courriels :", e && e.message)));
     return Response.redirect(lien + "?envoye=" + numero, 303);
   }
@@ -471,7 +472,7 @@ async function modifAdminLien(req, env, o) {
   if (!MODIF_COURRIEL.test(site.courriel || "")) return modifJson({ ok: false, erreur: "La fiche du site n'a pas de courriel valide." }, 400);
   const r = await modifCreerLien(env, o, site, { remplacer: true, origine: new URL(req.url).origin });
   return modifJson({ ok: true, site: id, courriel: site.courriel, lien: r.lien, envoye: r.envoye,
-    ...(r.envoye ? {} : { avis: r.saute ? "Courriels pas encore branchés (ZEPTO_TOKEN) : envoie ce lien au client toi-même." : `Courriel non parti (${r.statut || "?"} ${r.detail || ""}) : envoie ce lien au client toi-même.` }) });
+    ...(r.envoye ? {} : { avis: r.saute ? "Courriels pas encore branchés (ZEPTO_TOKEN) : envoie ce lien au client toi-même." : r.differe ? "Plafond quotidien des courriels atteint : le lien partira demain (file d'attente). Pour qu'il arrive aujourd'hui, envoie-le au client toi-même." : `Courriel non parti (${r.statut || "?"} ${r.detail || ""}) : envoie ce lien au client toi-même.` }) });
 }
 
 async function modifAdminStatut(req, env, o) {
@@ -499,8 +500,8 @@ async function modifAdminStatut(req, env, o) {
     if (!d.nom || !MODIF_COURRIEL.test(d.courriel || "")) courriel = "sans_courriel";
     else {
       const c = modifCourrielSuivi(d, b.statut, note, total, utilisees);
-      const r = await o.envoyerCourriel(env, { a: d.courriel, nom: d.nom, objet: c.objet, corps: c.corps });
-      courriel = r && r.ok ? "envoye" : r && r.saute ? "pas_active" : "echec";
+      const r = await o.envoyerCourriel(env, { a: d.courriel, nom: d.nom, objet: c.objet, corps: c.corps, priorite: "normal" });
+      courriel = r && r.ok ? "envoye" : r && r.saute ? "pas_active" : r && r.differe ? "en_file" : "echec";
     }
   }
   return modifJson({ ok: true, demande: { id: d.id, statut: b.statut, minutes: total, note, ferme }, mois, minutes_mois: utilisees, minutes_restantes: modifRestantes(utilisees), courriel });

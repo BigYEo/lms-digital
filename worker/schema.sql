@@ -15,6 +15,23 @@ CREATE TABLE IF NOT EXISTS demandes (
 CREATE INDEX IF NOT EXISTS idx_demandes_recu ON demandes (recu);
 CREATE INDEX IF NOT EXISTS idx_demandes_ip ON demandes (ip_hash, recu);
 
+-- Courriels : plafond commun du jour (src/envois.js ; créées aussi automatiquement par le Worker au premier usage)
+CREATE TABLE IF NOT EXISTS courriels_jour (    -- un compteur par jour (heure du Québec), réservé avant chaque envoi ; gardé 35 jours
+  jour   TEXT PRIMARY KEY,                     -- AAAA-MM-JJ
+  n      INTEGER NOT NULL DEFAULT 0,           -- courriels comptés ce jour-là
+  alerte INTEGER NOT NULL DEFAULT 0            -- 1 : l'avis du seuil d'alerte (80 %) a été tenté
+);
+CREATE TABLE IF NOT EXISTS courriels_attente ( -- courriels refusés par le plafond, envoyés le lendemain ; effacés après 7 jours
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  jour     TEXT NOT NULL,                      -- jour du refus (heure du Québec)
+  priorite INTEGER NOT NULL,                   -- 0 critique, 1 normal, 2 bas
+  cree     TEXT NOT NULL,
+  message  TEXT NOT NULL,                      -- JSON { a, nom, objet, corps, repondreA, repondreNom }
+  essais   INTEGER NOT NULL DEFAULT 0,         -- réponses d'erreur de ZeptoMail (abandon à 3)
+  pris     TEXT                                -- passage en cours (prise atomique)
+);
+CREATE INDEX IF NOT EXISTS idx_courriels_attente_ordre ON courriels_attente (priorite, id);
+
 -- Factures et abonnements Stripe (créée aussi automatiquement par le Worker au premier usage)
 CREATE TABLE IF NOT EXISTS factures (
   id       TEXT PRIMARY KEY,           -- id Stripe (in_… pour une facture, sub_… pour un abonnement)

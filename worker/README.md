@@ -5,7 +5,7 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 - **Enregistre** chaque demande dans une base D1 (gratuite) ;
 - **Limite les abus** : 5 demandes par 10 minutes par visiteur, champ piège pour les robots, origines autorisées seulement ;
 - **Ne garde jamais l'adresse IP** : seulement une empreinte salée ;
-- **Envoie les courriels** (accusé de réception au client et avis à info@) avec ZeptoMail, dès que le secret `ZEPTO_TOKEN` existe ;
+- **Envoie les courriels** (accusé de réception au client et avis à info@) avec ZeptoMail, dès que le secret `ZEPTO_TOKEN` existe, sous un plafond commun par jour avec priorités (voir « Courriels : plafond commun ») ;
 - **Page privée** `https://api.lmsdigital.ca/admin` (clé `ADMIN_KEY`) pour voir les demandes et changer leur statut ;
 - **Détruit** chaque jour les demandes non retenues de plus de 12 mois (politique de confidentialité).
 - **Surveille les sites clients** en ligne (aux 5 minutes), avise LMS d'une panne et envoie chaque mois un rapport au client (voir plus bas).
@@ -45,6 +45,41 @@ Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur
    - domaine personnalisé : `api.lmsdigital.ca`.
 4. Dans `data/catalogue.json`, mettre `contact.endpoint` à `https://api.lmsdigital.ca/demande`, puis `python3 tools/build.py` : le site l'utilise et la politique de sécurité (CSP) l'autorise.
 
+## Courriels : plafond commun (`src/envois.js`)
+
+ZeptoMail (Zoho CPaaS, Canada) n'accepte que **100 courriels par jour** tant que la validation du compte n'est pas faite. **Simon : faire la validation du compte ZeptoMail (tâche s07 du Centre de commande).** Ensuite, la limite suit les crédits achetés : changer `COURRIELS_JOUR` dans `wrangler.toml` (ex. `"1000"`), rien d'autre.
+
+Tous les courriels passent par `envoyerCourriel` (index.js) → `envoisEnvoyer` : **un seul compteur par jour** (heure du Québec, table `courriels_jour`), réservé de façon atomique (`INSERT … ON CONFLICT DO UPDATE … WHERE n < limite RETURNING`) **avant** l'appel à ZeptoMail. Les plafonds propres des modules (rendez-vous 60, portail 30) restent comme garde-fous anti-abus ; le plafond commun prime.
+
+| Priorité | Passe tant que le compteur du jour est sous | Courriels |
+|---|---|---|
+| `critique` | 100 % du plafond (`COURRIELS_JOUR`, 100) | paiement reçu → lien du questionnaire au client ; formulaires `/f/` relayés au client ; confirmation et annulation (par LMS) d'un rendez-vous, au client ; liens de connexion du portail ; lien des demandes de modifications |
+| `normal` (défaut) | `COURRIELS_SEUIL_NORMAL` % (90) | accusé de réception d'une demande et avis « Nouvelle demande » ; avis aux commerces (rendez-vous, annulations, messages du portail) ; rappels de rendez-vous ; avis du portail au client (document, facture) ; accusé et suivi des demandes de modifications ; « Forfait Tranquillité actif : lien à envoyer » ; alerte de panne d'un site ; clé Anthropic refusée ; courriel test de /admin |
+| `bas` | `COURRIELS_SEUIL_BAS` % (70) | rapports mensuels ; rappels de domaine ; copies à info@ (paiement reçu, soumission acceptée, questionnaire reçu, nouvelle demande de modification, rapports envoyés) ; site rétabli ; avis à 80 % de l'assistant IA ; courriel de vérification des branchements |
+
+**Refusé pour cause de plafond, rien ne se perd en silence :**
+- **File d'attente** (par défaut) : table `courriels_attente`. La tâche aux 5 minutes l'envoie **le lendemain** (dès minuit, heure du Québec) : critiques d'abord, puis dans l'ordre d'arrivée, 5 par passage, une seule fois (prise atomique : deux passages simultanés n'envoient jamais le même courriel). Chacun reprend une place sous le plafond du jour, selon sa priorité ; au premier refus, la suite attend. Après 3 réponses d'erreur de ZeptoMail, un courriel n'est plus tenté ; jamais parti après 7 jours, il est effacé (noté au journal). File pleine (300) : refusé et noté au journal (un robot ne peut pas la remplir sans fin).
+- **Reprise par le module** (`differer: false`, jamais en file, donc jamais en double) : rapports mensuels et rappels de domaine (non notés : ils repartent le lendemain), rappels de rendez-vous (rendus au prochain passage ; la tâche vérifie d'abord qu'il reste de la place, sans user le compteur du module), alerte de panne (reprise à chaque passage), courriel de vérification des branchements.
+- **Erreur claire** (`differer: false`) : lien de connexion du portail (20 minutes, une seule fois) : le serveur vérifie qu'il peut partir **avant** d'accepter la demande ; sinon, la page dit que la limite quotidienne est atteinte et invite à réessayer demain. Courriel test de /admin : 429 avec un message.
+- Le visiteur d'un formulaire, le client qui réserve ou qui écrit n'est jamais bloqué : son message est enregistré et le courriel part dès que possible.
+
+**Alerte** : quand le compteur atteint `COURRIELS_SEUIL_ALERTE` % (80), un seul courriel à `NOTIFIER` dans la journée, s'il passe. Classé bas (jamais en file, jamais repris), mais compté avec le seuil des normaux : un « bas » ne pourrait jamais partir à 80 % puisque les bas s'arrêtent à 70 %.
+
+**/admin** : ligne « Courriels aujourd'hui : 42 sur 100 · 3 en file (partent demain) » ; `GET /admin/demandes` renvoie `courriels: { jour, aujourd_hui, plafond, attente, seuils }`.
+
+**Dans un module** :
+
+```js
+await o.envoyerCourriel(env, { a, nom, objet, corps, priorite: "normal" });              // refusé : mis en file, part demain
+const r = await o.envoyerCourriel(env, { a, nom, objet, corps, priorite: "critique", differer: false });
+if (r.plafond) { /* erreur claire à l'utilisateur, ou reprise par le module */ }
+// Au plafond : { ok: false, plafond: true, differe: true | false, status: 429, detail }
+```
+
+Variables facultatives (`wrangler.toml`, `[vars]`) : `COURRIELS_JOUR` (100), `COURRIELS_SEUIL_NORMAL` (90), `COURRIELS_SEUIL_BAS` (70), `COURRIELS_SEUIL_ALERTE` (80) ; les seuils sont en % du plafond. Base illisible (juste après une mise à jour) : les tables sont créées et l'envoi réessayé ; sinon le courriel part quand même (un compteur brisé ne bloque jamais la confirmation d'un paiement). Si ZeptoMail refuse quand même (sa journée peut être comptée autrement), l'appelant reçoit son erreur, comme avant.
+
+**Conservation** : compteurs gardés 35 jours ; un courriel en file (le message complet, y compris un lien privé s'il en contient un) est effacé dès qu'il part, ou après 7 jours.
+
 ## Formulaires de contact des sites clients (`/f/<site>`)
 
 Un seul relais pour tous les sites livrés. Le formulaire du site client envoie au serveur, qui vérifie l'origine (domaines de la fiche, avec et sans `www`, HTTPS seulement), filtre les robots (champ piège `site_web`, 5 messages par 10 minutes et par adresse IP), garde une copie 90 jours et transmet au courriel du client par ZeptoMail. Le client répond directement au visiteur (« Répondre » = courriel du visiteur).
@@ -80,7 +115,7 @@ Pour les forfaits Hébergement, Tranquillité et SEO local. Rien à faire : tout
   - Une date `manuel` n'est **jamais remplacée par une date plus ancienne** ; une date `rdap` suit le registre.
   - Date repoussée (domaine renouvelé, par RDAP ou dans /admin) : les rappels déjà envoyés pour l'ancienne date sont effacés ; ils repartent 30 et 7 jours avant la nouvelle.
   - Les requêtes RDAP (9 au pire) sont déduites du plafond de 40 rapports par passage (50 sous-requêtes).
-- **Rapport mensuel** (tâche quotidienne, à partir du 1er) : au courriel du client (`sites.courriel`), pour le mois précédent : disponibilité en %, pannes (date et durée), nombre de messages reçus par le formulaire (jamais leur contenu), état du domaine et date de renouvellement si connue, phrase de contact. Au plus 12 rapports par jour (variable facultative `SURVEILLANCE_RAPPORTS_JOUR`, 40 au plus : 50 sous-requêtes par passage et 100 courriels par jour chez ZeptoMail), la suite les jours suivants. Une copie groupée par jour part à `NOTIFIER`. Chaque envoi est noté dans `surveillance_envois` : rien ne part deux fois. Un client qui répond « désabonner » : `"rapport": false` (ci-dessous).
+- **Rapport mensuel** (tâche quotidienne, à partir du 1er) : au courriel du client (`sites.courriel`), pour le mois précédent : disponibilité en %, pannes (date et durée), nombre de messages reçus par le formulaire (jamais leur contenu), état du domaine et date de renouvellement si connue, phrase de contact. Au plus 12 rapports par jour (variable facultative `SURVEILLANCE_RAPPORTS_JOUR`, 40 au plus : 50 sous-requêtes par passage et 100 courriels par jour chez ZeptoMail), la suite les jours suivants. Rapports et rappels de domaine sont de priorité basse dans le plafond commun : arrêtés dès 70 %, jamais mis en file, ils repartent le lendemain (rien n'est noté avant l'envoi). Une copie groupée par jour part à `NOTIFIER`. Chaque envoi est noté dans `surveillance_envois` : rien ne part deux fois. Un client qui répond « désabonner » : `"rapport": false` (ci-dessous).
 - **Purge** (quotidienne) : compteurs, pannes et envois de plus de 400 jours ; état des fiches supprimées.
 - **Limites du plan gratuit** : la vérification passe en dernier dans la tâche aux 5 minutes et ses écritures partent en un seul lot D1. Si le Worker atteint sa limite de sous-requêtes (synchronisation Stripe en cours, par exemple), la vérification est ignorée, jamais comptée comme une panne.
 
@@ -108,7 +143,7 @@ Option à 59 $ des sites clients (incluse dans le Haut de gamme). Un seul module
 
 **Jours fériés du Québec** (réglage `feries`, vrai par défaut ; un réglage enregistré avant n'a pas la valeur : vrai aussi) : exclus automatiquement, calculés pour toute année selon la liste de la CNESST : 1er janvier, Vendredi saint et lundi de Pâques (Pâques par l'algorithme grégorien), Journée nationale des patriotes (lundi qui précède le 25 mai), 24 juin (s'il tombe un dimanche, le 25 juin aussi), 1er juillet (s'il tombe un dimanche, le 2 juillet aussi), fête du Travail (1er lundi de septembre), Action de grâce (2e lundi d'octobre), 25 décembre. `feries_26dec: true` ferme aussi le 26 décembre (faux par défaut : ce n'est pas un jour férié de la loi). `feries: false` désactive la liste (commerce ouvert les jours fériés, ou hors Québec). Les `conges` s'ajoutent toujours. Un jour férié choisi affiche « Jour férié (Noël) : aucune heure ce jour-là » ; le JSON des créneaux donne `ferie` (nom ou `null`).
 
-**Courriels** (ZeptoMail, français, sobres) : confirmation au client (date, heure de l'Est, service, adresse si connue, lien d'annulation ; « Répondre » écrit au commerce) ; avis au commerce (`sites.courriel`, « Répondre » écrit au client) ; rappel environ 24 h avant (tâche aux 5 minutes, 5 au plus par passage, une seule fois, seulement si le rendez-vous a été pris plus de 30 h d'avance) ; avis d'annulation. Plafond : 60 courriels de rendez-vous par jour (variable `RDV_COURRIELS_JOUR`, pour garder de la place dans les 100 par jour de ZeptoMail) ; les rappels s'arrêtent 10 avant pour garder la place des confirmations. Au plafond, la réservation passe quand même et la page montre le lien d'annulation.
+**Courriels** (ZeptoMail, français, sobres) : confirmation au client (date, heure de l'Est, service, adresse si connue, lien d'annulation ; « Répondre » écrit au commerce) ; avis au commerce (`sites.courriel`, « Répondre » écrit au client) ; rappel environ 24 h avant (tâche aux 5 minutes, 5 au plus par passage, une seule fois, seulement si le rendez-vous a été pris plus de 30 h d'avance) ; avis d'annulation. Plafond du module : 60 courriels de rendez-vous par jour (variable `RDV_COURRIELS_JOUR`, garde-fou anti-abus) ; les rappels s'arrêtent 10 avant pour garder la place des confirmations. Le plafond commun prime (voir « Courriels : plafond commun ») : confirmation et annulation au client = critiques, avis au commerce et rappels = normaux ; un rappel refusé n'est pas mis en file, il est repris au prochain passage. Au plafond, la réservation passe quand même et la page montre le lien d'annulation.
 
 **Conservation** : rendez-vous effacés 90 jours après leur date ; annulations effacées dès que leur date est passée (purge quotidienne). Le jeton d'annulation n'est gardé que haché.
 
@@ -172,7 +207,7 @@ clients/<site_id>/modifications/<AAAA-MM-JJ>-<n>/
 curl -sS -X POST https://api.lmsdigital.ca/admin/modif-statut \
   -H "Authorization: Bearer $ADMIN_KEY" -H "Content-Type: application/json" \
   -d '{"id":"toitures-gagnon/2026-12-16-1","statut":"faite","minutes":12,"note":"Le numéro est changé sur toutes les pages et dans le pied de page."}'
-# → { ok, demande: { id, statut, minutes, note }, mois, minutes_mois, minutes_restantes, courriel: "envoye" | "aucun" | "pas_active" | "echec" | "sans_courriel" }
+# → { ok, demande: { id, statut, minutes, note }, mois, minutes_mois, minutes_restantes, courriel: "envoye" | "aucun" | "pas_active" | "echec" | "en_file" | "sans_courriel" }   (en_file : plafond commun atteint, l'avis part demain)
 curl -sS https://api.lmsdigital.ca/admin/modif -H "Authorization: Bearer $ADMIN_KEY"   # demandes ouvertes et minutes à jour, par site
 ```
 
@@ -302,7 +337,7 @@ Erreurs : `{ ok: false, erreur, code }` (ex. `client-existe`, `fichier-type`, `c
 - Factures : titre, date, montant (taxes incluses), statut « à payer » ou « payée », lien de paiement https facultatif. **LMS ne touche jamais à l'argent du client final** : le lien mène à la page de paiement du commerce.
 - Sécurité : chaque requête vérifie que la session appartient au bon site **et** au bon client ; jetons (liens, sessions) gardés hachés ; POST : même origine (`Origin`) **et** jeton de formulaire lié à la session ; CSP stricte (`default-src 'none'`, style par nonce, aucun script, aucune ressource externe), `frame-ancestors 'none'`. `Referrer-Policy: same-origin` (et non `no-referrer`, qui ferait envoyer `Origin: null` par les navigateurs).
 - Anti-abus : 10 demandes de lien par heure et par IP (empreinte), 3 liens par 15 minutes pour un même courriel (au-delà, même réponse et rien n'est envoyé) ; 5 essais de clé par heure et par IP ; 1 000 clients par site, 200 factures par client.
-- Courriels (ZeptoMail) : liens de connexion, avis de document ou de facture, messages au commerce. Plafond : 30 par jour pour le portail (variable `PORTAIL_COURRIELS_JOUR`) ; les avis s'arrêtent 10 avant et les messages 5 avant, pour garder la place des liens de connexion.
+- Courriels (ZeptoMail) : liens de connexion, avis de document ou de facture, messages au commerce. Plafond du module : 30 par jour (variable `PORTAIL_COURRIELS_JOUR`, garde-fou anti-abus) ; les avis s'arrêtent 10 avant et les messages 5 avant, pour garder la place des liens de connexion. Le plafond commun prime (voir « Courriels : plafond commun ») : un lien de connexion (critique, 20 minutes) n'est jamais différé ; si l'un des deux plafonds est atteint, la page de connexion le dit clairement (« réessayez demain »), avec la même réponse que le courriel soit inscrit ou non. Messages et avis (normaux) refusés par le plafond commun partent le lendemain.
 - **Conservation** (purge quotidienne) : liens et sessions expirés ; demandes de lien après 1 jour ; client retiré : il ne peut plus se connecter tout de suite, et ses documents, factures et messages sont effacés 30 jours plus tard (d'ici là, l'ajouter de nouveau avec le même courriel le rétablit) ; messages de plus de 12 mois.
 
 **Mise en place pour un client** (une fois l'option payée) :

@@ -346,7 +346,7 @@ async function iaRepondre(req, env, ctx, o, site, reg, h) {
   if (nSite >= seuil) ecrire.push(env.DB.prepare(IA_SQL_AVIS).bind("80|" + site.id + "|" + mois, quand));
   const res = await iaLot(env, ecrire);
   const avis80 = nSite >= seuil && res && res[ecrire.length - 1] && res[ecrire.length - 1].meta && res[ecrire.length - 1].meta.changes;
-  if (avis80) ctx.waitUntil(o.envoyerCourriel(env, { a: iaNotifier(env), nom: "LMS Digital", objet: `Assistant IA · 80 % du plafond mensuel · ${site.nom}`, corps: [
+  if (avis80) ctx.waitUntil(o.envoyerCourriel(env, { priorite: "bas", a: iaNotifier(env), nom: "LMS Digital", objet: `Assistant IA · 80 % du plafond mensuel · ${site.nom}`, corps: [
     `L'assistant IA du site ${site.nom} (${site.id}) a reçu ${nSite} messages ce mois-ci, soit 80 % de son plafond de ${reg.plafond_mois}.`,
     `Au plafond, il prend une pause jusqu'au 1er du mois prochain et invite les visiteurs à écrire par le formulaire.`, "",
     `Pour augmenter le plafond : POST /admin/chat { "site_id": "${site.id}", "plafond_mois": ${reg.plafond_mois * 2} } (clé d'administration).`,
@@ -363,7 +363,7 @@ async function iaRepondre(req, env, ctx, o, site, reg, h) {
     const cleRefusee = [401, 402, 403].includes(rep.status);
     if (cleRefusee) stats.push(env.DB.prepare(IA_SQL_AVIS).bind("cle|" + jour, quand));
     ctx.waitUntil(iaLot(env, stats).then(r => {
-      if (cleRefusee && r && r[1] && r[1].meta && r[1].meta.changes) return o.envoyerCourriel(env, { a: iaNotifier(env), nom: "LMS Digital", objet: `Assistant IA : l'API Anthropic refuse la clé (${rep.status})`,
+      if (cleRefusee && r && r[1] && r[1].meta && r[1].meta.changes) return o.envoyerCourriel(env, { priorite: "normal", a: iaNotifier(env), nom: "LMS Digital", objet: `Assistant IA : l'API Anthropic refuse la clé (${rep.status})`,
         corps: [`L'API Anthropic a répondu ${rep.status} ${rep.type} : ${rep.detail || "—"}`, "",
           rep.status === 402 ? "Le compte n'a plus de crédit ou le moyen de paiement est refusé : console Anthropic › Billing." : "La clé ANTHROPIC_API_KEY du Worker est invalide, révoquée ou expirée : créez-en une nouvelle (console Anthropic › API keys, expiration « Never ») et collez-la comme secret du Worker dans Cloudflare.",
           "", "En attendant, les widgets affichent « Assistant bientôt disponible » et renvoient au formulaire. Cet avis part au plus une fois par jour.", "", "— Le serveur api.lmsdigital.ca"].join("\n") });
