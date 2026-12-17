@@ -34,7 +34,7 @@
  */
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
-import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant } from "./stripe.js";
+import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
@@ -159,6 +159,7 @@ async function notifier(env, d, lien = null) {
     `Nouvelle demande ${d.ref}`, "",
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${d.metier || "—"}`, `Options : ${d.options || "—"}`,
+    ...((mo => mo && mo.retirees.length ? [`Options du modèle retirées par le client : ${mo.retirees_noms.join(", ")}`] : [])(optionsModele(catalogue, d.projet))),
     ...((sa => sa ? [`Site actuel : ${sa.url || "adresse invalide"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`] : [])(paSiteActuel(catalogue, d.projet))),
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
@@ -474,6 +475,7 @@ async function fileCommande(env, d, origine) {
   const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul, prix_figes: fgResume(d.fige),
     factures: await facturesDe(env, d.id), questionnaire: so && projetSite(d) ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString(),
     ...(sa ? { site_actuel: sa } : {}),
+    ...((mo => mo ? { modele: mo } : {})(optionsModele(catalogue, d.donnees))),     // options du modèle gardées et retirées : produire sans les sections retirées
     ...(sa && sa.mode === "demenager" ? { a_faire: [
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
       `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,

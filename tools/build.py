@@ -148,7 +148,7 @@ for i, t in enumerate(show):
   </div>
   <div class="chap-opts"><h4>Options recommandées</h4><ul>{opts}</ul></div>
   <div class="chap-foot">
-    <div class="chap-price"><span>Design du site dès</span>{solde(p, r)}<small>{E(incl)} · avant taxes</small></div>
+    <div class="chap-price"><span>Design du site dès</span>{solde(p, r)}<small>{E(incl)}{" (tel que présenté, options facultatives)" if t["inclus"] else ""} · avant taxes</small></div>
     <div class="chap-ctas"><a class="btn" href="{RR}soumission/?modele={t["id"]}" data-pick="{t["id"]}">Choisir ce modèle</a><button type="button" class="btn btn-o" data-voir="{t["id"]}">Aperçu plein écran</button></div>
   </div>
 </article>''')
