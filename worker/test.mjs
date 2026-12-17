@@ -9,7 +9,7 @@ const SO = await import(new URL("./src/soumission.js", import.meta.url).href);
 const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
 
 /* ------------------------------------------------------------------ D1 simulée */
-const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [], departsT = new Map(), fichiersT = [], sortieT = [], gh = new Map();
+const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [], departsT = new Map(), fichiersT = [], sortieT = [], gh = new Map(), depAlter = [];
 /* D1 simulée : rendez-vous en ligne (rdv.js) — tables rdv_reglages, rdv, rdv_envois */
 const rvReg = new Map(), rvRows = [], rvEnvois = new Map(), rvAlter = [];
 const rvJoint = r => { const s = sitesT.get(r.site_id) || {}, g = rvReg.get(r.site_id) || {}; return { ...r, site_nom: s.nom, site_courriel: s.courriel, site_domaines: s.domaines, adresse: g.adresse ?? null, fuseau: g.fuseau ?? null }; };
@@ -80,7 +80,8 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO departs")) { const [demande, donnees, quand, soumis] = this._a; const x = departsT.get(demande); departsT.set(demande, { demande, donnees, cree: x ? x.cree : quand, maj: quand, soumis: soumis || (x && x.soumis) || null }); return { meta: { changes: 1 } }; }
-    if (sql.startsWith("INSERT INTO fichiers")) { const [id, demande, role, nom, type, taille, chemin, cree] = this._a; fichiersT.push({ id, demande, role, nom, type, taille, chemin, cree }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO fichiers")) { assert.match(sql, /, parties\) VALUES \(.*\?9\)$/); const [id, demande, role, nom, type, taille, chemin, cree, parties] = this._a; fichiersT.push({ id, demande, role, nom, type, taille, chemin, cree, parties }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("ALTER TABLE fichiers ADD COLUMN")) { depAlter.push(sql); throw new Error("duplicate column name: parties"); }   // base déjà à jour
     if (sql.startsWith("DELETE FROM fichiers WHERE id")) { const i = fichiersT.findIndex(f => f.id === this._a[0]); if (i >= 0) fichiersT.splice(i, 1); return { meta: {} }; }
     if (sql.startsWith("UPDATE fichiers SET role = 'retire'")) { const f = fichiersT.find(x => x.id === this._a[0]); if (f) f.role = "retire"; return { meta: {} }; }
     if (sql.startsWith("INSERT INTO sortie")) { sortieT.push({ id: (sortieT.idSuivant = (sortieT.idSuivant || 0) + 1), chemin: this._a[0], contenu: this._a[1], message: this._a[2], cree: this._a[3], pousse: 0, essais: 0, erreur: null }); return { meta: { changes: 1, last_row_id: sortieT.idSuivant } }; }
@@ -1206,7 +1207,8 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   assert.equal(MO.modifTypeReel(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>")), "", "SVG refusé (il peut contenir du script)");
   assert.equal(MO.modifTypeReel(new TextEncoder().encode("MZ\x90\x00")), ""); assert.equal(MO.modifTypeReel(new Uint8Array(0)), "");
   assert.equal(MO.modifNomFichier("Capture d'écran 2026.PNG", "image/png", 1), "01-capture-d-ecran-2026.png"); assert.equal(MO.modifNomFichier("../../x.exe", "application/pdf", 12), "12-x.pdf");
-  for (const n of [0, 1, 2, 3, 4, 5, 1000, 65536]) { const o = crypto.getRandomValues(new Uint8Array(n)); assert.equal(MO.modifBase64(o), Buffer.from(o).toString("base64"), "base64 de " + n + " octets"); }
+  const DP = await import(new URL("./src/depart.js", import.meta.url).href);   // base64 et parties : partagés avec depart.js
+  for (const n of [0, 1, 2, 3, 4, 5, 1000, 65536]) { const o = crypto.getRandomValues(new Uint8Array(n)); assert.equal(DP.enBase64(o), Buffer.from(o).toString("base64"), "base64 de " + n + " octets"); }
 
   // routes d'administration : refusées sans la clé
   for (const [m, chemin] of [["GET", "/admin/modif"], ["POST", "/admin/modif-lien"], ["POST", "/admin/modif-statut"]]) for (const cle of [null, "Bearer mauvaise-cle-1234"]) {
@@ -1296,12 +1298,12 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   r = await envoyer(jeton, { description: "Mettre le menu PDF en ligne", page: "Menu" }, [fichier(grosPdf, "Menu été.pdf", "application/pdf")]); assert.equal(r.status, 303);
   const d2 = moDem.at(-1), numero2 = jourQc + "-2", dossier2 = "clients/garage-moreau/modifications/" + numero2; assert.equal(d2.id, "garage-moreau/" + numero2);
   const parties = sortieT.filter(x => x.chemin.startsWith(dossier2 + "/01-menu-ete.pdf"));
-  assert.deepEqual(parties.map(x => x.chemin), [dossier2 + "/01-menu-ete.pdf.partie-1", dossier2 + "/01-menu-ete.pdf.partie-2"]);
+  assert.deepEqual(parties.map(x => x.chemin), Array.from({ length: Math.ceil(2_400_000 / DP.PARTIE_OCTETS) }, (_, k) => dossier2 + "/01-menu-ete.pdf.partie-" + (k + 1)));
   assert.ok(sortieT.every(x => !x.contenu || x.contenu.length + x.chemin.length + x.message.length + 30 < 2_000_000), "aucune ligne de la file au-dessus de 2 Mo");
   assert.deepEqual(Buffer.concat(parties.map(x => Buffer.from(x.contenu, "base64"))), Buffer.from(grosPdf), "les morceaux recollés = le fichier");
   const fiche2 = JSON.parse(lireSortie(dossier2 + "/demande.json").toString());
   assert.deepEqual(fiche2.pieces_jointes, [{ nom: "01-menu-ete.pdf", type: "application/pdf", taille: 2_400_000, chemin: dossier2 + "/01-menu-ete.pdf", parties: parties.map(x => x.chemin) }]);
-  assert.match(fiche2.consigne, /recolle-les dans l'ordre \(cat nom\.partie-1 nom\.partie-2 > nom\)/); assert.equal(fiche2.urgence, "normale"); assert.ok(!/URGENTE/.test(fiche2.consigne));
+  assert.ok(fiche2.consigne.endsWith(DP.CONSIGNE_PARTIES)); assert.match(fiche2.consigne, /Recolle exactement ces parties, dans l'ordre de la liste/); assert.equal(fiche2.urgence, "normale"); assert.ok(!/URGENTE/.test(fiche2.consigne));
   assert.deepEqual(JSON.parse(d2.fichiers), [{ nom: "01-menu-ete.pdf", type: "application/pdf", taille: 2_400_000, chemin: dossier2 + "/01-menu-ete.pdf" }]);
 
   // limites : 10 demandes ouvertes par site, 20 par mois ; numéro déjà pris : le suivant
@@ -1421,6 +1423,125 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   sortieT.splice(sortieT.findIndex(x => x.id === 99901), 1);
   sitesT.delete("lms-261216-trq1"); await W.scheduled({ cron: "17 7 * * *" }, envZ);
   assert.ok(!moLiens.has("lms-261216-trq1"), "site supprimé : son lien est effacé"); assert.ok(moLiens.has("garage-moreau"));
+}
+
+/* ------------------------------------------------------------------ questionnaire de démarrage : gros fichiers en parties, base64 rapide (depart.js) */
+{
+  const DP = await import(new URL("./src/depart.js", import.meta.url).href), P = DP.PARTIE_OCTETS, ID = "LMS-261216-DEP1", BASE = "clients/" + ID;
+  const aleatoire = n => { const o = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(o.subarray(i, Math.min(n, i + 65536))); return o; };
+  const avecEntete = (n, ...e) => { const o = aleatoire(n); o.set(e); return o; };
+  const jpegDe = n => avecEntete(n, 0xFF, 0xD8, 0xFF, 0xE0), pngDe = n => avecEntete(n, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
+  const octetsLigne = x => Buffer.byteLength(x.chemin) + Buffer.byteLength(x.message) + Buffer.byteLength(x.contenu || "") + Buffer.byteLength(x.cree) + 3 * 8;
+  const recolle = ls => Buffer.concat(ls.map(x => Buffer.from(x.contenu, "base64")));
+  const sansNatif = o => Object.defineProperty(o, "toBase64", { value: undefined });     // mesure la version JavaScript même si le moteur a toBase64
+  let r, j;
+
+  // limites vérifiées : D1 2 000 000 octets par ligne ; GitHub lit 1 Mo par fichier avec le type par défaut
+  assert.ok(Math.ceil(P / 3) * 4 + 400 < 2_000_000 * 0.7, "une partie en base64 reste loin de la limite d'une ligne D1"); assert.ok(P < 1_000_000, "chaque fichier poussé fait moins de 1 Mo");
+
+  // base64 partagé (depart.js, modif.js, index.js) = base64 standard ; parties
+  for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8, 1000, 65535, 65536, 65537, P - 1, P, P + 1]) { const o = sansNatif(aleatoire(n)); assert.equal(DP.enBase64(o), Buffer.from(o).toString("base64"), "base64 de " + n + " octets"); }
+  const texte = JSON.stringify({ nom: "Déneigement Côté « Été »", emoji: "❄️", n: 1 }); assert.equal(DP.texteBase64(texte), Buffer.from(texte, "utf8").toString("base64"), "texteBase64 : UTF-8");
+  assert.deepEqual(DP.morceauxBase64(new Uint8Array(0)), [""]); assert.equal(DP.morceauxBase64(aleatoire(P)).length, 1); assert.equal(DP.morceauxBase64(aleatoire(P + 1)).length, 2);
+  assert.deepEqual(DP.cheminsParties("a/b.jpg", 1), ["a/b.jpg"]); assert.deepEqual(DP.cheminsParties("a/b.jpg", 3), ["a/b.jpg.partie-1", "a/b.jpg.partie-2", "a/b.jpg.partie-3"]);
+  const bundle = assembler(); assert.ok(!/modifBase64|MODIF_MORCEAU/.test(bundle), "modif.js utilise le base64 et les parties de depart.js");
+  assert.equal(bundle.match(/0123456789\+\//g).length, 1, "une seule table base64 dans le Worker");
+
+  // temps de calcul de l'encodage : 2,5 Mo (la limite d'un fichier). Plan gratuit : ~10 ms de CPU par requête.
+  const ancienBase64 = octets => { let s = ""; for (let i = 0; i < octets.length; i += 0x8000) s += String.fromCharCode(...octets.subarray(i, i + 0x8000)); return btoa(s); };   // depart.js avant
+  const mesurer = (f, n) => { let min = Infinity; for (let i = 0; i < n; i++) { const t0 = performance.now(); f(); min = Math.min(min, performance.now() - t0); } return min; };
+  const gros = sansNatif(aleatoire(2_500_000)), photo = sansNatif(aleatoire(P));
+  assert.equal(DP.enBase64(gros), ancienBase64(gros), "même résultat qu'avant");
+  const avant = mesurer(() => ancienBase64(gros), 3), apres = mesurer(() => DP.enBase64(gros), 7), apresPhoto = mesurer(() => DP.enBase64(photo), 7);
+  console.log(`Base64 (CPU, meilleur de plusieurs essais) : 2,5 Mo avant ${avant.toFixed(1)} ms, après ${apres.toFixed(1)} ms (${Math.round(avant / apres)} fois moins) ; photo réduite de ${P / 1e6} Mo : ${apresPhoto.toFixed(1)} ms`);
+  assert.ok(apres * 4 < avant, `au moins 4 fois plus rapide (avant ${avant.toFixed(1)} ms, après ${apres.toFixed(1)} ms)`);
+  assert.ok(apres < 60, `2,5 Mo encodés en moins de 60 ms ici (${apres.toFixed(1)} ms)`);
+
+  // colonne « parties » ajoutée aux bases créées avant (déjà là : SQLite refuse, on passe)
+  assert.deepEqual(depAlter, ["ALTER TABLE fichiers ADD COLUMN parties INTEGER NOT NULL DEFAULT 1"]);
+
+  // photo de 2,4 Mo : acceptée, découpée, stockée et mise en file en parties ; recollées = l'original
+  let n0 = sortieT.length; const grosse = jpegDe(2_400_000);
+  j = await (await envoiF(grosse, "image/jpeg", "role=photo&nom=" + encodeURIComponent("Grosse toiture.jpg"))).json();
+  assert.ok(j.ok, JSON.stringify(j)); const idGrosse = j.id, cheminGrosse = BASE + "/photos/" + j.nom, nP = Math.ceil(2_400_000 / P);
+  assert.equal(nP, 3); let lignes = sortieT.slice(n0);
+  assert.deepEqual(lignes.map(x => x.chemin), DP.cheminsParties(cheminGrosse, nP), "en parties, dans l'ordre");
+  assert.deepEqual(lignes.map(x => x.message), [1, 2, 3].map(k => `Photo · ${ID} (partie ${k} sur 3)`));
+  assert.ok(lignes.every(x => octetsLigne(x) < 1_300_000), "chaque ligne de la file loin des 2 Mo de D1");
+  assert.deepEqual(recolle(lignes), Buffer.from(grosse), "parties recollées = la photo");
+  assert.ok(!sortieT.some(x => x.chemin === cheminGrosse), "jamais de ligne entière au-dessus de la limite");
+  assert.deepEqual((({ role, taille, chemin, parties }) => ({ role, taille, chemin, parties }))(fichiersT.find(f => f.id === idGrosse)), { role: "photo", taille: 2_400_000, chemin: cheminGrosse, parties: 3 });
+
+  // limite exacte : 2,5 Mo accepté (3 parties), un octet de plus refusé ; rien d'enregistré pour un refus
+  n0 = sortieT.length; j = await (await envoiF(jpegDe(2_500_000), "image/jpeg", "role=photo&nom=max.jpg")).json(); assert.ok(j.ok);
+  assert.equal(sortieT.length - n0, 3); assert.ok(sortieT.slice(n0).every(x => octetsLigne(x) < 1_300_000)); const idMax = j.id;
+  n0 = sortieT.length; const nF = fichiersT.length;
+  r = await envoiF(jpegDe(2_500_001), "image/jpeg", "role=photo&nom=trop.jpg"); assert.equal(r.status, 413); assert.match((await r.json()).erreur, /2,5 Mo au plus/);
+  assert.equal(sortieT.length, n0); assert.equal(fichiersT.length, nF);
+
+  // petits fichiers et logo SVG : inchangés (une ligne, le chemin du fichier lui-même, même message qu'avant)
+  n0 = sortieT.length; const petite = jpegDe(300);
+  j = await (await envoiF(petite, "image/jpeg", "role=photo&nom=petite.jpg")).json(); const idPetite = j.id;
+  assert.deepEqual(sortieT.slice(n0).map(x => [x.chemin, x.message]), [[BASE + "/photos/" + j.nom, "Photo · " + ID]]);
+  assert.equal(sortieT.at(-1).contenu, Buffer.from(petite).toString("base64")); assert.equal(fichiersT.find(f => f.id === idPetite).parties, 1);
+  // logo : gros PNG en parties, puis remplacé par un SVG : les parties pas encore poussées sont retirées de la file
+  n0 = sortieT.length; const grosLogo = pngDe(1_000_000);
+  j = await (await envoiF(grosLogo, "image/png", "role=logo&nom=logo.png")).json(); assert.equal(j.nom, "logo.png");
+  assert.deepEqual(sortieT.slice(n0).map(x => x.chemin), [BASE + "/logo.png.partie-1", BASE + "/logo.png.partie-2"]); assert.deepEqual(recolle(sortieT.slice(n0)), Buffer.from(grosLogo));
+  const svg = new TextEncoder().encode("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>");
+  n0 = sortieT.length; j = await (await envoiF(svg, "image/svg+xml", "role=logo&nom=logo.svg")).json(); assert.equal(j.nom, "logo.svg");
+  assert.ok(!sortieT.some(x => x.chemin.startsWith(BASE + "/logo.png")), "ancien logo en parties : retiré de la file");
+  assert.deepEqual(fichiersT.filter(f => f.demande === ID && f.role === "logo").map(f => [f.nom, f.parties]), [["logo.svg", 1]]);
+  assert.deepEqual(sortieT.at(-1), { ...sortieT.at(-1), chemin: BASE + "/logo.svg", contenu: Buffer.from(svg).toString("base64"), message: "Logo · " + ID });
+  // photo retirée : toutes ses parties quittent la file
+  j = await (await dep("POST", JSON.stringify({ id: idMax }), "/retirer", { "Content-Type": "application/json" })).json(); assert.ok(j.ok);
+  assert.ok(!sortieT.some(x => x.chemin.includes("-max.jpg")), "parties d'une photo retirée : retirées de la file");
+
+  // questionnaire.json : « parties » pour les gros fichiers, consigne de recollage ; rien de changé pour les petits
+  assert.ok(!("consigne_fichiers" in q) && q.fichiers.every(f => !("parties" in f)), "sans gros fichier : questionnaire.json comme avant");
+  j = await (await dep("POST", JSON.stringify({ donnees: reponses, final: true }), "", { "Content-Type": "application/json" })).json(); assert.ok(j.ok && j.final);
+  const qj = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === BASE + "/questionnaire.json").contenu, "base64").toString());
+  const fg = qj.fichiers.find(f => f.chemin === cheminGrosse), fp = qj.fichiers.find(f => f.nom.endsWith("-petite.jpg"));
+  assert.deepEqual(fg, { role: "photo", nom: cheminGrosse.split("/").pop(), chemin: cheminGrosse, type: "image/jpeg", taille: 2_400_000, parties: DP.cheminsParties(cheminGrosse, 3) });
+  assert.deepEqual(Object.keys(fp), ["role", "nom", "chemin", "type", "taille"], "petit fichier : mêmes champs qu'avant");
+  assert.ok(!qj.fichiers.some(f => /-max\.jpg$/.test(f.nom)), "photo retirée absente"); assert.equal(qj.consigne_fichiers, DP.CONSIGNE_PARTIES);
+  assert.match(qj.consigne_fichiers, /dans l'ordre de la liste/); assert.match(qj.consigne_fichiers, /« taille » octets/);
+
+  // poussée vers GitHub : chaque partie arrive (corps du PUT écrit à la main), recollées = l'original, contenu effacé du serveur
+  sortieT.push({ id: 99950, chemin: BASE + "/essai-guillemets.txt", contenu: DP.texteBase64("é"), message: 'Essai "guillemets" \\ · é', cree: new Date().toISOString(), pousse: 0, essais: 0, erreur: null });
+  const envGHd = { ...envSZ, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" };
+  const moLot = sortieT.filter(x => !x.pousse).slice(0, DP.LOT_SORTIE).reduce((s, x) => s + x.contenu.length, 0) / 1e6, t1 = performance.now(); r = await DP.pousserSortie(envGHd);
+  console.log(`Poussée de ${r.pousses} fichiers (${moLot.toFixed(1)} Mo de base64, D1 et GitHub simulés) : ${(performance.now() - t1).toFixed(1)} ms`);
+  for (let i = 0; i < 12 && sortieT.some(x => !x.pousse); i++) await DP.pousserSortie(envGHd);
+  assert.ok(!sortieT.some(x => !x.pousse), "file vidée");
+  assert.deepEqual(Buffer.concat(DP.cheminsParties(cheminGrosse, 3).map(c => Buffer.from(gh.get(c).contenu, "base64"))), Buffer.from(grosse), "dans le dépôt : parties recollées = la photo");
+  assert.ok(!gh.has(cheminGrosse)); assert.equal(gh.get(BASE + "/essai-guillemets.txt").message, 'Essai "guillemets" \\ · é', "message échappé");
+  assert.equal(Buffer.from(gh.get(BASE + "/logo.svg").contenu, "base64").toString(), new TextDecoder().decode(svg));
+  assert.ok(sortieT.every(x => x.contenu === null), "contenu effacé du serveur une fois poussé");
+  sortieT.splice(sortieT.findIndex(x => x.id === 99950), 1); gh.delete(BASE + "/essai-guillemets.txt");
+
+  // navigateur : photos réduites jusqu'à tenir dans une partie ; logo jamais converti en JPEG ; SVG et petits fichiers envoyés tels quels
+  const page = await (await dep()).text(), code = page.match(/<script>\n([\s\S]*?)<\/script>/)[1], init = page.match(/<script type="application\/json" id="init">([\s\S]*?)<\/script>/)[1];
+  assert.deepEqual([JSON.parse(init).cible, JSON.parse(init).limite], [P, DP.MAX_OCTETS_FICHIER]);
+  const els = new Map(), envoisN = [], dims = new Map(); let detail = 1;
+  const el = id => { if (!els.has(id)) els.set(id, { id, textContent: id === "init" ? init : "", innerHTML: "", value: "", files: [], classList: { add() {}, remove() {} }, elements: new Proxy({}, { get: () => ({ value: "", checked: false }) }), addEventListener() {}, appendChild() {}, querySelector: () => el("?"), querySelectorAll: () => [], click() {}, getAttribute: () => null }); return els.get(id); };
+  const qualite = q => q >= 0.85 ? 0.4 : q >= 0.75 ? 0.28 : q >= 0.65 ? 0.2 : 0.15;                      // octets par pixel d'un JPEG simulé
+  const toile = () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }), toBlob(cb, type, q) { cb(new Blob([new Uint8Array(type === "image/png" ? this.width * this.height : Math.round(this.width * this.height * qualite(q) * detail))], { type })); } });
+  class ImageS { set src(u) { const d = dims.get(u); setTimeout(() => { if (!d) return this.onerror(); [this.width, this.height] = d; this.onload(); }); } }
+  const URLS = { createObjectURL: f => { const u = "blob:" + Math.random(); dims.set(u, f.dims); return u; }, revokeObjectURL() {} };
+  const fetchS = async (url, o) => { if (/\/fichier\?/.test(url)) envoisN.push({ url, type: o.headers["Content-Type"], corps: o.body }); return Response.json({ ok: true, id: "f" + envoisN.length, nom: "x" }); };
+  new Function("document", "location", "fetch", "Image", "URL", "setInterval", "addEventListener", "scrollTo", code)(
+    { getElementById: el, createElement: t => t === "canvas" ? toile() : el("tmp" + Math.random()), body: { scrollHeight: 0 } }, { pathname: "/s/x/depart" }, fetchS, ImageS, URLS, () => 0, () => {}, () => {});
+  const fichierN = (n, nom, type, L, H) => Object.assign(new File([new Uint8Array(n)], nom, { type }), { dims: [L, H] });
+  const choisir = async (f, logo) => { const n = envoisN.length, e = el(logo ? "ficLogo" : "fic"); e.files = [f]; e.onchange(); for (let i = 0; i < 500 && envoisN.length === n; i++) await new Promise(ok => setTimeout(ok, 1)); assert.equal(envoisN.length, n + 1, "envoyé : " + f.name); return envoisN.at(-1); };
+  let e, f;
+  f = fichierN(300_000, "petite.jpg", "image/jpeg", 1200, 900); e = await choisir(f); assert.ok(e.corps === f && /role=photo/.test(e.url), "petite photo : telle quelle");
+  e = await choisir(fichierN(5_000_000, "IMG_1.JPG", "image/jpeg", 4000, 3000)); assert.deepEqual([e.type, e.corps.size, e.corps.name], ["image/jpeg", 840_000, "IMG_1.jpg"], "2000 px ; qualité 0,85 trop lourde, 0,75 retenue");
+  detail = 2; e = await choisir(fichierN(9_000_000, "chantier.png", "image/png", 4000, 3000)); assert.equal(e.corps.size, 768_000, "photo très détaillée : 1600 px, qualité 0,65"); assert.ok(e.corps.size <= P);
+  detail = 1; e = await choisir(fichierN(200_000, "iphone.heic", "image/heic", 1000, 750)); assert.deepEqual([e.type, e.corps.size], ["image/jpeg", 300_000], "format non accepté par le serveur : converti en JPEG");
+  f = fichierN(1_500_000, "logo.png", "image/png", 3000, 3000); e = await choisir(f, true); assert.ok(e.corps === f && e.type === "image/png" && /role=logo/.test(e.url), "logo PNG sous la limite : tel quel (transparence gardée)");
+  e = await choisir(fichierN(4_000_000, "logo-geant.png", "image/png", 6000, 6000), true); assert.deepEqual([e.type, e.corps.size, e.corps.name], ["image/png", 1_440_000, "logo-geant.png"], "logo trop lourd : réduit en PNG, jamais en JPEG");
+  f = fichierN(1_000_000, "logo.svg", "image/svg+xml", 100, 100); e = await choisir(f, true); assert.ok(e.corps === f && e.type === "image/svg+xml", "logo SVG : tel quel");
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
