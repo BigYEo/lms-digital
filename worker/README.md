@@ -119,6 +119,17 @@ refait (ci-dessous) et une option **requise** par le modèle (`templates[].requi
 sections sans la fonction retirée ; `sans_option` : la phrase du configurateur qui dit au client ce que le site fait à la place,
 `templates[].sans_option`). Le prix « dès » d'un modèle (`/sites/`, configurateur) reste celui du modèle complet : un prix de départ recommandé.
 
+**Options comprises dans la gamme** (`OPTIONS_DE_GAMME`, Haut de gamme : Rédaction des textes et Version anglaise) : cochées d'avance dans le
+configurateur, « Comprise dans le Haut de gamme · 0 $ », et **décochables** (le client peut ne pas en vouloir : site en français seulement,
+il écrit ses textes) ; le total ne bouge pas. Retirées, elles partent dans `projet.inclus_retires` (ex. `["anglais"]`) ; le serveur ne garde
+que celles que la gamme comprend vraiment (`stripe.js › inclusRetires` : autre option, autre gamme ou valeur qui n'est pas une liste :
+ignorée) et ne les facture jamais, gardées ou retirées, même si une requête forgée les met aussi dans `options`. `stripe.js › inclusGamme`
+donne `gamme: { id, nom, inclus, inclus_gardes, inclus_retires, inclus_retires_noms, sans_inclus }` dans `commande.json` et `etude.json`
+(présent pour toute gamme qui comprend des options, même quand rien n'est retiré) et la ligne « Compris dans le Haut de gamme, retiré par
+le client (prix inchangé, à ne pas produire) » de l'avis à `NOTIFIER`. `sans_inclus` : la phrase que le client a lue
+(`catalogue.json › gammes[].sans_inclus`). La production ne fait pas ce qui est retiré : `anglais`, aucune version anglaise ni bouton FR / EN ;
+`redaction`, les textes du client, corrigés et mis en page, sans réécriture (le questionnaire ne lui offre pas « Écrivez-les pour moi »).
+
 **Mise en ligne qui suit la vente en ligne** (`stripe.js › miseEnLigneCoherente`, même règle que `site.js › melCoherente`) : avec l'option
 Boutique ou Paiements, la mise en ligne facturée est la **boutique** (conditions de vente, taxes sur les reçus, paiement branché) ; la boutique
 sans option qui vend devient la **légale**. Le configurateur n'offre que les mises en ligne cohérentes ; une requête forgée ou une vieille page
@@ -242,7 +253,8 @@ Après le dépôt, le client donne tout ce qu'il faut pour produire son site (te
 
 ```
 clients/<demande>/
-  commande.json                          commande payée (au paiement du dépôt) ; « modele » : options du modèle gardées et retirées
+  commande.json                          commande payée (au paiement du dépôt) ; « modele » : options du modèle gardées et retirées ;
+                                         « gamme » : options comprises dans la gamme, gardées et retirées (inclus_retires : à ne pas produire)
   photos/01-toiture.jpg                  photos (numéro jamais réutilisé, nom simplifié, extension du vrai type)
   photos/04-chantier.jpg.partie-1 … -3   fichier de plus de 900 Ko : en parties (voir « Gros fichiers »)
   logo.svg | logo.png | logo.jpg         logo (un seul : le nouveau remplace l'ancien)
@@ -250,7 +262,7 @@ clients/<demande>/
 ```
 
 **Ce que le questionnaire demande en plus** (`depart.js`) :
-- **Textes** : « Écrivez-les pour moi » n'est offert que si la Rédaction est payée (option `redaction`) ou comprise (Haut de gamme) (`redactionComprise`). Sinon la page dit que la rédaction est une option, avec son prix du catalogue du jour (par page), à demander dans les remarques ou à info@ ; le serveur ramène `redaction: "nous"` à `"moi"` et demande alors la description.
+- **Textes** : « Écrivez-les pour moi » n'est offert que si la Rédaction est payée (option `redaction`) ou comprise (Haut de gamme) et gardée par le client (`redactionComprise`). Comprise mais retirée dans le configurateur (`projet.inclus_retires`) : le client fournit ses textes, la page le lui rappelle (et que la rédaction reste comprise s'il change d'idée : dans les remarques), la description est demandée. Version anglaise retirée : rien de plus à demander (le questionnaire ne demande jamais de textes en anglais). Sinon la page dit que la rédaction est une option, avec son prix du catalogue du jour (par page), à demander dans les remarques ou à info@ ; le serveur ramène `redaction: "nous"` à `"moi"` et demande alors la description.
 - **Questions du modèle** (`QUESTIONS_MODELE`, une liste par modèle du catalogue, courtes et facultatives : prix par taille d'entrée et secteurs du déneigement, 10 meilleurs produits des boutiques, menu du restaurant, inscriptions du courtier, projets par type…) : `donnees.modele`, puis `questionnaire.json › questions_modele` (`{ modele, reponses: [{ id, question, reponse }] }`, `reponse: null` = rien donné : annexe D.2 de lms-sites, rien d'inventé).
 - **Prix d'un service** (facultatif, `services[].prix`) et **légende de chaque photo** (`donnees.legendes`, puis `fichiers[].legende` : nom du produit, type de travaux, saison, « menu »).
 - **Durée de conservation des demandes** reçues par le site du client : `conservation_mois` 6, 12 (par défaut) ou 24, pour sa politique de confidentialité (annexe A.1, `{{DUREE}}`).

@@ -328,7 +328,7 @@ def apercu(b):
 # décochent (et se recochent) : total, dépôt, économie et résumé suivent ; rechargement et retour à l'étape 1 : le choix défait
 # ne revient pas ; l'envoi intercepté n'a plus ces options. Puis, dans le même onglet, lien Charpentes et bouton « Obtenir mon prix »
 # du menu : le modèle du lien bat l'ancien projet gardé (et le domaine de l'autre entreprise ne suit pas) ; le dernier modèle choisi
-# par le visiteur gagne ensuite. Options vraiment comprises (Haut de gamme) : verrouillées, avec la raison.
+# par le visiteur gagne ensuite.
 def montant(v):
     return round(v * 100)
 def totaux_site(gamme, options, mel):
@@ -417,16 +417,86 @@ def options_modele(b):
         with pg.expect_navigation(): pg.click(".pg-cta" if pg.locator(".pg-cta").is_visible() else ".pg-dock-cta")
         pg.wait_for_timeout(900)
         ok(pg.locator('#cfgTpls .tc[data-id="toiture-soumission"][aria-pressed="true"]').count() == 1, f"{vw} px : menu : le dernier modèle choisi n'a pas gagné")
-        # 7. options vraiment comprises : Haut de gamme → Rédaction et Version anglaise verrouillées, raison affichée, jamais facturées
-        if vw >= 980:
-            suivant(pg); pg.click('#cfgGammes [data-g="haut"]'); pg.wait_for_timeout(400)
-            pg.evaluate("document.querySelector('#cfgOpts .cfg-more').open = true"); pg.wait_for_timeout(200)
-            for o in ("redaction", "anglais"):
-                r = pg.locator(f'#cfgOpts [data-o="{o}"]')
-                ok(r.get_attribute("aria-disabled") == "true" and presse(pg, o) == "true" and "Comprise dans la gamme Haut de gamme" in pg.locator(f'#cfgOpts [data-o="{o}"] .op').text_content(), f"{o} : pas verrouillée avec sa raison")
-            r = pg.locator('#cfgOpts [data-o="redaction"]'); r.scroll_into_view_if_needed(); r.click(force=True); pg.wait_for_timeout(300)
-            ok(presse(pg, "redaction") == "true" and "Rédaction" not in txt(pg, "#cfgSum .sum-l"), "Rédaction comprise : décochée ou facturée")
+        # (options comprises dans le Haut de gamme : voir inclus_gamme, plus bas)
         print(f"--- {nom} ({vw}px) : options du modèle décochées ({complet} $ → {sans} $, dépôt {fmt_c(depot)}), gardées au rechargement, envoi sans elles ; lien Charpentes gagnant")
+        pg.close()
+
+# ---------------------------------------------------------------- options comprises dans le Haut de gamme (390 et 1440 px, 2 envois : 9e et 10e charges)
+# Électricité (Minimaliste), puis Haut de gamme : Rédaction et Version anglaise cochées d'avance dans « Compris dans le Haut de gamme »,
+# « Comprise dans le Haut de gamme · 0 $ », sans cadenas ni prix barré, décochables. Version anglaise décochée : total inchangé, note
+# « Votre site sera en français seulement » affichée et annoncée, focus gardé ; rechargement : toujours décochée ; Minimaliste : redevient
+# une option payante, décochée ; de retour au Haut de gamme : toujours décochée (la Rédaction, cochée) ; retour arrière : idem ; envoi
+# intercepté : gamme haut, jamais facturée, inclus_retires = ["anglais"] (le serveur le garde : worker/test.mjs, E2E_DIR).
+def inclus_gamme(b):
+    nom = "inclus"
+    def ok(cond, msg):
+        if not cond: echecs.append("inclus : " + msg)
+    txt = lambda pg, sel: pg.locator(sel).inner_text().replace("\u00a0", " ").replace("\u202f", " ") if pg.locator(sel).count() else ""
+    tc = lambda pg, sel: (pg.locator(sel).text_content() or "").replace("\u00a0", " ") if pg.locator(sel).count() else ""
+    presse = lambda pg, o: pg.get_attribute(f'#cfgOpts [data-o="{o}"]', "aria-pressed")
+    classe = lambda pg, o: pg.get_attribute(f'#cfgOpts [data-o="{o}"]', "class") or ""
+    HAUT = next(g for g in CAT["gammes"] if g["id"] == "haut"); SANS = HAUT["sans_inclus"]
+    OPT = {o["id"]: o for g in CAT["options"] for o in g["items"]}
+    t_haut, _ = totaux_site("haut", [], "legale"); t_mini, _ = totaux_site("minimaliste", [], "legale")
+    P = lambda n: f"{n:,}".replace(",", " ") + " $"      # montant affiché : 1 198 $ (espaces normalisées)
+    def comprise(pg, o, on, vw, quand):
+        r, cls, op = pg.locator(f'#cfgOpts [data-o="{o}"]'), classe(pg, o), tc(pg, f'#cfgOpts [data-o="{o}"] .op')
+        ok(presse(pg, o) == ("true" if on else "false") and r.get_attribute("aria-disabled") is None and "lock" not in cls and "incg" in cls
+           and pg.locator(f'#cfgOpts .og-inc [data-o="{o}"]').count() == 1 and "Comprise dans le Haut de gamme · 0 $" in op and r.locator("s").count() == 0,
+           f"{vw} px, {quand} : {o} pas « comprise, cochée={on}, décochable » : {cls} · {op} · aria-pressed={presse(pg, o)}")
+        note = tc(pg, f'#cfgOpts [data-o="{o}"] .o-sans')
+        ok(note == ("" if on else SANS[o]), f"{vw} px, {quand} : note de {o} : « {note} »")
+    for vw in (390, 1440):
+        pg = b.new_page(viewport={"width": vw, "height": 844 if vw < 500 else 900}, is_mobile=vw < 500, has_touch=vw < 500)
+        pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+        pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "404 (Not Found)" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
+        pg.route("**/*", routeur)
+        pg.goto(SOUMISSION); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
+        # 1. Électricité (Minimaliste) : la Version anglaise est une option payante recommandée, décochée ; puis Haut de gamme
+        pg.goto(SOUMISSION + "?modele=electricite-local"); pg.wait_for_timeout(900)
+        ok("Étape 2" in txt(pg, "#cfgProg") and presse(pg, "anglais") == "false" and f'{OPT["anglais"]["prix"]} $' in tc(pg, '#cfgOpts [data-o="anglais"] .op'), f"{vw} px : départ Minimaliste : {txt(pg, '#cfgProg')} · {tc(pg, '#cfgOpts [data-o=anglais] .op')}")
+        pg.click('#cfgGammes [data-g="haut"]'); pg.wait_for_timeout(900)      # total animé (650 ms)
+        for o in ("redaction", "anglais"): comprise(pg, o, True, vw, "Haut de gamme choisi")
+        ok(P(t_haut) in txt(pg, "#cfgMini") and P(t_haut) in tc(pg, "#sumTot"), f"{vw} px : total du Haut de gamme ({P(t_haut)}) : {txt(pg, '#cfgMini')}")
+        pg.evaluate("document.querySelector('#cfgOpts .og-inc').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
+        pg.screenshot(path=f"{DOSSIER}/{nom}-haut-{vw}.png")
+        # 2. Version anglaise décochée : total inchangé, note affichée et annoncée, focus gardé sur la ligne
+        pg.click('#cfgOpts [data-o="anglais"]'); pg.wait_for_timeout(1100)
+        comprise(pg, "anglais", False, vw, "décochée"); comprise(pg, "redaction", True, vw, "anglais décochée")
+        ok(P(t_haut) in txt(pg, "#cfgMini") and "Version anglaise" not in txt(pg, "#cfgSum"), f"{vw} px : total changé ou anglais au résumé : {txt(pg, '#cfgMini')}")
+        ok("français seulement" in tc(pg, "#cfgLive") and P(t_haut) in tc(pg, "#cfgLive"), f"{vw} px : note pas annoncée : « {tc(pg, '#cfgLive')} »")
+        ok(pg.evaluate("document.activeElement && document.activeElement.dataset && document.activeElement.dataset.o") == "anglais", f"{vw} px : focus perdu")
+        pg.evaluate("document.querySelector('#cfgOpts .og-inc').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
+        pg.screenshot(path=f"{DOSSIER}/{nom}-anglais-retiree-{vw}.png")
+        # 3. rechargement : toujours décochée
+        pg.reload(); pg.wait_for_timeout(1100)
+        ok("Étape 2" in txt(pg, "#cfgProg"), f"{vw} px : rechargement : {txt(pg, '#cfgProg')}")
+        comprise(pg, "anglais", False, vw, "rechargement"); comprise(pg, "redaction", True, vw, "rechargement")
+        # 4. Minimaliste : la Version anglaise redevient une option payante, décochée ; le total suit la gamme
+        pg.click('#cfgGammes [data-g="minimaliste"]'); pg.wait_for_timeout(500)
+        cls = classe(pg, "anglais")
+        ok(presse(pg, "anglais") == "false" and "incg" not in cls and "lock" not in cls and pg.locator("#cfgOpts .og-inc").count() == 0
+           and f'{OPT["anglais"]["prix"]} $' in tc(pg, '#cfgOpts [data-o="anglais"] .op') and presse(pg, "redaction") == "false", f"{vw} px : Minimaliste : {cls} · {tc(pg, '#cfgOpts [data-o=anglais] .op')} · rédaction {presse(pg, 'redaction')}")
+        ok(P(t_mini) in txt(pg, "#cfgMini"), f"{vw} px : total Minimaliste ({P(t_mini)}) : {txt(pg, '#cfgMini')}")
+        pg.evaluate("document.querySelector('#cfgOpts [data-o=anglais]').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
+        pg.screenshot(path=f"{DOSSIER}/{nom}-minimaliste-{vw}.png")
+        # 5. de retour au Haut de gamme : la Version anglaise reste retirée, la Rédaction est cochée
+        pg.click('#cfgGammes [data-g="haut"]'); pg.wait_for_timeout(500)
+        comprise(pg, "anglais", False, vw, "retour au Haut de gamme"); comprise(pg, "redaction", True, vw, "retour au Haut de gamme")
+        ok(P(t_haut) in txt(pg, "#cfgMini"), f"{vw} px : retour au Haut de gamme : {txt(pg, '#cfgMini')}")
+        # 6. autre page, puis retour arrière : idem
+        pg.goto(BASE + "faq/"); pg.wait_for_timeout(500); pg.go_back(); pg.wait_for_timeout(1100)
+        comprise(pg, "anglais", False, vw, "retour arrière")
+        # 7. mise en ligne, domaine, coordonnées, envoi intercepté
+        suivant(pg); pg.fill("#cfgDomIn", f"amperetest{vw}"); pg.wait_for_timeout(1200); suivant(pg)
+        n0 = len(captures); coords(pg, "Ampère Test", f"ampere{vw}@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
+        d = captures[-1] if len(captures) == n0 + 1 else {"projet": {}}
+        pj = d["projet"]
+        ok(pj.get("gamme") == "haut" and pj.get("inclus_retires") == ["anglais"] and not {"anglais", "redaction"} & set(pj.get("options") or []) and pj.get("totaux", {}).get("avant_taxes") == t_haut,
+           f"{vw} px : envoi : {json.dumps({k: pj.get(k) for k in ('gamme', 'options', 'inclus_retires', 'totaux')})}")
+        ok("Voir ma soumission et payer le dépôt" in txt(pg, "#cfgDone"), f"{vw} px : pas d'écran de soumission : {txt(pg, '#cfgDone')[:200]}")
+        ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"{vw} px : débordement horizontal")
+        print(f"--- {nom} ({vw}px) : Haut de gamme, Version anglaise décochée ({P(t_haut)} inchangé), gardée au rechargement, au changement de gamme ({P(t_mini)} en Minimaliste) et au retour arrière ; envoyée comme retirée")
         pg.close()
 
 # ---------------------------------------------------------------- cohérence d'une commande (cellulaire, 1 envoi : 8e charge)
@@ -498,9 +568,10 @@ with sync_playwright() as p:
     apercu(b)
     options_modele(b)
     coherence(b)
+    inclus_gamme(b)
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
     if os.environ.get("E2E_DEFILEMENT", "1") != "0": e2e_defilement.verifier(p, errs, echecs)
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)
 print("charges capturées :", len(captures), "| erreurs :", errs[:5], "| échecs :", echecs)
-sys.exit(1 if errs or echecs or len(captures) != 8 else 0)
+sys.exit(1 if errs or echecs or len(captures) != 10 else 0)

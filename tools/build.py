@@ -93,6 +93,12 @@ for _t in cat["templates"]:
     for _o in _t["inclus"]:
         if _o not in (_t.get("requises") or {}) and _o not in (_t.get("sans_option") or {}):
             print(f"Avertissement : {_t['id']} › {_o} : pas de texte « sans_option » (le configurateur dira la phrase générale)")
+# Options comprises dans une gamme (Haut de gamme : Rédaction, Version anglaise ; site.js › INCL_GAMME, stripe.js › OPTIONS_DE_GAMME) :
+# le client peut les retirer sans changer le total ; « sans_inclus » dit ce que le site fait alors (note du configurateur, commande.json).
+for _g in cat["gammes"]:
+    for _o, _txt in (_g.get("sans_inclus") or {}).items():
+        if _o not in OPT or not isinstance(_txt, str) or not _txt.strip():
+            raise SystemExit(f"Catalogue : gamme {_g['id']} › sans_inclus › {_o} : option inconnue, ou texte vide")
 
 def tpl_prix(t):
     g = GAM[t["gamme"]]

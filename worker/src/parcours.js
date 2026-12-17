@@ -12,7 +12,7 @@
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul } from "./soumission.js";
-import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande } from "./stripe.js";
+import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
 
@@ -133,6 +133,7 @@ export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     options_etude: etude.map(o => ({ id: o.id, nom: o.nom, prix_depart: o.prix, mensuel_depart: o.mensuel ?? null, description: o.desc })),
     panier, calcul, alertes: alertesCommande(cat, d.donnees),        // à vérifier (stripe.js), comme dans commande.json
     ...(paSiteActuel(cat, d.donnees) ? { site_actuel: paSiteActuel(cat, d.donnees) } : {}),
+    ...((gi => gi ? { gamme: gi } : {})(inclusGamme(cat, d.donnees))),   // comprises dans la gamme, gardées ou retirées (comme dans commande.json)
     a_faire: [
       ...(etude.some(o => o.id === PA_EXISTANT) ? [`Examiner le site actuel (${(paSiteActuel(cat, d.donnees) || {}).url || "adresse dans panier.existant"}) : plateforme, hébergeur, nombre de pages. Fichiers statiques (HTML) : le déménager tel quel, lignes mel_express et forfait_hebergement (ou forfait_tranquillite ; forfait_seo pour le but « google »), sans gamme. Sinon : le refaire, lignes gamme_…, opt_migration, mel_… et les forfaits voulus. Une conversion sur mesure (ex. WordPress exporté en fichiers statiques) : une ligne sur mesure, avec la mise en ligne et un forfait qui l'héberge.`] : []),
       `Rédiger le cadrage dans clients/${d.id}/cadrage.md : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.`,
@@ -160,6 +161,7 @@ export async function paMettreAlEtude(env, d, etude, o, ctx) {
   taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", priorite: "normal", objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
     `Demande sur mesure ${d.id} : à l'étude. Soumission promise au client d'ici ${PA_ETUDE_H} h, soit avant le ${echeance}.`, "",
     `À étudier : ${etude.map(x => x.prix == null ? x.nom : `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
+    ...(fiche.gamme && fiche.gamme.inclus_retires.length ? [ligneInclusRetires(fiche.gamme), ""] : []),     // comprise dans la gamme, retirée (etude.json › gamme)
     ...(paSiteActuel(o.catalogue, p) ? (sa => [`Site actuel : ${sa.url || "—"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`, ""])(paSiteActuel(o.catalogue, p)) : []),
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${p.metier || "—"}`, `Total estimé (prix de départ) : ${fiche.calcul ? fiche.calcul.total + " $ avant taxes" : "—"}`, "",

@@ -11,7 +11,7 @@
  * partagés avec modif.js) ; la liste « parties » de questionnaire.json dit à la production quoi recoller (CONSIGNE_PARTIES).
  */
 import { accLegalValider, accLegalManquants, accLegalBesoin, accLegalSection, accBlocAcces } from "./acces.js";
-import { enSolde } from "./stripe.js";
+import { enSolde, optionsDeGamme, inclusRetires } from "./stripe.js";
 import { TYPO_CLIENT } from "./typo.js";
 
 export const SQL_DEPART = [
@@ -38,8 +38,13 @@ export const PARTIE_OCTETS = 900_000;
 const tD = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
 
 /* ------------------------------------------------------------------ rédaction, durée de conservation, questions du modèle */
-/** La rédaction des textes est payée (option) ou comprise (Haut de gamme) : seulement alors « Écrivez-les pour moi » est offert. */
-export const redactionComprise = p => !!(p && ((Array.isArray(p.options) && p.options.includes("redaction")) || p.gamme === "haut"));
+/** La rédaction des textes est comprise dans la gamme (Haut de gamme) et pas retirée par le client dans le configurateur. */
+export const redactionRetiree = p => inclusRetires(p).includes("redaction");
+/**
+ * La rédaction des textes est payée (option) ou comprise (Haut de gamme) : seulement alors « Écrivez-les pour moi » est offert.
+ * Comprise mais retirée par le client (« Vous fournissez vos textes ; on les met en page », projet.inclus_retires) : il écrit ses textes.
+ */
+export const redactionComprise = p => !!(p && (optionsDeGamme(p.gamme).includes("redaction") ? !redactionRetiree(p) : Array.isArray(p.options) && p.options.includes("redaction")));
 /** Combien de temps le client garde les demandes reçues par son site : pour sa politique de confidentialité (lms-sites, annexe A.1, {{DUREE}}). */
 export const DUREES_CONSERVATION = [6, 12, 24];
 export const DUREE_CONSERVATION_DEFAUT = 12;
@@ -234,7 +239,8 @@ export const cheminsParties = (chemin, n) => n > 1 ? Array.from({ length: n }, (
 export const retraitsSortie = (env, f) => cheminsParties(f.chemin, Number(f.parties) || 1)
   .map(c => env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(c));
 /** Consigne pour la production, en tête de questionnaire.json : où trouver ce qui n'est pas dans les champs habituels. */
-export const CONSIGNE_QUESTIONNAIRE = "Textes : questionnaire.redaction « nous » = rédaction payée ou comprise (Haut de gamme), tout réécrire ; « moi » = garder les textes du client, corrigés. " +
+export const CONSIGNE_QUESTIONNAIRE = "Textes : questionnaire.redaction « nous » = rédaction payée ou comprise (Haut de gamme), tout réécrire ; « moi » = garder les textes du client, corrigés " +
+  "(aussi quand il a retiré la rédaction comprise dans sa gamme : commande.json › gamme.inclus_retires). " +
   "Services : prix facultatif (services[].prix), à afficher tel quel. questions_modele : réponses facultatives propres au modèle ; reponse null = rien donné : " +
   "appliquer l'annexe D.2 de lms-sites (aucun prix, délai ou place inventé). fichiers[].legende : ce que montre la photo (produit, type de travaux, saison, « menu »). " +
   "questionnaire.conservation_mois : durée de conservation des demandes reçues par le site ({{DUREE}} de la politique, annexe A.1).";
@@ -255,8 +261,9 @@ export function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const { legal: leg, vente } = accLegalBesoin(d), secLegal = accLegalSection(d, x, 7), secAcces = accBlocAcces(acc, jeton, secLegal ? 8 : 7);
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
-  const redac = redactionComprise(p);
-  // sans rédaction payée : « Écrivez-les pour moi » n'est pas offert ; l'option et son prix du jour (catalogue) sont dits
+  const redac = redactionComprise(p), redacRet = redactionRetiree(p);
+  // sans rédaction payée : « Écrivez-les pour moi » n'est pas offert ; l'option et son prix du jour (catalogue) sont dits ;
+  // comprise dans la gamme mais retirée par le client : il écrit ses textes, on lui rappelle qu'elle reste comprise s'il change d'idée
   const oR = cat.options.flatMap(g => g.items).find(o => o.id === "redaction");
   const prixR = oR ? (enSolde(cat) || typeof oR.regulier !== "number" ? oR.prix : oR.regulier) : null;
   const qs = questionsDe(p), rep = x.modele && typeof x.modele === "object" ? x.modele : {};
@@ -351,6 +358,7 @@ ${secModele}
 
 <h2>6. Les textes</h2>
 ${redac ? `<div class="choix"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi (inclus)</label></div>`
+  : redacRet ? `<p class="mut small" id="redacOpt">Vous avez choisi de fournir vos textes : ce sont ceux que vous écrivez ci-dessus. Nous les corrigeons et les mettons en page pour le Web, sans les réécrire. Vous changez d'idée ? La rédaction reste comprise dans votre ${escD((cat.gammes.find(g => g.id === p.gamme) || {}).nom || "gamme")}, sans frais : dites-le dans les remarques ci-dessous ou à info@lmsdigital.ca.</p>`
   : `<p class="mut small" id="redacOpt">Vos textes sont ceux que vous écrivez ci-dessus : nous les corrigeons et les mettons en forme pour le Web. Vous préférez qu'on les écrive pour vous ? ${oR ? `La ${escD(oR.nom.toLowerCase())} est offerte en option : ${escD(String(prixR))}${NB_D}$ par page, avant taxes (prix du catalogue). ` : ""}Demandez-la dans les remarques ci-dessous ou à info@lmsdigital.ca : on l'ajoute à votre projet sur une facture à part.</p>`}
 <label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>
 <label>Autre chose à nous dire ?<textarea name="remarques" maxlength="2000">${val("remarques")}</textarea></label>
