@@ -22,7 +22,7 @@
 .ms blockquote{margin:0}
 .ms .lead{font-size:19px;color:var(--mu);max-width:34em;margin-top:18px}
 .ms .lead.light{color:rgba(255,255,255,.85)}
-.ms .eb{display:inline-flex;gap:6px;align-items:center;font:700 12px/1 var(--fb);letter-spacing:.14em;text-transform:uppercase;color:var(--ac)}
+.ms .eb{display:inline-flex;gap:6px;align-items:center;font:700 12px/1.4 var(--fb);letter-spacing:.14em;text-transform:uppercase;color:var(--ac)}
 .ms .eb.light{color:#fff;opacity:.9}
 .ms .muted{color:var(--mu);display:inline-flex;align-items:center;gap:6px;font-size:14px}
 .ms .ic{flex:none}
