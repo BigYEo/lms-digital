@@ -33,7 +33,10 @@
   const SYMS = [["mono", "Monogramme", "Vos initiales"], ["icone", "Icône métier", "Un symbole clair"], ["forme", "Forme abstraite", "Unique à votre nom"], ["mot", "Mot seul", "Le nom, épuré"]];
   const LAYS = [["h", "Horizontal"], ["v", "Empilé"], ["badge", "Plaque"]];
 
-  const st = { nom: "Polaire Déneigement", slogan: "", perso: "solide", sym: "icone", ico: "flocon", pal: 1, ac: "", lay: "h" };
+  const DEFAUT = "Polaire Déneigement";         // nom d'exemple (même valeur que #bcNom dans la page)
+  const MEMO = window.LMSMemo || null;          // mémoire de l'onglet (nav.js) : le logo suit d'une page à l'autre
+  let restaure = false;
+  const st = { nom: DEFAUT, slogan: "", perso: "solide", sym: "icone", ico: "flocon", pal: 1, ac: "", lay: "h" };
   const PALS = [
     ["#1C1A16", "#C4602A", "#F2EEE6"], ["#0B1A2E", "#FF6A1F", "#EEF3F8"], ["#0C1730", "#2F6BFF", "#F4F7FF"],
     ["#0F2E2A", "#1FA889", "#F6FAF9"], ["#1D1A17", "#8A6A4E", "#EFE9E1"], ["#111111", "#FFD23F", "#FFFFFF"]
@@ -157,6 +160,7 @@
     ["#bcMain", "#bcDark", "#bcAcc", "#bcCard", "#bcPost"].forEach(s => { const el = $(s); el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); });
     $("#bcUrl").textContent = dom;
     if (siteDirty) { siteDirty = false; site(); }
+    if (MEMO) MEMO.ecrire("lms-marque", JSON.stringify({ nom: st.nom, slogan: st.slogan, perso: st.perso, sym: st.sym, ico: st.ico, pal: st.pal, ac: st.ac, lay: st.lay }));
     document.dispatchEvent(new CustomEvent("lms:marque", { detail: etat() }));
   }
 
@@ -203,7 +207,11 @@
     on("#bcIco", v => { st.ico = v; });
     on("#bcPal", v => { st.pal = +v; st.ac = ""; });
     on("#bcLay", v => { st.lay = v; });
-    let nomTouche = false;
+    // logo déjà commencé dans cet onglet, ou nom tapé sur une autre page
+    let nomTouche = restaure && st.nom !== DEFAUT;
+    if (restaure) { $("#bcNom").value = st.nom; $("#bcSlogan").value = st.slogan; }
+    const n0 = MEMO && MEMO.lire("lms-nom");
+    if (!nomTouche && n0) { st.nom = n0.slice(0, 30); $("#bcNom").value = st.nom; }
     $("#bcNom").addEventListener("input", e => { nomTouche = true; st.nom = e.target.value; planifier(true); });
     document.addEventListener("lms:nom", e => { if (!nomTouche && e.detail) { st.nom = e.detail; $("#bcNom").value = e.detail; planifier(true); } });
     $("#bcSlogan").addEventListener("input", e => { st.slogan = e.target.value; planifier(false); });
@@ -220,6 +228,12 @@
     planifier(true);
   }
 
-  window.LMSMarque = { etat, logo, couleurs, slug, valider, noyau: { STY, PERS, PALS, ICONES, NOMS_POLICES, symbole, parts } };
+  // logo repris de la mémoire de l'onglet (créé sur /marque/, commandé sur /soumission/)
+  try {
+    const d = MEMO && valider(JSON.parse(MEMO.lire("lms-marque") || "null"));
+    if (d) { ["nom", "slogan", "perso", "sym", "ico", "pal", "ac", "lay"].forEach(k => { st[k] = d[k]; }); restaure = true; }
+  } catch (e) { /* illisible : logo d'exemple */ }
+
+  window.LMSMarque = { etat, logo, couleurs, slug, valider, DEFAUT, noyau: { STY, PERS, PALS, ICONES, NOMS_POLICES, symbole, parts } };
   document.addEventListener("DOMContentLoaded", init);
 })();

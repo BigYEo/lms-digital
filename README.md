@@ -1,29 +1,61 @@
-# LMS Digital — site vitrine (version templates)
+# LMS Digital — site vitrine (plusieurs pages courtes)
 
-Site statique (GitHub Pages). Aucune étape de compilation obligatoire : `index.html` est généré par `tools/build.py` à partir de `src/index.html` et de `data/catalogue.json`.
+Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à partir de `src/` et de `data/catalogue.json`. Chaque page est une vraie page (dossier avec `index.html`, URL propres) : aucun routeur JavaScript.
 
-- `data/catalogue.json` : source unique des templates, gammes, options, forfaits mensuels et du créateur de marque. Le futur assistant IA et le paiement liront ce fichier.
-- `assets/js/apercus.js` + `assets/css/apercus.css` : moteur qui dessine chaque template en mini-site (bureau 1280 px et cellulaire 390 px).
-- `assets/js/site.js` + `assets/css/site.css` : page, parallaxe, configurateur, créateur de marque.
+| URL | Page | H1 |
+|---|---|---|
+| `/` | Accueil : héros court, « Que voulez-vous faire ? », 2 réalisations, appel final | Création de sites web à Gatineau |
+| `/sites/` | Modèles par métier (une fiche à la fois), modèle ou sur mesure, 3 gammes | Sites web pour les entreprises d'ici |
+| `/boutique/` | Les 2 boutiques en exemple, ce qui est inclus | Boutiques en ligne pour les commerces d'ici |
+| `/marque/` | Créateur de logo et forfaits (Kit autonome) | Logo et image de marque |
+| `/mise-en-ligne/` | Vérification du domaine, 3 forfaits | Mise en ligne de votre site |
+| `/forfaits/` | Forfaits mensuels | Forfaits mensuels, sans engagement |
+| `/realisations/` | Jessiclean, Scellant XTRA, LMStrack | Nos réalisations |
+| `/soumission/` | Configurateur en 4 étapes et tous les prix (destination de « Obtenir mon prix ») | Votre prix, tout de suite |
+| `/faq/` | Toutes les questions, par sujet | Vos questions, nos réponses |
+| `/conditions.html`, `/confidentialite.html` | Pages légales (adresses inchangées) | — |
+
+## Fichiers
+- `src/gabarit.html` : gabarit commun (en-tête, barre du bas et menu cellulaire, pied de page). Les morceaux (navigation, tête de page, « Étape suivante », pied) sont produits par `tools/build.py`.
+- `src/pages/<page>.html` : un en-tête `<!--page … -->` (titre, description, H1, sous-titre, sujets de la page, page suivante, scripts) puis le contenu.
+- `src/pages/_faq.html` : toutes les questions ; `data-pages` dit sur quelles pages chacune s'affiche aussi. Les montants viennent du catalogue (`{{…}}`).
+- `src/legal/` : textes légaux, rendus dans le même gabarit, sans script.
+- `data/catalogue.json` : source unique des modèles, gammes, options, forfaits et du créateur de marque.
+- `assets/css/site.css`, `apercus.css` : styles des sections ; `assets/css/pages.css` : navigation, têtes de page, cartes, transitions entre pages.
+- `assets/js/nav.js` (toutes les pages) : menu cellulaire, mémoire de l'onglet (nom de l'entreprise, logo créé, domaine vérifié), aperçu de l'accueil.
+- `assets/js/site.js` (pages avec aperçus ou configurateur) : vitrine, boutiques, configurateur, envoi des demandes. `marque.js` : créateur de marque. `apercus.js` : mini-sites des modèles.
+- Chaque page ne charge que ses scripts ; le catalogue n'est intégré que là où il sert.
+
+## Navigation
+- Ordinateur : barre du haut (6 liens, page courante soulignée, bouton « Obtenir mon prix »).
+- Cellulaire et tablette : barre du bas (Menu + « Obtenir mon prix »), et un menu qui monte du bas avec de gros libellés et une ligne de description par page. Popover natif : il fonctionne même sans script.
+- Transitions entre pages (`@view-transition`) : l'en-tête reste en place, le soulignement glisse vers la nouvelle page, l'emblème de la carte cliquée suit jusqu'à la tête de page. Désactivées avec « réduire les animations ».
+- Anciens liens à ancre (`/#demarrer`, `/#templates`, `/#prix`…) : redirigés vers la bonne page par un petit script de l'accueil.
+- Un modèle choisi ailleurs ouvre `/soumission/?modele=<id>` (aussi `?gamme=`, `?marque=`, `?mel=`, `?forfait=`, `?domaine=`) ; l'adresse est nettoyée après lecture.
 
 ## Modifier
-1. Modifier `data/catalogue.json` ou `src/index.html`.
+1. Modifier `data/catalogue.json` ou une page de `src/pages/`.
 2. `python3 tools/build.py`
 3. Commit et push : GitHub Pages publie automatiquement.
 
+Images faites en code (favicon, icône Apple, logo 512 px, image de partage 1200 × 630) : `python3 tools/images.py`, puis `python3 tools/build.py`.
+
+## Vérifier
+- `python3 -m http.server 8765`, puis `python3 tools/e2e_site.py` (parcours du configurateur, Kit acheté depuis `/marque/`, liens entre les pages, fiabilité de l'envoi), puis `E2E_DIR=/tmp/e2e node worker/test.mjs`.
+
 ## Sécurité et vie privée
-- Politique de sécurité du contenu (CSP) générée par `tools/build.py` : seuls nos scripts s'exécutent ; le petit script en ligne est autorisé par son empreinte.
+- Politique de sécurité du contenu (CSP) générée par `tools/build.py` pour chaque page : seuls nos scripts s'exécutent ; les petits scripts en ligne sont autorisés par leur empreinte. Pages légales : aucun script.
 - Polices auto-hébergées dans `assets/fonts` (licences OFL dans `assets/fonts/licences`) : aucune requête vers Google.
 - Seuls tiers contactés : images.unsplash.com (photos des aperçus) et les registres de domaines (.ca : rdap.ca.fury.ca, .com/.net : rdap.verisign.com) pour la vérification de disponibilité.
-- Les données du configurateur restent dans le navigateur du visiteur (localStorage) et sont validées à la relecture.
+- Les données du configurateur restent dans le navigateur du visiteur (localStorage, et sessionStorage pour passer d'une page à l'autre) et sont validées à la relecture.
 
 ## Coordonnées et pages légales
 Une seule source : `data/catalogue.json` → `contact` (courriel, téléphone) et `entreprise` (raison sociale, NEQ, adresse, responsable des renseignements personnels, date de mise à jour des textes légaux), puis `python3 tools/build.py`.
 
-Les textes légaux sont dans `src/legal/` (`confidentialite.html`, `conditions.html`) avec le gabarit `_gabarit.html`. Le build génère `confidentialite.html` et `conditions.html` à la racine. Après un changement de texte, mettre à jour `entreprise.legal_maj` et `entreprise.legal_maj_texte`.
+Après un changement de texte légal, mettre à jour `entreprise.legal_maj` et `entreprise.legal_maj_texte`.
 
 ## Avant le lancement
-- Retirer `<meta name="robots" content="noindex">` dans `src/index.html`.
-- Brancher `CONFIG.endpoint` (assets/js/site.js) sur le service qui recevra les demandes (Firebase, paiement, assistant).
+- Mettre `"indexable": true` dans `data/catalogue.json`, puis `python3 tools/build.py` : la balise noindex est retirée de toutes les pages.
+- `sitemap.xml` liste toutes les pages ; `lastmod` ne change que si la page change vraiment (`tools/lastmod.json`).
 
 Photos : Unsplash (licence Unsplash, usage commercial permis). Voir `CREDITS.md`.

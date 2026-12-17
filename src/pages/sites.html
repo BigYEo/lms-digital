@@ -1,0 +1,86 @@
+<!--page
+cle: sites
+chemin: sites/
+nom: Sites web
+nav: Sites web
+menu: Un modèle pour votre métier, prêt dès 7 jours.
+carte: Un site pensé pour votre métier, prêt dès 7 jours.
+titre: Sites web par métier à Gatineau, dès {{DES_MIN}} | LMS Digital
+og_titre: Sites web par métier pour les entreprises de Gatineau
+description: Modèles de sites web par métier : toiture, électricité, déneigement, restaurant et plus. Trois gammes dès {{DES_MIN}}, prix affichés, en ligne dès 7 jours.
+h1: Sites web pour les entreprises d'ici
+sous: Choisissez le modèle de votre métier, comparez les 3 gammes et voyez comment se passe votre projet.
+sujets: modeles=Les modèles par métier ; processus=Comment ça marche ; gammes=Les 3 gammes ; questions=Questions
+suite: marque
+faq_titre: Questions sur les sites web
+scripts: apercus marque site
+css: apercus
+-->
+<!-- MODÈLES PAR MÉTIER : une fiche à la fois, l'aperçu change au choix -->
+<section class="show onglets" id="modeles" aria-labelledby="modeles-t">
+  <header class="sec-head wrap">
+    <h2 id="modeles-t">Un modèle pour chaque métier.</h2>
+    <p class="sec-sub">Un déneigeur n'a pas besoin du même site qu'un restaurant. Chaque modèle est bâti autour de ce qui fait sonner votre téléphone : des appels, des soumissions, des réservations ou des ventes. Choisissez votre métier : on l'adapte à votre marque, vos textes et vos photos.</p>
+    <label class="perso"><span class="perso-l">Essayez avec le nom de votre entreprise</span><span class="perso-f"><input id="persoNom" maxlength="30" placeholder="Ex. : Toitures Gagnon" autocomplete="organization" spellcheck="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></svg></span><span class="perso-n">Tous les aperçus s'affichent à votre nom.</span></label>
+    <div class="filters" role="group" aria-label="Filtrer les métiers"><button type="button" class="on" data-f="tous">Tous</button><button type="button" data-f="construction">Construction et rénovation</button><button type="button" data-f="services">Services</button><button type="button" data-f="commerce">Commerce et restauration</button></div>
+  </header>
+  <div class="show-grid wrap">
+    <ol class="show-rail" aria-label="Métiers">{{RAIL}}</ol>
+    <div class="show-chaps" aria-live="polite">{{CHAPITRES}}</div>
+    <div class="show-stage" aria-hidden="true" data-nosnippet>
+      <div class="stage-in">
+        <div class="frame frame-d"><div class="bar"><i></i><i></i><i></i><span class="url" id="stageUrl"></span></div><div class="vp" id="stageD"></div></div>
+        <div class="frame frame-p"><div class="vp" id="stageP"></div></div>
+        <div class="stage-prog"><span id="stageN">1</span><i><b id="stageBar"></b></i><span>{{N_SHOW}}</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- MODÈLE OU SUR MESURE, ET L'ÉCHÉANCIER -->
+<section class="paths" id="processus" aria-labelledby="processus-t">
+  <header class="sec-head wrap">
+    <h2 id="processus-t" data-rv="words">Un modèle éprouvé, ou du sur mesure à partir de vos références.</h2>
+  </header>
+  <div class="paths-grid wrap">
+    <article class="path" data-rv="clip">
+      <span class="path-n">A</span>
+      <h3>Partir d'un modèle</h3>
+      <p>La structure est déjà optimisée pour votre métier. On l'habille à vos couleurs, avec vos textes et vos photos.</p>
+      <ol class="path-steps"><li><b>Choisissez</b> un modèle et vos options, prix affiché</li><li><b>Payez</b> le dépôt de 50&nbsp;% sur votre soumission</li><li><b>Envoyez</b> vos textes et photos, recevez l'aperçu</li><li><b>Approuvez</b> : on met votre site en ligne</li></ol>
+      <a class="btn" href="#modeles">Voir les modèles</a>
+    </article>
+    <article class="path path-dark" data-rv="clip">
+      <span class="path-n">B</span>
+      <h3>Sur mesure, à partir de vos références</h3>
+      <p>Collez jusqu'à trois sites que vous aimez. On garde ce qui vous plaît et on le traduit pour votre marque.</p>
+      <div class="refs" aria-hidden="true">
+        <div class="ref"><span class="ref-i">1</span><span class="ref-u">un-site-que-jaime.com</span><span class="ref-t">Couleurs</span></div>
+        <div class="ref"><span class="ref-i">2</span><span class="ref-u">autre-reference.ca</span><span class="ref-t">Animations</span></div>
+        <div class="ref"><span class="ref-i">3</span><span class="ref-u">concurrent-a-battre.ca</span><span class="ref-t">Mise en page</span></div>
+      </div>
+      <a class="btn btn-light" href="{{R}}soumission/?modele=sur-mesure" data-pick="sur-mesure">Démarrer en sur mesure</a>
+    </article>
+  </div>
+  <div class="tl wrap" aria-label="Échéancier">
+    <svg class="tl-line" viewBox="0 0 1000 4" preserveAspectRatio="none" aria-hidden="true"><path d="M0 2H1000"/></svg>
+    <div class="tl-steps"><div><b>Jour 0</b><span>Vous composez votre site et payez le dépôt</span></div><div><b>Jour 1</b><span>Vos textes et photos, en un questionnaire</span></div><div><b>Jour 1 à 7</b><span>Production et corrections</span></div><div><b>Mise en ligne</b><span>À votre approbation, domaine à votre nom</span></div></div>
+  </div>
+</section>
+
+<!-- LES 3 GAMMES -->
+<section class="prix pg-gammes" id="gammes" aria-labelledby="gammes-t">
+  <header class="sec-head wrap">
+    <h2 id="gammes-t">Trois gammes, un prix affiché.</h2>
+    <p class="sec-sub">{{SOLDE_TEXTE}} Le design du site et la mise en ligne se paient séparément : vous voyez chaque montant avant de commander.</p>
+  </header>
+  <div class="gammes wrap">{{GAMMES}}</div>
+  <p class="taxes wrap">Prix avant taxes. TPS et TVQ au Québec, TVH en Ontario. <a href="{{R}}soumission/#prix">Voir toutes les options et leurs prix</a></p>
+</section>
+
+<dialog class="modal" id="modal" aria-label="Aperçu du modèle">
+  <div class="modal-h"><div><b id="mTitle"></b><span id="mType"></span></div>
+    <div class="modal-tg" role="group" aria-label="Appareil"><button type="button" class="on" data-dev="d">Ordinateur</button><button type="button" data-dev="p">Cellulaire</button></div>
+    <a class="btn btn-sm" href="{{R}}soumission/" id="mPick">Choisir ce modèle</a><button type="button" class="modal-x" id="mClose" aria-label="Fermer">×</button></div>
+  <div class="modal-b" id="mBody" data-nosnippet></div>
+</dialog>

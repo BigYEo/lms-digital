@@ -1,4 +1,7 @@
 User-agent: *
-Allow: /
+Disallow: /src/
+Disallow: /tools/
+Disallow: /worker/
+Disallow: /data/
 
 Sitemap: https://lmsdigital.ca/sitemap.xml
