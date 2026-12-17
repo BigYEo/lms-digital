@@ -66,6 +66,12 @@
     return { nom: texteLibre(q.get("nom")), modele: estModele(md) ? md : "", ville: texteLibre(q.get("ville")) };
   })();
   let VILLE = "";
+  // Dernier lien d'aperçu ouvert dans l'onglet (lms-lien : modèle, nom, heure). Le configurateur compare cette heure à celle du
+  // dernier choix du visiteur (st.choixLe) : le plus récent gagne. Rouvrir le même lien ne compte pas comme un nouveau choix.
+  const LIEN = {
+    lire() { try { const x = JSON.parse(MEMO.lire("lms-lien") || "null"); return x && estModele(x.m) && Number.isFinite(x.le) ? { m: x.m, n: texteLibre(x.n), le: x.le } : null; } catch (e) { return null; } },
+    noter(m, n, le = Date.now()) { const x = this.lire(); if (!x || x.m !== m || x.n !== n) MEMO.ecrire("lms-lien", JSON.stringify({ m, n, le })); }
+  };
 
   /* ------------------------------------------------------------ boucle de défilement */
   const S = { y: scrollY, ty: scrollY, vh: innerHeight, vw: innerWidth, t: performance.now(), dt: 16 };
@@ -630,8 +636,9 @@
       this.form.addEventListener("click", e => {
         const x = e.target;
         if (x.closest("#cfgEx")) { this.choisir("existant", true); return; }
-        const xb = x.closest(".gc[data-exb]"); if (xb) { const e = this.st.existant; e.but = xb.dataset.exb; e.voie = null; e.vu = false; this.err.textContent = ""; this.borner(); this.maj(); return; }
-        const xp = x.closest("[data-exp]"); if (xp) { const e = this.st.existant; e.plateforme = xp.dataset.exp; e.voie = null; e.vu = false; this.err.textContent = ""; this.borner(); this.maj(); return; }
+        // but ou plateforme déjà choisi, cliqué de nouveau : rien ne change (la voie choisie et les options restent)
+        const xb = x.closest(".gc[data-exb]"); if (xb) { const e = this.st.existant; if (e.but === xb.dataset.exb) return; e.but = xb.dataset.exb; e.voie = null; e.vu = false; this.err.textContent = ""; this.borner(); this.maj(); return; }
+        const xp = x.closest("[data-exp]"); if (xp) { const e = this.st.existant; if (e.plateforme === xp.dataset.exp) return; e.plateforme = xp.dataset.exp; e.voie = null; e.vu = false; this.err.textContent = ""; this.borner(); this.maj(); return; }
         const xv = x.closest(".gc[data-voie]"); if (xv) { this.st.existant.voie = xv.dataset.voie; this.borner(); this.maj(); return; }
         const g = x.closest(".gc[data-g]"); if (g) { this.st.gamme = g.dataset.g; this.borner(); this.maj(); return; }
         const mg = x.closest(".gc[data-m]"); if (mg) { this.st.mel = mg.dataset.m; this.maj(); return; }
@@ -655,6 +662,7 @@
         const el = e.target;
         if (el.name === "entreprise") el.dataset.auto = "0";
         if (el.name === "ex_url") this.exAdresse(el.value);
+        if (el.id === "cfgDomIn") this.domTape(el.value);
         if (CHAMPS[el.name]) { if (el.dataset.vu) this.verifier(el, true); } else el.classList.remove("bad");
         this.err.textContent = "";
       });
@@ -675,9 +683,24 @@
     entree() {
       const s = this.st; let k = null, q;
       try { q = new URLSearchParams(location.search); } catch (e) { q = new URLSearchParams(""); }
-      const md = q.get("modele"); if (md && (estModele(md) || md === "sur-mesure" || md === "marque")) { this.choisir(md, false); k = this.chemin()[1]; }
-      // arrivée sans paramètre (bouton « Obtenir mon prix » du menu) après un lien de prospection : son modèle est déjà choisi à l'étape 1
-      else if (!s.depart && !q.toString()) { const mm = MEMO.lire("lms-modele"); if (estModele(mm)) this.choisir(mm, false); }
+      const md = q.get("modele"), nomQ = texteLibre(q.get("nom")); let nomL = "", lienPris = false;
+      if (md && (estModele(md) || md === "sur-mesure" || md === "marque")) {
+        this.choisir(md, false); k = this.chemin()[1];
+        if (nomQ && estModele(md)) { nomL = nomQ; LIEN.noter(md, nomQ, s.choixLe); }     // « Obtenir mon prix pour … » : ce lien est maintenant le choix en cours
+      } else if (q.get("existant") === null && !q.get("marque")) {
+        // Arrivée par un autre bouton (« Obtenir mon prix » du menu, /mise-en-ligne/…) : le lien d'aperçu ouvert dans cet onglet gagne
+        // s'il est plus récent que le dernier choix du visiteur dans le configurateur (un ancien projet gardé ne l'emporte plus).
+        const L = LIEN.lire();
+        if (L && (!s.depart || L.le > (s.choixLe || 0))) { if (s.depart !== L.m) s.step = "depart"; this.choisir(L.m, false); nomL = L.n; lienPris = true; }
+        // sans lien noté (onglet d'avant cette règle) : le modèle gardé est choisi à l'étape 1, seulement s'il n'y a aucun projet
+        else if (!s.depart && !q.toString()) { const mm = MEMO.lire("lms-modele"); if (estModele(mm)) this.choisir(mm, false); }
+      }
+      // Lien d'aperçu d'une entreprise : un domaine choisi pour une autre (ancien projet, autre lien) ne la suit pas.
+      if (nomL) {
+        const cands = DOMS.candidats(nomL), memo = MEMO.lire("lms-domaine") || "";
+        if (memo && nomL !== texteLibre(MEMO.lire("lms-nom")) && !cands.includes(memo)) MEMO.ecrire("lms-domaine", "");
+        if (s.domaine && !cands.includes(s.domaine) && s.domaine !== (MEMO.lire("lms-domaine") || "")) { s.domaine = ""; const i = $("#cfgDomIn"); if (i) i.value = ""; }
+      }
       // « Vous avez déjà un site ? » (/mise-en-ligne/, /forfaits/) : ?existant=1, ou ?existant=<but> pour le préchoisir
       const ex = q.get("existant"); if (ex !== null && CAT.existant) { this.choisir("existant", false); if (EXB[ex]) { s.existant.but = ex; s.existant.voie = null; s.existant.vu = false; this.borner(); } k = "existant"; }
       const g = q.get("gamme"); if (g && GAM[g]) { this.gamme(g); k = s.depart ? "design" : "depart"; }
@@ -688,6 +711,8 @@
       if (s.depart !== "existant" && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(dm) && dm !== s.domaine) { s.domaine = dm; const i = $("#cfgDomIn"); if (i) i.value = dm; }
       const mq = MEMO.lire("lms-marque");
       if (mq && s.marque && window.LMSMarque) { try { const d = LMSMarque.valider(JSON.parse(mq)); if (d) s.marque.design = d; } catch (e) { /* illisible : on garde l'ancien */ } }
+      // arrivée avec un choix (paramètre ou lien d'aperçu plus récent) : le visiteur compose un projet, l'écran de fin d'un envoi précédent ne revient pas
+      this.neuf = !!q.toString() || lienPris;
       if (location.search) { try { history.replaceState(history.state, "", location.pathname + location.hash); } catch (e) { /* adresse gardée */ } }
       this.maj(); if (k) this.aller(k);
       // arrivée avec une gamme, une mise en ligne ou un forfait, mais sans point de départ : on confirme le choix gardé à l'étape 1
@@ -711,6 +736,7 @@
       st.domaine = typeof st.domaine === "string" && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(st.domaine) ? st.domaine : "";
       st.region = st.region === "ON" ? "ON" : "QC";
       st.gammeFixe = !!st.gammeFixe;
+      st.choixLe = Number.isFinite(st.choixLe) && st.choixLe > 0 ? st.choixLe : 0;     // heure du dernier point de départ choisi (comparée au lien d'aperçu)
       this.borner(st);
       if (!st.depart || !this.chemin(st).includes(st.step)) st.step = "depart";
       return st;
@@ -758,12 +784,16 @@
       const inc = INCL_GAMME[st.gamme] || []; st.opts = st.opts.filter(o => !inc.includes(o));
       return st;
     },
+    // Point de départ choisi. Le même qu'avant (carte cliquée de nouveau, retour arrière, même lien rouvert) : rien n'est remis à zéro,
+    // les options décochées ou ajoutées par le visiteur restent comme il les a laissées. Un autre : ses options recommandées, cochées d'avance.
     choisir(id, aller) {
-      const s = this.st; s.depart = id; this.plus = null;
-      if (T[id]) { const t = T[id]; if (RANG[t.gamme] > RANG[s.gamme] || !s.gammeFixe) s.gamme = t.gamme; s.opts = [...t.inclus]; s.mel = t.inclus.includes("boutique") ? "boutique" : (s.mel === "boutique" ? "legale" : s.mel); }
-      else if (id === "sur-mesure") { if (RANG[s.gamme] < 1) s.gamme = "minimaliste"; s.opts = []; }
-      else if (id === "marque") { s.opts = []; if (!s.marque) s.marque = { forfait: "kit", design: window.LMSMarque ? LMSMarque.etat() : null }; }
-      else if (id === "existant") { s.opts = []; if (!s.gammeFixe && RANG[s.gamme] < 1) s.gamme = "minimaliste"; if (s.mel === "boutique") s.mel = "legale"; const u = exUrl(s.existant.url), h = u ? exHote(u) : ""; s.domaine = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(h) ? h : ""; }
+      const s = this.st, meme = s.depart === id; s.depart = id; s.choixLe = Date.now();
+      if (T[id]) MEMO.ecrire("lms-modele", id);              // /sites/ rouvre la fiche du dernier modèle choisi
+      if (meme) { /* rien à remettre à zéro */ }
+      else if (T[id]) { const t = T[id]; this.plus = null; if (RANG[t.gamme] > RANG[s.gamme] || !s.gammeFixe) s.gamme = t.gamme; s.opts = [...t.inclus]; s.mel = t.inclus.includes("boutique") ? "boutique" : (s.mel === "boutique" ? "legale" : s.mel); }
+      else if (id === "sur-mesure") { this.plus = null; if (RANG[s.gamme] < 1) s.gamme = "minimaliste"; s.opts = []; }
+      else if (id === "marque") { this.plus = null; s.opts = []; if (!s.marque) s.marque = { forfait: "kit", design: window.LMSMarque ? LMSMarque.etat() : null }; }
+      else if (id === "existant") { this.plus = null; s.opts = []; if (!s.gammeFixe && RANG[s.gamme] < 1) s.gamme = "minimaliste"; if (s.mel === "boutique") s.mel = "legale"; const u = exUrl(s.existant.url), h = u ? exHote(u) : ""; s.domaine = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(h) ? h : ""; }
       this.borner(); this.maj();
       if (aller) this.aller(this.chemin()[1], { defil: true }); else this.aller(s.step);
     },
@@ -775,9 +805,18 @@
       if (!this.form) return;
       this.resume(); this.sauver();
     },
+    // Champ du domaine modifié ou vidé : le domaine retenu ne reste que s'il correspond encore à ce qui est tapé. Vidé, il est retiré
+    // du projet et de la mémoire de l'onglet (il ne revient pas au rechargement) ; un autre nom est repris au « Continuer ».
+    domTape(v) {
+      const s = this.st; if (!s.domaine) return;
+      const n = DOMS.norm(v);
+      if (n && (n === s.domaine || DOMS.candidats(n)[0] === s.domaine)) return;
+      if (MEMO.lire("lms-domaine") === s.domaine) MEMO.ecrire("lms-domaine", "");
+      s.domaine = ""; this.resume(); this.sauver();
+    },
     marque(f, defil = true) {
       this.st.marque = { forfait: f, design: window.LMSMarque ? LMSMarque.etat() : null };
-      if (!this.st.depart) this.st.depart = "marque";
+      if (!this.st.depart) { this.st.depart = "marque"; this.st.choixLe = Date.now(); }
       this.maj();
       if (defil) this.aller(this.st.depart === "marque" || this.st.step === "depart" ? "design" : this.st.step, { defil: true, force: true });
     },
@@ -910,7 +949,9 @@
         ${o.texte || o.pour ? `<span class="gc-t">${esc(o.texte || o.pour)}</span>` : ""}
         ${o.inclus ? `<span class="gc-l">${o.inclus.map(x => `<span>${CK}${esc(x)}</span>`).join("")}</span>` : ""}
         <span class="gc-sel">${on ? "Choisi" : "Choisir"}</span></button>`;
-      const ligne = (attr, id, on, nom, desc, px, reg, extra = "", cls = "") => `<button type="button" class="oc orow${cls}" ${attr}="${id}" aria-pressed="${on}"${cls ? ' aria-disabled="true"' : ""}><span class="ck" aria-hidden="true"></span><span class="ot"><b>${esc(nom)}${extra}</b><small>${esc(desc)}</small></span><span class="op">${px}${reg ? `<s>${reg}</s>` : ""}</span></button>`;
+      // cls « lock » : vraiment obligatoire (coché, non modifiable, raison affichée à la place du prix) ; « mod » : recommandé avec le
+      // modèle, coché d'avance mais modifiable. apres : note sous la description (HTML fixe, sans donnée du visiteur).
+      const ligne = (attr, id, on, nom, desc, px, reg, extra = "", cls = "", apres = "") => `<button type="button" class="oc orow${cls}" ${attr}="${id}" aria-pressed="${on}"${/\block\b/.test(cls) ? ' aria-disabled="true"' : ""}><span class="ck" aria-hidden="true"></span><span class="ot"><b>${esc(nom)}${extra}</b><small>${esc(desc)}</small>${apres}</span><span class="op">${px}${reg ? `<s>${reg}</s>` : ""}</span></button>`;
       const aMarque = f => !!(s.marque && s.marque.forfait === f);
       const zone = $("#cfgOptsZone");
       if (s.depart === "marque") {
@@ -923,24 +964,34 @@
         const gm = this.gMin(), gr = GAM[gm], grec = this.gRec(), ex = s.depart === "existant";
         const mig = ex && this.exMode() === "refaire" ? ((EXB.refaire && EXB.refaire.option) || "migration") : null;
         $("#cfgGamH").textContent = ex ? "Votre site refait : choisissez la gamme" : "Choisissez la gamme de votre site";
-        $("#cfgGamReco").innerHTML = t ? `<b>Recommandé pour ${esc(t.metier)} : ${esc(gr.nom)}.</b> Ce modèle est conçu pour cette gamme. ${esc(gr.pour)}`
+        // gamme minimale d'un modèle (ex. plusieurs pages) : les gammes plus simples ne sont pas offertes, la raison est dite
+        $("#cfgGamReco").innerHTML = t ? (RANG[gm] > 0 ? `<b>Gamme ${esc(gr.nom)}, au minimum, pour ${esc(t.metier)}.</b> Ce modèle est conçu pour cette gamme (${esc(gr.inclus[0].toLowerCase())}) : une gamme plus simple ne suffit pas à le réaliser. ${esc(gr.pour)}`
+            : `<b>Recommandé pour ${esc(t.metier)} : ${esc(gr.nom)}.</b> Ce modèle est conçu pour cette gamme. ${esc(gr.pour)}`)
           : s.depart === "sur-mesure" ? `<b>Recommandé : ${esc(gr.nom)}.</b> Le sur mesure commence à cette gamme : ${esc(gr.inclus[0].toLowerCase())}, ${esc(gr.inclus[1].toLowerCase())}.`
           : ex ? `<b>Recommandé : ${esc(GAM[grec].nom)}.</b> ${esc(GAM[grec].inclus[0])} : de quoi reprendre les pages de votre site actuel sur un modèle pensé pour votre métier. Une seule page vous suffit ? ${esc(gr.nom)}.${mig && OPT[mig] ? ` La ${esc(OPT[mig].nom.toLowerCase())} (${fmt(OPT[mig].prix)}) fait partie du projet : on récupère vos textes et vos photos.` : ""}` : "";
         $("#cfgGammes").innerHTML = CAT.gammes.filter(g => RANG[g.id] >= RANG[gm]).map(g => carte("data-g", g.id, s.gamme === g.id, g, g.id === grec)).join("");
         zone.hidden = false;
-        const inc = t ? t.inclus : mig && OPT[mig] ? [mig] : [], incG = INCL_GAMME[s.gamme] || [];
+        // Trois sortes d'options cochées d'avance :
+        //  - celles du modèle (t.inclus) : recommandées, cochées au choix du modèle, que le visiteur peut décocher et recocher ;
+        //  - la Migration d'un site actuel refait : nécessaire (on reprend ses textes et ses photos), verrouillée, raison affichée ;
+        //  - celles comprises dans la gamme (INCL_GAMME) : verrouillées et jamais facturées, raison affichée.
+        const incT = t ? t.inclus.filter(o => OPT[o]) : [], incM = mig && OPT[mig] ? [mig] : [], inc = [...incT, ...incM], incG = INCL_GAMME[s.gamme] || [];
         const rec = t ? t.recommandees.filter(o => OPT[o] && !inc.includes(o) && !incG.includes(o)) : [];
         const rangee = o => {
-          const lockT = inc.includes(o.id), lockG = incG.includes(o.id), lock = lockT || lockG;
-          const px = lockT ? `${t ? "avec ce modèle" : "votre site actuel"} · ${fmt(o.prix)}` : lockG ? `inclus · ${esc(GAM[s.gamme].nom)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
+          const lockM = incM.includes(o.id), lockG = incG.includes(o.id), lock = lockM || lockG, modT = !lock && incT.includes(o.id), on = lock || s.opts.includes(o.id);
+          const px = lockG ? `Comprise dans la gamme ${esc(GAM[s.gamme].nom)}` : lockM ? `Nécessaire pour reprendre votre site actuel · ${fmt(o.prix)}`
+            : modT ? `Recommandé avec ce modèle · ${fmt(o.prix)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
           const tag = o.etude && !lock ? '<span class="rec rec-e">sur étude</span>' : "";
-          return ligne("data-o", o.id, lock || s.opts.includes(o.id), o.nom, o.desc + (o.etude && !lock ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : "");
+          const sans = modT && !on ? '<small class="o-sans">Le modèle montrera cette section sans cette fonction.</small>' : "";
+          return ligne("data-o", o.id, on, o.nom, o.desc + (o.etude && !lock ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || modT || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : modT ? " mod" : "", sans);
         };
         const autres = CAT.options.filter(g => g.groupe !== "Marque").map(g => ({ groupe: g.groupe, items: g.items.filter(o => !rec.includes(o.id) && !inc.includes(o.id)) })).filter(g => g.items.length);
         const n = autres.reduce((a, g) => a + g.items.length, 0) + CAT.createur_marque.forfaits.length;
         const cache = autres.some(g => g.items.some(o => s.opts.includes(o.id))) || !!s.marque;
         const ouvert = this.plus === null ? cache : this.plus;
-        $("#cfgOptHint").textContent = "Facultatif : votre site fonctionne très bien sans. Vous pourrez aussi en ajouter plus tard, au prix du catalogue.";
+        $("#cfgOptHint").textContent = incT.length
+          ? "Les options recommandées avec ce modèle sont cochées d'avance : décochez celles dont vous n'avez pas besoin, le total suit. Vous pourrez aussi en ajouter plus tard, au prix du catalogue."
+          : "Facultatif : votre site fonctionne très bien sans. Vous pourrez aussi en ajouter plus tard, au prix du catalogue.";
         $("#cfgOpts").innerHTML = (inc.length || rec.length ? `<div class="og og-rec"><h4>${t ? `Recommandé pour ${esc(t.metier)}` : "Compris pour votre site actuel"}</h4><div class="orows">${[...inc, ...rec].map(id => rangee(OPT[id])).join("")}</div></div>` : "")
           + `<details class="cfg-more"${ouvert ? " open" : ""}><summary>${inc.length || rec.length ? "Voir toutes les autres options" : "Voir toutes les options"} <span>(${n})</span></summary>`
           + autres.map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="orows">${g.items.map(rangee).join("")}</div></div>`).join("")
@@ -948,9 +999,10 @@
       }
       const mrec = s.opts.includes("boutique") && MEL.boutique ? "boutique" : ((CAT.mise_en_ligne.forfaits.find(f => f.pop) || {}).id || "legale");
       $("#cfgMel").innerHTML = CAT.mise_en_ligne.forfaits.map(m => carte("data-m", m.id, s.mel === m.id, m, m.id === mrec)).join("");
-      $("#cfgMelReco").innerHTML = mrec === "boutique"
+      $("#cfgMelReco").innerHTML = (mrec === "boutique"
         ? `<b>Recommandé pour vendre en ligne : ${esc(MEL.boutique.nom)}.</b> En plus de la Loi 25, elle met en règle ce que la vente en ligne demande au Québec : conditions de vente, retours, TPS et TVQ sur les reçus.`
-        : `<b>Recommandé : ${esc(MEL[mrec].nom)}.</b> Au Québec, la Loi 25 demande à tout site qui recueille des renseignements personnels, même par un simple formulaire de contact, d'afficher une politique de confidentialité et de nommer un responsable. Ce forfait s'en occupe, avec les autres règles du Québec.`;
+        : `<b>Recommandé : ${esc(MEL[mrec].nom)}.</b> Au Québec, la Loi 25 demande à tout site qui recueille des renseignements personnels, même par un simple formulaire de contact, d'afficher une politique de confidentialité et de nommer un responsable. Ce forfait s'en occupe, avec les autres règles du Québec.`)
+        + " Une mise en ligne est nécessaire : c'est elle qui publie votre site à votre nom, sur votre domaine, avec le cadenas HTTPS. Choisissez celle qui vous convient.";
       // site actuel refait : on garde son domaine (rien à vérifier), et le forfait voulu au départ est coché une fois
       const exD = s.depart === "existant", hote = exD ? exHote(exUrl(s.existant.url) || "") : "";
       $("#cfgDomZone").hidden = exD; $("#cfgDomEx").hidden = !exD;
@@ -992,7 +1044,7 @@
       const cartes = {
         demenager: () => btn("data-voie", "demenager", v === "demenager", rec === "demenager", b.id === "heberger" ? "Le déménager tel quel" : `${f0.nom}, votre site chez nous`,
           `${fmt(m.prix)}${barre(m.prix, m.regulier)} <small>+ ${fmt(mens)}/mois</small>`, `Une fois, puis par mois dès la mise en ligne`, b.note || "Votre site copié tel quel, à votre nom, avec le cadenas HTTPS.",
-          [`${esc(m.nom)} : ${fmt(m.prix)}, une fois`, ...fs.map(f => `Forfait ${esc(f.nom)} : ${fmt(f.prix)}/mois`)]),
+          [`${esc(m.nom)} : ${fmt(m.prix)}, une fois`, ...fs.map(f => `Forfait ${esc(f.nom)} : ${fmt(f.prix)}/mois${(EXI.hebergent || []).includes(f.id) ? ", nécessaire : il héberge votre site" : ""}`)]),
         refaire: () => btn("data-voie", "refaire", v === "refaire", rec === "refaire", "Le refaire sur un modèle", `<small>dès</small> ${fmt(exDes)}${barre(exDes, exReg)}`, "Design et migration · mise en ligne en sus",
           `Un modèle pensé pour votre métier, hébergé chez nous. On récupère vos textes et vos photos.${fs.length ? ` Ensuite, ${fs.length > 1 ? "les forfaits" : "le forfait"} ${fs.map(f => f.nom).join(" et ")} : ${fmt(mens)}/mois.` : ""}`),
         etude: () => btn("data-voie", "etude", v === "etude", rec === "etude", "Une étude de votre site", "Soumission en 24 h", "Rien à payer d'ici là", EXI.etude)
@@ -1139,6 +1191,7 @@
         exu ? `Site actuel : ${exu} (${EXP[s.existant.plateforme] ? EXP[s.existant.plateforme].nom : "plateforme non précisée"})` : "",
         site ? `Design : gamme ${GAM[s.gamme].nom} (${fmt(GAM[s.gamme].prix)})` : "",
         site ? `Options : ${s.opts.map(o => OPT[o].nom).join(", ") || "aucune"}` : "",
+        site && t && t.inclus.some(o => OPT[o] && !s.opts.includes(o)) ? `Options du modèle retirées : ${t.inclus.filter(o => OPT[o] && !s.opts.includes(o)).map(o => OPT[o].nom).join(", ")}` : "",
         site ? `Mise en ligne : ${MEL[s.mel].nom} (${fmt(MEL[s.mel].prix)})` : dem && MEL[dem.mise_en_ligne] ? `Mise en ligne : ${MEL[dem.mise_en_ligne].nom} (${fmt(MEL[dem.mise_en_ligne].prix)})` : "",
         site && !exu ? `Domaine souhaité : ${s.domaine || "à choisir"}` : "",
         site ? `Forfaits mensuels : ${s.plans.map(p => PL[p].nom).join(", ") || "aucun"}` : dem ? `Forfaits mensuels : ${(dem.forfaits || []).map(p => PL[p].nom).join(", ")}` : "",
@@ -1182,6 +1235,7 @@
     },
     // retour arrière depuis la soumission (même onglet) : on retrouve l'écran de fin et son lien
     reprendre() {
+      if (this.neuf) { try { sessionStorage.removeItem(CLE_ENVOI); } catch (e) { /* stockage indisponible */ } return; }
       try {
         const r = JSON.parse(sessionStorage.getItem(CLE_ENVOI) || "null");
         if (r && r.envoye && Date.now() - r.t < 864e5 && RE_REF.test(r.ref || "") && (!r.lien || RE_SOUM.test(r.lien)) && ["site", "kit", "marque", "existant"].includes(r.kind)) this.fin(r, {}, true);
@@ -1277,7 +1331,11 @@
     if (pj) { const j = Math.ceil((new Date(CAT.solde.fin + "T23:59:59") - new Date()) / 864e5); pj.textContent = j > 0 ? `${j} jours` : ""; if (j <= 0) $(".promo").hidden = true; }
     const pi = $("#persoNom");
     if (pi) { let to; pi.addEventListener("input", () => { clearTimeout(to); to = setTimeout(() => personnaliser(pi.value), 280); }); }
-    // lien de prospection : gardé dans l'onglet comme un nom tapé (et la ville, le modèle) pour la suite du parcours
+    // lien de prospection : gardé dans l'onglet comme un nom tapé (et la ville, le modèle) pour la suite du parcours.
+    // Autre entreprise que la dernière de l'onglet : le domaine vérifié pour l'autre (s'il ne va pas avec ce nom) est oublié.
+    if (PROSPECT.nom && PROSPECT.nom !== texteLibre(MEMO.lire("lms-nom"))) { const dm = MEMO.lire("lms-domaine"); if (dm && !DOMS.candidats(PROSPECT.nom).includes(dm)) MEMO.ecrire("lms-domaine", ""); }
+    // nouveau lien d'aperçu (ailleurs que sur /soumission/, qui note le sien) : son modèle l'emporte sur un projet plus ancien
+    if (PROSPECT.modele && !CF.form) LIEN.noter(PROSPECT.modele, PROSPECT.nom);
     if (PROSPECT.nom) MEMO.ecrire("lms-nom", PROSPECT.nom);
     if (PROSPECT.ville) MEMO.ecrire("lms-ville", PROSPECT.ville);
     if (PROSPECT.modele) MEMO.ecrire("lms-modele", PROSPECT.modele);

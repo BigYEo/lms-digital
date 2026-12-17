@@ -1004,3 +1004,10 @@ html{overflow-x:clip}
    que l'ancien « inclus », prenait toute la colonne de droite et le titre de l'option passait dessous. Elle va sous le texte. */
 .orow.lock{grid-template-columns:20px minmax(0,1fr)}
 .orow.lock .op{grid-column:2;justify-items:start;margin-top:2px;white-space:normal;line-height:1.35}
+/* Options recommandées avec un modèle (« Recommandé avec ce modèle · 149 $ ») : cochées d'avance, mais modifiables ; même étiquette
+   sous le texte que les options verrouillées, et une note discrète quand le visiteur en décoche une. */
+.orow.mod{grid-template-columns:20px minmax(0,1fr)}
+.orow.mod .op{grid-column:2;justify-items:start;margin-top:2px;white-space:normal;line-height:1.35;color:var(--sigd);text-transform:uppercase;font:600 11px var(--fm);letter-spacing:.06em}
+.orow .ot .o-sans{margin-top:4px;font-size:12.5px;font-style:italic;color:var(--ink2)}
+.orow.lock .op{display:block}
+.orow.lock .op::before{content:"";display:inline-block;width:9px;height:10px;margin-right:6px;vertical-align:-1px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 20'%3E%3Cpath d='M4 8V6a5 5 0 0 1 10 0v2h1.5A1.5 1.5 0 0 1 17 9.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 1 18.5v-9A1.5 1.5 0 0 1 2.5 8zm2.5 0h5V6a2.5 2.5 0 0 0-5 0z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 20'%3E%3Cpath d='M4 8V6a5 5 0 0 1 10 0v2h1.5A1.5 1.5 0 0 1 17 9.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 1 18.5v-9A1.5 1.5 0 0 1 2.5 8zm2.5 0h5V6a2.5 2.5 0 0 0-5 0z'/%3E%3C/svg%3E") center/contain no-repeat}

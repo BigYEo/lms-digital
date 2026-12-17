@@ -89,6 +89,15 @@ Une soumission de plus de 7 jours n'est jamais relancée (pas de rafale au dépl
 et `etude: true` pour le sur mesure ; le message de fin et le bouton doivent suivre (« Voir ma soumission et payer le dépôt » ;
 « Votre soumission arrive d'ici 24 h »).
 
+**Options d'un modèle** (`catalogue.json › templates[].inclus`) : des recommandations cochées d'avance dans le configurateur, que le client
+peut décocher. Le serveur (`stripe.js › lignesProjet`) facture exactement `projet.options`, sans jamais rajouter celles du modèle ; une option
+envoyée deux fois compte une fois ; celles comprises dans la gamme (`OPTIONS_DE_GAMME` : Rédaction et Version anglaise en Haut de gamme, même
+règle que `site.js › INCL_GAMME`) ne sont jamais facturées. Seule exception ajoutée d'office : la Migration d'un site actuel refait (ci-dessous).
+`stripe.js › optionsModele` donne les options du modèle gardées et retirées : ligne « Options du modèle retirées par le client » dans l'avis
+à `NOTIFIER`, et `modele: { id, nom, recommandees, gardees, retirees, retirees_noms }` dans `commande.json` (la production fait ces sections
+sans la fonction retirée). Le prix « dès » d'un modèle (`/sites/`, configurateur) reste celui du modèle complet : un prix de départ recommandé.
+Questionnaire de démarrage : la rédaction commandée (option ou Haut de gamme) coche d'avance « Écrivez-les pour moi » ; une réponse gardée l'emporte.
+
 **« J'ai déjà un site »** (`depart: "existant"`, `donnees.existant = { url, but, plateforme, voie }`, textes dans `catalogue.json › existant`).
 Le serveur chiffre seulement avec des articles existants, selon `stripe.js › modeExistant` (même règle dans `site.js`) :
 
@@ -202,7 +211,7 @@ Après le dépôt, le client donne tout ce qu'il faut pour produire son site (te
 
 ```
 clients/<demande>/
-  commande.json                          commande payée (au paiement du dépôt)
+  commande.json                          commande payée (au paiement du dépôt) ; « modele » : options du modèle gardées et retirées
   photos/01-toiture.jpg                  photos (numéro jamais réutilisé, nom simplifié, extension du vrai type)
   photos/04-chantier.jpg.partie-1 … -3   fichier de plus de 900 Ko : en parties (voir « Gros fichiers »)
   logo.svg | logo.png | logo.jpg         logo (un seul : le nouveau remplace l'ancien)

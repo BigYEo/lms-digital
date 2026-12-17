@@ -186,7 +186,7 @@ def fiabilite(b):
     print(f"--- {nom} : échec, rechargement, nouvel essai → références {etat['refs']}")
     pg.close()
 
-# ---------------------------------------------------------------- d'une page à l'autre (aucun envoi : toujours 5 charges)
+# ---------------------------------------------------------------- d'une page à l'autre (aucun envoi)
 def liens(b):
     nom = "liens"
     def ok(cond, msg):
@@ -218,6 +218,11 @@ def liens(b):
     pg.wait_for_timeout(700)
     ok(pg.input_value("#cfgDomIn") == "toituresverif.ca", "domaine pas repris : " + pg.input_value("#cfgDomIn"))
     ok("Domaine : toituresverif.ca" in pg.locator("#cfgSum").inner_text(), "domaine absent du résumé")
+    # domaine effacé par le visiteur : retiré du résumé, et il ne revient pas tout seul au rechargement
+    pg.fill("#cfgDomIn", ""); pg.wait_for_timeout(300)
+    ok("Domaine :" not in pg.locator("#cfgSum").inner_text(), "domaine effacé mais encore dans le résumé")
+    pg.reload(); pg.wait_for_timeout(800)
+    ok("Domaine :" not in pg.locator("#cfgSum").inner_text() and pg.input_value("#cfgDomIn") == "", "domaine effacé revenu au rechargement : " + pg.input_value("#cfgDomIn"))
     # 4. anciens liens à ancre de la page unique
     for ancre, attendu in (("#demarrer", "/soumission/"), ("#templates", "/sites/"), ("#prix", "/soumission/#prix"), ("#faq", "/faq/"), ("#t-deneigement-saison", "/sites/#t-deneigement-saison")):
         pg.goto(BASE + ancre); pg.wait_for_timeout(700)
@@ -238,10 +243,10 @@ def liens(b):
     pg.click(".pg-dock-menu"); pg.wait_for_timeout(500)
     with pg.expect_navigation(): pg.locator("#pg-menu a", has_text="Logo et marque").click()
     ok(pg.url.rstrip("/").endswith("/marque"), "menu : mauvaise page " + pg.url)
-    print(f"--- {nom} : modèle, nom, domaine, anciennes ancres et menu vérifiés")
+    print(f"--- {nom} : modèle, nom, domaine (effacé : ne revient pas), anciennes ancres et menu vérifiés")
     pg.close()
 
-# ---------------------------------------------------------------- lien de prospection (aucun envoi : toujours 5 charges)
+# ---------------------------------------------------------------- lien de prospection (aucun envoi)
 # /sites/?nom=…&modele=…&ville=… : aperçus au nom de l'entreprise (et à sa ville), fiche du modèle ouverte, bandeau en haut et
 # « Obtenir mon prix pour … » vers /soumission/ avec ce modèle et ce nom (repris même sans la mémoire de l'onglet).
 # Nom avec accents et apostrophe ; tentative d'injection affichée comme texte ; modèle inconnu ignoré ; adresse canonique sans paramètres.
@@ -317,6 +322,110 @@ def apercu(b):
     pg.close()
     print(f"--- {nom} : lien personnalisé (390 et 1440 px), injection affichée comme texte, modèle inconnu ignoré")
 
+# ---------------------------------------------------------------- options d'un modèle et lien d'aperçu (2 envois : 7 charges en tout)
+# Lien d'aperçu Déneigement → « Obtenir mon prix pour … » → les options recommandées du modèle sont cochées d'avance mais se
+# décochent (et se recochent) : total, dépôt, économie et résumé suivent ; rechargement et retour à l'étape 1 : le choix défait
+# ne revient pas ; l'envoi intercepté n'a plus ces options. Puis, dans le même onglet, lien Charpentes et bouton « Obtenir mon prix »
+# du menu : le modèle du lien bat l'ancien projet gardé (et le domaine de l'autre entreprise ne suit pas) ; le dernier modèle choisi
+# par le visiteur gagne ensuite. Options vraiment comprises (Haut de gamme) : verrouillées, avec la raison.
+def montant(v):
+    return round(v * 100)
+def totaux_site(gamme, options, mel):
+    OPT = {o["id"]: o for g in CAT["options"] for o in g["items"]}
+    lignes = [next(g for g in CAT["gammes"] if g["id"] == gamme)["prix"]] + [OPT[o]["prix"] for o in options] + [next(m for m in CAT["mise_en_ligne"]["forfaits"] if m["id"] == mel)["prix"]]
+    taux = CAT["taxes"]["QC"]
+    js_round = lambda x: int(x + 0.5) if x >= 0 else -int(-x + 0.5)
+    taxer = lambda cs: sum(sum(js_round(c * t / 100) for c in cs) for _, t in taux)
+    parts = [js_round(montant(l) / 2) for l in lignes]
+    return sum(lignes), parts and sum(parts) + taxer(parts)
+def fmt_c(c):
+    e, d = f"{c / 100:.2f}".split(".")
+    return f"{int(e):,}".replace(",", " ") + "," + d + " $"
+
+def options_modele(b):
+    nom = "options"
+    def ok(cond, msg):
+        if not cond: echecs.append("options : " + msg)
+    lien = lambda **q: BASE + "sites/?" + urlencode(q)
+    txt = lambda pg, sel: pg.locator(sel).inner_text().replace("\u00a0", " ").replace("\u202f", " ") if pg.locator(sel).count() else ""
+    presse = lambda pg, o: pg.get_attribute(f'#cfgOpts [data-o="{o}"]', "aria-pressed")
+    METIER = {t["id"]: t["metier"] for t in CAT["templates"]}
+    complet, _ = totaux_site("essentiel", ["soumission", "paiements"], "legale")
+    sans, depot = totaux_site("essentiel", [], "legale")
+    avec1, _ = totaux_site("essentiel", ["soumission"], "legale")
+    for vw in (390, 1440):
+        pg = b.new_page(viewport={"width": vw, "height": 844 if vw < 500 else 900}, is_mobile=vw < 500, has_touch=vw < 500)
+        pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+        pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "404 (Not Found)" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
+        pg.route("**/*", routeur)
+        pg.goto(BASE + "sites/"); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
+        # 1. lien d'aperçu Déneigement, puis « Obtenir mon prix pour … » : étape 2, options du modèle cochées d'avance, modifiables
+        pg.goto(lien(nom="Déneigement Bélair", modele="deneigement-saison", ville="Cantley")); pg.wait_for_timeout(800)
+        with pg.expect_navigation(): pg.click("#apercuPour .pr-cta")
+        pg.wait_for_timeout(900)
+        ok(pg.locator('#cfgTpls .tc[data-id="deneigement-saison"][aria-pressed="true"]').count() == 1 and "Étape 2" in txt(pg, "#cfgProg"), f"{vw} px : Déneigement pas choisi ou pas à l'étape 2 : {txt(pg, '#cfgProg')}")
+        for o in ("soumission", "paiements"):
+            r = pg.locator(f'#cfgOpts [data-o="{o}"]')
+            etq = pg.locator(f'#cfgOpts [data-o="{o}"] .op').text_content().replace("\u00a0", " ")     # texte tel quel (l'étiquette est en capitales par CSS)
+            ok(presse(pg, o) == "true" and r.get_attribute("aria-disabled") is None and "mod" in r.get_attribute("class") and "Recommandé avec ce modèle" in etq,
+               f"{vw} px : {o} pas « recommandé, coché d'avance et modifiable » : {r.get_attribute('class')} · {etq}")
+        ok(f"{complet} $" in txt(pg, "#cfgMini"), f"{vw} px : total du modèle complet ({complet} $) : {txt(pg, '#cfgMini')}")
+        # 2. décocher les deux : total, dépôt, économie et résumé suivent ; note discrète sous chacune
+        for o in ("soumission", "paiements"): pg.click(f'#cfgOpts [data-o="{o}"]'); pg.wait_for_timeout(250)
+        pg.wait_for_timeout(900)
+        ok(presse(pg, "soumission") == "false" and presse(pg, "paiements") == "false", f"{vw} px : options du modèle pas décochées")
+        ok(pg.locator("#cfgOpts .o-sans").count() == 2 and "sans cette fonction" in txt(pg, '#cfgOpts [data-o="soumission"] .o-sans'), f"{vw} px : note « sans cette fonction » absente")
+        somme = txt(pg, "#cfgSum")
+        ok(f"{sans} $" in txt(pg, "#sumTot") and "Soumission avec calcul" not in somme and "Paiements et dépôts" not in somme, f"{vw} px : résumé pas à jour : {somme[:300]}")
+        if vw >= 980: ok(fmt_c(depot) in txt(pg, "#cfgMini"), f"{vw} px : dépôt attendu {fmt_c(depot)} : {txt(pg, '#cfgMini')}")
+        ok(fmt_c(depot) in somme, f"{vw} px : dépôt du résumé, attendu {fmt_c(depot)}")
+        pg.evaluate("document.querySelector('#cfgOpts .og-rec').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(500)
+        pg.screenshot(path=f"{DOSSIER}/{nom}-decochees-{vw}.png")
+        # recochée puis décochée de nouveau : modifiable dans les deux sens
+        pg.click('#cfgOpts [data-o="soumission"]'); pg.wait_for_timeout(900)
+        ok(presse(pg, "soumission") == "true" and f"{avec1} $" in txt(pg, "#sumTot"), f"{vw} px : recochée : {txt(pg, '#sumTot')}")
+        pg.click('#cfgOpts [data-o="soumission"]'); pg.wait_for_timeout(900)
+        # 3. rechargement, puis retour à l'étape 1 et même modèle recliqué : le choix défait ne revient pas
+        pg.reload(); pg.wait_for_timeout(1000)
+        ok("Étape 2" in txt(pg, "#cfgProg") and presse(pg, "soumission") == "false" and presse(pg, "paiements") == "false", f"{vw} px : rechargement : options revenues ({presse(pg, 'soumission')}, {presse(pg, 'paiements')}) · {txt(pg, '#cfgProg')}")
+        pg.click("#cfgPrev"); pg.wait_for_timeout(300); pg.click('#cfgTpls .tc[data-id="deneigement-saison"]'); pg.wait_for_timeout(300); suivant(pg)
+        ok(presse(pg, "soumission") == "false" and presse(pg, "paiements") == "false" and f"{sans} $" in txt(pg, "#sumTot"), f"{vw} px : modèle recliqué : options revenues")
+        # 4. mise en ligne et domaine, coordonnées, envoi intercepté : plus ces options, total du site
+        suivant(pg); pg.fill("#cfgDomIn", "deneigementbelairtest"); pg.wait_for_timeout(1200); suivant(pg)
+        n0 = len(captures); coords(pg, "Déneigement Bélair", f"belair{vw}@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
+        d = captures[-1] if len(captures) == n0 + 1 else {"projet": {}}
+        ok(d["projet"].get("depart") == "deneigement-saison" and not {"soumission", "paiements"} & set(d["projet"].get("options") or [1]) and d["projet"].get("totaux", {}).get("avant_taxes") == sans,
+           f"{vw} px : envoi : {json.dumps(d.get('projet', {}).get('options'))} · {d.get('projet', {}).get('totaux')}")
+        ok("Voir ma soumission et payer le dépôt" in txt(pg, "#cfgDone"), f"{vw} px : pas d'écran de soumission : {txt(pg, '#cfgDone')[:200]}")
+        # 5. même onglet : lien Charpentes, puis « Obtenir mon prix » du menu (sans paramètre) : le modèle du lien bat l'ancien projet
+        pg.goto(lien(nom="Charpentes de la Vallée", modele="charpente-portfolio", ville="Gatineau")); pg.wait_for_timeout(800)
+        cta = ".pg-cta" if pg.locator(".pg-cta").is_visible() else ".pg-dock-cta"
+        with pg.expect_navigation(): pg.click(cta)
+        pg.wait_for_timeout(1000)
+        ok(pg.locator("#cfgDone").is_hidden(), f"{vw} px : l'écran de fin de l'envoi précédent est revenu")
+        ok(pg.locator('#cfgTpls .tc[data-id="charpente-portfolio"][aria-pressed="true"]').count() == 1 and METIER["charpente-portfolio"] in txt(pg, "#cfgSum .sum-t"), f"{vw} px : mauvais modèle après le lien Charpentes : {txt(pg, '#cfgSum .sum-t')}")
+        ok("deneigementbelair" not in txt(pg, "#cfgSum") and not pg.evaluate("sessionStorage.getItem('lms-domaine')"), f"{vw} px : le domaine de l'autre entreprise a suivi")
+        ok(pg.input_value('#cfgForm input[name="entreprise"]') == "Charpentes de la Vallée", f"{vw} px : nom : {pg.input_value('#cfgForm input[name=entreprise]')}")
+        if vw >= 980: pg.locator("#cfgForm").screenshot(path=f"{DOSSIER}/{nom}-lien-charpentes-{vw}.png")
+        # 6. le dernier modèle choisi par le visiteur gagne ensuite (rechargement, puis de nouveau le bouton du menu)
+        pg.click('#cfgTpls .tc[data-id="toiture-soumission"]'); pg.wait_for_timeout(300); pg.reload(); pg.wait_for_timeout(900)
+        ok(pg.locator('#cfgTpls .tc[data-id="toiture-soumission"][aria-pressed="true"]').count() == 1, f"{vw} px : rechargement : le lien a repris le dessus sur le choix du visiteur")
+        pg.goto(BASE + "sites/"); pg.wait_for_timeout(500)
+        with pg.expect_navigation(): pg.click(".pg-cta" if pg.locator(".pg-cta").is_visible() else ".pg-dock-cta")
+        pg.wait_for_timeout(900)
+        ok(pg.locator('#cfgTpls .tc[data-id="toiture-soumission"][aria-pressed="true"]').count() == 1, f"{vw} px : menu : le dernier modèle choisi n'a pas gagné")
+        # 7. options vraiment comprises : Haut de gamme → Rédaction et Version anglaise verrouillées, raison affichée, jamais facturées
+        if vw >= 980:
+            suivant(pg); pg.click('#cfgGammes [data-g="haut"]'); pg.wait_for_timeout(400)
+            pg.evaluate("document.querySelector('#cfgOpts .cfg-more').open = true"); pg.wait_for_timeout(200)
+            for o in ("redaction", "anglais"):
+                r = pg.locator(f'#cfgOpts [data-o="{o}"]')
+                ok(r.get_attribute("aria-disabled") == "true" and presse(pg, o) == "true" and "Comprise dans la gamme Haut de gamme" in pg.locator(f'#cfgOpts [data-o="{o}"] .op').text_content(), f"{o} : pas verrouillée avec sa raison")
+            r = pg.locator('#cfgOpts [data-o="redaction"]'); r.scroll_into_view_if_needed(); r.click(force=True); pg.wait_for_timeout(300)
+            ok(presse(pg, "redaction") == "true" and "Rédaction" not in txt(pg, "#cfgSum .sum-l"), "Rédaction comprise : décochée ou facturée")
+        print(f"--- {nom} ({vw}px) : options du modèle décochées ({complet} $ → {sans} $, dépôt {fmt_c(depot)}), gardées au rechargement, envoi sans elles ; lien Charpentes gagnant")
+        pg.close()
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     parcours(b, "site-bureau", 1280, "soumission/", site, "Voir ma soumission et payer le dépôt")
@@ -326,8 +435,9 @@ with sync_playwright() as p:
     parcours(b, "existant-cell", 390, "forfaits/", existant, "Voir ma soumission et payer")
     liens(b)
     apercu(b)
+    options_modele(b)
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)
 print("charges capturées :", len(captures), "| erreurs :", errs[:5], "| échecs :", echecs)
-sys.exit(1 if errs or echecs or len(captures) != 5 else 0)
+sys.exit(1 if errs or echecs or len(captures) != 7 else 0)

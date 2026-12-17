@@ -5105,6 +5105,69 @@ function csRequete(sql) {
   console.log("Loi 25 : avis 14 jours avant la destruction (simulation, réel, sans doublon, reprise), exportation (aucun jeton en clair) et destruction sur demande (confirmation, factures gardées, dépôt), textes des décisions automatisées vérifiés");
 }
 
+/* ------------------------------------------------------------------ options d'un modèle : recommandées, cochées d'avance et décochables ; le serveur suit le panier */
+{
+  const API = "https://api.lmsdigital.ca", envO = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const DPO = await import(new URL("./src/depart.js", import.meta.url).href);
+  const OPTO = id => CAT.options.flatMap(g => g.items).find(o => o.id === id), GAMO = id => CAT.gammes.find(g => g.id === id), MELO = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id);
+  const den = CAT.templates.find(t => t.id === "deneigement-saison");
+  assert.deepEqual(den.inclus, ["soumission", "paiements"], "le modèle Déneigement recommande Soumission avec calcul et Paiements et dépôts");
+  const projO = (options, o = {}) => ({ depart: "deneigement-saison", gamme: "essentiel", options, mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", ...o });
+
+  // 1. Lignes : une option du modèle n'est jamais rajoutée d'office ; doublon compté une fois ; options comprises dans la gamme jamais facturées
+  let l = S.lignesProjet(CAT, projO([]));
+  assert.deepEqual(l.lignes.map(x => x.cle), ["gamme_essentiel", "mel_legale"], "options du modèle décochées : ni Soumission ni Paiements");
+  assert.equal(l.total, GAMO("essentiel").prix + MELO("legale").prix);
+  assert.deepEqual(S.lignesProjet(CAT, projO(["paiements"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_paiements", "mel_legale"], "une seule gardée");
+  assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"])).total, GAMO("essentiel").prix + OPTO("soumission").prix + OPTO("paiements").prix + MELO("legale").prix, "modèle complet : prix « dès » + mise en ligne");
+  assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"]), { prixRegulier: true }).total, GAMO("essentiel").regulier + OPTO("soumission").regulier + OPTO("paiements").regulier + MELO("legale").regulier, "prix réguliers");
+  assert.deepEqual(S.lignesProjet(CAT, projO(["soumission", "soumission"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_soumission", "mel_legale"], "option envoyée deux fois : comptée une fois");
+  assert.deepEqual(S.lignesProjet(CAT, projO(["redaction", "anglais", "page"], { gamme: "haut" })).lignes.map(x => x.cle), ["gamme_haut", "opt_page", "mel_legale"], "Rédaction et Version anglaise comprises dans Haut de gamme : jamais facturées deux fois");
+  assert.deepEqual(S.lignesProjet(CAT, projO(["redaction"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_redaction", "mel_legale"], "Essentiel : la Rédaction se paie");
+  assert.deepEqual(S.lignesProjet(CAT, { depart: "existant", existant: { url: "plomberieroy.ca", but: "refaire" }, gamme: "essentiel", options: [], mise_en_ligne: "legale" }).lignes.map(x => x.cle), ["gamme_essentiel", "opt_migration", "mel_legale"], "site actuel refait : Migration toujours comprise (nécessaire)");
+  for (const [k, v] of [["gamme", "toString"], ["options", ["toString"]], ["mise_en_ligne", "__proto__"], ["forfaits_mensuels", ["constructor"]], ["marque", { forfait: "hasOwnProperty" }]])
+    assert.throws(() => S.lignesProjet(CAT, projO([], { [k]: v })), e => e.status === 400 && /Article inconnu/.test(e.message), k + " : nom d'une propriété JavaScript refusé (400), jamais une ligne sans prix");
+  // prix « dès » des modèles (fiches de /sites/, cartes du configurateur) : la gamme du modèle et ses options recommandées, au complet
+  for (const t of CAT.templates) {
+    const complet = S.lignesProjet(CAT, { depart: t.id, gamme: t.gamme, options: t.inclus, mise_en_ligne: null });
+    assert.equal(complet.total, GAMO(t.gamme).prix + t.inclus.reduce((a, o) => a + OPTO(o).prix, 0), t.id + " : prix « dès » = modèle complet");
+    assert.equal(S.lignesProjet(CAT, { depart: t.id, gamme: t.gamme, options: [], mise_en_ligne: null }).total, GAMO(t.gamme).prix, t.id + " : sans ses options recommandées, la gamme seule");
+  }
+
+  // 2. Options du modèle gardées et retirées (production, avis à LMS)
+  assert.deepEqual(S.optionsModele(CAT, projO(["paiements", "page"])), { id: "deneigement-saison", nom: `${den.metier} : ${den.type}`, recommandees: ["soumission", "paiements"], gardees: ["paiements"], retirees: ["soumission"], retirees_noms: ["Soumission avec calcul"] });
+  assert.deepEqual(S.optionsModele(CAT, projO(["soumission", "paiements"])).retirees, []);
+  for (const p of [{ depart: "sur-mesure", options: [] }, { depart: "toString" }, { depart: "existant" }, null, undefined]) assert.equal(S.optionsModele(CAT, p), null, "hors modèle : " + JSON.stringify(p));
+
+  // 3. Bout en bout : demande sans les options du modèle → soumission au total du site, LMS averti, production sans ces fonctions
+  sent.length = 0; waits.length = 0;
+  const corpsO = (ref, options, ip) => W.fetch(req({ ...bonne, entreprise: "Déneigement Bélair", nom: "Luc Bélair", contact: "luc.belair@exemple.ca", metier: `${den.metier} : ${den.type}`, options: options.map(o => OPTO(o).nom).join(", "),
+    projet: { ref, ...projO(options), totaux: { avant_taxes: S.lignesProjet(CAT, projO(options)).total } } }, { h: { "CF-Connecting-IP": ip } }), envO, ctx);
+  let r = await corpsO("LMS-261217-OP01", [], "4.6.1.1"), j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/, "soumission tout de suite");
+  const jO = j.soumission.split("/s/")[1];
+  const dO = (await (await admin("/admin/demandes", null, envO)).json()).demandes.find(x => x.id === "LMS-261217-OP01");
+  assert.equal(dO.calcul.total, GAMO("essentiel").prix + MELO("legale").prix, "le serveur suit le panier du client");
+  const avisO = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca");
+  assert.ok(avisO && avisO.textbody.includes("Options du modèle retirées par le client : Soumission avec calcul, Paiements et dépôts"), "LMS voit les options retirées");
+  let html = await (await W.fetch(new Request(API + "/s/" + jO), envO, ctx)).text();
+  assert.ok(!html.includes("Soumission avec calcul") && !html.includes("Paiements et dépôts") && html.includes(fmtC(SO.chiffrer(CAT, { ...rows.find(x => x.id === "LMS-261217-OP01"), donnees: projO([]), ajustements: [] }).premier)), "la soumission n'a pas les options retirées");
+  r = await pub("POST", "accepte=1", envO, jO); const fO = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_op1", type: "invoice.paid", data: { object: { id: fO.id, total: fO.total, metadata: { demande: "LMS-261217-OP01", type: "depot" } } } }); await Promise.all(waits);
+  const cmdO = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-OP01/commande.json").at(-1).contenu, "base64").toString());
+  assert.deepEqual([cmdO.modele.id, cmdO.modele.retirees, cmdO.modele.gardees, cmdO.calcul.lignes.map(x => x.cle)], ["deneigement-saison", ["soumission", "paiements"], [], ["gamme_essentiel", "mel_legale"]], "la production sait quelles fonctions retirer du modèle");
+  // modèle complet : rien de retiré, aucune ligne de plus dans l'avis
+  sent.length = 0; waits.length = 0;
+  r = await corpsO("LMS-261217-OP02", ["soumission", "paiements"], "4.6.1.2"); await Promise.all(waits); assert.equal(r.status, 201);
+  assert.ok(!sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca").textbody.includes("retirées"), "modèle complet : rien à signaler");
+
+  // 4. Questionnaire de démarrage : la rédaction commandée (option ou Haut de gamme) est cochée d'avance ; une réponse gardée l'emporte
+  const dQ = o => ({ id: "LMS-261217-OPQ1", entreprise: "Déneigement Bélair", region: "QC", donnees: projO([], o) });
+  const radio = (d, dep = null) => (DPO.pageDepart(CAT, d, "a1".repeat(20), dep, []).match(/name="redaction" value="(moi|nous)" checked/) || [])[1];
+  assert.deepEqual([radio(dQ({})), radio(dQ({ options: ["redaction"] })), radio(dQ({ gamme: "haut" })), radio(dQ({ options: ["redaction"] }), { donnees: { redaction: "moi" } })], ["moi", "nous", "nous", "moi"]);
+  console.log("Options d'un modèle : recommandées et décochables (lignes, prix « dès », avis à LMS, fiche de production), Migration et options de gamme jamais facturées deux fois, rédaction commandée cochée au questionnaire");
+}
+
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0;
 if (process.env.E2E_DIR) {

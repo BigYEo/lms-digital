@@ -189,23 +189,49 @@ export function validerExistant(cat, p) {
   if (e.voie != null && e.voie !== "refaire" && e.voie !== "etude") non("voie inconnue « " + String(e.voie).slice(0, 40) + " »");
 }
 
+/** Options comprises dans une gamme, sans coût (même règle que le site : site.js › INCL_GAMME) : jamais facturées en plus. */
+export const OPTIONS_DE_GAMME = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
+const optionsDeGamme = g => (typeof g === "string" && Object.prototype.hasOwnProperty.call(OPTIONS_DE_GAMME, g) ? OPTIONS_DE_GAMME[g] : []);     // « toString » n'est pas une gamme
+
+/**
+ * Modèle choisi et ses options recommandées (inclus) : celles que le client a gardées, celles qu'il a retirées. null hors modèle.
+ * Pour la production (commande.json) et l'avis à LMS : le modèle est produit sans les sections des options retirées.
+ */
+export function optionsModele(cat, p) {
+  const t = p && typeof p.depart === "string" ? (cat.templates || []).find(x => x.id === p.depart) : null;
+  if (!t) return null;
+  const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+  const choisies = Array.isArray(p.options) ? p.options : [], deGamme = optionsDeGamme(p.gamme);
+  const inclus = (t.inclus || []).filter(id => OPT[id]);
+  const retirees = inclus.filter(id => !choisies.includes(id) && !deGamme.includes(id));
+  return { id: t.id, nom: `${t.metier} : ${t.type}`, recommandees: inclus, gardees: inclus.filter(id => !retirees.includes(id)), retirees,
+    retirees_noms: retirees.map(id => OPT[id].nom) };
+}
+
 export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
   const p = projet || {};
-  const GAM = Object.fromEntries(cat.gammes.map(g => [g.id, g]));
-  const OPT = {}; cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
-  const MEL = Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f]));
-  const FM = Object.fromEntries(cat.createur_marque.forfaits.map(f => [f.id, f]));
-  const PL = Object.fromEntries(cat.forfaits.map(f => [f.id, f]));
+  // dictionnaires sans prototype : « toString » ou « __proto__ » envoyés comme article sont inconnus (400), pas une ligne sans prix
+  const sansProto = o => Object.assign(Object.create(null), o);
+  const GAM = sansProto(Object.fromEntries(cat.gammes.map(g => [g.id, g])));
+  const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+  const MEL = sansProto(Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f])));
+  const FM = sansProto(Object.fromEntries(cat.createur_marque.forfaits.map(f => [f.id, f])));
+  const PL = sansProto(Object.fromEntries(cat.forfaits.map(f => [f.id, f])));
   const px = o => (prixRegulier && nombre(o.regulier) ? o.regulier : o.prix);
   const inconnu = quoi => { throw new ErreurStripe("Article inconnu dans la demande : " + quoi, 400, "article_inconnu"); };
   const lignes = [], mensuels = [];
   const ex = modeExistant(p);
   if (ex) validerExistant(cat, p);
   const site = p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude";
-  // Site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise.
+  // Options : exactement celles que le client a gardées. Celles d'un modèle (inclus) sont des recommandations cochées d'avance
+  // sur le site, que le client peut décocher : le serveur ne les rajoute jamais. Deux exceptions, les mêmes que le site :
+  //  - site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise ;
+  //  - option déjà comprise dans la gamme (OPTIONS_DE_GAMME, ex. Rédaction en Haut de gamme) : jamais facturée deux fois.
+  // Une option envoyée deux fois n'est comptée qu'une fois.
   const mig = ex === "refaire" ? (((cat.existant || {}).buts || []).find(b => b.id === "refaire") || {}).option || "migration" : null;
-  const opts0 = Array.isArray(p.options) ? p.options : [], opts = mig && !opts0.includes(mig) ? [...opts0, mig] : opts0;
+  const deGamme = optionsDeGamme(p.gamme);
+  const opts0 = [...new Set(Array.isArray(p.options) ? p.options : [])].filter(id => !deGamme.includes(id)), opts = mig && !opts0.includes(mig) ? [...opts0, mig] : opts0;
   const options = () => {
     for (const id of opts) {
       const o = OPT[id] || inconnu("option " + id);

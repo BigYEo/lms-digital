@@ -136,6 +136,8 @@ export function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
   const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
+  // rédaction commandée (option ou Haut de gamme) : « Écrivez-les pour moi » est coché d'avance, comme la commande ; la réponse gardée l'emporte
+  const redacChoix = x.redaction === "nous" || x.redaction === "moi" ? x.redaction : redac ? "nous" : "moi";
   // Site actuel (« J'ai déjà un site ») : son adresse, et la migration de ses textes et photos.
   let actuel = ""; try { const u = p.depart === "existant" && p.existant && typeof p.existant.url === "string" ? p.existant.url.trim() : ""; actuel = u ? new URL(/^https?:\/\//i.test(u) ? u : "https://" + u).hostname.replace(/^www\./, "") : ""; } catch { actuel = ""; }
   if (!/^[a-z0-9.-]+\.[a-z]{2,24}$/.test(actuel)) actuel = "";
@@ -204,7 +206,7 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <label>Vous avez déjà un domaine ?<span>Indiquez-le : on vous guidera pour le brancher.</span><input type="text" name="domaine_existant" maxlength="120" value="${val("domaine_existant", actuel)}"></label></div>
 
 <h2>6. Les textes</h2>
-<div class="choix"><label><input type="radio" name="redaction" value="moi"${x.redaction !== "nous" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${x.redaction === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>
+<div class="choix"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>
 <label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>
 <label>Autre chose à nous dire ?<textarea name="remarques" maxlength="2000">${val("remarques")}</textarea></label>
 ${secLegal}
