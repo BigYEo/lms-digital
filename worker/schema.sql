@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS rdv_reglages (
   horizon_j  INTEGER NOT NULL DEFAULT 60, -- jusqu'à combien de jours d'avance
   fuseau     TEXT NOT NULL DEFAULT 'America/Toronto',
   adresse    TEXT,                     -- adresse du commerce (courriels), facultative
-  maj        TEXT NOT NULL
+  maj        TEXT NOT NULL,
+  feries     INTEGER,                  -- jours fériés du Québec exclus : 1 ou NULL (défaut), 0 non (colonne ajoutée toute seule aux bases d'avant)
+  feries_26dec INTEGER                 -- 26 décembre fermé aussi : 1 ; 0 ou NULL (défaut) non
 );
 CREATE TABLE IF NOT EXISTS rdv (
   id            TEXT PRIMARY KEY,

@@ -36,7 +36,7 @@ import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
 import { SQL_DEPART, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, validerDepart, manquants, cheminClient, nomFichier, typeReel, enBase64, texteBase64, pageDepart, pousserSortie } from "./depart.js";
-import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin } from "./surveillance.js";
+import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 
@@ -204,6 +204,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
   for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
+  await svColonnes(env);                                 // surveillance : colonnes de la lecture RDAP (bases créées avant)
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
     .bind(id, nom, JSON.stringify(["lmsdigital.ca"]), env.NOTIFIER || courriels.expediteur.adresse, "2026-12-16T00:00:00.000Z").run();
   await rvTables(env);                                   // rendez-vous en ligne (rdv.js) : tables et réglages de la démo
