@@ -128,6 +128,11 @@ const iaBD = { reg: new Map(), cpt: new Map(), lim: new Map(), avis: new Map(), 
 const BQM = await import(new URL("./src/boutique.js", import.meta.url).href);
 const bqBD = { boutiques: new Map(), produits: new Map(), paniers: new Map(), commandes: new Map(), limites: new Map() };
 { const p = DB.prepare; DB.prepare = sql => /\bbq_/.test(sql) ? bqRequete(sql) : p.call(DB, sql); }
+/* D1 simulée : fiabilité (fiabilite.js) — table meta de la garde du schéma (absente au départ, comme une base d'avant la garde)
+   et vérification limite + doublon des demandes, simulées par fiRequete (section « fiabilité de la commande », à la fin) */
+const fiMetaT = { existe: false, v: new Map() };
+const FI_MOCK = /^(SELECT valeur FROM meta |INSERT INTO meta |CREATE TABLE IF NOT EXISTS meta |SELECT \(SELECT COUNT\(\*\) FROM demandes WHERE ip_hash)/;
+{ const p = DB.prepare; DB.prepare = sql => FI_MOCK.test(sql) ? fiRequete(sql, fiMetaT) : p.call(DB, sql); }
 const svSiteSupprime = id => !sitesT.has(id);
 function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() { throw new Error("SQL non simulé (surveillance, first) : " + sql); },
@@ -679,7 +684,8 @@ assert.equal(r.status, 201); assert.match(j.soumission || "", /^https:\/\/api\.l
 const jKit = j.soumission.split("/s/")[1];
 j = await (await admin("/admin/soumission", { id: "LMS-261216-KIT1" }, envS)).json(); assert.equal(j.url.split("/s/")[1], jKit, "l'admin retrouve la même soumission");
 j = await (await W.fetch(req(commandeKit, { h: { "CF-Connecting-IP": "6.6.6.6" } }), envS, ctx)).json();
-assert.ok(j.doublon && !j.soumission, "une référence devinée depuis un autre appareil ne donne pas le lien");
+// adapté (fiabilite.js) : même référence d'un autre appareil = une autre demande, sous une nouvelle référence ; jamais le lien de la première
+assert.ok(j.ok && !j.doublon && j.ref !== "LMS-261216-KIT1" && (!j.soumission || j.soumission.split("/s/")[1] !== jKit), "une référence devinée depuis un autre appareil ne donne pas le lien");
 j = await (await W.fetch(req(commandeKit, { h: { "CF-Connecting-IP": "9.9.8.1" } }), envS, ctx)).json();
 assert.equal(j.soumission && j.soumission.split("/s/")[1], jKit, "renvoi depuis le même appareil : même lien");
 j = await (await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-LOG1", depart: "marque", marque: { forfait: "logo", design }, region: "QC" } }, { h: { "CF-Connecting-IP": "9.9.8.2" } }), envS, ctx)).json();
@@ -2304,7 +2310,8 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   assert.ok(sent.some(m => m.to[0].email_address.address === "info@lmsdigital.ca" && m.textbody.includes(lienStd)), "LMS voit le lien envoyé");
   j = await (await W.fetch(req(std, { h: { "CF-Connecting-IP": "3.1.1.1" } }), envP, ctx)).json(); assert.ok(j.doublon); assert.equal(j.soumission, lienStd, "renvoi du même appareil : même lien");
   // 2. Mauvais ip_hash : pas de lien
-  j = await (await W.fetch(req(std, { h: { "CF-Connecting-IP": "6.6.6.7" } }), envP, ctx)).json(); assert.ok(j.doublon && !j.soumission && !j.etude, "autre appareil : ni lien ni état");
+  j = await (await W.fetch(req(std, { h: { "CF-Connecting-IP": "6.6.6.7" } }), envP, ctx)).json();   // adapté (fiabilite.js) : autre appareil = autre demande, nouvelle référence
+  assert.ok(j.ok && !j.doublon && j.ref !== "LMS-261216-PA01" && j.soumission !== lienStd, "autre appareil : jamais le lien de la première demande");
   // commande invalide (article inconnu) : pas de soumission, accusé habituel ; sans Stripe : pas de soumission
   j = await (await W.fetch(req({ ...std, projet: { ...std.projet, ref: "LMS-261216-PA02", options: ["inexistante"] } }, { h: { "CF-Connecting-IP": "3.1.1.2" } }), envP, ctx)).json(); assert.ok(j.ok && !j.soumission, "commande invalide : pas de soumission");
   j = await (await W.fetch(req({ ...std, projet: { ...std.projet, ref: "LMS-261216-PA04" } }, { h: { "CF-Connecting-IP": "3.1.1.4" } }), { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" }, ctx)).json(); assert.ok(j.ok && !j.soumission, "sans Stripe : pas de soumission");
@@ -4124,6 +4131,167 @@ function rtExec(sql, a) {
     budget.admin = [c.n, c.fg]; assert.equal(c.fg, 1, "/admin : une seule lecture pour toutes les demandes");
     console.log("Prix figés : sous-requêtes [total, dont prix figés] " + JSON.stringify(budget));
   } finally { liberer(); console.log = logAvant; }
+}
+
+/* ------------------------------------------------------------------ fiabilité de la commande (fiabilite.js) : doublons, garde du schéma, démarrage à froid */
+// Simulation : table meta (meta = { existe, v }) et requête unique « limite + doublon » sur les demandes (index ip_hash, recu).
+function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() {
+    if (sql.startsWith("SELECT valeur FROM meta ")) { if (!meta.existe) throw new Error("D1_ERROR: no such table: meta: SQLITE_ERROR"); return meta.v.has("schema") ? { valeur: meta.v.get("schema") } : null; }
+    if (sql.startsWith("SELECT (SELECT COUNT(*) FROM demandes WHERE ip_hash")) {
+      assert.match(sql, /^SELECT \(SELECT COUNT\(\*\) FROM demandes WHERE ip_hash = \?1 AND recu > \?2\) AS n, \(SELECT id FROM demandes WHERE ip_hash = \?1 AND recu > \?3 AND .*json_extract\(donnees, '\$\.ref'\).* = \?4 ORDER BY recu DESC LIMIT 1\) AS deja$/, "une seule requête, sur l'index (ip_hash, recu)");
+      const [ip, depuis10, depuis30, ref] = this._a, miens = rows.filter(x => x.ip_hash === ip);
+      const deja = ref == null ? null : miens.filter(x => x.recu > depuis30 && JSON.parse(x.donnees).ref === ref).sort((a, b) => b.recu.localeCompare(a.recu))[0];
+      return { n: miens.filter(x => x.recu > depuis10).length, deja: deja ? deja.id : null };
+    }
+    throw new Error("SQL non simulé (fiabilité, first) : " + sql);
+  },
+  async run() {
+    if (sql.startsWith("CREATE TABLE IF NOT EXISTS meta ")) { meta.existe = true; return { meta: {} }; }
+    if (sql.startsWith("INSERT INTO meta ")) { if (!meta.existe) throw new Error("D1_ERROR: no such table: meta: SQLITE_ERROR"); meta.v.set("schema", this._a[0]); meta.ecrite = (meta.ecrite || 0) + 1; return { meta: { changes: 1 } }; }
+    throw new Error("SQL non simulé (fiabilité, run) : " + sql);
+  },
+  async all() { throw new Error("SQL non simulé (fiabilité, all) : " + sql); } }; }
+{
+  const FI = await import(new URL("./src/fiabilite.js", import.meta.url).href);
+  const { createHash } = await import("node:crypto");
+  // Empreinte du schéma : toutes les créations de la migration (tables, index, colonnes, rangées de démonstration), triées.
+  // Elle change → monte VERSION_SCHEMA (worker/src/fiabilite.js), puis recopie ici les deux valeurs données par le message d'erreur.
+  const FI_EMPREINTE = { version: "2026-12-16-1", hash: "5947adcbc483982c" };
+  const envZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const projetFi = { depart: "toiture-soumission", gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } };
+  const commande = (ref, o = {}) => ({ ...bonne, entreprise: "Toitures Fiables", nom: "Rémi Fiable", contact: "remi@exemple.ca", projet: { ref, ...projetFi, ...o } });
+  const envoyer = async (corps, ip, e = envZ, Wx = W) => { const r = await Wx.fetch(req(corps, { h: { "CF-Connecting-IP": ip } }), e, ctx); return { status: r.status, j: await r.json() }; };
+  const courriels = async () => { await Promise.all(waits); waits.length = 0; return sent.length; };
+  const ligne = id => rows.find(x => x.id === id);
+  const RE_SOUM = /^https:\/\/api\.lmsdigital\.ca\/s\/[0-9a-f]{40}$/, RE_REF = /^LMS-\d{6}-[A-Z0-9]{4}$/;
+  let x, y, n0, c0;
+
+  // 1. Même référence, même appareil, dans les 30 minutes : même réponse, une seule demande, aucun deuxième courriel.
+  c0 = await courriels(); n0 = rows.length;
+  x = await envoyer(commande("LMS-261216-FIA1"), "9.9.1.1");
+  assert.equal(x.status, 201, JSON.stringify(x.j)); assert.equal(x.j.ref, "LMS-261216-FIA1"); assert.match(x.j.soumission || "", RE_SOUM);
+  assert.equal(await courriels(), c0 + 2, "premier envoi : soumission au client et avis à LMS");
+  const lien1 = x.j.soumission, nSoum = soums.length;
+  for (let i = 0; i < 3; i++) {
+    y = await envoyer(commande("LMS-261216-FIA1"), "9.9.1.1");
+    assert.equal(y.status, 200); assert.deepEqual([y.j.ok, y.j.ref, y.j.soumission, y.j.doublon], [true, "LMS-261216-FIA1", lien1, true], "nouvel essai : même code, même lien");
+  }
+  assert.equal(rows.length, n0 + 1, "une seule demande"); assert.equal(soums.length, nSoum, "une seule soumission"); assert.equal(await courriels(), c0 + 2, "aucun deuxième courriel");
+  // Deux envois simultanés de la même demande (le premier encore en route) : une seule demande aussi.
+  const deux = await Promise.all([envoyer(commande("LMS-261216-FIA2"), "9.9.1.5"), envoyer(commande("LMS-261216-FIA2"), "9.9.1.5")]);
+  assert.deepEqual(deux.map(d => d.status).sort(), [200, 201]); assert.equal(deux[0].j.soumission, deux[1].j.soumission); assert.equal(rows.filter(r => r.id === "LMS-261216-FIA2").length, 1);
+  assert.equal(await courriels(), c0 + 4, "simultanés : un seul jeu de courriels");
+  // Sur mesure (à l'étude) : le renvoi dit toujours « à l'étude », sans deuxième fiche ni courriel.
+  x = await envoyer(commande("LMS-261216-FIE1", { options: ["page", "gestion"] }), "9.9.1.6"); assert.equal(x.status, 201); assert.equal(x.j.etude, true);
+  c0 = await courriels(); const nFiches = sortieT.length;
+  y = await envoyer(commande("LMS-261216-FIE1", { options: ["page", "gestion"] }), "9.9.1.6");
+  assert.deepEqual([y.status, y.j.ref, y.j.etude, y.j.doublon, !!y.j.soumission], [200, "LMS-261216-FIE1", true, true, false]);
+  assert.equal(await courriels(), c0, "étude : aucun deuxième courriel"); assert.equal(sortieT.length, nFiches, "étude : pas de deuxième fiche");
+
+  // 2. Même référence, autre appareil : une nouvelle demande, sous une nouvelle référence ; son propre renvoi est reconnu aussi.
+  c0 = await courriels(); n0 = rows.length;
+  x = await envoyer(commande("LMS-261216-FIA1"), "9.9.1.2");
+  assert.equal(x.status, 201); assert.match(x.j.ref, RE_REF); assert.notEqual(x.j.ref, "LMS-261216-FIA1"); assert.match(x.j.soumission || "", RE_SOUM); assert.notEqual(x.j.soumission, lien1, "jamais le lien de l'autre appareil");
+  assert.equal(rows.length, n0 + 1); assert.equal(JSON.parse(ligne(x.j.ref).donnees).ref, "LMS-261216-FIA1", "la référence envoyée par le site est gardée ($.ref)");
+  assert.equal(await courriels(), c0 + 2);
+  y = await envoyer(commande("LMS-261216-FIA1"), "9.9.1.2");
+  assert.deepEqual([y.status, y.j.ref, y.j.soumission, y.j.doublon], [200, x.j.ref, x.j.soumission, true], "renvoi de l'autre appareil : sa propre demande, pas une troisième");
+  assert.equal(rows.length, n0 + 1); assert.equal(await courriels(), c0 + 2);
+
+  // 3. Après 30 minutes : traitée comme une nouvelle demande (nouvelle référence du serveur, la première étant prise).
+  for (const id of ["LMS-261216-FIA1", x.j.ref]) ligne(id).recu = new Date(Date.now() - 31 * 60e3).toISOString();
+  c0 = await courriels(); n0 = rows.length;
+  y = await envoyer(commande("LMS-261216-FIA1"), "9.9.1.1");
+  assert.equal(y.status, 201); assert.ok(!y.j.doublon); assert.match(y.j.ref, RE_REF); assert.ok(![ "LMS-261216-FIA1", x.j.ref].includes(y.j.ref)); assert.notEqual(y.j.soumission, lien1);
+  assert.equal(rows.length, n0 + 1); assert.equal(await courriels(), c0 + 2, "nouvelle demande : ses courriels");
+  // à 29 minutes, encore le même
+  ligne(y.j.ref).recu = new Date(Date.now() - 29 * 60e3).toISOString();
+  x = await envoyer(commande("LMS-261216-FIA1"), "9.9.1.1"); assert.deepEqual([x.status, x.j.ref, x.j.doublon], [200, y.j.ref, true]);
+
+  // 4. Limite anti-abus intacte, mais un nouvel essai d'une demande déjà reçue n'est jamais refusé par elle.
+  for (let i = 0; i < 5; i++) assert.equal((await envoyer(commande("LMS-261216-FIB" + i), "9.9.1.3", env)).status, 201);
+  assert.equal((await envoyer(commande("LMS-261216-FIB5"), "9.9.1.3", env)).status, 429, "6e demande en 10 minutes : refusée");
+  x = await envoyer(commande("LMS-261216-FIB4"), "9.9.1.3", env); assert.deepEqual([x.status, x.j.ref, x.j.doublon], [200, "LMS-261216-FIB4", true], "renvoi : même réponse, pas 429");
+  x = await envoyer({ ...commande("LMS-261216-FIB6"), site_web: "robot" }, "9.9.1.3", env); assert.equal(x.status, 200, "piège : rien n'est vérifié ni enregistré"); assert.ok(!ligne("LMS-261216-FIB6"));
+
+  // 5. Garde du schéma et démarrage à froid : base comptée (allers-retours D1, lots compris) ; meta : table meta simulée.
+  let nIsolat = 0;
+  const isolat = async () => (await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat neuf " + (++nIsolat)).toString("base64"))).default;
+  const SCHEMA_SQL = /^(CREATE |ALTER |INSERT OR IGNORE INTO (sites|rdv_reglages|chat_reglages|portail_reglages) |SELECT valeur FROM meta |INSERT INTO meta )/;
+  const base = (meta, panne = null) => {
+    const c = { n: 0, ns: 0, sql: [] };      // n : allers-retours D1 (un lot compte pour un) ; ns : ceux du schéma ; sql : chaque instruction
+    const DBc = { prepare(sql) {
+      if (panne && panne.test(sql)) return { bind() { return this; }, run: async () => { c.n++; c.ns++; throw new Error("D1_ERROR: panne simulée"); } };
+      const q = /^(SELECT valeur FROM meta |INSERT INTO meta |CREATE TABLE IF NOT EXISTS meta )/.test(sql) ? fiRequete(sql, meta) : DB.prepare(sql);
+      const w = { _q: q, _sql: sql, _a: [], bind(...a) { q.bind(...a); w._a = a; return w; } };
+      for (const m of ["first", "run", "all"]) w[m] = () => { c.n++; if (SCHEMA_SQL.test(sql)) c.ns++; c.sql.push({ sql, a: w._a }); return q[m](); };
+      return w; },
+      batch: async qs => { c.n++; if (qs.some(w => SCHEMA_SQL.test(w._sql))) c.ns++; for (const w of qs) c.sql.push({ sql: w._sql, a: w._a }); return DB.batch(qs.map(w => w._q)); } };
+    c.schema = () => c.ns;
+    c.creations = () => c.sql.filter(s => /^(CREATE|ALTER) /.test(s.sql)).length;
+    return { c, e: { ...envZ, DB: DBc } };
+  };
+  const metaVide = () => ({ existe: false, v: new Map() });
+  const mesure = {};
+
+  // a) Base d'avant la garde (pas de table meta) : comme chaque démarrage à froid d'avant, toutes les créations ; puis la version est notée.
+  const m1 = metaVide(); let b = base(m1);
+  x = await envoyer(commande("LMS-261216-FRO1"), "9.9.2.1", b.e, await isolat()); assert.equal(x.status, 201, JSON.stringify(x.j)); assert.match(x.j.soumission || "", RE_SOUM);
+  mesure.avant = [b.c.n, b.c.schema()];
+  assert.ok(b.c.schema() >= 30, "migration : toutes les créations (" + b.c.schema() + ")");
+  assert.deepEqual([m1.existe, m1.v.get("schema")], [true, FI.VERSION_SCHEMA], "version notée après la migration");
+  assert.ok(b.c.sql.some(s => s.sql === "CREATE INDEX IF NOT EXISTS idx_demandes_ip ON demandes (ip_hash, recu)"), "index de la vérification des doublons");
+  for (const t of ["fichiers", "surveillance", "rdv_reglages"]) assert.ok(b.c.sql.some(s => s.sql.startsWith("ALTER TABLE " + t + " ADD COLUMN")), "colonne ajoutée après coup essayée (« duplicate column » ignorée) : " + t);
+  for (const t of ["acces_comptes", "bq_boutiques", "rt_fichiers", "dom_rappels", "prix_figes", "courriels_jour", "portail_clients", "chat_reglages", "modif_demandes", "rdv", "soumission_rappels", "sortie"])
+    assert.ok(b.c.sql.some(s => s.sql.startsWith("CREATE TABLE IF NOT EXISTS " + t + " (")), "migration de tous les modules : " + t);
+  // b) Isolat neuf, base à jour : la garde coûte UNE requête, aucune création.
+  b = base(m1);
+  x = await envoyer(commande("LMS-261216-FRO2"), "9.9.2.2", b.e, await isolat()); assert.equal(x.status, 201); assert.match(x.j.soumission || "", RE_SOUM);
+  mesure.apres = [b.c.n, b.c.schema()];
+  assert.equal(b.c.schema(), 1, "démarrage à froid : une seule requête pour le schéma"); assert.equal(b.c.creations(), 0);
+  assert.ok(mesure.avant[0] - mesure.apres[0] >= 29, "des dizaines de requêtes en moins : " + JSON.stringify(mesure));
+  // c) Ancienne version notée : migration, puis la nouvelle version ; d) version plus récente (Worker plus neuf) : rien, et jamais remplacée.
+  const m2 = { existe: true, v: new Map([["schema", "2026-01-01-1"]]) }; b = base(m2);
+  assert.equal((await (await isolat()).fetch(new Request("https://api.lmsdigital.ca/admin/demandes", { headers: { Authorization: "Bearer cle-test-123456" } }), b.e, ctx)).status, 200);
+  assert.ok(b.c.creations() >= 30); assert.equal(m2.v.get("schema"), FI.VERSION_SCHEMA);
+  const m3 = { existe: true, v: new Map([["schema", "2999-12-31-9"]]) }; b = base(m3);
+  assert.equal((await (await isolat()).fetch(new Request("https://api.lmsdigital.ca/admin/demandes", { headers: { Authorization: "Bearer cle-test-123456" } }), b.e, ctx)).status, 200);
+  assert.deepEqual([b.c.schema(), m3.v.get("schema"), m3.ecrite || 0], [1, "2999-12-31-9", 0], "version plus récente : rien à faire, rien d'écrit");
+  assert.ok(FI.fiComparer("2026-12-16-10", "2026-12-16-9") > 0 && FI.fiComparer("2026-12-17-1", "2026-12-16-9") > 0 && FI.fiComparer(FI.VERSION_SCHEMA, FI.VERSION_SCHEMA) === 0, "versions comparées en nombres");
+  assert.match(FI.VERSION_SCHEMA, /^\d{4}-\d{2}-\d{2}-\d+$/);
+  // e) Migration interrompue (panne D1 au milieu) : la version n'est pas notée, le prochain isolat recommence.
+  const m4 = metaVide(); b = base(m4, /^CREATE TABLE IF NOT EXISTS prix_figes /);
+  const rp = await (await isolat()).fetch(new Request("https://api.lmsdigital.ca/admin/demandes", { headers: { Authorization: "Bearer cle-test-123456" } }), b.e, ctx).catch(e => e);
+  assert.ok(rp instanceof Error && /panne simulée/.test(rp.message), "panne : l'erreur remonte"); assert.ok(m4.existe && !m4.v.has("schema"), "panne : version pas notée");
+  b = base(m4); r = await (await isolat()).fetch(new Request("https://api.lmsdigital.ca/admin/demandes", { headers: { Authorization: "Bearer cle-test-123456" } }), b.e, ctx); assert.equal(r.status, 200);
+  assert.equal(m4.v.get("schema"), FI.VERSION_SCHEMA, "isolat suivant : migration refaite et notée");
+  // f) La tâche aux 5 minutes fait la migration d'abord, et rien d'autre à ce passage (plafond de 50 sous-requêtes) ; la tâche quotidienne continue.
+  const m5 = metaVide(); b = base(m5); const logAvant = console.log, journal = []; console.log = (...a) => journal.push(a.join(" "));
+  try {
+    await (await isolat()).scheduled({ cron: "*/5 * * * *", scheduledTime: Date.now() }, { ...b.e, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" });
+    assert.equal(m5.v.get("schema"), FI.VERSION_SCHEMA); assert.ok(journal.some(l => l.startsWith("Schéma D1 migré : aucune → " + FI.VERSION_SCHEMA)), journal.join("\n"));
+    assert.ok(b.c.sql.every(s => SCHEMA_SQL.test(s.sql)) && b.c.n === b.c.ns, "ce passage ne fait que la migration : " + b.c.sql.filter(s => !SCHEMA_SQL.test(s.sql)).map(s => s.sql.slice(0, 60)).join(" ; "));
+    assert.ok(b.c.n <= 50, "migration sous le plafond de 50 sous-requêtes : " + b.c.n);
+    mesure.cron = b.c.n;
+    // Créations triées (l'ordre ne compte pas) ; rangées de démonstration : leur clé seulement (une nouvelle rangée demande une version, un texte retouché non).
+    const empreinte = createHash("sha256").update([...new Set(b.c.sql.filter(s => SCHEMA_SQL.test(s.sql) && s.sql !== FI.FI_SQL_LIRE && s.sql !== FI.FI_SQL_NOTER)
+      .map(s => s.sql + (s.sql.startsWith("INSERT") ? " | " + JSON.stringify(s.a[0]) : "")))].sort().join("\n")).digest("hex").slice(0, 16);
+    mesure.empreinte = empreinte;
+    // Empreinte du schéma : une création ajoutée, retirée ou changée sans monter VERSION_SCHEMA ne passe pas.
+    if (empreinte !== FI_EMPREINTE.hash || FI.VERSION_SCHEMA !== FI_EMPREINTE.version) {
+      const quoi = `{ version: "${FI.VERSION_SCHEMA}", hash: "${empreinte}" }`;
+      assert.fail(FI.VERSION_SCHEMA === FI_EMPREINTE.version
+        ? `Le schéma D1 a changé (table, colonne, index ou rangée de démonstration) sans nouvelle version : monte VERSION_SCHEMA dans worker/src/fiabilite.js (ex. "${FI.VERSION_SCHEMA.replace(/\d+$/, k => Number(k) + 1)}"), relance, puis recopie FI_EMPREINTE dans worker/test.mjs.`
+        : `VERSION_SCHEMA est montée : recopie dans worker/test.mjs (section « fiabilité de la commande ») : const FI_EMPREINTE = ${quoi};`);
+    }
+    journal.length = 0; b = base(metaVide());
+    await (await isolat()).scheduled({ cron: "17 7 * * *", scheduledTime: Date.now() }, { ...env, DB: b.e.DB });
+    assert.ok(b.c.sql.some(s => s.sql.startsWith("DELETE FROM demandes WHERE recu < ?1")), "tâche quotidienne : la purge suit la migration");
+  } finally { console.log = logAvant; }
+  // Après la tâche, un isolat neuf : une seule requête pour le schéma.
+  b = base(m5); x = await envoyer(commande("LMS-261216-FRO3"), "9.9.2.3", b.e, await isolat()); assert.equal(x.status, 201); assert.equal(b.c.schema(), 1);
+  console.log(`Fiabilité : POST /demande sur un isolat neuf : ${mesure.avant[0]} requêtes D1 dont ${mesure.avant[1]} pour le schéma (base sans version) → ${mesure.apres[0]} dont ${mesure.apres[1]} (base à jour) ; migration par la tâche : ${mesure.cron} ; empreinte ${mesure.empreinte} (VERSION_SCHEMA ${FI.VERSION_SCHEMA})`);
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

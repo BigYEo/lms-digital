@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS demandes (
 CREATE INDEX IF NOT EXISTS idx_demandes_recu ON demandes (recu);
 CREATE INDEX IF NOT EXISTS idx_demandes_ip ON demandes (ip_hash, recu);
 
+-- Garde du schéma (src/fiabilite.js ; créée aussi automatiquement par le Worker) : version notée après la migration (cle = 'schema').
+-- idx_demandes_ip sert aussi la reconnaissance des doublons (même référence $.ref de donnees, même appareil, 30 minutes).
+CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL, maj TEXT NOT NULL);
+
 -- Courriels : plafond commun du jour (src/envois.js ; créées aussi automatiquement par le Worker au premier usage)
 CREATE TABLE IF NOT EXISTS courriels_jour (    -- un compteur par jour (heure du Québec), réservé avant chaque envoi ; gardé 35 jours
   jour   TEXT PRIMARY KEY,                     -- AAAA-MM-JJ

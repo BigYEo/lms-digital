@@ -906,6 +906,7 @@ html{overflow-x:clip}
 #cfgNext[disabled]{opacity:.65;cursor:progress}
 .cfg-err{flex:1 1 auto;min-width:0;color:#B42318;font-size:14px;font-weight:500;line-height:1.4}
 .cfg-err:empty{display:none}
+.cfg-err.info{color:var(--ink2)}                    /* message d'attente pendant l'envoi : pas une erreur */
 .cfg-mini{display:grid;gap:2px;min-width:0;color:var(--ink);text-decoration:none;line-height:1.15}
 .cfg-mini b{font:700 22px var(--fd);letter-spacing:-.02em}
 .cfg-mini small{font-size:12.5px;color:var(--mut);white-space:nowrap}
@@ -914,6 +915,7 @@ html{overflow-x:clip}
 @media (max-width:1099px){
   .cfg-nav{position:sticky;bottom:0;z-index:6;margin:26px calc(-1 * clamp(20px,3vw,40px)) calc(-1 * clamp(20px,3vw,40px));padding:12px clamp(16px,3vw,40px) calc(12px + env(safe-area-inset-bottom));border-radius:0 0 28px 28px;background:color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 -14px 30px -20px rgba(18,20,23,.4)}
   .cfg-nav .cfg-err{position:absolute;left:clamp(16px,3vw,40px);right:clamp(16px,3vw,40px);bottom:100%;margin-bottom:8px;padding:10px 14px;border-radius:12px;background:#FDECEC;box-shadow:0 10px 24px -14px rgba(0,0,0,.35)}
+  .cfg-nav .cfg-err.info{background:var(--paper2)}
 }
 @media (max-width:639px){
   #cfgNext{height:50px;padding:0 20px}
