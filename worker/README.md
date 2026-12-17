@@ -8,7 +8,7 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 - **Ne garde jamais l'adresse IP** : seulement une empreinte salée ;
 - **Envoie les courriels** (accusé de réception au client et avis à info@) avec ZeptoMail, dès que le secret `ZEPTO_TOKEN` existe, sous un plafond commun par jour avec priorités (voir « Courriels : plafond commun ») ;
 - **Page privée** `https://api.lmsdigital.ca/admin` (clé `ADMIN_KEY`) pour voir les demandes et changer leur statut ;
-- **Détruit** chaque jour les demandes non retenues de plus de 12 mois (politique de confidentialité).
+- **Détruit** chaque jour ce qui est arrivé à l'échéance de la politique de confidentialité : demandes non retenues de 12 mois, dossiers clients fermés (fermeture automatique), tables liées, factures après 6 ans, dossiers du dépôt de production (voir « Conservation et destruction des renseignements (Loi 25) » ; simulation au premier déploiement).
 - **Surveille les sites clients** en ligne (aux 5 minutes), avise LMS d'une panne et envoie chaque mois un rapport au client (voir plus bas).
 - **Stripe** (dès que le secret `STRIPE_KEY` existe) :
   - bouton « Synchroniser le catalogue Stripe » : crée les produits et les prix depuis `data/catalogue.json` (prix de lancement et prix régulier, clés `lms_<article>_lancement` / `_regulier`) ;
@@ -700,3 +700,62 @@ Routes (clé `ADMIN_KEY` ; aussi la section « Domaines » de /admin) :
 - `POST /admin/domaines` `{ "site_id": "toitures-gagnon", "abonnement": "actif" | "inactif" | "auto" }` : forcer le statut (fiche sans demande liée, abonnement payé hors Stripe) ; `auto` revient au calcul.
 
 Tables (créées toutes seules) : `dom_rappels` (cle, site_id, domaine, expire, seuil, statut, client, lms, quand), `dom_reglages` (site_id, abonnement, maj).
+
+## Conservation et destruction des renseignements (Loi 25) (`src/conservation.js`)
+
+Chaque jour (tâche `17 7 * * *`, à la place de l'ancienne ligne qui n'effaçait que la table `demandes`), le module applique les durées promises par la politique de confidentialité (`src/legal/confidentialite.html`, sections 6, 8 et 9), **en lots bornés** : au plus 10 demandes détruites (toutes règles ensemble), 10 dossiers fermés, 10 archives échues et 20 dossiers retirés du dépôt par passage, la suite au passage suivant (`bilan.restant`). Coût : **2 sous-requêtes** un jour ordinaire (une lecture groupée, une écriture groupée par `DB.batch`, tout ou rien) ; au plus **16** les jours de ménage du dépôt GitHub (mesuré : 11 avec 20 dossiers retirés, 15 avec une demande de modification en plus).
+
+### Durées : promis → appliqué
+
+| Donnée | Table ou emplacement | Durée promise (politique) | Avant ce module | Maintenant |
+|---|---|---|---|---|
+| Demande qui ne devient pas un projet : coordonnées, message, panier, empreinte d'IP | `demandes` | 12 mois après la réception (§ 8) | ligne de `demandes` seulement | détruite avec **toutes** ses tables liées (lignes suivantes) et son dossier GitHub |
+| Soumission et preuve d'accord (date, **empreinte d'IP de l'acceptation**) | `soumissions` | « gardées avec votre soumission » (§ 8) | **jamais détruites** | avec la demande ; orphelines de l'ancienne purge : détruites |
+| Ajustements de prix | `ajustements` | avec la demande | **jamais** | avec la demande |
+| Prix figés de la soumission | `prix_figes` | « détruits avec elle » (§ 8) | avec la demande (`figer.js`) | idem, dans le même lot |
+| Rappel de soumission non payée (date) | `soumission_rappels` | 90 jours (§ 8) | 90 jours (`parcours.js`) | idem, et avec la demande |
+| Questionnaire de démarrage (textes, adresse, téléphone, renseignements légaux) | `departs` | avec le dossier client (§ 8) | **jamais** | avec le dossier |
+| Photos et logo du questionnaire (en parties) | `fichiers` ; contenu en attente dans `sortie` | avec le dossier client | **jamais** (une photo jamais poussée gardait son contenu) | avec le dossier (lignes poussées et en attente) |
+| Accès aux comptes (état, dates, rappels) | `acces_comptes` | ≤ 30 jours après la fermeture du dossier (§ 8) | 30 jours après « fermée » (`acces.js`), mais un dossier n'était fermé qu'à la main | idem, et la fermeture est maintenant automatique |
+| Aperçu, approbation (empreinte d'IP), livraisons mensuelles | `rt_traces` | 400 jours (§ 8) | 400 jours (`retours.js`) | idem, et avec le dossier |
+| **Dossier client** (tout ce qui précède, statut « client » ou facture payée) | `demandes` et tables liées | « pendant le projet et vos abonnements » (§ 8) | **jamais**, sauf statut « fermée » mis à la main (et alors seule la ligne `demandes`, 12 mois après la réception) | **fermé automatiquement** : livré (approbation avec feu vert, solde payé, ou marque payée au complet), aucun abonnement Stripe actif (`active`, `trialing`, `past_due`, `unpaid`, `incomplete`, `paused`) et 90 jours sans activité ; ou 365 jours sans activité (projet abandonné). **Détruit 30 jours après la fermeture** (automatique ou à la main) |
+| **Factures et pièces comptables** : numéro, date, montant, statut, lien Stripe ; date, nom de l'entreprise, province, montants | `factures` ; `cs_archives` | « le temps exigé par les lois fiscales » (§ 8) | `factures` **jamais détruite** ; nom de l'entreprise perdu avec la demande | **gardées 6 ans après la fin de l'exercice** de la dernière facture (voir plus bas), sans coordonnées, questionnaire ni empreinte d'IP ; puis détruites. Brouillons et abonnements (sans numéro) : avec la demande |
+| Site du dossier (id = la demande en minuscules) : fiche, courriel du client | `sites` | avec le dossier | **jamais** | avec le dossier (jamais une démo ni une fiche faite à la main) |
+| Tables du site : formulaire, surveillance, domaine, modifications, rendez-vous, assistant, portail (documents compris), boutique et produits | `messages`, `surveillance*`, `dom_*`, `modif_*`, `rdv*`, `chat_*`, `portail_*`, `bq_boutiques`, `bq_produits`, `bq_paniers` | leurs durées (§ 8, § 9) | leurs purges ; **réglages jamais** | leurs purges, et tout avec le site détruit ; les commandes de boutique gardent leurs 13 mois (`boutique.js`) |
+| Dossier de production : commande, questionnaire, photos, logo, étude, cadrage | GitHub `clients/<demande>/` et `clients/<site>/` (lms-production) | « pendant la production et l'entretien de votre site » (§ 6) | **jamais** | retiré dès que le dossier n'existe plus dans D1 (réconciliation, au moins une fois par semaine) |
+| Demande de modification et ses fichiers | `modif_demandes` ; GitHub `clients/<site>/modifications/<n>/` | 12 mois après la fermeture (§ 8) | D1 : 12 mois (`modif.js`) ; **GitHub jamais** | GitHub : retirée 12 mois après la fermeture (file `cs_github`, notée 7 jours d'avance) |
+| Messages du formulaire de contact | `messages` | 90 jours (§ 9) | 90 jours | idem, et avec le site |
+| Courriel retenu par le plafond | `courriels_attente` | 7 jours (§ 8) | 7 jours (`envois.js`) | inchangé |
+| Surveillance (disponibilité, pannes, rapports) | `surveillance*` | 400 jours (§ 8) | 400 jours (`surveillance.js`) | idem, et avec le site |
+| Avis d'échéance de domaine | `dom_rappels` | 400 jours (§ 8) | 400 jours (`domaines.js`) | idem, et avec le site |
+| Rendez-vous, assistant, portail, boutique (§ 9) | `rdv`, `chat_*`, `portail_*`, `bq_*` | 90 jours après la date ; ≤ 30 jours ; 30 jours après la fin de l'accès, messages 12 mois ; commandes 13 mois | leurs modules | inchangés, et avec le site |
+
+### Exception légale : factures gardées 6 ans
+
+Loi sur l'administration fiscale (art. 35.2), Loi de l'impôt sur le revenu (art. 230) et Loi sur la taxe d'accise : registres et pièces justificatives gardés **6 ans après la fin de l'exercice** auquel ils se rapportent. Quand une demande qui a des factures **numérotées** est détruite, le module garde seulement ses lignes de `factures` (numéro, date, montant, statut, lien de la facture Stripe, client Stripe) et une ligne `cs_archives` (code, date de réception, nom de l'entreprise, province pour les taxes, total, mensuel). Tout le reste part : nom de la personne, courriel, téléphone, message, panier, questionnaire, photos, empreintes d'IP. L'archive et ses factures sont détruites quand la **dernière** facture a passé ses 6 ans : fin d'exercice `CONSERVATION_FIN_EXERCICE` (`MM-JJ`, `12-31` par défaut ; un 29 février est refusé). Ex. exercice au 31 décembre : une facture de mai 2027 est gardée jusqu'au 31 décembre 2033, détruite le 1er janvier 2034. Les factures orphelines (demandes détruites par l'ancienne purge) suivent la même limite ; sans numéro, elles partent tout de suite.
+
+### Fermeture automatique et réouverture
+
+Activité d'un dossier : réception, factures (dont les mensualités), acceptation, questionnaire, aperçus et livraisons, demandes de modifications, messages reçus par le formulaire du site (un site encore utilisé n'est jamais fermé), réouverture. Fermé : statut `fermee` et date dans `cs_dossiers`. Une fermeture faite à la main dans /admin est notée au passage suivant. **Rouvrir** = remettre un autre statut dans /admin avant les 30 jours : rien n'est détruit, et la réouverture compte comme une activité (pas de nouvelle fermeture avant 90 jours).
+
+### Dépôt GitHub de production
+
+Un seul commit par passage, par l'API Git Data, avance rapide seulement (`force: false`) : lecture de la branche (`GET /branches/main`), de la racine et de `clients/` (3 lectures) ; l'arbre `clients/` est **reconstruit sans base** avec la liste des entrées gardées (comportement documenté ; aucune suppression par `sha: null`), puis la racine (`base_tree`, seule l'entrée `clients` change), le commit et la référence (4 écritures). Une demande de modification ajoute 2 lectures et 2 arbres (un site par passage). L'API Contents coûterait une requête par **fichier** (photos en parties comprises) et un commit par fichier. Si la production pousse pendant le ménage, GitHub refuse la référence et le passage suivant recommence (idempotent : tout est recalculé). Au plus 20 dossiers par commit. Jamais touché : `retours/`, `etat/`, les fichiers de `clients/` et les dossiers dont le nom n'est pas `LMS-aammjj-xxxx` ni `lms-aammjj-xxxx` (fiches faites à la main). **Garde-fous** : rien n'est retiré si la table `demandes` est vide, ou si plus de 25 dossiers ET plus de la moitié paraissent orphelins (le bilan l'indique) ; les lignes orphelines de D1 ne sont pas balayées non plus si `demandes` est vide. Pas de ménage le 1er du mois (rapports mensuels de la surveillance dans la même tâche), sauf passage manuel. Branche : `GITHUB_BRANCHE` (défaut `main`). Commit sans aucun code de client dans le message.
+
+**Limite** : retirer un dossier de l'arbre ne l'efface pas de **l'historique Git** du dépôt privé ; les anciennes versions restent lisibles par qui a accès au dépôt. Pour une destruction complète, réécrire l'historique de temps en temps (nouveau dépôt avec l'état courant, ou `git filter-repo` puis demande de purge du cache à GitHub) : à faire par le coordonnateur.
+
+### Mode simulation (premier déploiement)
+
+`CONSERVATION_SIMULATION = "1"` dans `wrangler.toml` (variable absente : simulation aussi ; **seul `"0"`** l'arrête) : la nouvelle conservation **ne détruit rien, ne ferme rien et n'écrit rien dans GitHub** (lectures seulement, au premier passage puis chaque semaine). Elle écrit son bilan (ce qui serait détruit, fermé, archivé, retiré du dépôt) dans `etat.conservation_bilan`, visible dans **/admin › Conservation des renseignements**, et une ligne dans le journal du Worker (codes de demande et nombres, aucun renseignement personnel). Pendant la simulation, l'**ancienne purge** (lignes `demandes` non retenues de plus de 12 mois, sans leurs tables liées) continue telle quelle, pour ne rien garder plus longtemps qu'avant ; seule autre écriture : la file `cs_github` des dossiers de modifications (sinon perdus quand `modif.js` efface les demandes de modifications de 12 mois). **Pour passer en réel** : vérifier le bilan dans /admin (bouton « Faire un passage maintenant »), mettre `CONSERVATION_SIMULATION = "0"`, déployer.
+
+### Routes et tables
+
+- `GET /admin/conservation` (clé `ADMIN_KEY`) : `{ ok, simulation, github, regles, bilan }` (règles appliquées, dernier bilan).
+- `POST /admin/conservation` `{ "passer": true }` : un passage tout de suite (ménage GitHub compris, même le 1er du mois) ; rend le bilan. En réel, il détruit pour de vrai (la page demande confirmation).
+- Tables (créées toutes seules, `VERSION_SCHEMA` 2026-12-16-2) : `cs_dossiers` (demande, ferme_le, motif, rouvert_le, maj), `cs_archives` (demande, recu, entreprise, region, total, mensuel, archive_le), `cs_github` (chemin, du, raison, cree). Clés d'`etat` : `conservation_bilan`, `conservation_github`.
+
+```js
+import { csTables, csQuotidien, csRouter } from "./conservation.js";
+// assurerTables : await csTables(env);   routeur : /admin/conservation → csRouter(req, env, ctx, { autorise, assurerTables })
+// tâche 17 7 * * *, avant modifPurger : await csQuotidien(env, { maintenant });
+```

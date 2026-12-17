@@ -53,6 +53,7 @@ import { rtTables, rtTraiter, rtRouter, rtPurger } from "./retours.js";
 import { domTables, domQuotidien, domRouter } from "./domaines.js";
 import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger } from "./figer.js";
 import { fiAssurerSchema, fiVerifier, fiMemeAppareil } from "./fiabilite.js";
+import { csTables, csQuotidien, csRouter } from "./conservation.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -258,6 +259,7 @@ async function creerTables(env) {
   await bqTables(env);                                   // boutique en ligne (boutique.js) : comptes Stripe Connect, produits, paniers, commandes
   await rtTables(env); await domTables(env);             // retours de la production (retours.js), rappels de domaines (domaines.js)
   await fgTables(env);                                   // prix figés à l'émission de la soumission (figer.js)
+  await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -767,6 +769,7 @@ async function router(req, env, ctx) {
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
+    if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables }); if (cs) return cs; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
     if (url.pathname.startsWith("/c/") || url.pathname === "/admin/chat") { const ia = await iaRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (ia) return ia; }
@@ -789,9 +792,10 @@ export default {
     try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *") return; } }
     catch (e) { console.log("Schéma D1 :", e && e.message); }
     if (evt.cron === "17 7 * * *") {
-      const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
-      await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'etude', 'maquette', 'soumission', 'fermee')").bind(limite).run();
       await assurerTables(env);
+      // Conservation (conservation.js) : chaque durée de la politique, tables liées et dépôt de production compris, en lots bornés.
+      // Simulation tant que CONSERVATION_SIMULATION ne vaut pas « 0 » : bilan seulement (/admin), et l'ancienne purge des demandes continue.
+      try { await csQuotidien(env, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Conservation :", e && e.message); }
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
       await rvPurger(env);                               // rendez-vous : 90 jours après leur date
       try { await modifPurger(env); } catch (e) { console.log("Modifications (purge) :", e && e.message); }   // demandes fermées depuis 12 mois, fichiers poussés
