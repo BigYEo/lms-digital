@@ -289,6 +289,9 @@ function paRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this
     throw new Error("SQL non simulé (parcours, all) : " + sql);
   } }; }
 
+/* D1 simulée : retours de la production (retours.js) et rappels de domaines (domaines.js) — rtRequete, section « retours de la production », à la fin */
+{ const p = DB.prepare; DB.prepare = sql => /\b(rt_fichiers|rt_traces|dom_rappels|dom_reglages)\b|^UPDATE demandes SET donnees|^DELETE FROM ajustements WHERE demande|^DELETE FROM sortie WHERE \(chemin LIKE 'retours/.test(sql) ? rtRequete(sql) : p.call(DB, sql); }
+
 /* ------------------------------------------------------------------ Stripe simulé */
 const st = { products: new Map(), prices: [], customers: [], invoices: new Map(), items: [], subs: [], appels: 0,
   taxes: [{ id: "txr_tps", display_name: "TPS", percentage: 5, inclusive: false, active: true },
@@ -2709,6 +2712,453 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBr }); assert.ok(!vus.some(q => /^DELETE FROM courriels_/.test(q)), "pas de purge aux 5 minutes");
   await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBr }); assert.ok(vus.includes("DELETE FROM courriels_jour WHERE jour < ?1") && vus.includes("DELETE FROM courriels_attente WHERE cree < ?1"), "purge quotidienne du compteur et de la file");
   sitesT.delete("plafond-test"); moLiens.delete("plafond-test"); crVider(); sent.length = 0;
+}
+
+/* ------------------------------------------------------------------ retours de la production (retours.js) et rappels de renouvellement des domaines (domaines.js) */
+/* D1 simulée : rt_fichiers, rt_traces, dom_rappels, dom_reglages (+ donnees des demandes, ajustements retirés, purge de la file) ; état créé au premier appel */
+function rtBD() { return rtBD.s || (rtBD.s = { fichiers: new Map(), traces: new Map(), rappels: new Map(), reglages: new Map(), sql: [] }); }
+function rtRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() { const r = rtExec(sql, this._a); return Array.isArray(r) ? r[0] || null : r; },
+  async all() { const r = rtExec(sql, this._a); return { results: Array.isArray(r) ? r : [] }; },
+  async run() { const r = rtExec(sql, this._a); return Array.isArray(r) ? { results: r, meta: { changes: r.length } } : r; } }; }
+function rtExec(sql, a) {
+  const B = rtBD(), S = x => sql.startsWith(x), ok = (n = 1) => ({ meta: { changes: n } });
+  B.sql.push(sql);
+  if (S("CREATE")) return { meta: {} };
+  const f = () => B.fichiers.get(a[0] + "|" + a[1]);
+  if (S("SELECT chemin, sha, etat, essais, pris, supprime FROM rt_fichiers WHERE chemin IN (SELECT value FROM json_each(?1))")) { const l = JSON.parse(a[0]); return [...B.fichiers.values()].filter(x => l.includes(x.chemin)); }
+  if (S("INSERT INTO rt_fichiers")) {
+    assert.match(sql, /ON CONFLICT\(chemin, sha\) DO UPDATE SET essais = rt_fichiers\.essais \+ 1, pris = excluded\.pris, maj = excluded\.maj WHERE rt_fichiers\.etat = 'en_cours' AND \(rt_fichiers\.pris IS NULL OR rt_fichiers\.pris < \?5\) RETURNING etapes, essais$/);
+    const [chemin, sha, type, quand, bail] = a, x = B.fichiers.get(chemin + "|" + sha);
+    if (!x) { B.fichiers.set(chemin + "|" + sha, { chemin, sha, type, etat: "en_cours", etapes: "{}", essais: 1, pris: quand, recu: quand, maj: quand, detail: null, supprime: 0 }); return [{ etapes: "{}", essais: 1 }]; }
+    if (x.etat !== "en_cours" || (x.pris && x.pris >= bail)) return [];
+    Object.assign(x, { essais: x.essais + 1, pris: quand, maj: quand }); return [{ etapes: x.etapes, essais: x.essais }];
+  }
+  if (S("UPDATE rt_fichiers SET etapes")) { const x = f(); if (x) Object.assign(x, { etapes: a[2], maj: a[3] }); return ok(x ? 1 : 0); }
+  if (S("UPDATE rt_fichiers SET etat")) { const x = f(); if (x) Object.assign(x, { etat: a[2], detail: a[3], pris: null, maj: a[4] }); return ok(x ? 1 : 0); }
+  if (S("UPDATE rt_fichiers SET detail = ?3, maj = ?4 WHERE chemin = ?1 AND sha = ?2 AND etat = 'en_cours'")) { const x = f(); if (x && x.etat === "en_cours") Object.assign(x, { detail: a[2], maj: a[3] }); return ok(x && x.etat === "en_cours" ? 1 : 0); }
+  if (S("UPDATE rt_fichiers SET supprime = 1")) { const x = f(); if (x) Object.assign(x, { supprime: 1, maj: a[2] }); return ok(x ? 1 : 0); }
+  if (S("SELECT chemin, sha, type, etat, essais, recu, maj, detail, supprime FROM rt_fichiers ORDER BY maj DESC")) return [...B.fichiers.values()].sort((x, y) => y.maj.localeCompare(x.maj)).slice(0, 60);
+  if (S("DELETE FROM rt_fichiers WHERE maj < ?1")) { let n = 0; for (const [k, x] of B.fichiers) if (x.maj < a[0]) { B.fichiers.delete(k); n++; } return ok(n); }
+  if (S("INSERT INTO rt_traces")) {
+    const [id, type, demande, site_id, service, mois, donnees, etat, quand] = a, t = B.traces.get(id);
+    if (t && /DO NOTHING$/.test(sql)) return ok(0);
+    if (t) Object.assign(t, { donnees, etat, maj: quand }); else B.traces.set(id, { id, type, demande, site_id, service, mois, donnees, etat, cree: quand, maj: quand });
+    return ok();
+  }
+  if (S("UPDATE rt_traces SET etat = ?2")) { const t = B.traces.get(a[0]); if (t) Object.assign(t, { etat: a[1], maj: a[2] }); return ok(t ? 1 : 0); }
+  if (S("UPDATE rt_traces SET etat = 'feu_vert'")) { const t = B.traces.get(a[0]); if (!t || t.etat !== "attente_solde") return ok(0); Object.assign(t, { etat: "feu_vert", maj: a[1] }); return ok(); }
+  if (S("SELECT id, type, service, mois, donnees, etat, cree, maj FROM rt_traces WHERE demande = ?1")) return [...B.traces.values()].filter(t => t.demande === a[0]).sort((x, y) => y.maj.localeCompare(x.maj)).slice(0, 40);
+  if (S("SELECT id, type, demande, site_id, service, mois, etat, donnees, cree, maj FROM rt_traces ORDER BY maj DESC")) return [...B.traces.values()].sort((x, y) => y.maj.localeCompare(x.maj)).slice(0, 60);
+  if (S("SELECT t.id, t.demande, t.donnees FROM rt_traces t WHERE t.type = 'approbation' AND t.etat = 'attente_solde' AND EXISTS (SELECT 1 FROM factures f WHERE f.demande = t.demande AND f.type = 'solde' AND f.statut = 'paid')"))
+    return [...B.traces.values()].filter(t => t.type === "approbation" && t.etat === "attente_solde" && factures.some(x => x.demande === t.demande && x.type === "solde" && x.statut === "paid")).slice(0, 5);
+  if (S("INSERT INTO sortie (chemin, contenu, message, cree) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM rt_traces WHERE id = ?5 AND etat = 'attente_solde')")) {
+    const t = B.traces.get(a[4]); if (!t || t.etat !== "attente_solde") return ok(0);
+    sortieT.push({ id: (sortieT.idSuivant = (sortieT.idSuivant || 0) + 1), chemin: a[0], contenu: a[1], message: a[2], cree: a[3], pousse: 0, essais: 0, erreur: null }); return ok();
+  }
+  if (S("DELETE FROM rt_traces WHERE maj < ?1")) { let n = 0; for (const [k, t] of B.traces) if (t.maj < a[0]) { B.traces.delete(k); n++; } return ok(n); }
+  if (S("DELETE FROM sortie WHERE (chemin LIKE 'retours/rejets/%' OR chemin LIKE 'clients/%/approbation.json' OR chemin LIKE 'clients/%/mise_en_ligne.json') AND (pousse = 1 OR cree < ?1)")) {
+    let n = 0; for (let i = sortieT.length - 1; i >= 0; i--) { const x = sortieT[i]; if (/^retours\/rejets\/|^clients\/[^/]+\/(approbation|mise_en_ligne)\.json$/.test(x.chemin) && (x.pousse || x.cree < a[0])) { sortieT.splice(i, 1); n++; } } return ok(n);
+  }
+  if (S("UPDATE demandes SET donnees = ?1 WHERE id = ?2")) { const r = rows.find(x => x.id === a[1]); if (r) r.donnees = a[0]; return ok(r ? 1 : 0); }
+  if (S("DELETE FROM ajustements WHERE demande = ?1")) { const n = ajusts.delete(a[0]) ? 1 : 0; return ok(n); }
+  if (S("SELECT s.id, s.nom, s.domaines, s.courriel, s.actif, v.domaine_expire")) {
+    for (const bout of [/LEFT JOIN surveillance v ON v\.site_id = s\.id/, /LEFT JOIN demandes d ON lower\(d\.id\) = s\.id/, /\(SELECT group_concat\(f\.statut\) FROM factures f WHERE f\.demande = d\.id AND f\.type = 'abonnement'\) AS abonnements/, /LEFT JOIN dom_reglages g ON g\.site_id = s\.id/, /WHERE s\.id NOT LIKE 'demo-%'/]) assert.match(sql, bout, "requête des domaines");
+    return [...sitesT.values()].filter(s => !/^demo-/.test(s.id)).sort((x, y) => x.id.localeCompare(y.id)).map(s => {
+      const v = svT.get(s.id) || {}, d = rows.find(r => r.id.toLowerCase() === s.id), g = B.reglages.get(s.id);
+      const ab = d ? factures.filter(x => x.demande === d.id && x.type === "abonnement").map(x => x.statut) : [];
+      return { id: s.id, nom: s.nom, domaines: s.domaines, courriel: s.courriel, actif: s.actif, domaine_expire: v.domaine_expire ?? null, domaine_expire_source: v.domaine_expire_source ?? null,
+        demande: d ? d.id : null, client_nom: d ? d.nom : null, entreprise: d ? d.entreprise : null, contact: d ? d.contact : null, donnees: d ? d.donnees : null, abonnements: ab.length ? ab.join(",") : null, force: g ? g.abonnement : null };
+    });
+  }
+  if (S("SELECT cle, site_id, domaine, expire, seuil, statut, client, lms, quand FROM dom_rappels")) return [...B.rappels.values()].sort((x, y) => y.quand.localeCompare(x.quand));
+  if (S("INSERT INTO dom_rappels")) {
+    assert.match(sql, /DO UPDATE SET client = COALESCE\(dom_rappels\.client, excluded\.client\), lms = COALESCE\(dom_rappels\.lms, excluded\.lms\)$/);
+    const [cle, site_id, domaine, expire, seuil, statut, client, lms, quand] = a, x = B.rappels.get(cle);
+    if (x) Object.assign(x, { client: x.client ?? client, lms: x.lms ?? lms }); else B.rappels.set(cle, { cle, site_id, domaine, expire, seuil, statut, client, lms, quand });
+    return ok();
+  }
+  if (S("DELETE FROM dom_rappels WHERE quand < ?1")) { let n = 0; for (const [k, x] of B.rappels) if (x.quand < a[0]) { B.rappels.delete(k); n++; } return ok(n); }
+  if (S("INSERT INTO dom_reglages")) { B.reglages.set(a[0], { site_id: a[0], abonnement: a[1], maj: a[2] }); return ok(); }
+  if (S("DELETE FROM dom_reglages WHERE site_id = ?1")) return ok(B.reglages.delete(a[0]) ? 1 : 0);
+  throw new Error("SQL non simulé (retours, domaines) : " + sql);
+}
+{
+  const RT = await import(new URL("./src/retours.js", import.meta.url).href);
+  const DM = await import(new URL("./src/domaines.js", import.meta.url).href);
+  const { createHash } = await import("node:crypto");
+  const API = "https://api.lmsdigital.ca", B = rtBD();
+  const envR = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test", GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" };
+  /* Dépôt lms-production simulé : retours/ (liste, blob exact d'un sha, suppression avec sha) ; le reste va au GitHub simulé du haut. */
+  const depot = new Map(), ghVus = []; let panneZepto = 0, panneListe = 0, pannePour = "";
+  const shaDe = t => createHash("sha1").update("blob " + Buffer.byteLength(t) + "\0" + t).digest("hex");
+  { const f0 = globalThis.fetch;
+    globalThis.fetch = async (u, o = {}) => {
+      const url = String(u);
+      if (/zeptomail|zohocloud/.test(url) && (panneZepto > 0 || (pannePour && JSON.parse(o.body).to[0].email_address.address === pannePour))) {
+        if (panneZepto > 0) panneZepto--; else pannePour = "";
+        return new Response(JSON.stringify({ error: { message: "panne simulée" } }), { status: 500 });
+      }
+      const m = url.match(/^https:\/\/api\.github\.com\/repos\/BigYEo\/lms-production\/(contents\/retours(?:\/([^?]+))?|git\/blobs\/([0-9a-f]{40}))$/);
+      if (!m) return f0(u, o);
+      const methode = o.method || "GET";
+      if (methode === "PUT" || (methode === "GET" && m[2] && /^rejets\//.test(m[2]))) return f0(u, o);      // réponses aux rejets : poussées par la file « sortie »
+      assert.equal(o.headers.Authorization, "Bearer gh_test"); assert.equal(o.headers["User-Agent"], "lms-demandes"); assert.equal(o.headers["X-GitHub-Api-Version"], "2022-11-28");
+      ghVus.push(methode + " " + m[1]);
+      if (m[3]) { assert.equal(o.headers.Accept, "application/vnd.github.raw+json", "contenu brut du blob"); const x = [...depot.values()].find(y => y.sha === m[3]); return x ? new Response(x.texte) : new Response("{}", { status: 404 }); }
+      if (!m[2]) {
+        if (panneListe > 0) { panneListe--; return new Response("{}", { status: 503 }); }
+        if (!depot.size) return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+        return Response.json([{ name: "README.md", path: "retours/README.md", sha: "a".repeat(40), size: 120, type: "file" }, { name: "rejets", path: "retours/rejets", sha: "b".repeat(40), size: 0, type: "dir" },
+          ...[...depot.entries()].map(([name, x]) => ({ name, path: "retours/" + name, sha: x.sha, size: Buffer.byteLength(x.texte), type: "file" }))].reverse());
+      }
+      if (methode === "DELETE") {
+        const nom = decodeURIComponent(m[2]), b = JSON.parse(o.body), x = depot.get(nom);
+        assert.match(b.message, /^Retour traité · /);
+        if (!x) return new Response("{}", { status: 404 });
+        if (x.sha !== b.sha) return new Response("{}", { status: 409 });
+        depot.delete(nom); return Response.json({ commit: { sha: "c".repeat(40) } });
+      }
+      throw new Error("GitHub (retours) non simulé : " + methode + " " + url);
+    }; }
+  const deposer = (nom, obj) => { const texte = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2); depot.set(nom, { sha: shaDe(texte), texte }); return shaDe(texte); };
+  const T = Date.UTC(2026, 11, 21, 15, 10);                                    // 10 h 10, heure du Québec : jamais la minute du feu vert
+  let tour = 0;
+  const passe = (e = envR, t) => W.scheduled({ cron: "*/5 * * * *", scheduledTime: t ?? T + (++tour % 40) * 60e3 }, e);
+  const traiter = async (e = envR) => (await (await admin("/admin/retours", { traiter: true }, e)).json()).bilan;
+  const fichier = nom => [...B.fichiers.values()].filter(x => x.chemin === "retours/" + nom).at(-1);
+  const rejet = nom => sortieT.find(x => x.chemin.startsWith("retours/rejets/" + nom.replace(/\.json$/, "")));
+  const lireB64 = x => JSON.parse(Buffer.from(x.contenu, "base64").toString());
+  const pour = (a, f = () => true) => sent.filter(m => m.to[0].email_address.address === a && f(m));
+  /** Un passage (POST /admin/retours) en comptant les sous-requêtes : requêtes D1 (un lot = 1) et appels réseau (GitHub, ZeptoMail, Stripe). */
+  const compte = async (e = envR) => {
+    const c = { d1: 0, reseau: 0 }, f0 = globalThis.fetch;
+    const enrober = q => ({ _q: q, bind(...a) { q.bind(...a); return this; }, first() { c.d1++; return q.first(); }, all() { c.d1++; return q.all(); }, run() { c.d1++; return q.run(); } });
+    const DBc = { prepare: sql => enrober(DB.prepare(sql)), batch: async qs => { c.d1++; return DB.batch(qs.map(x => x._q || x)); } };
+    globalThis.fetch = (u, o) => { c.reseau++; return f0(u, o); };
+    try { const b = await traiter({ ...e, DB: DBc }); return { ...c, total: c.d1 + c.reseau, bilan: b }; } finally { globalThis.fetch = f0; }
+  };
+  const sousRequetes = {};
+  let r, j, html;
+
+  // 1. Validation stricte, type par type (fonction pure)
+  const err = (o, nom) => (RT.rtValider(o, CAT, nom).erreurs || []).join(" | ");
+  const nM = "2026-12-21-modif_statut-rt-toiture_2026-12-16-1.json", modifOk = { type: "modif_statut", id: "rt-toiture/2026-12-16-1", statut: "faite", minutes: 12, note: "Le numéro est changé partout." };
+  assert.deepEqual(RT.rtValider(modifOk, CAT, nM).v, { type: "modif_statut", id: "rt-toiture/2026-12-16-1", statut: "faite", minutes: 12, note: "Le numéro est changé partout." });
+  assert.equal(RT.rtValider({ ...modifOk, minutes: undefined, note: undefined }, CAT, nM).v.minutes, 0, "minutes : 0 par défaut");
+  assert.match(err({ ...modifOk, extra: 1 }, nM), /champ inconnu « extra »/);
+  assert.match(err({ ...modifOk, statut: "terminee" }, nM), /« statut » : recue, en_cours, faite, hors_forfait/);
+  assert.match(err({ ...modifOk, minutes: 601 }, nM), /« minutes » : nombre entier de 0 à 600/); assert.match(err({ ...modifOk, minutes: 1.5 }, nM), /« minutes »/);
+  assert.match(err({ ...modifOk, id: "rt-toiture" }, nM), /« id » : demande de modification de la forme/);
+  assert.match(err({ ...modifOk, note: "x".repeat(2001) }, nM), /« note » trop long/); assert.match(err({ ...modifOk, note: 5 }, nM), /« note » doit être du texte/);
+  assert.match(err(modifOk, "2026-12-21-site_pret-rt-toiture_2026-12-16-1.json"), /le nom annonce « site_pret » mais le fichier est de type « modif_statut »/);
+  assert.match(err(modifOk, "2026-12-21-modif_statut-autre-site_2026-12-16-1.json"), /l'identifiant du nom \(« autre-site_2026-12-16-1 »\) doit commencer par « rt-toiture_2026-12-16-1 »/);
+  assert.match(err(modifOk, "modif.json"), /nom de fichier invalide/); assert.match(err({ ...modifOk, type: "autre" }, nM), /« type » doit valoir/);
+  assert.match(err([], nM), /objet JSON/); assert.match(err(null, nM), /objet JSON/);
+  assert.ok(RT.rtValider(modifOk, CAT, "2026-12-21T1430-modif_statut-rt-toiture_2026-12-16-1-b.json").v, "heure facultative et suffixe permis");
+  const nE = "2026-12-21-etude_soumission-LMS-261221-RTE1.json";
+  const etudeOk = { type: "etude_soumission", demande: "LMS-261221-RTE1", lignes: [{ article: "gamme_essentiel" }, { article: "opt_soumission" }, { article: "opt_gestion" }, { article: "mel_legale" }, { article: "forfait_hebergement" },
+    { description: "App de gestion : routes par secteur et suivi des passages", montant: 400 }, { description: "Rabais de lancement", montant: -50.5 }], message: "Votre app suivra 3 camions et 40 clients." };
+  const vE = RT.rtValider(etudeOk, CAT, nE).v;
+  assert.deepEqual([vE.gamme, vE.options, vE.mise_en_ligne, vE.forfaits], ["essentiel", ["soumission", "gestion"], "legale", ["hebergement"]]);
+  assert.deepEqual(vE.sur_mesure, [{ nom: "App de gestion : routes par secteur et suivi des passages", montant: 400 }, { nom: "Rabais de lancement", montant: -50.5 }]);
+  const lignesE = l => ({ ...etudeOk, lignes: l });
+  assert.match(err(lignesE([{ article: "opt_inexistante" }, { article: "gamme_essentiel" }]), nE), /article inconnu du catalogue « opt_inexistante »/);
+  assert.match(err(lignesE([{ article: "gamme_essentiel" }, { article: "opt_page" }, { article: "opt_page" }]), nE), /article en double « opt_page »/);
+  assert.match(err(lignesE([{ article: "opt_page" }]), nE), /exactement une gamme/); assert.match(err(lignesE([{ article: "gamme_essentiel" }, { article: "gamme_haut" }]), nE), /exactement une gamme/);
+  assert.match(err(lignesE([{ article: "gamme_essentiel" }, { article: "mel_express" }, { article: "mel_legale" }]), nE), /une seule mise en ligne/);
+  assert.match(err(lignesE([{ article: "gamme_essentiel" }, { article: "marque_kit" }]), nE), /la marque de la demande est reprise telle quelle/);
+  assert.match(err(lignesE([{ article: "gamme_essentiel", montant: 10 }]), nE), /ligne 1 : champ inconnu « montant »/, "une ligne du catalogue n'a pas de prix : le catalogue fait foi");
+  assert.match(err(lignesE([{ article: "gamme_essentiel" }, { description: "Travail sur mesure" }]), nE), /ligne 2 : champ obligatoire « montant » manquant/);
+  assert.match(err(lignesE([{ article: "gamme_essentiel" }, { montant: 100 }]), nE), /ligne 2 : champ obligatoire « description » manquant/);
+  for (const mt of [0, 10.555, "100", 100001, NaN]) assert.match(err(lignesE([{ article: "gamme_essentiel" }, { description: "Travail sur mesure", montant: mt }]), nE), /« montant » : nombre en dollars avant taxes/, "montant " + mt);
+  assert.match(err(lignesE([{ article: "gamme_essentiel" }, { description: "x", montant: 10 }]), nE), /« description » trop court/);
+  assert.match(err(lignesE([{ article: "gamme_essentiel" }, ...Array.from({ length: 11 }, (_, i) => ({ description: "Ligne sur mesure " + i, montant: 10 }))]), nE), /10 lignes sur mesure au plus/);
+  assert.match(err(lignesE([]), nE), /« lignes » : liste de 1 à 40 lignes/); assert.match(err({ ...etudeOk, demande: "LMS-1" }, nE), /« demande » : code LMS-AAMMJJ-XXXX/);
+  const nP = "2026-12-21-site_pret-LMS-261221-RTP1.json", pretOk = { type: "site_pret", demande: "LMS-261221-RTP1", apercu: "https://apercu.lmsdigital.ca/lms-261221-rtp1/", ronde: 0 };
+  assert.equal(RT.rtValider(pretOk, CAT, nP).v.apercu, "https://apercu.lmsdigital.ca/lms-261221-rtp1/");
+  for (const ap of ["https://apercu.lmsdigital.ca/autre-site/", "http://apercu.lmsdigital.ca/lms-261221-rtp1/", "https://apercu.lmsdigital.ca.evil.com/lms-261221-rtp1/", "https://user:pw@apercu.lmsdigital.ca/lms-261221-rtp1/", "javascript:alert(1)"])
+    assert.match(err({ ...pretOk, apercu: ap }, nP), /« apercu » : adresse https qui commence par https:\/\/apercu\.lmsdigital\.ca\/<id du site>\/ \(ici https:\/\/apercu\.lmsdigital\.ca\/lms-261221-rtp1\/\)/, ap);
+  assert.match(err({ ...pretOk, ronde: 11 }, nP), /« ronde »/); assert.match(err({ ...pretOk, ronde: -1 }, nP), /« ronde »/);
+  const nL = "2026-12-21-livraison_mensuelle-LMS-261221-RTL1-seo.json", livOk = { type: "livraison_mensuelle", demande: "LMS-261221-RTL1", service: "seo", mois: "2026-12", resume: "Fiche Google à jour, 4 publications, 1 article.", liens: [{ titre: "Article de décembre", url: "https://toitretour.ca/blogue/decembre" }] };
+  assert.ok(RT.rtValider(livOk, CAT, nL, new Date(T)).v);
+  assert.match(err({ ...livOk, site: "rt-toiture" }, nL), /indique « demande » \(code LMS-…\) ou « site »/); assert.match(err({ ...livOk, demande: undefined }, nL), /indique « demande »/);
+  assert.match(err({ ...livOk, service: "pizza" }, nL), /« service » : forfait mensuel du catalogue \(hebergement, courriel, tranquillite, seo, reseaux, croissance\)/);
+  assert.match(RT.rtValider({ ...livOk, mois: "2027-01" }, CAT, nL, new Date(T)).erreurs.join(), /un mois futur/); assert.match(err({ ...livOk, mois: "2026-13" }, nL), /« mois » : AAAA-MM/);
+  assert.match(err({ ...livOk, liens: [{ titre: "Lien", url: "http://exemple.ca" }] }, nL), /lien 1 : « url » : adresse https complète/);
+  assert.match(err({ ...livOk, liens: [{ titre: "Lien", url: "https://exemple.ca", cible: "_blank" }] }, nL), /lien 1 : champ inconnu « cible »/);
+  assert.match(err({ ...livOk, liens: Array.from({ length: 11 }, () => ({ titre: "a", url: "https://a.ca" })) }, nL), /10 liens au plus/);
+  assert.match(err({ ...livOk, resume: "court" }, nL), /« resume » trop court/);
+  assert.ok(RT.rtValider({ type: "livraison_mensuelle", site: "rt-toiture", service: "reseaux", mois: "2026-11", resume: "Huit publications sur Facebook et Instagram." }, CAT, "2026-12-21-livraison_mensuelle-rt-toiture-reseaux.json", new Date(T)).v, "par fiche de site");
+
+  // 2. Sans GitHub : rien n'est lu ; dossier absent : une seule requête, rien en base
+  assert.deepEqual(await RT.rtTraiter({ DB }, { envoyerCourriel: async () => ({}) }, { feuVert: false }), { fichiers: 0, traites: 0, rejetes: 0, erreurs: 0, reprises: 0, supprimes: 0, attente: 0, saute: "sans_github" });
+  B.sql.length = 0; ghVus.length = 0;
+  await passe(); assert.deepEqual(ghVus, ["GET contents/retours"], "dossier absent : une seule requête GitHub"); assert.ok(!B.sql.some(q => /rt_fichiers/.test(q) && !q.startsWith("CREATE")), "dossier absent : aucune requête D1 des retours");
+
+  // 3. modif_statut : appliqué une fois, client avisé, fichier supprimé ; panne du courriel : reprise sans compter deux fois les minutes
+  const iso = new Date().toISOString(), moisQc = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date()).slice(0, 7);
+  sitesT.set("rt-toiture", { id: "rt-toiture", nom: "Toitures Retour", domaines: JSON.stringify(["toitretour.ca"]), courriel: "proprio@toitretour.ca", actif: 1, cree: iso });
+  moDem.push({ id: "rt-toiture/2026-12-16-1", site_id: "rt-toiture", jour: "2026-12-16", n: 1, mois: moisQc, recue: iso, statut: "en_cours", urgence: "normale", page: "Contact", description: "Changer le téléphone", fichiers: "[]", minutes: 5, note: null, maj: iso, ferme: null });
+  moTemps.set("rt-toiture|" + moisQc, 5);
+  const shaM = deposer(nM, modifOk);
+  sent.length = 0; panneZepto = 1;
+  let b = await traiter(); assert.equal(b.reprises, 1, "courriel en panne : repris au prochain passage"); assert.equal(b.traites, 0);
+  const nM3 = "2026-12-21-modif_statut-rt-toiture_2026-12-16-2.json";
+  moDem.push({ ...moDem.find(x => x.id === "rt-toiture/2026-12-16-1"), id: "rt-toiture/2026-12-16-2", n: 2, statut: "recue", minutes: 0 });
+  const dM = moDem.find(x => x.id === "rt-toiture/2026-12-16-1");
+  assert.equal(dM.statut, "faite"); assert.equal(dM.minutes, 17); assert.equal(moTemps.get("rt-toiture|" + moisQc), 17, "minutes ajoutées au mois");
+  assert.ok(depot.has(nM), "pas supprimé tant que ce n'est pas fini"); assert.ok(JSON.parse(fichier(nM).etapes).maj, "étape « maj » notée"); assert.equal(pour("proprio@toitretour.ca").length, 0);
+  assert.ok(fichier(nM).pris && /panne simulée|500/.test(fichier(nM).detail), "erreur notée, bail gardé");
+  b = await traiter(); assert.equal(b.traites, 0, "nouvel essai seulement après le bail (10 minutes)"); assert.equal(fichier(nM).essais, 1);
+  fichier(nM).pris = new Date(Date.now() - 11 * 60e3).toISOString();
+  b = await traiter(); assert.equal(b.traites, 1); assert.equal(fichier(nM).essais, 2);
+  assert.equal(dM.minutes, 17, "reprise : minutes pas ajoutées deux fois"); assert.equal(moTemps.get("rt-toiture|" + moisQc), 17);
+  const cM = pour("proprio@toitretour.ca"); assert.equal(cM.length, 1, "un seul courriel au client"); assert.match(cM[0].subject, /^Modification faite · Toitures Retour · 2026-12-16-1$/); assert.match(cM[0].textbody, /Le numéro est changé partout\./); assert.match(cM[0].textbody, /17 min sur 30/);
+  assert.ok(!depot.has(nM), "fichier supprimé du dépôt"); assert.equal(fichier(nM).etat, "fait"); assert.equal(fichier(nM).supprime, 1); assert.equal(fichier(nM).sha, shaM);
+  deposer(nM3, { ...modifOk, id: "rt-toiture/2026-12-16-2", minutes: 0 }); sousRequetes.modif_statut = await compte(); assert.equal(sousRequetes.modif_statut.bilan.traites, 1);
+  // même fichier déposé de nouveau (même sha) : rien n'est refait, il est seulement retiré
+  deposer(nM, modifOk); sent.length = 0;
+  b = await traiter(); assert.equal(b.traites, 0); assert.equal(b.supprimes, 1); assert.ok(!depot.has(nM)); assert.equal(dM.minutes, 17); assert.equal(sent.length, 0, "aucun courriel en double");
+  // même nom, nouveau contenu : nouvel événement (en_cours, sans courriel), minutes ajoutées
+  deposer(nM, { ...modifOk, statut: "en_cours", minutes: 3, note: undefined }); b = await traiter(); assert.equal(b.traites, 1); assert.equal(dM.statut, "en_cours"); assert.equal(dM.minutes, 20); assert.equal(sent.filter(m => m.to[0].email_address.address === "proprio@toitretour.ca").length, 0, "en_cours : aucun courriel");
+  // demande de modification inconnue : rejetée (règle d'affaires), réponse à la production
+  const nM2 = "2026-12-21-modif_statut-rt-toiture_2026-12-16-9.json"; deposer(nM2, { ...modifOk, id: "rt-toiture/2026-12-16-9" });
+  b = await traiter(); assert.equal(b.rejetes, 1); assert.equal(fichier(nM2).etat, "rejete"); assert.match(fichier(nM2).detail, /demande de modification introuvable/); assert.ok(!depot.has(nM2));
+  const rj = rejet(nM2); assert.ok(rj, "réponse dans retours/rejets/"); const rjc = lireB64(rj);
+  assert.deepEqual(rjc.erreurs, ["demande de modification introuvable : rt-toiture/2026-12-16-9"]); assert.equal(rjc.fichier, "retours/" + nM2); assert.match(rjc.contenu, /rt-toiture\/2026-12-16-9/); assert.match(rjc.consigne, /rien n'a été appliqué/);
+
+  // 4. Fichiers invalides : JSON brisé, nom invalide, schéma, trop gros ; jamais appliqués, réponses, supprimés
+  sent.length = 0;
+  const invalides = { "2026-12-21-modif_statut-rt-toiture_2026-12-16-1.json": "{ pas du json", "notes-de-claude.json": JSON.stringify(modifOk),
+    "2026-12-21-livraison_mensuelle-LMS-261221-ZZZ1.json": JSON.stringify({ ...livOk, demande: "LMS-261221-ZZZ1", service: "pizza", mois: "2026-12" }), "2026-12-22-site_pret-LMS-261221-RTP1.json": JSON.stringify({ ...pretOk, gros: "x".repeat(70000) }) };
+  for (const [n, t] of Object.entries(invalides)) deposer(n, t);
+  for (let i = 0; i < 4; i++) await traiter();
+  for (const n of Object.keys(invalides)) { assert.equal(fichier(n).etat, "rejete", n); assert.ok(!depot.has(n), n + " supprimé"); assert.ok(rejet(n), n + " : réponse à la production"); }
+  assert.match(fichier("2026-12-21-modif_statut-rt-toiture_2026-12-16-1.json").detail, /JSON invalide/); assert.match(fichier("notes-de-claude.json").detail, /nom de fichier invalide/);
+  assert.match(fichier("2026-12-21-livraison_mensuelle-LMS-261221-ZZZ1.json").detail, /« service »/); assert.match(fichier("2026-12-22-site_pret-LMS-261221-RTP1.json").detail, /trop gros/);
+  assert.equal(dM.minutes, 20, "rien d'appliqué"); assert.equal(sent.filter(m => m.to[0].email_address.address !== "info@lmsdigital.ca").length, 0, "aucun courriel aux clients");
+  assert.ok(depot.size === 0);
+
+  // 5. Limite par passage (RETOURS_LOT) et liste en panne
+  const env2 = { ...envR, RETOURS_LOT: "2" };
+  sitesT.set("rt-reseaux", { id: "rt-reseaux", nom: "Resto Retour", domaines: JSON.stringify(["restoretour.ca"]), courriel: "resto@restoretour.ca", actif: 1, cree: iso });
+  for (const mois of ["2026-09", "2026-10", "2026-11"]) deposer(`2026-12-21-livraison_mensuelle-rt-reseaux-${mois}.json`, { type: "livraison_mensuelle", site: "rt-reseaux", service: "reseaux", mois, resume: `Huit publications en ${mois} sur Facebook et Instagram.` });
+  sent.length = 0;
+  b = await traiter(); assert.equal(b.traites, 1); assert.equal(b.attente, 2, "un seul nouveau fichier par passage (défaut)"); assert.equal(depot.size, 2);
+  b = await traiter(env2); assert.equal(b.traites, 2); assert.equal(b.attente, 0, "RETOURS_LOT=2 : deux par passage"); assert.equal(depot.size, 0);
+  assert.equal((await (await admin("/admin/retours", null, { ...envR, RETOURS_LOT: "99" })).json()).lot, 1, "RETOURS_LOT hors bornes : défaut");
+  const cR = pour("resto@restoretour.ca"); assert.equal(cR.length, 3, "par fiche de site : au courriel de la fiche");
+  assert.deepEqual(cR.map(m => m.subject), ["Votre forfait Réseaux sociaux · septembre 2026 · Resto Retour", "Votre forfait Réseaux sociaux · octobre 2026 · Resto Retour", "Votre forfait Réseaux sociaux · novembre 2026 · Resto Retour"], "dans l'ordre des noms");
+  assert.match(cR[0].textbody, /^Bonjour,\n\nVoici ce que nous avons fait en septembre 2026 dans votre forfait Réseaux sociaux :/); assert.match(cR[0].textbody, /Vous recevez ce courriel à cause de votre demande rt-reseaux/);
+  panneListe = 1; deposer("2026-12-21-livraison_mensuelle-rt-reseaux-2026-12.json", { type: "livraison_mensuelle", site: "rt-reseaux", service: "reseaux", mois: "2026-12", resume: "Huit publications en décembre." });
+  b = await traiter(); assert.equal(b.erreur, "GitHub 503", "liste en panne : rien n'est fait"); b = await traiter(); assert.equal(b.traites, 1, "au passage suivant");
+
+  // 6. etude_soumission : panier sur mesure → soumission (prix du catalogue + lignes sur mesure), courriel avec le lien et le mot de l'étude
+  const mes = { ...bonne, entreprise: "Déneigement Retour", nom: "Éric Retour", contact: "eric@retour.ca", message: "40 clients, 3 camions",
+    projet: { ref: "LMS-261221-RTE1", depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 79 + 89 + 79 + 799 + 149 } } };
+  j = await (await W.fetch(req(mes, { h: { "CF-Connecting-IP": "9.2.1.1" } }), envR, ctx)).json(); assert.ok(j.etude); await Promise.all(waits);
+  assert.equal(rows.find(x => x.id === "LMS-261221-RTE1").statut, "etude");
+  deposer(nE, etudeOk); sent.length = 0;
+  b = await traiter(); assert.equal(b.traites, 1, JSON.stringify(b) + " " + (fichier(nE) || {}).detail);
+  const dE = rows.find(x => x.id === "LMS-261221-RTE1"), pE = JSON.parse(dE.donnees);
+  assert.equal(dE.statut, "soumission", "à l'étude → soumission");
+  assert.deepEqual([pE.gamme, pE.options, pE.mise_en_ligne, pE.forfaits_mensuels], ["essentiel", ["soumission", "gestion"], "legale", ["hebergement"]], "panier remplacé par les lignes de l'étude");
+  assert.deepEqual(pE.panier_client, { gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "legale", forfaits_mensuels: [] }, "panier du client gardé");
+  assert.deepEqual(JSON.parse(ajusts.get("LMS-261221-RTE1")), etudeOk.lignes.slice(5).map(l => ({ nom: l.description, montant: l.montant })), "lignes sur mesure = ajustements");
+  const soE = soums.filter(x => x.demande === "LMS-261221-RTE1"); assert.equal(soE.length, 1, "soumission créée");
+  const ddE = { ...dE, donnees: pE, ajustements: JSON.parse(ajusts.get("LMS-261221-RTE1")) }, cE = SO.chiffrer(CAT, ddE);
+  const pxE = o => S.enSolde(CAT, dE.recu) ? o.prix : o.regulier, optE = id => CAT.options.flatMap(g => g.items).find(o => o.id === id);
+  assert.equal(cE.calc.total, Math.round((pxE(CAT.gammes.find(g => g.id === "essentiel")) + pxE(optE("soumission")) + pxE(optE("gestion")) + pxE(CAT.mise_en_ligne.forfaits.find(m => m.id === "legale")) + 400 - 50.5) * 100) / 100, "prix du catalogue + sur mesure"); assert.deepEqual(cE.mensuels.map(m => m.nom), ["App de gestion sur mesure (mensuel)", "Forfait Hébergement"]);
+  const mE = pour("eric@retour.ca"); assert.equal(mE.length, 1);
+  assert.equal(mE[0].subject, "Votre soumission S-261221-RTE1 est prête · Déneigement Retour"); assert.match(mE[0].textbody, /nous avons étudié votre projet/);
+  assert.ok(mE[0].textbody.includes("Notre étude :\nVotre app suivra 3 camions et 40 clients.\n\nLes étapes"), "mot de l'étude avant les étapes"); assert.ok(mE[0].textbody.includes(API + "/s/" + soE[0].jeton)); assert.ok(mE[0].textbody.includes(fmtC(cE.total)));
+  assert.match(mE[0].textbody, /13952983 Canada inc\./, "pied obligatoire");
+  const copieE = sent.find(m => /^Soumission après étude · LMS-261221-RTE1/.test(m.subject)); assert.ok(copieE && /Envoyée au client \(eric@retour\.ca\)/.test(copieE.textbody) && copieE.textbody.includes("Rabais de lancement : " + fmtC(-5050)), "copie à LMS");
+  html = await (await W.fetch(new Request(API + "/s/" + soE[0].jeton), envR, ctx)).text(); assert.match(html, /routes par secteur et suivi des passages/); assert.match(html, /Rabais de lancement/); assert.ok(html.includes(fmtC(cE.total)));
+  // sous-requêtes d'un fichier etude_soumission (le plus lourd) : nouvelle demande à l'étude
+  j = await (await W.fetch(req({ ...mes, projet: { ...mes.projet, ref: "LMS-261221-RTE3" } }, { h: { "CF-Connecting-IP": "9.2.1.6" } }), envR, ctx)).json(); assert.ok(j.etude); await Promise.all(waits);
+  deposer("2026-12-21-etude_soumission-LMS-261221-RTE3.json", { ...etudeOk, demande: "LMS-261221-RTE3" }); sousRequetes.etude_soumission = await compte(); assert.equal(sousRequetes.etude_soumission.bilan.traites, 1);
+  // nouvelle étude (prix revu) avant l'acceptation : remplace les lignes, même soumission ; aucune ligne sur mesure : ajustements retirés
+  deposer("2026-12-22-etude_soumission-LMS-261221-RTE1.json", { type: "etude_soumission", demande: "LMS-261221-RTE1", lignes: [{ article: "gamme_minimaliste" }, { article: "opt_gestion" }] }); sent.length = 0;
+  b = await traiter(); assert.equal(b.traites, 1); assert.ok(!ajusts.has("LMS-261221-RTE1"), "ajustements retirés"); assert.equal(JSON.parse(rows.find(x => x.id === "LMS-261221-RTE1").donnees).mise_en_ligne, undefined, "sans mise en ligne");
+  assert.deepEqual(JSON.parse(rows.find(x => x.id === "LMS-261221-RTE1").donnees).panier_client.options, ["soumission", "paiements", "gestion"], "panier du client d'origine gardé"); assert.equal(soums.filter(x => x.demande === "LMS-261221-RTE1").length, 1, "même soumission");
+  assert.ok(pour("eric@retour.ca")[0].textbody.includes(fmtC(SO.chiffrer(CAT, { ...dE, donnees: JSON.parse(rows.find(x => x.id === "LMS-261221-RTE1").donnees), ajustements: [] }).total)));
+  // acceptée : le prix ne bouge plus ; double « marque » ; demande inconnue ; demande de marque seule
+  soums.find(x => x.demande === "LMS-261221-RTE1").statut = "acceptee";
+  deposer("2026-12-23-etude_soumission-LMS-261221-RTE1.json", etudeOk); b = await traiter(); assert.equal(b.rejetes, 1); assert.match(fichier("2026-12-23-etude_soumission-LMS-261221-RTE1.json").detail, /déjà acceptée/);
+  deposer("2026-12-23-etude_soumission-LMS-261221-NOPE.json", { ...etudeOk, demande: "LMS-261221-NOPE" }); b = await traiter(); assert.match(fichier("2026-12-23-etude_soumission-LMS-261221-NOPE.json").detail, /demande introuvable/);
+  j = await (await W.fetch(req({ ...mes, projet: { ...mes.projet, ref: "LMS-261221-RTE2", marque: { forfait: "logo" } } }, { h: { "CF-Connecting-IP": "9.2.1.2" } }), envR, ctx)).json(); assert.ok(j.etude); await Promise.all(waits);
+  deposer("2026-12-23-etude_soumission-LMS-261221-RTE2.json", { ...etudeOk, demande: "LMS-261221-RTE2", lignes: [{ article: "gamme_essentiel" }, { article: "opt_logo" }] }); b = await traiter();
+  assert.match(fichier("2026-12-23-etude_soumission-LMS-261221-RTE2.json").detail, /ligne en double dans la soumission : opt_logo/); assert.equal(JSON.parse(rows.find(x => x.id === "LMS-261221-RTE2").donnees).panier_client, undefined, "rejeté : rien d'appliqué");
+
+  // 7. site_pret → page de suivi → approbation → facture du solde (Stripe) → solde payé → feu vert de la mise en ligne (une fois)
+  const std = { ...bonne, entreprise: "Paysagement Retour", nom: "Julie Retour", contact: "julie@retour.ca",
+    projet: { ref: "LMS-261221-RTP1", depart: "paysagement-reservation", gamme: "minimaliste", options: ["galerie"], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], region: "QC", totaux: { avant_taxes: 199 + 49 + 99 } } };
+  j = await (await W.fetch(req(std, { h: { "CF-Connecting-IP": "9.2.1.3" } }), envR, ctx)).json(); await Promise.all(waits); const jP = j.soumission.split("/s/")[1];
+  const suivi = (m = "GET", corps, e = envR, h = {}) => W.fetch(new Request(API + "/s/" + jP + "/suivi", m === "POST" ? { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "9.9.9.9", ...h }, body: corps } : {}), e, ctx);
+  html = await (await suivi()).text(); assert.match(html, /s&#39;ouvre après le dépôt/, "avant le dépôt : rien à voir");
+  assert.equal((await W.fetch(new Request(API + "/s/" + "0".repeat(40) + "/suivi"), envR, ctx)).status, 404); assert.equal((await W.fetch(new Request(API + "/s/abc/suivi"), envR, ctx)).status, 404);
+  factures.push({ id: "in_rt_depot", demande: "LMS-261221-RTP1", type: "depot", statut: "paid", montant: 100, url: "https://invoice.stripe.com/i/in_rt_depot", client: "cus_rt", cree: iso });
+  html = await (await suivi()).text(); assert.match(html, /Nous produisons votre site/); assert.ok(!/name="approuve"/.test(html), "pas d'approbation sans aperçu");
+  r = await suivi("POST", "approuve=1"); assert.equal(r.status, 409, "approbation impossible sans aperçu");
+  deposer(nP, { ...pretOk, message: "Voici votre site, <b>bonne visite</b> !" }); sent.length = 0;
+  sousRequetes.site_pret = await compte(); assert.equal(sousRequetes.site_pret.bilan.traites, 1, (fichier(nP) || {}).detail);
+  const dP = { ...rows.find(x => x.id === "LMS-261221-RTP1") }; dP.donnees = JSON.parse(dP.donnees); dP.ajustements = []; const cP = SO.chiffrer(CAT, dP);
+  const partsP = cP.lignes.map(l => S.part(l.montant, "solde")), soldeP = partsP.reduce((x, y) => x + y, 0) + SO.taxes(CAT, "QC", partsP).reduce((t, x) => t + x.montant, 0);
+  const mP = pour("julie@retour.ca"); assert.equal(mP.length, 1); assert.equal(mP[0].subject, "L'aperçu de votre site est prêt · Paysagement Retour");
+  for (const t of ["https://apercu.lmsdigital.ca/lms-261221-rtp1/", API + "/s/" + jP + "/suivi", "il vous en reste 2 incluses", `le solde (${fmtC(soldeP)} taxes incluses)`, "Un mot de notre équipe :\nVoici votre site, <b>bonne visite</b> !", "13952983 Canada inc."]) assert.ok(mP[0].textbody.includes(t), "courriel d'aperçu : " + t);
+  assert.equal([...B.traces.values()].find(t => t.id === "apercu|LMS-261221-RTP1|0").etat, "envoye");
+  html = await (await suivi()).text();
+  assert.ok(html.includes('href="https://apercu.lmsdigital.ca/lms-261221-rtp1/"')); assert.ok(html.includes("&lt;b&gt;bonne visite&lt;/b&gt;"), "texte de la production échappé"); assert.ok(!html.includes("<b>bonne visite"));
+  assert.match(html, /name="approuve"/); assert.ok(html.includes("Approuver et payer le solde · " + fmtC(soldeP))); assert.match(html, /il vous reste 2 rondes de corrections incluses/); assert.ok(!/<script/i.test(html), "aucun script");
+  r = await suivi(); assert.match(r.headers.get("Content-Security-Policy"), /default-src 'none'/); assert.equal(r.headers.get("X-Frame-Options"), "DENY");
+  r = await suivi("POST", ""); assert.equal(r.status, 400, "case obligatoire"); assert.match(await r.text(), /Cochez la case/);
+  r = await suivi("POST", "approuve=1", envR, { Origin: "https://ailleurs.example" }); assert.equal(r.status, 403, "autre origine refusée");
+  const nbF = st.invoices.size; sent.length = 0; waits.length = 0;
+  r = await suivi("POST", "approuve=1", envR, { Origin: API }); await Promise.all(waits);
+  assert.equal(r.status, 303); assert.equal(st.invoices.size, nbF + 1, "facture du solde créée");
+  const fS = [...st.invoices.values()].at(-1); assert.equal(r.headers.get("Location"), fS.hosted_invoice_url); assert.equal(fS.metadata.type, "solde"); assert.equal(fS.total, soldeP, "le solde annoncé est celui facturé, au cent près");
+  assert.ok(factures.some(x => x.id === fS.id && x.type === "solde" && x.statut === "open"));
+  const ap = [...B.traces.values()].find(t => t.id === "approbation|LMS-261221-RTP1"); assert.equal(ap.etat, "attente_solde"); assert.match(JSON.parse(ap.donnees).ip_hash, /^[0-9a-f]{64}$/, "IP gardée hachée seulement");
+  const fa = sortieT.find(x => x.chemin === "clients/LMS-261221-RTP1/approbation.json"); assert.ok(fa); assert.equal(lireB64(fa).solde, "a_payer"); assert.ok(!sortieT.some(x => x.chemin === "clients/LMS-261221-RTP1/mise_en_ligne.json"), "pas de feu vert avant le solde");
+  assert.ok(sent.some(m => /^Site approuvé · LMS-261221-RTP1/.test(m.subject) && m.textbody.includes(fS.hosted_invoice_url)), "LMS avisée");
+  r = await suivi("POST", "approuve=1"); assert.equal(r.status, 303); assert.equal(st.invoices.size, nbF + 1, "double envoi : même facture"); assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261221-RTP1/approbation.json").length, 1);
+  html = await (await suivi()).text(); assert.match(html, /Site approuvé le/); assert.ok(html.includes(`href="${fS.hosted_invoice_url}"`)); assert.ok(!/name="approuve"/.test(html));
+  // solde payé (webhook Stripe) → aux heures : mise_en_ligne.json, une seule fois
+  await hook({ id: "evt_rt_solde", type: "invoice.paid", data: { object: { id: fS.id, total: fS.total, metadata: { demande: "LMS-261221-RTP1", type: "solde" } } } });
+  await passe(envR, T + 3600e3); assert.ok(!sortieT.some(x => x.chemin === "clients/LMS-261221-RTP1/mise_en_ligne.json"), "hors de la minute du feu vert : rien");
+  await W.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.UTC(2026, 11, 21, 16, 0) }, envR);
+  const mel = sortieT.filter(x => x.chemin === "clients/LMS-261221-RTP1/mise_en_ligne.json"); assert.equal(mel.length, 1, "feu vert de la mise en ligne"); assert.equal(lireB64(mel[0]).solde, "paye"); assert.match(lireB64(mel[0]).consigne, /mets-le en ligne/);
+  assert.equal(ap.etat, "feu_vert");
+  await W.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.UTC(2026, 11, 21, 17, 0) }, envR); assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261221-RTP1/mise_en_ligne.json").length, 1, "une seule fois");
+  html = await (await suivi()).text(); assert.match(html, /Nous mettons votre site en ligne/);
+  // ronde de corrections : nouveau courriel, rondes restantes
+  deposer("2026-12-22-site_pret-LMS-261221-RTP1.json", { ...pretOk, ronde: 2 }); sent.length = 0; b = await traiter(); assert.equal(b.traites, 1);
+  assert.match(pour("julie@retour.ca")[0].subject, /^Vos corrections sont faites/); assert.match(pour("julie@retour.ca")[0].textbody, /vos rondes de corrections incluses sont utilisées/); assert.match(pour("julie@retour.ca")[0].textbody, /Ensuite, nous mettons votre site en ligne\./, "solde payé : plus de solde à payer");
+  // aperçu d'un autre site : rejeté
+  deposer("2026-12-22-site_pret-LMS-261221-RTE1.json", { ...pretOk, demande: "LMS-261221-RTE1" }); b = await traiter(); assert.equal(b.rejetes, 1);
+  // sans solde (projet payé au complet, ex. ajusté) : approbation → feu vert tout de suite
+  j = await (await W.fetch(req({ ...std, projet: { ...std.projet, ref: "LMS-261221-RTP2" } }, { h: { "CF-Connecting-IP": "9.2.1.4" } }), envR, ctx)).json(); await Promise.all(waits); const jP2 = j.soumission.split("/s/")[1];
+  factures.push({ id: "in_rt_depot2", demande: "LMS-261221-RTP2", type: "depot", statut: "paid", montant: 100, client: "cus_rt2", cree: iso }, { id: "in_rt_solde2", demande: "LMS-261221-RTP2", type: "solde", statut: "paid", montant: 100, client: "cus_rt2", cree: iso });
+  deposer("2026-12-22-site_pret-LMS-261221-RTP2.json", { ...pretOk, demande: "LMS-261221-RTP2", apercu: "https://apercu.lmsdigital.ca/lms-261221-rtp2/?v=2" }); b = await traiter(); assert.equal(b.traites, 1);
+  r = await W.fetch(new Request(API + "/s/" + jP2 + "/suivi", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "approuve=1" }), envR, ctx);
+  assert.equal(r.status, 200); assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261221-RTP2/mise_en_ligne.json").length, 1, "rien à payer : feu vert tout de suite");
+
+  // 8. livraison_mensuelle par demande : courriel, trace, page de suivi ; même mois renvoyé : la trace est remplacée
+  deposer("2026-12-21-livraison_mensuelle-LMS-261221-RTP1-seo.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP1", service: "seo", mois: "2026-11", resume: "Fiche Google à jour, 4 publications Google, 1 article.", liens: [{ titre: "Article : entretien de pelouse", url: "https://paysagementretour.ca/blogue/pelouse" }] });
+  sent.length = 0; sousRequetes.livraison_mensuelle = await compte(); assert.equal(sousRequetes.livraison_mensuelle.bilan.traites, 1);
+  const mL = pour("julie@retour.ca"); assert.equal(mL.length, 1); assert.equal(mL[0].subject, "Votre forfait SEO local · novembre 2026 · Paysagement Retour");
+  for (const t of ["Bonjour Julie,", "Fiche Google à jour", "- Article : entretien de pelouse : https://paysagementretour.ca/blogue/pelouse", API + "/s/" + jP + "/suivi"]) assert.ok(mL[0].textbody.includes(t), "livraison : " + t);
+  deposer("2026-12-22-livraison_mensuelle-LMS-261221-RTP1-seo.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP1", service: "seo", mois: "2026-11", resume: "Fiche Google à jour, 5 publications Google, 1 article (corrigé)." }); b = await traiter();
+  assert.equal([...B.traces.values()].filter(t => t.type === "livraison" && t.demande === "LMS-261221-RTP1").length, 1, "une trace par client, service et mois");
+  html = await (await suivi()).text(); assert.match(html, /Livraisons mensuelles/); assert.match(html, /SEO local · novembre 2026/); assert.match(html, /5 publications Google, 1 article \(corrigé\)/);
+  // contact par téléphone : LMS reçoit le message à transmettre
+  j = await (await W.fetch(req({ ...std, contact: "819 555-0199", projet: { ...std.projet, ref: "LMS-261221-RTP3" } }, { h: { "CF-Connecting-IP": "9.2.1.5" } }), envR, ctx)).json(); await Promise.all(waits);
+  deposer("2026-12-22-livraison_mensuelle-LMS-261221-RTP3.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP3", service: "hebergement", mois: "2026-12", resume: "Site surveillé, certificat renouvelé." }); sent.length = 0; b = await traiter();
+  assert.equal(b.traites, 1); assert.ok(sent.some(m => /^À transmettre au client · Votre forfait Hébergement/.test(m.subject) && /819 555-0199/.test(m.textbody)), "LMS reçoit le message à transmettre");
+
+  // 9. Abandon après RT_ESSAIS prises (bail échu à chaque fois) : erreur, LMS avisée, réponse à la production
+  deposer("2026-12-23-livraison_mensuelle-rt-reseaux-ab.json", { type: "livraison_mensuelle", site: "rt-reseaux", service: "reseaux", mois: "2026-12", resume: "Huit publications, version b." });
+  const kAb = "retours/2026-12-23-livraison_mensuelle-rt-reseaux-ab.json|" + depot.get("2026-12-23-livraison_mensuelle-rt-reseaux-ab.json").sha;
+  B.fichiers.set(kAb, { chemin: kAb.split("|")[0], sha: kAb.split("|")[1], type: "livraison_mensuelle", etat: "en_cours", etapes: "{}", essais: RT.RT_ESSAIS, pris: "2026-01-01T00:00:00.000Z", recu: iso, maj: iso, detail: "panne", supprime: 0 });
+  sent.length = 0; b = await traiter(); assert.equal(b.erreurs, 1); assert.equal(B.fichiers.get(kAb).etat, "erreur"); assert.ok(sent.some(m => /^Retour de production abandonné/.test(m.subject))); assert.equal(pour("resto@restoretour.ca").length, 0);
+  // bail en cours (autre passage) : on n'y touche pas
+  deposer("2026-12-23-livraison_mensuelle-rt-reseaux-bail.json", { type: "livraison_mensuelle", site: "rt-reseaux", service: "reseaux", mois: "2026-12", resume: "Huit publications, version bail." });
+  const kB = "retours/2026-12-23-livraison_mensuelle-rt-reseaux-bail.json|" + depot.get("2026-12-23-livraison_mensuelle-rt-reseaux-bail.json").sha;
+  B.fichiers.set(kB, { chemin: kB.split("|")[0], sha: kB.split("|")[1], type: "livraison_mensuelle", etat: "en_cours", etapes: "{}", essais: 1, pris: new Date().toISOString(), recu: iso, maj: iso, detail: null, supprime: 0 });
+  b = await traiter(); assert.equal(b.traites, 0); assert.equal(B.fichiers.get(kB).essais, 1, "bail respecté"); B.fichiers.get(kB).pris = "2026-01-01T00:00:00.000Z"; b = await traiter(); assert.equal(b.traites, 1, "bail échu : repris");
+
+  // sous-requêtes par fichier (liste du dossier, prise, blob, application, courriels, fin, suppression) : un fichier par passage
+  // reste bien sous les 50 du plan gratuit, avec la file de production, Stripe et la surveillance dans le même passage.
+  sousRequetes.vide = await compte(); assert.ok(sousRequetes.vide.total <= 2, "dossier vide : 1 requête GitHub (+ feu vert)");
+  for (const [t, x] of Object.entries(sousRequetes)) if (t !== "passage_complet") assert.ok(x.total <= 21, `${t} : ${x.total} sous-requêtes (${x.d1} D1, ${x.reseau} réseau)`);
+  { // passage complet aux 5 minutes (file de production, Stripe, parcours, courriels, surveillance de 8 sites) avec le fichier le plus lourd
+    j = await (await W.fetch(req({ ...mes, projet: { ...mes.projet, ref: "LMS-261221-RTE4" } }, { h: { "CF-Connecting-IP": "9.2.1.7" } }), envR, ctx)).json(); await Promise.all(waits);
+    deposer("2026-12-21-etude_soumission-LMS-261221-RTE4.json", { ...etudeOk, demande: "LMS-261221-RTE4" });
+    const c = { d1: 0, reseau: 0 }, f0 = globalThis.fetch;
+    const enrober = q => ({ _q: q, bind(...a) { q.bind(...a); return this; }, first() { c.d1++; return q.first(); }, all() { c.d1++; return q.all(); }, run() { c.d1++; return q.run(); } });
+    globalThis.fetch = (u, o) => { c.reseau++; return f0(u, o); };
+    try { await passe({ ...envR, DB: { prepare: sql => enrober(DB.prepare(sql)), batch: async qs => { c.d1++; return DB.batch(qs.map(x => x._q || x)); } } }); } finally { globalThis.fetch = f0; }
+    assert.equal(fichier("2026-12-21-etude_soumission-LMS-261221-RTE4.json").etat, "fait");
+    sousRequetes.passage_complet = { ...c, total: c.d1 + c.reseau };
+    assert.ok(c.d1 + c.reseau < 50, `passage complet avec une étude : ${c.d1 + c.reseau} sous-requêtes (${c.d1} D1, ${c.reseau} réseau)`);
+  }
+  console.log("Retours, sous-requêtes par passage :", Object.entries(sousRequetes).map(([t, x]) => `${t} ${x.total} (${x.d1} D1 + ${x.reseau} réseau)`).join(" · "));
+  // 10. Administration : clé requise ; journal ; section dans /admin ; purge
+  for (const m of ["GET", "POST"]) assert.equal((await W.fetch(new Request(API + "/admin/retours", { method: m, headers: { Authorization: "Bearer mauvaise-cle-123", "Content-Type": "application/json" }, body: m === "POST" ? '{"traiter":true}' : undefined }), envR, ctx)).status, 401);
+  assert.equal((await admin("/admin/retours", { traiter: "oui" }, envR)).status, 400);
+  j = await (await admin("/admin/retours", null, envR)).json(); assert.ok(j.ok && j.github && j.lot === 1); assert.ok(j.fichiers.some(x => x.etat === "rejete" && /introuvable/.test(x.detail)));
+  assert.ok(j.traces.some(t => t.type === "approbation" && !("ip_hash" in t.donnees)), "empreinte de l'IP jamais affichée"); assert.ok(j.traces.some(t => t.type === "livraison"));
+  html = await (await W.fetch(new Request(API + "/admin"), envR, ctx)).text(); assert.match(html, /id="rt"/); assert.match(html, /\/admin\/domaines/); assert.match(html, /\/admin\/retours/);
+  for (const sc of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(sc.replace(/<\/?script>/g, ""));
+  for (const t of B.traces.values()) t.maj = "2020-01-01T00:00:00.000Z"; for (const x of B.fichiers.values()) x.maj = "2020-01-01T00:00:00.000Z";
+  await RT.rtPurger({ DB }); assert.equal(B.traces.size, 0, "traces de plus de 400 jours effacées"); assert.equal(B.fichiers.size, 0, "journal de plus de 90 jours effacé");
+  assert.ok(!sortieT.some(x => x.pousse && /^retours\/rejets\//.test(x.chemin)), "réponses déjà poussées effacées");
+
+  // 11. Rappels de renouvellement des domaines (J-60 et J-45), sans doublon, abonnement actif ou non
+  const T0 = Date.UTC(2026, 11, 20, 12, 17), jour0 = "2026-12-20", plus = n => new Date(Date.UTC(2026, 11, 20) + n * 864e5).toISOString().slice(0, 10);
+  const quotidien = (t, e = envR) => W.scheduled({ cron: "17 7 * * *", scheduledTime: t }, e);
+  const demandeDom = (ref, contact, forfaits, extra = {}) => rows.push({ id: ref, recu: iso, statut: "client", entreprise: "Entreprise " + ref, nom: "Paul " + ref.slice(-4), contact, region: "QC", total: 100, mensuel: 15, donnees: JSON.stringify({ depart: "x", gamme: "essentiel", forfaits_mensuels: forfaits, ...extra }), ip_hash: "dom" });
+  const ficheDom = (id, domaine, expire) => { sitesT.set(id, { id, nom: "Site " + id, domaines: JSON.stringify([domaine, "x.lmsdigital.ca"]), courriel: "form@" + domaine, actif: 1, cree: iso }); svT.set(id, { site_id: id, etat: "attente", surveiller: 0, rapport: 1, domaine_expire: expire, domaine_expire_source: "manuel" }); };
+  demandeDom("LMS-261220-DOM1", "paul@dom1.ca", ["hebergement"]); factures.push({ id: "sub_dom1", demande: "LMS-261220-DOM1", type: "abonnement", statut: "active", cree: iso }); ficheDom("lms-261220-dom1", "toitdom.ca", plus(60));
+  demandeDom("LMS-261220-DOM2", "paul@dom2.com", ["tranquillite", "seo"]); factures.push({ id: "sub_dom2", demande: "LMS-261220-DOM2", type: "abonnement", statut: "past_due", cree: iso }); ficheDom("lms-261220-dom2", "boutique.plombdom.com", plus(55));
+  demandeDom("LMS-261220-DOM3", "paul@dom3.ca", ["hebergement"]); factures.push({ id: "sub_dom3", demande: "LMS-261220-DOM3", type: "abonnement", statut: "canceled", cree: iso }); ficheDom("lms-261220-dom3", "anciendom.ca", plus(58));
+  ficheDom("fiche-sans-demande", "inconnudom.ca", plus(59));
+  demandeDom("LMS-261220-DOM5", "paul@dom5.ca", ["hebergement"]); factures.push({ id: "sub_dom5", demande: "LMS-261220-DOM5", type: "abonnement", statut: "active", cree: iso }); ficheDom("lms-261220-dom5", "loindom.ca", plus(70));
+  demandeDom("LMS-261220-DOM6", "paul@dom6.ca", ["hebergement"]); factures.push({ id: "sub_dom6", demande: "LMS-261220-DOM6", type: "abonnement", statut: "active", cree: iso }); ficheDom("lms-261220-dom6", "prochedom.ca", plus(20));
+  demandeDom("LMS-261220-DOM7", "819 555-0107", ["courriel"]); ficheDom("lms-261220-dom7", "telephonedom.ca", plus(45)); sitesT.get("lms-261220-dom7").courriel = "";
+  const domClients = () => sent.filter(m => /dom\d\.(ca|com)$/.test(m.to[0].email_address.address));
+  const domLms = () => sent.filter(m => m.to[0].email_address.address === "info@lmsdigital.ca" && /^Domaines : /.test(m.subject));
+  assert.deepEqual([DM.domSeuil(61), DM.domSeuil(60), DM.domSeuil(46), DM.domSeuil(45), DM.domSeuil(31), DM.domSeuil(30), DM.domSeuil(null)], [null, 60, 60, 45, 45, null, null]);
+  sent.length = 0; waits.length = 0;
+  await quotidien(T0);
+  const c1 = domClients(); assert.deepEqual(c1.map(m => m.to[0].email_address.address).sort(), ["paul@dom1.ca", "paul@dom2.com", "paul@dom3.ca"], "J-60 : actifs et inactif avisés ; inconnu, trop loin, trop proche : non");
+  const m1 = c1.find(m => m.to[0].email_address.address === "paul@dom1.ca");
+  assert.equal(m1.subject, "Votre domaine toitdom.ca sera renouvelé · rien à faire"); assert.match(m1.textbody, /compris dans votre abonnement Hébergement : rien à faire, rien à payer de plus/); assert.match(m1.textbody, /18 février 2027/); assert.match(m1.textbody, /^Bonjour Paul,/); assert.match(m1.textbody, /à cause de votre demande LMS-261220-DOM1/, "pied obligatoire");
+  const m2 = c1.find(m => m.to[0].email_address.address === "paul@dom2.com");
+  assert.match(m2.subject, /^Votre domaine plombdom\.com sera renouvelé/, "domaine enregistré (sans sous-domaine)"); assert.match(m2.textbody, /autre que \.ca est facturé au prix coûtant du registraire, sans frais ajoutés \(environ 11,17\s\$\sUS par année\)/);
+  const m3 = c1.find(m => m.to[0].email_address.address === "paul@dom3.ca");
+  assert.match(m3.subject, /^Votre domaine anciendom\.ca expire le 16 février 2027 · action requise$/); assert.match(m3.textbody, /n'est plus actif, il ne sera pas renouvelé automatiquement : sans réponse de votre part d'ici le 16 janvier 2027, il expirera/);
+  for (const t of ["mailto:info@lmsdigital.ca?subject=Domaine%20anciendom.ca%20%3A%20r%C3%A9activer%20l'h%C3%A9bergement", "code%20de%20transfert", "le renouvellement du .ca est alors compris", "https://lmsdigital.ca/conditions.html#mise-en-ligne"]) assert.ok(m3.textbody.includes(t), "inactif : " + t);
+  const l1 = domLms(); assert.equal(l1.length, 1, "un seul courriel groupé à LMS");
+  for (const t of ["toitdom.ca (Entreprise LMS-261220-DOM1) : échéance le 18 février 2027 (dans 60 jours), débit prévu vers le 19 janvier 2027 : environ 9,19", "(compris dans l'abonnement)", "plombdom.com", "(à refacturer au client au prix coûtant, conditions art. 6) · ATTENTION : abonnement en retard de paiement",
+    "Montant prévu : environ 20,36", "anciendom.ca", "désactive le renouvellement automatique (Cloudflare › Domaines › anciendom.ca › Configuration)", "inconnudom.ca (Site fiche-sans-demande, fiche fiche-sans-demande)", "Indique son abonnement", "telephonedom.ca (Entreprise LMS-261220-DOM7) : échéance le 3 février 2027 (dans 45 jours) · client PAS avisé : aucun courriel au dossier", "Carte à jour", "jusqu'au 19 janvier 2027", "https://api.lmsdigital.ca/admin"])
+    assert.ok(l1[0].textbody.includes(t), "courriel à LMS : " + t);
+  assert.ok(!/loindom|prochedom/.test(l1[0].textbody));
+  assert.equal(l1[0].subject.replace(/\s/g, " "), "Domaines : 5 renouvellements à venir · environ 20,36 $ US");
+  // même jour, puis le lendemain : rien en double
+  sent.length = 0; await quotidien(T0 + 3600e3); await quotidien(T0 + 864e5); assert.equal(domClients().length + domLms().length, 0, "aucun doublon (même jour, lendemain : seuil de 60 déjà fait)");
+  // /admin/domaines : clé requise, échéances triées, statut forcé
+  assert.equal((await W.fetch(new Request(API + "/admin/domaines"), envR, ctx)).status, 401);
+  j = await (await admin("/admin/domaines", null, envR)).json(); assert.ok(j.ok); assert.deepEqual(j.seuils, [60, 45]);
+  const dl = j.domaines.filter(x => /dom\.(ca|com)$/.test(x.domaine)); assert.deepEqual(dl.map(x => x.domaine), ["prochedom.ca", "telephonedom.ca", "plombdom.com", "anciendom.ca", "inconnudom.ca", "toitdom.ca", "loindom.ca"], "par échéance");
+  const dInc = dl.find(x => x.domaine === "inconnudom.ca"); assert.equal(dInc.statut, "inconnu"); assert.equal(dInc.source, "sans_demande"); assert.equal(dInc.rappels.length, 1); assert.equal(dInc.rappels[0].client, "non_avise");
+  assert.deepEqual(dl.find(x => x.domaine === "toitdom.ca").rappels.map(x => [x.seuil, x.client, x.lms]), [[60, "envoye", "envoye"]]); assert.equal(dl.find(x => x.domaine === "plombdom.com").prix_usd, 11.17);
+  assert.equal((await admin("/admin/domaines", { site_id: "fiche-sans-demande", abonnement: "peut-etre" }, envR)).status, 400); assert.equal((await admin("/admin/domaines", { site_id: "nexiste-pas", abonnement: "actif" }, envR)).status, 404);
+  j = await (await admin("/admin/domaines", { site_id: "fiche-sans-demande", abonnement: "inactif" }, envR)).json(); assert.ok(j.ok);
+  j = await (await admin("/admin/domaines", null, envR)).json(); assert.deepEqual([j.domaines.find(x => x.domaine === "inconnudom.ca").statut, j.domaines.find(x => x.domaine === "inconnudom.ca").source], ["inactif", "force"]);
+  // J-45 : nouveaux rappels (seuil 45), la fiche forcée « inactif » est avisée à son courriel ; un courriel en panne repart le lendemain
+  sent.length = 0; pannePour = "paul@dom3.ca";
+  await quotidien(T0 + 15 * 864e5);
+  const c45 = sent.filter(m => /dom\d?\.(ca|com)$/.test(m.to[0].email_address.address) && m.to[0].email_address.address !== "info@lmsdigital.ca").map(m => m.to[0].email_address.address).sort();
+  assert.deepEqual(c45, ["form@inconnudom.ca", "paul@dom1.ca", "paul@dom2.com", "paul@dom5.ca"], "J-45 : dom1, dom2, dom3 (en panne), fiche forcée ; dom5 entre à 60 jours ; dom7 à 30 jours : plus rien");
+  assert.ok(c45.includes("form@inconnudom.ca"), "statut forcé : client avisé à l'adresse de la fiche");
+  assert.equal(domLms().length, 1); assert.ok(!sent.some(m => /prochedom|loindom/.test(m.to[0].email_address.address)));
+  assert.ok(!/anciendom|telephonedom/.test(domLms()[0].textbody), "pas encore pour dom3 (en panne) ; dom7 : sous 30 jours");
+  sent.length = 0; await quotidien(T0 + 16 * 864e5);
+  assert.equal(domClients().length + sent.filter(m => /inconnudom/.test(m.to[0].email_address.address)).length, 1, "le lendemain : seulement celui qui avait raté"); assert.equal(domLms().length, 1, "LMS avisée pour celui-là seulement");
+  assert.equal(domLms()[0].subject.replace(/\s/g, " ").startsWith("Domaines : 1 renouvellement à venir"), true);
+  sent.length = 0; await quotidien(T0 + 17 * 864e5); assert.equal(domClients().length + domLms().length, 0, "plus rien ensuite");
+  // date repoussée (domaine renouvelé) : nouvelle échéance, les seuils repartent pour elle seulement
+  svT.get("lms-261220-dom1").domaine_expire = plus(60 + 365); sent.length = 0; await quotidien(T0 + 18 * 864e5); assert.equal(domClients().length, 0, "renouvelé : rien avant 60 jours de la nouvelle échéance");
+  // purge des rappels de plus de 400 jours
+  B.rappels.set("vieux|x|2025-01-01|60", { cle: "vieux|x|2025-01-01|60", site_id: "vieux", domaine: "x.ca", expire: "2025-01-01", seuil: 60, statut: "actif", client: "envoye", lms: "envoye", quand: "2025-01-01T00:00:00.000Z" });
+  const nRap = B.rappels.size; await quotidien(T0 + 19 * 864e5); assert.ok(!B.rappels.has("vieux|x|2025-01-01|60") && B.rappels.size === nRap - 1, "rappels de plus de 400 jours effacés, les autres gardés");
+  // prix : variable DOMAINES_PRIX_USD
+  assert.equal(DM.domPrix({ DOMAINES_PRIX_USD: '{"ca": 10.5}' }, "ca"), 10.5); assert.equal(DM.domPrix({ DOMAINES_PRIX_USD: "brisé" }, "com"), 11.17); assert.equal(DM.domPrix({}, "net"), null);
+  for (const id of [...sitesT.keys()]) if (/dom\d$|^fiche-sans-demande$|^rt-/.test(id)) { sitesT.delete(id); svT.delete(id); }
+  B.reglages.clear(); B.rappels.clear(); sent.length = 0;
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

@@ -90,6 +90,12 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <style>#pc h2{font-size:22px;margin:0 0 4px}#pc .pcl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}#pc .pcl input[type=text]{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:200px;flex:1;max-width:320px}#pc .pcl input[type=color]{width:46px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px}</style>
 <h2>Portail client</h2><p class="sub" id="pc-maj">Chargement…</p><div id="pc-l"></div>
 </section>
+<!-- Échéances des domaines (domaines.js) et retours de la production (retours.js) -->
+<section id="rt" hidden style="margin-top:34px">
+<style>#rt h2{font-size:22px;margin:0 0 4px}#rt .tw{overflow-x:auto;margin-bottom:8px}#rt table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card);border:1px solid var(--line);border-radius:12px}#rt td,#rt th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}#rt th{font-weight:600;color:var(--mut);font-size:12.5px}#rt select{height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:13px}#rt .det{overflow-wrap:anywhere;max-width:420px}</style>
+<h2>Domaines</h2><p class="sub" id="dm-maj">Chargement…</p><div class="tw" id="dm-l"></div>
+<h2 style="margin-top:28px">Retours de la production</h2><p class="sub" id="rt-maj">Chargement…</p><div class="a" style="margin:0 0 10px"><button class="btn" id="rt-go">Traiter un passage maintenant</button></div><div class="tw" id="rt-l"></div><div class="tw" id="rt-t"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -314,6 +320,39 @@ const ac=ev.target.closest("[data-pc-actif]");if(ac&&art){const on=ac.dataset.pc
 const j=await api("/admin/portail",{site_id:art.dataset.pcSite,actif:on});msg(j.ok?(on?"Portail réactivé.":"Portail désactivé."):(j.erreur||"Erreur."));charger();return}
 const nv=ev.target.closest("[data-pc-activer]");if(nv){nv.disabled=true;const j=await api("/admin/portail",{site_id:$("pc-nouveau").value,actif:true});nv.disabled=false;msg(j.ok?"Portail client activé : donne au commerce le lien de son administration.":(j.erreur||"Erreur."));charger()}});
 $("pc-l").addEventListener("focusin",ev=>{if(ev.target.matches("input"))occupe=true});$("pc-l").addEventListener("focusout",ev=>{if(ev.target.matches("input"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Échéances des domaines (/admin/domaines) et retours de la production (/admin/retours) : section chargée avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),6000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const SA={actif:"Actif",inactif:"Inactif",inconnu:"Inconnu"},SC={actif:"paid",inactif:"echec",inconnu:"open"},SE={fait:"paid",en_cours:"open",rejete:"echec",erreur:"echec"};
+const TY={modif_statut:"Modification",etude_soumission:"Soumission (étude)",site_pret:"Aperçu prêt",livraison_mensuelle:"Livraison mensuelle",apercu:"Aperçu",approbation:"Approbation",livraison:"Livraison"};
+const jr=x=>x?new Date(x+"T12:00:00Z").toLocaleDateString("fr-CA",{dateStyle:"medium",timeZone:"UTC"}):"";
+const dt=x=>x?new Date(x).toLocaleString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium",timeStyle:"short"}):"";
+const usd=x=>x==null?"à vérifier":x.toLocaleString("fr-CA",{minimumFractionDigits:2,maximumFractionDigits:2})+" $ US";
+let occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("rt").hidden=true;return}if(occupe)return;
+const [d,r]=await Promise.all([api("/admin/domaines"),api("/admin/retours")]);$("rt").hidden=false;
+if(!d.ok){$("dm-maj").textContent=d.erreur||"Domaines indisponibles."}else{const l=d.domaines||[],p=l.filter(x=>x.jours!=null&&x.jours>=0&&x.jours<=60);
+$("dm-maj").textContent=l.length+" domaine"+(l.length>1?"s":"")+" · "+p.length+" dans les 60 prochains jours · rappels au client "+d.seuils.join(" et ")+" jours avant l'échéance · Cloudflare débite environ "+d.debit_jours+" jours avant"+(d.courriel?"":" · courriels pas encore branchés");
+$("dm-l").innerHTML=l.length?'<table><tr><th>Domaine</th><th>Échéance</th><th>Abonnement d\'hébergement</th><th>Prix coûtant</th><th>Rappels envoyés</th></tr>'+l.map(x=>'<tr data-dm="'+e(x.site_id)+'"><td><b>'+e(x.domaine)+'</b><br><span class="mut">'+e(x.nom)+(x.demande?' · '+e(x.demande):'')+'</span></td>'+
+'<td>'+(x.expire?e(jr(x.expire))+'<br><span class="mut">'+(x.jours<0?"échu":"dans "+e(x.jours)+" j")+" · débit vers le "+e(jr(x.debit_prevu))+'</span>':'<span class="mut">inconnue</span>')+'</td>'+
+'<td><span class="p '+SC[x.statut]+'">'+e(SA[x.statut])+'</span> <span class="mut small">'+(x.source==="force"?"forcé":x.source==="sans_demande"?"fiche sans demande":e(x.forfait_nom||"aucun forfait d'hébergement"))+(x.retard?" · paiement en retard":"")+'</span><br><select data-dm-ab aria-label="Abonnement de '+e(x.domaine)+'">'+[["auto","Automatique"],["actif","Forcer : actif"],["inactif","Forcer : inactif"]].map(o=>'<option value="'+o[0]+'"'+((x.force||"auto")===o[0]?" selected":"")+'>'+o[1]+'</option>').join("")+'</select></td>'+
+'<td>'+e(usd(x.prix_usd))+(x.compris?'<br><span class="mut small">compris (.ca)</span>':'')+'</td><td class="small">'+(x.rappels.length?x.rappels.map(z=>e(z.seuil)+" j : client "+e(z.client||"—")+", LMS "+e(z.lms||"—")).join("<br>"):'<span class="mut">aucun</span>')+'</td></tr>').join("")+'</table>':'<p class="m">Aucun domaine de client.</p>'}
+if(!r.ok){$("rt-maj").textContent=r.erreur||"Retours indisponibles.";return}
+const f=r.fichiers||[];$("rt-maj").textContent=(r.github?"Dossier "+r.dossier+" lu aux 5 minutes ("+r.lot+" nouveau fichier par passage)":"GITHUB_TOKEN pas encore branché : les retours ne sont pas lus")+" · "+f.filter(x=>x.etat==="rejete"||x.etat==="erreur").length+" rejeté(s) ou en erreur sur les "+f.length+" derniers";
+$("rt-l").innerHTML=f.length?'<table><tr><th>Fichier</th><th>Type</th><th>État</th><th>Mis à jour</th><th>Détail</th></tr>'+f.map(x=>'<tr><td class="det">'+e(x.chemin.replace(/^retours\//,""))+'</td><td>'+e(TY[x.type]||x.type||"—")+'</td><td><span class="p '+(SE[x.etat]||"")+'">'+e(x.etat)+'</span>'+(x.essais>1?' <span class="mut small">'+e(x.essais)+' essais</span>':'')+(x.etat!=="en_cours"&&!x.supprime?' <span class="mut small">pas encore supprimé</span>':'')+'</td><td class="small">'+e(dt(x.maj))+'</td><td class="det small">'+e(x.detail||"")+'</td></tr>').join("")+'</table>':'<p class="m">Aucun retour reçu pour l\'instant.</p>';
+const t=r.traces||[];$("rt-t").innerHTML=t.length?'<table><tr><th>Trace</th><th>Client</th><th>Quoi</th><th>Courriel ou état</th><th>Date</th></tr>'+t.map(x=>'<tr><td>'+e(TY[x.type]||x.type)+'</td><td>'+e(x.demande||x.site_id||"")+'</td><td class="det small">'+(x.type==="livraison"?e(x.service+" · "+x.mois)+'<br>'+e(String(x.donnees.resume||"").slice(0,160)):x.donnees.apercu?'<a href="'+e(x.donnees.apercu)+'" target="_blank" rel="noopener">'+e(x.donnees.apercu)+'</a>'+(x.donnees.ronde?' · ronde '+e(x.donnees.ronde):''):'')+'</td><td>'+e(x.etat||"—")+'</td><td class="small">'+e(dt(x.maj))+'</td></tr>').join("")+'</table>':''}
+$("rt").addEventListener("change",async ev=>{const s=ev.target.closest("[data-dm-ab]");if(!s)return;const id=s.closest("[data-dm]").dataset.dm;s.disabled=true;const j=await api("/admin/domaines",{site_id:id,abonnement:s.value});s.disabled=false;occupe=false;msg(j.ok?"Abonnement enregistré : les rappels suivront ce statut.":(j.erreur||"Erreur."));charger()});
+$("rt").addEventListener("click",async ev=>{if(ev.target.id!=="rt-go")return;const b=ev.target;b.disabled=true;const j=await api("/admin/retours",{traiter:true});b.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}const x=j.bilan||{};msg(x.saute?"GITHUB_TOKEN pas branché.":x.erreur?"GitHub : "+x.erreur:(x.fichiers||0)+" fichier(s) dans retours/ · "+(x.traites||0)+" appliqué(s), "+(x.rejetes||0)+" rejeté(s), "+(x.attente||0)+" en attente");charger()});
+$("rt").addEventListener("focusin",ev=>{if(ev.target.matches("select"))occupe=true});$("rt").addEventListener("focusout",ev=>{if(ev.target.matches("select"))occupe=false});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }

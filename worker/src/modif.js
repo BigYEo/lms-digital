@@ -267,7 +267,7 @@ function modifCourrielAvis(site, dem, utilisees) {
     `Elle est dans la file de production : ${dem.dossier}/demande.json (poussée aux 5 minutes).`,
     "Suivi : section « Demandes de modifications » de https://api.lmsdigital.ca/admin, ou POST /admin/modif-statut.", "Répondre à ce courriel écrit directement au client."]) };
 }
-function modifCourrielSuivi(d, statut, note, minutesDemande, utilisees) {
+export function modifCourrielSuivi(d, statut, note, minutesDemande, utilisees) {
   const r = modifRestantes(utilisees), quand = modifDateLongue(d.recue), num = d.jour + "-" + d.n;
   const temps = `Temps utilisé pour cette demande : ${minutesDemande} min. Ce mois-ci : ${utilisees} min sur ${MODIF_MINUTES_MOIS} (${r} min restante${r > 1 ? "s" : ""}).`;
   if (statut === "faite") return { objet: `Modification faite · ${d.nom} · ${num}`, corps: modifLignes([
