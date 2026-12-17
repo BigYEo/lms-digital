@@ -447,6 +447,15 @@
   const SP = { m: [] };
   function spInit() {
     SP.el = $(".shops"); SP.tr = $(".shops-track"); if (!SP.el) return;
+    // lien de prospection (/boutique/?modele=boutique-locale…) : la boutique du lien passe en premier, juste après l'intro, au lieu
+    // d'arriver après l'autre boutique et ses trois cellulaires (sur cellulaire : plus de 3 000 px plus bas). Le bouton de la fin
+    // (« Lancer ma boutique ») mène alors à ce modèle. Sans paramètre : ordre et liens d'origine.
+    const shops = $$(".shops .p-shop"), moi = PROSPECT.modele ? shops.find(x => x.dataset.id === PROSPECT.modele) : null;
+    if (moi && moi !== shops[0]) {
+      shops[0].before(moi);
+      const fin = $(".shops .p-end [data-pick]");
+      if (fin) { fin.dataset.pick = PROSPECT.modele; fin.href = `${RACINE}soumission/?modele=${encodeURIComponent(PROSPECT.modele)}`; }
+    }
     const io = new IntersectionObserver(es => {
       if (!es[0].isIntersecting) return; io.disconnect();
       $$(".shops [data-tpl]").forEach(vp => { const m = monter(vp, T[vp.dataset.tpl], vp.dataset.dev); m.cible = vp.dataset.cible || ""; viser(m); SP.m.push(m); });
