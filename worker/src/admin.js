@@ -90,6 +90,11 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <style>#pc h2{font-size:22px;margin:0 0 4px}#pc .pcl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}#pc .pcl input[type=text]{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:200px;flex:1;max-width:320px}#pc .pcl input[type=color]{width:46px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px}</style>
 <h2>Portail client</h2><p class="sub" id="pc-maj">Chargement…</p><div id="pc-l"></div>
 </section>
+<!-- Boutiques en ligne (boutique.js) -->
+<section id="bq" hidden style="margin-top:34px">
+<style>#bq h2{font-size:22px;margin:0 0 4px}#bq textarea{width:100%;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px;margin-top:8px}#bq code{font-size:12px;overflow-wrap:anywhere}#bq .bq-o{margin:10px 0 4px;font-size:13.5px}#bq .li li{align-items:center}</style>
+<h2>Boutiques</h2><p class="sub" id="bq-maj">Chargement…</p><div id="bq-l"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -314,6 +319,48 @@ const ac=ev.target.closest("[data-pc-actif]");if(ac&&art){const on=ac.dataset.pc
 const j=await api("/admin/portail",{site_id:art.dataset.pcSite,actif:on});msg(j.ok?(on?"Portail réactivé.":"Portail désactivé."):(j.erreur||"Erreur."));charger();return}
 const nv=ev.target.closest("[data-pc-activer]");if(nv){nv.disabled=true;const j=await api("/admin/portail",{site_id:$("pc-nouveau").value,actif:true});nv.disabled=false;msg(j.ok?"Portail client activé : donne au commerce le lien de son administration.":(j.erreur||"Erreur."));charger()}});
 $("pc-l").addEventListener("focusin",ev=>{if(ev.target.matches("input"))occupe=true});$("pc-l").addEventListener("focusout",ev=>{if(ev.target.matches("input"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Boutiques en ligne (boutique.js) : section chargée par /admin/boutique avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const $c=c=>(Number(c||0)/100).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
+const SN={aucun:"Pas de compte",en_attente:"Inscription à faire",verification:"Vérification par Stripe",actif:"Paiements actifs",deconnecte:"Compte déconnecté"};
+const CS={payee:"Payée",en_attente:"En attente",echec:"Échec"};
+let B=null,occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("bq").hidden=true;$("bq-l").innerHTML="";B=null;return}if(occupe)return;
+const j=await api("/admin/boutique");$("bq").hidden=false;if(!j.ok){$("bq-maj").textContent=j.erreur||"Boutiques indisponibles.";return}B=j;rendre()}
+function rendre(){const avec=B.sites.filter(s=>s.boutique),sans=B.sites.filter(s=>!s.boutique),ouverts=[...document.querySelectorAll("#bq-l details[open]")].map(d=>d.closest("[data-bq-site]").dataset.bqSite);
+$("bq-maj").textContent=(B.cle?"Clé Stripe Connect branchée":"Clé Stripe Connect pas encore branchée (STRIPE_CONNECT_KEY)")+" · "+(B.webhook?"webhook Connect branché":"webhook Connect pas encore branché (STRIPE_CONNECT_WEBHOOK_SECRET) : les boutiques restent fermées")+(B.cle_test?" · clé de test branchée":"");
+$("bq-l").innerHTML=avec.map(s=>{const b=s.boutique,t=b.mode==="test",st=t?b.statut_test:b.statut,ac=t?b.acct_test:b.acct;
+return'<article class="c" data-bq-site="'+e(s.id)+'"><div class="top"><div><b>'+e(s.nom)+'</b><span class="st'+(st==="actif"?' client':'')+'">'+e(SN[st]||st)+(t?" · mode test":"")+'</span></div><span class="mut small">'+b.produits_actifs+" produit"+(b.produits_actifs>1?"s":"")+" · "+b.ventes_30j.n+" vente"+(b.ventes_30j.n>1?"s":"")+" en 30 jours · "+e($c(b.ventes_30j.total))+'</span></div>'+
+'<p class="m">'+(ac?(t?"Compte de test : ":"Compte connecté : ")+e(ac):"Aucun compte connecté")+(b.courriel?" · "+e(b.courriel):"")+(b.lien_envoye?" · lien envoyé le "+e(new Date(b.lien_envoye).toLocaleDateString("fr-CA")):"")+'</p>'+
+'<div class="a"><button class="btn'+(st==="actif"?'':' pri')+'" data-bq-lien>'+(!ac||st==="deconnecte"?"Créer le compte Stripe et envoyer le lien d\'intégration":"Renvoyer le lien d\'intégration")+'</button>'+(ac?'<button class="btn" data-bq-statut>Relire le statut</button>':'')+'</div>'+
+'<details'+(ouverts.includes(s.id)?' open':'')+' data-bq-det><summary>Réglages, produits et commandes</summary><div data-bq-z>Chargement…</div></details></article>'}).join("")+
+(sans.length?'<div class="a"><select id="bq-nouveau" aria-label="Site sans boutique">'+sans.map(s=>'<option value="'+e(s.id)+'">'+e(s.nom)+' ('+e(s.id)+')</option>').join("")+'</select><button class="btn" data-bq-ouvrir>Ouvrir une boutique</button></div>':"");
+for(const d of document.querySelectorAll("#bq-l details[open]"))detail(d)}
+async function detail(d){const art=d.closest("[data-bq-site]"),z=d.querySelector("[data-bq-z]"),j=await api("/admin/boutique?site="+encodeURIComponent(art.dataset.bqSite));if(!j.ok){z.textContent=j.erreur||"Erreur.";return}
+z.innerHTML='<p class="bq-o">Script du site : <code>'+e(j.integration)+'</code><br>Bouton : <code>'+e('<button type="button" data-lms-produit="SKU">Ajouter au panier</button>')+'</code> · prix : <code>'+e('<span data-lms-prix="SKU"></span>')+'</code></p>'+
+'<p class="bq-o"><b>Réglages</b> : taxes et numéros, livraison (montant en cents), cueillette, frais_pct, cgv_url, page_merci, test</p><textarea data-bq-reg rows="12" spellcheck="false" aria-label="Réglages de la boutique en JSON">'+e(JSON.stringify(j.boutique?j.boutique.reglages:{},null,2))+'</textarea><div class="a"><button class="btn pri" data-bq-sauver>Enregistrer les réglages</button></div>'+
+'<p class="bq-o"><b>Produits</b> ('+j.produits.length+') : prix_cents en cents, stock vide = illimité</p><textarea data-bq-prod rows="12" spellcheck="false" aria-label="Produits de la boutique en JSON">'+e(JSON.stringify(j.produits.map(p=>({sku:p.sku,nom:p.nom,description:p.description,prix_cents:p.prix_cents,image:p.image,actif:p.actif,stock:p.stock})),null,2))+'</textarea>'+
+'<div class="a"><button class="btn pri" data-bq-importer>Enregistrer les produits</button><label class="mut small"><input type="checkbox" data-bq-remplacer> Désactiver les produits absents de la liste</label></div>'+
+'<p class="bq-o"><b>Dernières commandes</b></p>'+(j.commandes.length?'<ul class="li">'+j.commandes.slice(0,20).map(c=>'<li><span>'+e(new Date(c.cree).toLocaleString("fr-CA"))+(c.test?" · test":"")+" · "+e(c.lignes.map(l=>l.qte+" × "+l.nom).join(", ")||"détail dans Stripe")+'</span><span>'+e($c(c.total))+" · "+e(CS[c.statut]||c.statut)+'</span></li>').join("")+'</ul>':'<p class="mut small">Aucune commande pour l\'instant.</p>')}
+$("bq-l").addEventListener("toggle",ev=>{if(ev.target.matches&&ev.target.matches("[data-bq-det]")&&ev.target.open)detail(ev.target)},true);
+$("bq-l").addEventListener("click",async ev=>{const art=ev.target.closest("[data-bq-site]"),id=art&&art.dataset.bqSite;
+const li=ev.target.closest("[data-bq-lien]");if(li&&id){const c=prompt("Courriel du marchand (vide : le courriel déjà connu) :","");if(c===null)return;li.disabled=true;const j=await api("/admin/boutique/lien",Object.assign({site_id:id},c.trim()?{courriel:c.trim()}:{}));li.disabled=false;
+if(!j.ok){msg(j.erreur||"Erreur.");return}if(j.envoye)msg("Lien d'intégration envoyé à "+j.courriel+".");else{try{await navigator.clipboard.writeText(j.lien)}catch(x){}prompt((j.raison||"Courriel non envoyé")+". Lien (copié si possible) :",j.lien)}charger();return}
+const stt=ev.target.closest("[data-bq-statut]");if(stt&&id){stt.disabled=true;const j=await api("/admin/boutique/statut",{site_id:id});stt.disabled=false;msg(j.ok?"Statut : "+(SN[j.statut]||j.statut)+".":(j.erreur||"Erreur."));charger();return}
+const sv=ev.target.closest("[data-bq-sauver]");if(sv&&id){let b;try{b=JSON.parse(art.querySelector("[data-bq-reg]").value)}catch(x){msg("JSON invalide : "+x.message);return}b.site_id=id;sv.disabled=true;const j=await api("/admin/boutique/reglages",b);sv.disabled=false;occupe=false;msg(j.ok?"Réglages enregistrés.":(j.erreur||"Erreur."));if(j.ok)charger();return}
+const im=ev.target.closest("[data-bq-importer]");if(im&&id){let p;try{p=JSON.parse(art.querySelector("[data-bq-prod]").value)}catch(x){msg("JSON invalide : "+x.message);return}im.disabled=true;const j=await api("/admin/boutique/produits",{site_id:id,produits:p,remplacer:!!art.querySelector("[data-bq-remplacer]").checked});im.disabled=false;occupe=false;msg(j.ok?j.enregistres+" produit(s) enregistré(s), "+j.desactives+" désactivé(s).":(j.erreur||"Erreur."));if(j.ok)charger();return}
+const ou=ev.target.closest("[data-bq-ouvrir]");if(ou){ou.disabled=true;const j=await api("/admin/boutique/reglages",{site_id:$("bq-nouveau").value});ou.disabled=false;msg(j.ok?"Boutique ouverte : complète les réglages, enregistre les produits, puis envoie le lien d'intégration.":(j.erreur||"Erreur."));charger()}});
+$("bq-l").addEventListener("focusin",ev=>{if(ev.target.matches("textarea"))occupe=true});$("bq-l").addEventListener("focusout",ev=>{if(ev.target.matches("textarea"))occupe=false});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }

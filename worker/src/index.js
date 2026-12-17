@@ -47,6 +47,7 @@ import { iaRouter, iaTables, iaPurger } from "./chat.js";
 import { pcRouter, pcTables, pcPurger } from "./portail.js";
 import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtude, paEnvoyerSoumission, paTache } from "./parcours.js";
 import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
+import { bqRouter, bqTables, bqPurger } from "./boutique.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -228,6 +229,7 @@ async function assurerTables(env) {
   await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
   for (const q of PA_SQL) await env.DB.prepare(q).run();   // parcours (parcours.js) : rappels des soumissions
   await envoisTables(env);                               // courriels : compteur commun du jour et file d'attente (envois.js)
+  await bqTables(env);                                   // boutique en ligne (boutique.js) : comptes Stripe Connect, produits, paniers, commandes
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -730,6 +732,7 @@ async function router(req, env, ctx) {
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
     if (url.pathname.startsWith("/c/") || url.pathname === "/admin/chat") { const ia = await iaRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (ia) return ia; }
     if (url.pathname.startsWith("/p/") || url.pathname === "/admin/portail") { const pc = await pcRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (pc) return pc; }
+    if (url.pathname === "/boutique.js" || url.pathname.startsWith("/boutique/") || url.pathname.startsWith("/admin/boutique") || url.pathname === "/stripe/connect/webhook") { const bq = await bqRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (bq) return bq; }
     if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     return json({ ok: false, erreur: "Introuvable." }, 404);
 }
@@ -752,6 +755,7 @@ export default {
       try { await iaPurger(env); } catch (e) { console.log("Assistant IA (purge) :", e && e.message); }   // assistant IA : compteurs et conversations gardées
       try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
       try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
+      try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
     }
