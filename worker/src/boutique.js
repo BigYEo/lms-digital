@@ -325,6 +325,8 @@ export function bqTaxesIncluses(ttc) {
 export function bqParamsSession({ site, reg, lignes, taxes, succes, annulation, panier, frais }) {
   const p = {
     mode: "payment", locale: "fr-CA", success_url: succes, cancel_url: annulation, client_reference_id: panier,
+    // codes promo créés par le marchand dans son tableau de bord Stripe (réglage codes_promo: false pour les retirer)
+    ...(reg && reg.codes_promo === false ? {} : { allow_promotion_codes: true }),
     line_items: lignes.map(l => ({
       quantity: l.qte,
       price_data: { currency: "cad", unit_amount: l.prix,

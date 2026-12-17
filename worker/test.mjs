@@ -3131,6 +3131,8 @@ function bqSim(sql, a) {
   // Checkout Session
   const site = { id: "savons-x", nom: "Savons X (démo)" }, base = { site, lignes: [{ sku: "a", qte: 2, prix: 800, nom: "Savon", description: "Doux", image: "https://x.ca/a.webp" }], succes: "https://x.ca/merci/?lms_panier=paye", annulation: "https://x.ca/", panier: "p".repeat(40), frais: 0 };
   let ps = BQM.bqParamsSession({ ...base, reg: { ...BQM.BQ_REGLAGES_DEFAUT }, taxes: null });
+  assert.equal(ps.allow_promotion_codes, true, "codes promo du marchand acceptés par défaut");
+  assert.equal(BQM.bqParamsSession({ ...base, reg: { ...BQM.BQ_REGLAGES_DEFAUT, codes_promo: false }, taxes: null }).allow_promotion_codes, undefined, "codes promo retirables");
   assert.equal(ps.mode, "payment"); assert.equal(ps.locale, "fr-CA"); assert.equal(ps.line_items[0].price_data.unit_amount, 800); assert.equal(ps.line_items[0].price_data.currency, "cad");
   assert.deepEqual(ps.line_items[0].price_data.product_data, { name: "Savon", description: "Doux", images: ["https://x.ca/a.webp"], metadata: { sku: "a" } });
   assert.ok(!ps.line_items[0].tax_rates && !ps.shipping_options && !ps.custom_text && !ps.consent_collection, "sans taxes, sans livraison, sans conditions");
