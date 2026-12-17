@@ -1,5 +1,5 @@
 /**
- * Surveillance des sites clients et rapport mensuel automatique (forfaits Hébergement, Tranquillité et SEO local).
+ * Surveillance des sites clients et rapport mensuel automatique (forfaits Hébergement, Tranquillité et Référencement local).
  *
  * Aux 5 minutes (cron « *\/5 ») : au plus SV_LOT sites par passage, en rotation (le plus ancien d'abord ; un site qui
  *   vient d'échouer passe en premier). Requête HEAD vers https://<domaine>/ (GET si HEAD est refusé), délai court,

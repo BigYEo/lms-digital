@@ -683,9 +683,9 @@ r = await hook({ id: "evt_4", type: "charge.refunded", data: { object: {} } }); 
   r = await W.fetch(new Request("https://api.lmsdigital.ca/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), { ...envS, STRIPE_WEBHOOK_SECRET: " whsec_test\n" }, ctx);
   assert.equal(r.status, 200, "secret copié avec un espace et un saut de ligne : accepté"); }
 
-/* ------------------------------------------------------------------ Kit de marque */
+/* ------------------------------------------------------------------ Trousse de marque */
 r = await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx); html = await r.text();
-assert.equal(r.status, 200); assert.match(html, /Exemple de Kit de marque/); assert.match(html, /assets\/js\/kit\.js/); assert.match(html, /id="design"/);
+assert.equal(r.status, 200); assert.match(html, /Exemple de Trousse de marque/); assert.match(html, /assets\/js\/kit\.js/); assert.match(html, /id="design"/);
 assert.ok(!/<\/script><script>alert/.test(html)); assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow");
 const design = { nom: "Bistro </script> Roy", slogan: "", perso: "artisan", sym: "mono", ico: "tasse", pal: 3, ac: "", lay: "v" };
 const commandeKit = { ...bonne, projet: { ref: "LMS-261216-KIT1", depart: "marque", marque: { forfait: "kit", design }, region: "QC", totaux: { avant_taxes: 35 } } };
@@ -708,8 +708,8 @@ r = await pub("POST", "accepte=1", envSZ, jKit); const fKit = [...st.invoices.va
 assert.ok(String(fKit.description || "").includes("/s/" + jKit + "/kit"), "la facture Stripe donne le lien du kit");
 r = await hook({ id: "evt_k", type: "invoice.paid", data: { object: { id: fKit.id, total: fKit.total, metadata: { demande: "LMS-261216-KIT1", type: "complet" } } } });
 r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/kit"), envS, ctx); html = await r.text();
-assert.match(html, /Votre Kit de marque/); assert.match(html, /kit\.js/); assert.ok(!html.includes("Bistro </script>"), "le nom est échappé dans le JSON du design");
-html = await (await pub("GET", null, envSZ, jKit)).text(); assert.match(html, /Télécharger votre Kit de marque/);
+assert.match(html, /Votre Trousse de marque/); assert.match(html, /kit\.js/); assert.ok(!html.includes("Bistro </script>"), "le nom est échappé dans le JSON du design");
+html = await (await pub("GET", null, envSZ, jKit)).text(); assert.match(html, /Télécharger votre Trousse de marque/);
 r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jeton + "/kit"), envS, ctx); assert.equal(r.status, 404, "pas de kit pour une demande sans kit");
 
 /* ------------------------------------------------------------------ synchronisation automatique (tâche planifiée) */
@@ -2341,23 +2341,23 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   assert.ok(et.a_faire.some(x => x.includes("-etude_soumission-") && x.includes('"lignes"')) && !et.a_faire.some(x => /(GET|POST) [^ ]*\/admin/.test(x)), "la production sait quoi faire, par le canal des retours");
   const cE = auClient("eric@exemple.ca"); assert.equal(cE.length, 1);
   assert.equal(cE[0].subject, "Demande LMS-261216-PA03 reçue : votre soumission d'ici 24 h");
-  for (const t of ["App de gestion sur mesure", "1. D'ici 24 h", "2. Vous la vérifiez", "3. Vous payez le dépôt de 50 %", "4. Vous remplissez le questionnaire", "Rien à payer d'ici là", "13952983 Canada inc."]) assert.ok(cE[0].textbody.includes(t), "accusé sur mesure : " + t);
+  for (const t of ["Application de gestion sur mesure", "1. D'ici 24 h", "2. Vous la vérifiez", "3. Vous payez le dépôt de 50 %", "4. Vous remplissez le questionnaire", "Rien à payer d'ici là", "13952983 Canada inc."]) assert.ok(cE[0].textbody.includes(t), "accusé sur mesure : " + t);
   const aE = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca"); assert.ok(aE, "avis à LMS");
-  assert.match(aE.subject, /^À l'étude · LMS-261216-PA03 · Déneigement Lavoie$/); assert.match(aE.textbody, /clients\/LMS-261216-PA03\/etude\.json/); assert.match(aE.textbody, /40 clients/); assert.match(aE.textbody, /App de gestion sur mesure \(dès 1299 \$ \+ 49 \$\/mois\)/);
+  assert.match(aE.subject, /^À l'étude · LMS-261216-PA03 · Déneigement Lavoie$/); assert.match(aE.textbody, /clients\/LMS-261216-PA03\/etude\.json/); assert.match(aE.textbody, /40 clients/); assert.match(aE.textbody, /Application de gestion sur mesure \(dès 1299 \$ \+ 49 \$\/mois\)/);
   j = await (await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx)).json(); assert.ok(j.doublon && j.etude && !j.soumission, "renvoi : toujours à l'étude");
   assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261216-PA03/etude.json").length, 1, "renvoi : pas de deuxième fiche");
   // sans Stripe aussi, le sur mesure passe à l'étude
   j = await (await W.fetch(req({ ...mes, projet: { ...mes.projet, ref: "LMS-261216-PA05" } }, { h: { "CF-Connecting-IP": "3.1.1.5" } }), env, ctx)).json();
   assert.ok(j.etude && !j.soumission); assert.equal(rows.find(x => x.id === "LMS-261216-PA05").statut, "etude");
   // /admin : options à étudier, statut, bouton « Envoyer la soumission »
-  j = await (await admin("/admin/demandes", null, envP)).json(); assert.deepEqual(j.demandes.find(d => d.id === "LMS-261216-PA03").etude, ["App de gestion sur mesure"]);
+  j = await (await admin("/admin/demandes", null, envP)).json(); assert.deepEqual(j.demandes.find(d => d.id === "LMS-261216-PA03").etude, ["Application de gestion sur mesure"]);
   if (dossier) writeFileSync(dossier + "/admin-demandes.json", JSON.stringify({ ...j, demandes: j.demandes.filter(d => /^LMS-261216-PA0[1-5]$/.test(d.id)) }));
   assert.deepEqual(j.demandes.find(d => d.id === "LMS-261216-PA01").etude, []);
   html = await (await W.fetch(new Request(API + "/admin"), envP, ctx)).text(); assert.match(html, /data-soenv/); assert.match(html, /etude:"À l'étude"/);
   for (const sc of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(sc.replace(/<\/?script>/g, ""));
   assert.equal((await admin("/admin/statut", { id: "LMS-261216-PA05", statut: "etude" })).status, 200, "statut « etude » accepté");
   // après l'étude : prix ajusté, puis « Envoyer la soumission » (créée et envoyée par courriel)
-  j = await (await admin("/admin/ajustements", { id: "LMS-261216-PA03", lignes: [{ nom: "App de gestion : routes et suivi des passages", montant: 400 }] }, envP)).json(); assert.ok(j.ok, j.erreur);
+  j = await (await admin("/admin/ajustements", { id: "LMS-261216-PA03", lignes: [{ nom: "Application de gestion : routes et suivi des passages", montant: 400 }] }, envP)).json(); assert.ok(j.ok, j.erreur);
   sent.length = 0;
   assert.equal((await W.fetch(new Request(API + "/admin/soumission", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "LMS-261216-PA03", envoyer: true }) }), envP, ctx)).status, 401, "envoi : clé requise");
   assert.equal(sent.length, 0);
@@ -2375,7 +2375,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   assert.equal(ici(html), "Vérifier"); assert.equal(faits(html), 0); assert.equal(gros(html), 1, "un seul gros bouton");
   assert.match(html, /<span class="n" aria-hidden="true">1<\/span>Vérifier<\/li><li class=""><span class="n" aria-hidden="true">2<\/span>Accepter<\/li><li class=""><span class="n" aria-hidden="true">3<\/span>Payer le dépôt<\/li><li class=""><span class="n" aria-hidden="true">4<\/span>Questionnaire<\/li>/);
   assert.ok(html.includes('Accepter et payer le dépôt<span class="m"><span class="pt"> · </span>' + fmtC(cStd.premier)));
-  for (const t of ["Sous-total", "TPS (5&nbsp;%)", "TVQ (9,975&nbsp;%)", "Aujourd'hui : dépôt de 50&nbsp;%", "Solde, à l'approbation du site", "Mensualités, à part", "Paiement sécurisé par Stripe", "Apple Pay et Google Pay si votre appareil les offre", "TPS 123456789 RT0001", "TVQ 1234567890 TQ0001", "2 rondes de corrections incluses", "Prix garantis jusqu'au", "valide jusqu'au", fmtC(cStd.total), fmtC(cStd.reste), fmtC(cStd.totalM)]) assert.ok(html.includes(t), "page à accepter : " + t);
+  for (const t of ["Sous-total", "TPS (5&nbsp;%)", "TVQ (9,975&nbsp;%)", "Aujourd'hui : dépôt de 50&nbsp;%", "Solde, à l'approbation du site", "Mensualités, à part", "Paiement sécurisé par Stripe", "Apple Pay et Google Pay si votre appareil les offre", "TPS 123456789 RT0001", "TVQ 1234567890 TQ0001", "2 séries de corrections incluses", "Prix garantis jusqu'au", "valide jusqu'au", fmtC(cStd.total), fmtC(cStd.reste), fmtC(cStd.totalM)]) assert.ok(html.includes(t), "page à accepter : " + t);
   assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script");
   r = await pub("POST", "accepte=1", envP, jStd); assert.equal(r.status, 303); const fStd = [...st.invoices.values()].at(-1); assert.equal(r.headers.get("Location"), fStd.hosted_invoice_url);
   html = await pageDe(jStd); garder("2-a-payer", html);
@@ -2396,12 +2396,12 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   j = await (await W.fetch(req({ ...std, projet: { ...std.projet, ref: "LMS-261216-PA06" } }, { h: { "CF-Connecting-IP": "3.1.1.6" } }), envS, ctx)).json();
   const jExp6 = j.soumission.split("/s/")[1]; soums.find(x => x.jeton === jExp6).expire = new Date(Date.now() - 864e5).toISOString();
   html = await pageDe(jExp6); garder("6-expiree", html); assert.equal(ici(html), null); assert.ok(!/class="etapes"/.test(html)); assert.match(html, /a expiré le/); assert.match(html, /class="btn" href="mailto:info@lmsdigital\.ca\?subject=Nouvelle%20soumission%20S-261216-PA06/); assert.equal(gros(html), 1, "expirée : un bouton pour en demander une nouvelle");
-  // Kit de marque (inchangé) : étapes « Payer » et « Télécharger », courriel en 4 étapes
-  html = await pageDe(jKit); assert.equal(ici(html), "Télécharger"); assert.match(html, /Fait : <\/span>Payer<\/li>/); assert.equal(faits(html), 3); assert.equal(gros(html), 1); assert.match(html, /Télécharger votre Kit de marque/);
+  // Trousse de marque (inchangé) : étapes « Payer » et « Télécharger », courriel en 4 étapes
+  html = await pageDe(jKit); assert.equal(ici(html), "Télécharger"); assert.match(html, /Fait : <\/span>Payer<\/li>/); assert.equal(faits(html), 3); assert.equal(gros(html), 1); assert.match(html, /Télécharger votre Trousse de marque/);
   sent.length = 0; waits.length = 0;
   j = await (await W.fetch(req({ ...commandeKit, contact: "lea@exemple.ca", projet: { ...commandeKit.projet, ref: "LMS-261216-PA07" } }, { h: { "CF-Connecting-IP": "3.1.1.7" } }), envP, ctx)).json(); await Promise.all(waits);
   assert.match(j.soumission, /\/s\/[0-9a-f]{40}$/); const mKit = auClient("lea@exemple.ca")[0];
-  assert.match(mKit.textbody, /3\. Payer la commande \(/); assert.match(mKit.textbody, /4\. Télécharger votre Kit de marque/); assert.ok(!/solde/.test(mKit.textbody));
+  assert.match(mKit.textbody, /3\. Payer la commande \(/); assert.match(mKit.textbody, /4\. Télécharger votre Trousse de marque/); assert.ok(!/solde/.test(mKit.textbody));
   html = await pageDe(j.soumission.split("/s/")[1]); garder("7-kit-a-accepter", html); assert.equal(ici(html), "Vérifier"); assert.ok(html.includes('Accepter et payer<span class="m"><span class="pt"> · </span>' + fmtC(3500 + 175 + 349)));
   // sans Stripe : on accepte, la facture suit
   j = await (await admin("/admin/soumission", { id: "LMS-261216-PA04" }, env)).json(); html = await pageDe(j.url.split("/s/")[1], env);
@@ -2795,7 +2795,7 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   for (const f of CAT.createur_marque.forfaits.filter(x => x.option)) {
     assert.deepEqual([f.prix, f.regulier], [OPTp[f.option].prix, OPTp[f.option].regulier], `marque ${f.id} : même prix que l'option ${f.option}`);
   }
-  assert.equal(CAT.createur_marque.forfaits.find(f => f.id === "kit").prix, 35, "Kit autonome : produit d'appel à 35 $");
+  assert.equal(CAT.createur_marque.forfaits.find(f => f.id === "kit").prix, 35, "Trousse autonome : produit d'appel à 35 $");
 
   // 2. Changement de grille : chaque montant changé donne un nouveau prix Stripe, la clé est transférée, l'ancien prix est retiré,
   //    les mensuels restent récurrents, le prix par défaut suit la période, et chaque lot reste sous 45 sous-requêtes.
@@ -2833,7 +2833,7 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   // 3. Page d'exemple du kit : prix de lancement, puis prix régulier après le 31 mars 2027
   const KP = await import(new URL("./src/kitpage.js", import.meta.url).href);
   assert.equal(KP.kitPrix(CAT, "2027-03-31T12:00:00Z"), 35); assert.equal(KP.kitPrix(CAT, "2027-04-01T12:00:00Z"), 79);
-  if (S.enSolde(CAT)) { const h = await (await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx)).text(); assert.match(h, /le kit complet coûte 35 \$/); }
+  if (S.enSolde(CAT)) { const h = await (await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx)).text(); assert.match(h, /la trousse complète coûte 35 \$/); }
 }
 
 /* ------------------------------------------------------------------ promesses : champs légaux du questionnaire et accès aux comptes des clients (acces.js) */
@@ -3012,14 +3012,14 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.ok(!accBD.lignes.has(ID2), "pas encore de suivi : la tâche le crée");
   const passe = async (ms, e = envR) => { sent.length = 0; await W.scheduled({ cron: "*/5 * * * *", scheduledTime: T0 + ms }, e); return sent.filter(x => x.to[0].email_address.address === "rappel@exemple.ca"); };
   let recus = await passe(0);
-  assert.equal(recus.length, 0); assert.equal(accBD.lignes.get(ID2).debut, new Date(T0).toISOString(), "suivi commencé par la tâche (J+0)"); assert.equal(accBD.lignes.get(ID2).meta, null, "SEO local : fiche Google seulement");
+  assert.equal(recus.length, 0); assert.equal(accBD.lignes.get(ID2).debut, new Date(T0).toISOString(), "suivi commencé par la tâche (J+0)"); assert.equal(accBD.lignes.get(ID2).meta, null, "Référencement local : fiche Google seulement");
   assert.ok(sortieT.some(x => x.chemin === "clients/" + ID2 + "/acces.json"), "acces.json en production dès le début du suivi");
   assert.equal((await passe(2 * J)).length, 0, "J+2 : rien");
   assert.equal((await passe(3 * J + 12 * 3600e3)).length, 0, "J+3 à 22 h : la nuit, rien");
   recus = await passe(3 * J + 3600e3); assert.equal(recus.length, 1, "J+3 : un rappel");
   assert.match(recus[0].subject, /^Rappel : donnez-nous accès à vos comptes · Plomberie Rivière$/); const c3 = recus[0].textbody;
-  assert.ok(c3.includes("https://api.lmsdigital.ca/s/" + j2 + "/acces"), "lien vers l'étape"); assert.match(c3, /Bonjour Paul/); assert.match(c3, /forfait SEO local/); assert.match(c3, /lms\.gestion@exemple\.ca/); assert.match(c3, /Administrateur/);
-  assert.match(c3, /jamais votre mot de passe/); assert.ok(!/Facebook et Instagram :/.test(c3), "SEO local : pas d'étapes Meta"); assert.ok(!/<b>/.test(c3), "texte brut"); assert.match(c3, /NEQ 1177624757/, "pied légal");
+  assert.ok(c3.includes("https://api.lmsdigital.ca/s/" + j2 + "/acces"), "lien vers l'étape"); assert.match(c3, /Bonjour Paul/); assert.match(c3, /forfait Référencement local/); assert.match(c3, /lms\.gestion@exemple\.ca/); assert.match(c3, /Administrateur/);
+  assert.match(c3, /jamais votre mot de passe/); assert.ok(!/Facebook et Instagram :/.test(c3), "Référencement local : pas d'étapes Meta"); assert.ok(!/<b>/.test(c3), "texte brut"); assert.match(c3, /NEQ 1177624757/, "pied légal");
   assert.equal((await passe(3 * J + 3600e3 + 300e3)).length, 0, "pas de doublon");
   assert.equal((await passe(5 * J)).length, 0, "J+5 : rien");
   recus = await passe(7 * J + 3600e3); assert.equal(recus.length, 1, "J+7 : second rappel"); assert.match(recus[0].subject, /^Dernier rappel : l'accès à vos comptes/); assert.match(recus[0].textbody, /dernier rappel automatique/);
@@ -3645,10 +3645,10 @@ function rtExec(sql, a) {
   assert.ok(RT.rtValider(modifOk, CAT, "2026-12-21T1430-modif_statut-rt-toiture_2026-12-16-1-b.json").v, "heure facultative et suffixe permis");
   const nE = "2026-12-21-etude_soumission-LMS-261221-RTE1.json";
   const etudeOk = { type: "etude_soumission", demande: "LMS-261221-RTE1", lignes: [{ article: "gamme_essentiel" }, { article: "opt_soumission" }, { article: "opt_gestion" }, { article: "mel_legale" }, { article: "forfait_hebergement" },
-    { description: "App de gestion : routes par secteur et suivi des passages", montant: 400 }, { description: "Rabais de lancement", montant: -50.5 }], message: "Votre app suivra 3 camions et 40 clients." };
+    { description: "Application de gestion : routes par secteur et suivi des passages", montant: 400 }, { description: "Rabais de lancement", montant: -50.5 }], message: "Votre app suivra 3 camions et 40 clients." };
   const vE = RT.rtValider(etudeOk, CAT, nE).v;
   assert.deepEqual([vE.gamme, vE.options, vE.mise_en_ligne, vE.forfaits], ["essentiel", ["soumission", "gestion"], "legale", ["hebergement"]]);
-  assert.deepEqual(vE.sur_mesure, [{ nom: "App de gestion : routes par secteur et suivi des passages", montant: 400 }, { nom: "Rabais de lancement", montant: -50.5 }]);
+  assert.deepEqual(vE.sur_mesure, [{ nom: "Application de gestion : routes par secteur et suivi des passages", montant: 400 }, { nom: "Rabais de lancement", montant: -50.5 }]);
   const lignesE = l => ({ ...etudeOk, lignes: l });
   assert.match(err(lignesE([{ article: "opt_inexistante" }, { article: "gamme_essentiel" }]), nE), /article inconnu du catalogue « opt_inexistante »/);
   assert.match(err(lignesE([{ article: "gamme_essentiel" }, { article: "opt_page" }, { article: "opt_page" }]), nE), /article en double « opt_page »/);
@@ -3756,7 +3756,7 @@ function rtExec(sql, a) {
   const soE = soums.filter(x => x.demande === "LMS-261221-RTE1"); assert.equal(soE.length, 1, "soumission créée");
   const ddE = { ...dE, donnees: pE, ajustements: JSON.parse(ajusts.get("LMS-261221-RTE1")) }, cE = SO.chiffrer(CAT, ddE);
   const pxE = o => S.enSolde(CAT, dE.recu) ? o.prix : o.regulier, optE = id => CAT.options.flatMap(g => g.items).find(o => o.id === id);
-  assert.equal(cE.calc.total, Math.round((pxE(CAT.gammes.find(g => g.id === "essentiel")) + pxE(optE("soumission")) + pxE(optE("gestion")) + pxE(CAT.mise_en_ligne.forfaits.find(m => m.id === "legale")) + 400 - 50.5) * 100) / 100, "prix du catalogue + sur mesure"); assert.deepEqual(cE.mensuels.map(m => m.nom), ["App de gestion sur mesure (mensuel)", "Forfait Hébergement"]);
+  assert.equal(cE.calc.total, Math.round((pxE(CAT.gammes.find(g => g.id === "essentiel")) + pxE(optE("soumission")) + pxE(optE("gestion")) + pxE(CAT.mise_en_ligne.forfaits.find(m => m.id === "legale")) + 400 - 50.5) * 100) / 100, "prix du catalogue + sur mesure"); assert.deepEqual(cE.mensuels.map(m => m.nom), ["Application de gestion sur mesure (mensuel)", "Forfait Hébergement"]);
   const mE = pour("eric@retour.ca"); assert.equal(mE.length, 1);
   assert.equal(mE[0].subject, "Votre soumission S-261221-RTE1 est prête · Déneigement Retour"); assert.match(mE[0].textbody, /nous avons étudié votre projet/);
   assert.ok(mE[0].textbody.includes("Notre étude :\nVotre app suivra 3 camions et 40 clients.\n\nLes étapes"), "mot de l'étude avant les étapes"); assert.ok(mE[0].textbody.includes(API + "/s/" + soE[0].jeton)); assert.ok(mE[0].textbody.includes(fmtC(cE.total)));
@@ -3811,7 +3811,7 @@ function rtExec(sql, a) {
   assert.equal([...B.traces.values()].find(t => t.id === "apercu|LMS-261221-RTP1|0").etat, "envoye");
   html = await (await suivi()).text();
   assert.ok(html.includes('href="https://apercu.lmsdigital.ca/lms-261221-rtp1/"')); assert.ok(html.includes("&lt;b&gt;bonne visite&lt;/b&gt;"), "texte de la production échappé"); assert.ok(!html.includes("<b>bonne visite"));
-  assert.match(html, /name="approuve"/); assert.ok(html.includes("Approuver et payer le solde · " + fmtC(soldeP))); assert.match(html, /il vous reste 2 rondes de corrections incluses/); assert.ok(!/<script/i.test(html), "aucun script");
+  assert.match(html, /name="approuve"/); assert.ok(html.includes("Approuver et payer le solde · " + fmtC(soldeP))); assert.match(html, /il vous reste 2 séries de corrections incluses/); assert.ok(!/<script/i.test(html), "aucun script");
   r = await suivi(); assert.match(r.headers.get("Content-Security-Policy"), /default-src 'none'/); assert.equal(r.headers.get("X-Frame-Options"), "DENY");
   r = await suivi("POST", ""); assert.equal(r.status, 400, "case obligatoire"); assert.match(await r.text(), /Cochez la case/);
   r = await suivi("POST", "approuve=1", envR, { Origin: "https://ailleurs.example" }); assert.equal(r.status, 403, "autre origine refusée");
@@ -3833,9 +3833,9 @@ function rtExec(sql, a) {
   assert.equal(ap.etat, "feu_vert");
   await W.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.UTC(2026, 11, 21, 17, 0) }, envR); assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261221-RTP1/mise_en_ligne.json").length, 1, "une seule fois");
   html = await (await suivi()).text(); assert.match(html, /Nous mettons votre site en ligne/);
-  // ronde de corrections : nouveau courriel, rondes restantes
+  // série de corrections : nouveau courriel, séries restantes
   deposer("2026-12-22-site_pret-LMS-261221-RTP1.json", { ...pretOk, ronde: 2 }); sent.length = 0; b = await traiter(); assert.equal(b.traites, 1);
-  assert.match(pour("julie@retour.ca")[0].subject, /^Vos corrections sont faites/); assert.match(pour("julie@retour.ca")[0].textbody, /vos rondes de corrections incluses sont utilisées/); assert.match(pour("julie@retour.ca")[0].textbody, /Ensuite, nous mettons votre site en ligne\./, "solde payé : plus de solde à payer");
+  assert.match(pour("julie@retour.ca")[0].subject, /^Vos corrections sont faites/); assert.match(pour("julie@retour.ca")[0].textbody, /vos séries de corrections incluses sont utilisées/); assert.match(pour("julie@retour.ca")[0].textbody, /Ensuite, nous mettons votre site en ligne\./, "solde payé : plus de solde à payer");
   // aperçu d'un autre site : rejeté
   deposer("2026-12-22-site_pret-LMS-261221-RTE1.json", { ...pretOk, demande: "LMS-261221-RTE1" }); b = await traiter(); assert.equal(b.rejetes, 1);
   // sans solde (projet payé au complet, ex. ajusté) : approbation → feu vert tout de suite
@@ -3848,11 +3848,11 @@ function rtExec(sql, a) {
   // 8. livraison_mensuelle par demande : courriel, trace, page de suivi ; même mois renvoyé : la trace est remplacée
   deposer("2026-12-21-livraison_mensuelle-LMS-261221-RTP1-seo.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP1", service: "seo", mois: "2026-11", resume: "Fiche Google à jour, 4 publications Google, 1 article.", liens: [{ titre: "Article : entretien de pelouse", url: "https://paysagementretour.ca/blogue/pelouse" }] });
   sent.length = 0; sousRequetes.livraison_mensuelle = await compte(); assert.equal(sousRequetes.livraison_mensuelle.bilan.traites, 1);
-  const mL = pour("julie@retour.ca"); assert.equal(mL.length, 1); assert.equal(mL[0].subject, "Votre forfait SEO local · novembre 2026 · Paysagement Retour");
+  const mL = pour("julie@retour.ca"); assert.equal(mL.length, 1); assert.equal(mL[0].subject, "Votre forfait Référencement local · novembre 2026 · Paysagement Retour");
   for (const t of ["Bonjour Julie,", "Fiche Google à jour", "- Article : entretien de pelouse : https://paysagementretour.ca/blogue/pelouse", API + "/s/" + jP + "/suivi"]) assert.ok(mL[0].textbody.includes(t), "livraison : " + t);
   deposer("2026-12-22-livraison_mensuelle-LMS-261221-RTP1-seo.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP1", service: "seo", mois: "2026-11", resume: "Fiche Google à jour, 5 publications Google, 1 article (corrigé)." }); b = await traiter();
   assert.equal([...B.traces.values()].filter(t => t.type === "livraison" && t.demande === "LMS-261221-RTP1").length, 1, "une trace par client, service et mois");
-  html = await (await suivi()).text(); assert.match(html, /Livraisons mensuelles/); assert.match(html, /SEO local · novembre 2026/); assert.match(html, /5 publications Google, 1 article \(corrigé\)/);
+  html = await (await suivi()).text(); assert.match(html, /Livraisons mensuelles/); assert.match(html, /Référencement local · novembre 2026/); assert.match(html, /5 publications Google, 1 article \(corrigé\)/);
   // contact par téléphone : LMS reçoit le message à transmettre
   j = await (await W.fetch(req({ ...std, contact: "819 555-0199", projet: { ...std.projet, ref: "LMS-261221-RTP3" } }, { h: { "CF-Connecting-IP": "9.2.1.5" } }), envR, ctx)).json(); await Promise.all(waits);
   deposer("2026-12-22-livraison_mensuelle-LMS-261221-RTP3.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP3", service: "hebergement", mois: "2026-12", resume: "Site surveillé, certificat renouvelé." }); sent.length = 0; b = await traiter();
@@ -4893,7 +4893,7 @@ function csRequete(sql) {
   let dX = { id: "LMS-000000-EXP1", recu: "2027-01-10T15:00:00Z", region: "QC", donnees: demX, ajustements: [] }, cX = SO.chiffrer(CAT, dX);
   assert.deepEqual([cX.type, cX.premier, cX.reste], ["complet", cX.total, 0], "déménagement : payé comptant, aucun solde");
   assert.deepEqual(SO.soEtapes(cX, dX), ["Vérifier", "Accepter", "Payer", "Démarrage"]);
-  assert.deepEqual(S.lignesProjet(CAT, ex("google", "html", { mise_en_ligne: "express", forfaits_mensuels: ["hebergement", "seo"] })).mensuels.map(m => m.montant), [px(PLX("hebergement")), px(PLX("seo"))], "Google : hébergement + SEO local");
+  assert.deepEqual(S.lignesProjet(CAT, ex("google", "html", { mise_en_ligne: "express", forfaits_mensuels: ["hebergement", "seo"] })).mensuels.map(m => m.montant), [px(PLX("hebergement")), px(PLX("seo"))], "Google : hébergement + Référencement local");
   assert.deepEqual(S.lignesProjet(CAT, ex("entretenir", "html", { mise_en_ligne: "express", forfaits_mensuels: ["tranquillite"] })).mensuels.map(m => m.cle), ["lms_forfait_tranquillite_lancement"], "Tranquillité héberge le site");
   assert.throws(() => S.lignesProjet(CAT, ex("google", "html", { mise_en_ligne: "express", forfaits_mensuels: ["seo"] })), /forfait qui l'héberge/, "déménagé sans hébergement : impossible");
   assert.throws(() => S.lignesProjet(CAT, { ...demX, existant: { ...demX.existant, url: "pas une adresse" } }), /Site actuel : adresse invalide/);
@@ -5460,25 +5460,25 @@ function csRequete(sql) {
 
   // 3. Forfaits mensuels sans hébergement chez LMS : pas une erreur, mais signalé (accès au site à demander)
   const aHeb = f => S.alertesCommande(CAT, pr("electricite-local", "minimaliste", [], "legale", f));
-  assert.match(aHeb(["seo"])[0], /^Forfait SEO local sans forfait qui héberge le site \(Hébergement ou Tranquillité\) : le site reste chez l'hébergeur du client, ce n'est pas une erreur\. .*demander au client l'accès à son site/);
+  assert.match(aHeb(["seo"])[0], /^Forfait Référencement local sans forfait qui héberge le site \(Hébergement ou Tranquillité\) : le site reste chez l'hébergeur du client, ce n'est pas une erreur\. .*demander au client l'accès à son site/);
   assert.match(aHeb(["reseaux", "croissance"])[0], /^Forfait Réseaux sociaux et Croissance sans forfait qui héberge/);
   assert.equal(aHeb(["reseaux", "croissance"]).length, 1, "une seule alerte");
   for (const f of [["seo", "hebergement"], ["croissance", "tranquillite"], ["hebergement"], ["tranquillite", "courriel"]]) assert.deepEqual(aHeb(f), [], f.join("+") + " : hébergé chez LMS, rien à signaler");
   assert.match(aHeb([])[0], /^Aucun forfait qui héberge le site/, "site sans aucun forfait : qui paiera l'hébergement ?");
-  assert.match(S.alertesCommande(CAT, { depart: "existant", existant: { url: "monsite.ca", but: "google", plateforme: "wordpress" }, forfaits_mensuels: ["seo"] })[0], /^Forfait SEO local sans forfait/, "site actuel WordPress à référencer, hébergé ailleurs");
+  assert.match(S.alertesCommande(CAT, { depart: "existant", existant: { url: "monsite.ca", but: "google", plateforme: "wordpress" }, forfaits_mensuels: ["seo"] })[0], /^Forfait Référencement local sans forfait/, "site actuel WordPress à référencer, hébergé ailleurs");
   assert.deepEqual(S.alertesCommande(CAT, { depart: "marque", marque: { forfait: "kit" } }), [], "marque seule : rien");
   assert.deepEqual([S.alertesCommande(CAT, null), S.alertesCommande(CAT, "x")], [[], []]);
 
-  // 4. Bout en bout : requête forgée (dropshipping sans Boutique, Express, SEO local seul) → acceptée et corrigée, LMS averti, production aussi
+  // 4. Bout en bout : requête forgée (livraison directe sans Boutique, Express, Référencement local seul) → acceptée et corrigée, LMS averti, production aussi
   sent.length = 0; waits.length = 0;
   const pF = { ref: "LMS-261217-COH1", ...pr("boutique-dropshipping", "essentiel", [], "express", ["seo"]) };
-  let r = await W.fetch(req({ ...bonne, entreprise: "Onde Test", nom: "Léa Onde", contact: "lea.onde@exemple.ca", metier: "Boutique en ligne (dropshipping) : Boutique 1 produit", options: "", projet: { ...pF, totaux: { avant_taxes: 278 } } }, { h: { "CF-Connecting-IP": "4.7.1.1" } }), envC, ctx);
+  let r = await W.fetch(req({ ...bonne, entreprise: "Onde Test", nom: "Léa Onde", contact: "lea.onde@exemple.ca", metier: "Boutique en ligne (livraison directe) : Boutique 1 produit", options: "", projet: { ...pF, totaux: { avant_taxes: 278 } } }, { h: { "CF-Connecting-IP": "4.7.1.1" } }), envC, ctx);
   let j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/);
   const dC = (await (await admin("/admin/demandes", null, envC)).json()).demandes.find(x => x.id === "LMS-261217-COH1");
   assert.deepEqual(dC.calcul.lignes.map(l => l.cle), ["gamme_essentiel", "opt_boutique", "mel_boutique"], "le serveur facture la boutique complète");
   const avisC = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca").textbody;
-  assert.ok(avisC.includes("À vérifier :\n- Boutique en ligne ajoutée d'office") && avisC.includes("- Mise en ligne facturée : Mise en ligne boutique (demandée : Mise en ligne Express)") && avisC.includes("- Forfait SEO local sans forfait qui héberge le site"), "avis à LMS : " + avisC);
+  assert.ok(avisC.includes("À vérifier :\n- Boutique en ligne ajoutée d'office") && avisC.includes("- Mise en ligne facturée : Mise en ligne boutique (demandée : Mise en ligne Express)") && avisC.includes("- Forfait Référencement local sans forfait qui héberge le site"), "avis à LMS : " + avisC);
   const jC = j.soumission.split("/s/")[1];
   const html = await (await W.fetch(new Request(API + "/s/" + jC), envC, ctx)).text();
   assert.ok(html.includes("Boutique en ligne") && html.includes("Mise en ligne boutique") && !html.includes("Mise en ligne Express"), "la soumission montre ce qui est facturé");
@@ -5486,7 +5486,7 @@ function csRequete(sql) {
   await hook({ id: "evt_coh1", type: "invoice.paid", data: { object: { id: fC.id, total: fC.total, metadata: { demande: "LMS-261217-COH1", type: "depot" } } } }); await Promise.all(waits);
   const cmdC = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-COH1/commande.json").at(-1).contenu, "base64").toString());
   assert.equal(cmdC.alertes.length, 3, "commande.json : 3 alertes " + JSON.stringify(cmdC.alertes));
-  assert.ok(/^Forfait SEO local sans forfait/.test(cmdC.alertes[2]) && /accès à son site/.test(cmdC.alertes[2]), "la production demande l'accès au site");
+  assert.ok(/^Forfait Référencement local sans forfait/.test(cmdC.alertes[2]) && /accès à son site/.test(cmdC.alertes[2]), "la production demande l'accès au site");
   assert.deepEqual([cmdC.modele.retirees, cmdC.modele.gardees], [[], ["boutique"]]);
   console.log("Cohérence d'une commande : Boutique requise du dropshipping (verrouillée, facturée une fois), mise en ligne qui suit la vente en ligne (Boutique, Paiements), forfaits sans hébergement signalés (avis à LMS, commande.json, etude.json)");
 }
@@ -5606,7 +5606,7 @@ if (process.env.E2E_DIR) {
     assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
     if (jj.soumission) {
       const page = await (await W.fetch(new Request(jj.soumission), envS, ctx)).text();
-      if (kitSeulE) assert.match(page, /Kit autonome/, f + " : la soumission ne montre pas le kit");
+      if (kitSeulE) assert.match(page, /Trousse autonome/, f + " : la soumission ne montre pas la trousse");
       if (d.projet.depart === "existant") assert.ok(page.includes("site actuel " + S.urlExistant(d.projet.existant.url)), f + " : la soumission ne montre pas le site actuel");
       assert.match(page, /aria-current="step"/, f + " : la page de soumission n'est pas en étapes");
     }

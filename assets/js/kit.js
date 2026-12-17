@@ -212,10 +212,10 @@
     avance("Fiche de marque…");
     zip.file(`${slug}-fiche-de-marque.pdf`, await fiche(s));
     zip.file("LISEZMOI.txt", [
-      `Kit de marque · ${s.nom}`, "",
+      `Trousse de marque · ${s.nom}`, "",
       "logo/      Logo couleur (fond clair) et blanc (fond foncé) en SVG, PNG (3000 px, fond transparent) et PDF vectoriel.",
       "apercus/   Le logo sur ses fonds, pour voir le rendu.",
-      "icones/    Photo de profil Facebook et Instagram (1080 px), icône 512 px, icône Apple et favicons.",
+      "icones/    Photo de profil Facebook et Instagram (1080 px), icône 512 px, icône Apple et favicônes.",
       "fiche-de-marque.pdf : couleurs (HEX et RVB), polices et bons usages.", "",
       "Les lettres sont converties en contours : aucune police à installer.",
       `Polices d'origine : ${LMSMarque.noyau.NOMS_POLICES[LMSMarque.noyau.PERS[s.perso].police] || ""} et Instrument Sans (SIL Open Font License).`, "",
@@ -223,7 +223,7 @@
     ].join("\r\n"));
     avance("Compression…");
     const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
-    return { zip: blob, nom: `kit-de-marque-${slug}.zip`, apercu: L.couleur.svg, fichiers: Object.keys(zip.files).filter(f => !zip.files[f].dir) };
+    return { zip: blob, nom: `trousse-de-marque-${slug}.zip`, apercu: L.couleur.svg, fichiers: Object.keys(zip.files).filter(f => !zip.files[f].dir) };
   }
 
   window.LMSKit = { kit, logoSVG, iconeSVG, png, pdf };

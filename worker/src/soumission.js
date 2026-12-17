@@ -2,9 +2,9 @@
  * LMS Digital — soumission en ligne (lien privé envoyé au client).
  *
  * GET  /s/<jeton>   la soumission, menée en 4 étapes : 1 Vérifier · 2 Accepter · 3 Payer le dépôt · 4 Questionnaire
- *                   (marque seule : 3 Payer · 4 Télécharger pour le Kit de marque, 4 Démarrage sinon).
+ *                   (marque seule : 3 Payer · 4 Télécharger pour la Trousse de marque, 4 Démarrage sinon).
  *                   Un seul gros bouton par état : « Accepter et payer le dépôt », « Payer le dépôt maintenant »,
- *                   « Remplir le questionnaire de démarrage » (ou « Télécharger votre Kit de marque »).
+ *                   « Remplir le questionnaire de démarrage » (ou « Télécharger votre Trousse de marque »).
  * POST /s/<jeton>   acceptation (case « J'accepte » obligatoire) : enregistre l'acceptation, crée la facture
  *                   de dépôt (ou de paiement complet) dans Stripe et renvoie le client vers la page de paiement.
  *                   Soumission déjà acceptée : renvoie vers la page de paiement (la facture est créée au besoin).
@@ -62,7 +62,7 @@ export function soTexteCalcul(cat, d, acceptee = false) {
     texte: `Ce prix est calculé automatiquement à partir des choix de votre panier${(d.ajustements || []).length ? " et des ajustements indiqués" : ""}, aux ${lancement ? "prix de lancement" : "prix réguliers"} de notre catalogue (selon la date de réception de votre demande), plus les taxes ${d.region === "ON" ? "de l'Ontario" : "du Québec"}. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : ${revoir}.` };
 }
 
-/** Kit de marque fabriqué dans le navigateur (design enregistré avec la commande). */
+/** Trousse de marque fabriquée dans le navigateur (design enregistré avec la commande). */
 const soAvecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.forfait === "kit" && d.donnees.marque.design && typeof d.donnees.marque.design === "object");
 /** Les 4 étapes du parcours, selon la commande (aussi reprises dans les courriels de parcours.js). */
 export function soEtapes(c, d) {
@@ -149,7 +149,7 @@ const ICO = {
 /**
  * s = { jeton, cree, expire, statut, accepte_le } ; f = facture du premier paiement (facultatif) ; env pour TPS_NO, TVQ_NO, STRIPE_KEY.
  * paye : dépôt (ou paiement complet) reçu ; termine : questionnaire de démarrage envoyé ; solde : facture du solde (facultatif).
- * kit, depart : liens du Kit de marque et du questionnaire, donnés seulement une fois payé.
+ * kit, depart : liens de la Trousse de marque et du questionnaire, donnés seulement une fois payé.
  */
 export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "", paye = false, termine = false, solde = null } = {}) {
   const c = chiffrer(cat, d), e = cat.entreprise, p = d.donnees || {};
@@ -168,7 +168,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   // « J'ai déjà un site » : l'adresse du site actuel ; déménagé tel quel (payé comptant), la mise en ligne et ses étapes.
   const exU = p.depart === "existant" && p.existant ? urlExistant(p.existant.url) : null, exH = exU ? new URL(exU).hostname.replace(/^www\./, "") : "";
   const dem = !site && modeExistant(p) === "demenager", melD = dem ? cat.mise_en_ligne.forfaits.find(x => x.id === p.mise_en_ligne) : null;
-  const rondes = g ? `${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}` : "";
+  const rondes = g ? `${g.corrections} série${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}` : "";
 
   // Où en est le client : 0 vérifier et accepter, 2 payer, 3 étape 4 (questionnaire, kit), 4 tout est fait ; -1 expirée.
   const ici = expiree ? -1 : !acceptee ? 0 : !paye ? 2 : (site && !termine) || (!site && kit) ? 3 : 4;
@@ -191,7 +191,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     <li>${ICO.cadenas}<span>Paiement sécurisé par Stripe : carte de crédit ou de débit, ou Apple Pay et Google Pay si votre appareil les offre. Nous ne voyons jamais votre numéro de carte.</span></li>
     ${site ? `<li>${ICO.coche}<span>Le solde (${enDollars(c.reste)}) seulement quand vous approuvez le site.</span></li>` : ""}
     ${g ? `<li>${ICO.horloge}<span>Production en ${escS(g.delai)} après votre questionnaire de démarrage, ${rondes}.</span></li>` : ""}
-    ${!site && soAvecKit(d) ? `<li>${ICO.horloge}<span>Kit de marque téléchargeable ici tout de suite après le paiement.</span></li>` : ""}
+    ${!site && soAvecKit(d) ? `<li>${ICO.horloge}<span>Trousse de marque téléchargeable ici tout de suite après le paiement.</span></li>` : ""}
     ${fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
     ${melD ? `<li>${ICO.horloge}<span>${escS(melD.delai)} après la réception de vos accès (domaine et fichiers du site). Les mensualités commencent à la mise en ligne.</span></li>` : ""}
     <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
@@ -222,15 +222,15 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     enHaut = true;
     action = site
       ? `<div class="etat">Dépôt reçu. Merci !</div><p>Prochaine étape : le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure. Dès qu'il est envoyé, nous produisons votre site.</p>
-        ${depart ? `<a class="btn" href="${escS(depart)}">Remplir le questionnaire de démarrage${ICO.fleche}</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : ""}`
-      : `<div class="etat">Paiement reçu. Merci !</div><p>Vos fichiers sont prêts : logo, icônes et fiche de marque.</p><a class="btn" href="${escS(kit)}">Télécharger votre Kit de marque${ICO.fleche}</a>`;
+        ${depart ? `<a class="btn" href="${escS(depart)}">Remplir le questionnaire de démarrage${ICO.fleche}</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Trousse de marque</a>` : ""}`
+      : `<div class="etat">Paiement reçu. Merci !</div><p>Vos fichiers sont prêts : logo, icônes et fiche de marque.</p><a class="btn" href="${escS(kit)}">Télécharger votre Trousse de marque${ICO.fleche}</a>`;
   } else {
     enHaut = true;
     const soldeOuvert = solde && solde.url && solde.statut !== "paid" && solde.statut !== "void";
     action = site
       ? `<div class="etat">Questionnaire reçu. Merci !</div><p>${soldeOuvert ? "Votre site est prêt. Dernière étape : le solde, puis nous le mettons en ligne." : `Nous produisons votre site : vous recevez un courriel dès que l'aperçu est prêt. Ensuite, vos corrections (${escS(rondes)}), puis le solde, seulement quand vous approuvez le site.`}</p>
-        ${soldeOuvert ? `<a class="btn" href="${escS(solde.url)}">${ICO.cadenas}${libelle("Payer le solde", Math.round((solde.montant || 0) * 100))}</a>` : ""}${depart ? `<br><a class="lien2" href="${escS(depart)}">Revoir ou compléter le questionnaire</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : ""}`
-      : `<div class="etat">Paiement reçu. Merci !</div><p>Nous commençons votre projet${fm && fm.delai ? ` (${escS(fm.delai)})` : ""} et vous écrivons pour la suite.</p>${kit ? `<a class="btn" href="${escS(kit)}">Télécharger votre Kit de marque${ICO.fleche}</a>` : ""}`;
+        ${soldeOuvert ? `<a class="btn" href="${escS(solde.url)}">${ICO.cadenas}${libelle("Payer le solde", Math.round((solde.montant || 0) * 100))}</a>` : ""}${depart ? `<br><a class="lien2" href="${escS(depart)}">Revoir ou compléter le questionnaire</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Trousse de marque</a>` : ""}`
+      : `<div class="etat">Paiement reçu. Merci !</div><p>Nous commençons votre projet${fm && fm.delai ? ` (${escS(fm.delai)})` : ""} et vous écrivons pour la suite.</p>${kit ? `<a class="btn" href="${escS(kit)}">Télécharger votre Trousse de marque${ICO.fleche}</a>` : ""}`;
   }
   const bloc = `<section class="action np${enHaut ? " haut" : ""}" id="action">${action}</section>`;
 

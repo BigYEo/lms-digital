@@ -62,10 +62,10 @@ export const QUESTIONS_MODELE = {
   ],
   "electricite-local": [
     { id: "secteurs", q: "Les villes ou quartiers où vous voulez être trouvé", aide: "Un par ligne, le plus important en premier : une page par secteur selon votre gamme, les autres dans une liste.", type: "long" },
-    { id: "urgence", q: "Offrez-vous un service d'urgence 24/7 ?", type: "choix", choix: ["Oui", "Non"] }
+    { id: "urgence", q: "Offrez-vous un service d'urgence 24 h/24, 7 j/7 ?", type: "choix", choix: ["Oui", "Non"] }
   ],
   "plomberie-urgence": [
-    { id: "urgence", q: "Répondez-vous aux urgences le soir et la fin de semaine ?", type: "choix", choix: ["Oui, 24/7", "Le soir seulement", "Non"] },
+    { id: "urgence", q: "Répondez-vous aux urgences le soir et la fin de semaine ?", type: "choix", choix: ["Oui, 24 h/24, 7 j/7", "Le soir seulement", "Non"] },
     { id: "delai", q: "Délai d'arrivée à afficher", aide: "Seulement si vous le tenez. Ex. : moins de 60 minutes à Gatineau.", type: "texte" },
     { id: "deplacement", q: "Prix du déplacement à afficher", aide: "Laissez vide pour ne pas l'afficher.", type: "texte" }
   ],
@@ -329,7 +329,7 @@ ${secModele}
 <label>Courriel public<input type="email" name="courriel_public" maxlength="160" value="${val("courriel_public")}"></label></div>
 <label>Adresse${vente ? " *" : ""}<span>${vente ? "Adresse d'affaires : obligatoire pour vendre en ligne" : "Facultatif"}</span><input type="text" name="adresse" maxlength="300" value="${val("adresse")}"></label>
 <div class="choix"><label><input type="checkbox" name="afficher_adresse"${x.afficher_adresse ? " checked" : ""}> Afficher l'adresse sur le site, la carte et la fiche Google</label></div>
-<label>Heures d'ouverture${leg ? " *" : ""}<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
+<label>Heures d'ouverture${leg ? " *" : ""}<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24 h/24, 7 j/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
 <label>Vos pages Facebook, Instagram, LinkedIn…<span>Une adresse par ligne</span><textarea name="reseaux" maxlength="2400" style="min-height:70px">${escD((x.reseaux || []).join("\n"))}</textarea></label>
 <label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
 <p class="qm-q">Combien de temps garder les demandes reçues par votre site ?</p>
@@ -340,7 +340,7 @@ ${secModele}
 <p class="mut small">Vos réalisations, votre équipe, vos camions, votre local. Jusqu'à ${MAX_PHOTOS} photos ; elles sont réduites automatiquement. Envoyez seulement des photos qui vous appartiennent ou que vous avez le droit d'utiliser. Sous chaque photo, une légende facultative dit ce qu'elle montre (ex. : le nom d'un produit, le type de travaux, « menu »).</p>
 <div class="drop" id="drop" role="button" tabindex="0">Glissez vos photos ici ou <b>touchez pour choisir</b><input type="file" id="fic" accept="image/*" multiple hidden></div>
 <div class="photos" id="photos"></div>
-<label style="margin-top:18px">Votre logo<span>Facultatif : SVG, PNG ou JPG. Si vous avez pris le Kit de marque, on l'a déjà.</span></label>
+<label style="margin-top:18px">Votre logo<span>Facultatif : SVG, PNG ou JPG. Si vous avez pris la Trousse de marque, on l'a déjà.</span></label>
 <div class="choix"><button type="button" class="btn sec mini" id="btnLogo">Choisir le logo</button><input type="file" id="ficLogo" accept="image/svg+xml,image/png,image/jpeg,image/webp" hidden><span id="logoNom" class="mut small"></span></div>
 <label>Couleurs ou style souhaités<span>Ex. : celles de mon logo, bleu marine et orange, sobre…</span><input type="text" name="couleurs_logo" maxlength="300" value="${val("couleurs_logo")}"></label>
 

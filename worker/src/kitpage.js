@@ -1,5 +1,5 @@
 /**
- * Page de téléchargement du Kit de marque.
+ * Page de téléchargement de la Trousse de marque.
  * Les fichiers sont fabriqués dans le navigateur du client (assets/js/kit.js sur lmsdigital.ca) :
  * rien d'autre n'est envoyé ; le serveur fournit seulement le design et le catalogue.
  * GET /s/<jeton>/kit   kit du client, une fois le paiement reçu.
@@ -10,23 +10,23 @@ import { enSolde } from "./stripe.js";
 export const DESIGN_EXEMPLE = { nom: "Polaire Déneigement", slogan: "Entrées dégagées avant 7 h", perso: "solide", sym: "icone", ico: "flocon", pal: 1, ac: "", lay: "h" };
 
 const escK = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-/** Prix du Kit autonome affiché : prix de lancement jusqu'à solde.fin, prix régulier ensuite (comme le site et Stripe). */
+/** Prix de la Trousse autonome affiché : prix de lancement jusqu'à solde.fin, prix régulier ensuite (comme le site et Stripe). */
 export const kitPrix = (cat, quand) => { const k = cat.createur_marque.forfaits.find(f => f.id === "kit") || {}; return enSolde(cat, quand) ? k.prix : (k.regulier ?? k.prix); };
 const enJson = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
 export function pageKit(cat, design, { exemple = false, attente = false, nomClient = "" } = {}) {
   const v = encodeURIComponent(cat.version);
-  const titre = exemple ? "Exemple de Kit de marque" : "Votre Kit de marque";
+  const titre = exemple ? "Exemple de Trousse de marque" : "Votre Trousse de marque";
   const corps = attente
-    ? `<p class="mut">Votre kit sera disponible ici dès que nous aurons reçu votre paiement. Si vous venez de payer, rechargez la page dans une minute.</p>`
+    ? `<p class="mut">Votre trousse sera disponible ici dès que nous aurons reçu votre paiement. Si vous venez de payer, rechargez la page dans une minute.</p>`
     : `<div id="ap" class="ap" aria-live="polite"><p class="mut">Préparation de l'aperçu…</p></div>
-  <button id="go" class="btn" disabled>Télécharger le kit (.zip)</button><p id="et" class="mut small" role="status"></p>
-  <h2>Ce que contient le kit</h2>
+  <button id="go" class="btn" disabled>Télécharger la trousse (.zip)</button><p id="et" class="mut small" role="status"></p>
+  <h2>Ce que contient la trousse</h2>
   <ul><li>Logo couleur et logo blanc en SVG, PNG (3000 px, fond transparent) et PDF vectoriel</li>
-  <li>Le logo sur ses fonds, pour voir le rendu</li><li>Photo de profil Facebook et Instagram, icône 512 px, icône Apple et favicons</li>
+  <li>Le logo sur ses fonds, pour voir le rendu</li><li>Photo de profil Facebook et Instagram, icône 512 px, icône Apple et favicônes</li>
   <li>Fiche de marque : couleurs (HEX et RVB), polices et bons usages</li></ul>
   <p class="mut small">Les fichiers sont fabriqués dans votre navigateur : vos données ne sont envoyées nulle part. Les lettres sont converties en contours, aucune police à installer.</p>
-  ${exemple ? `<p class="note">Exemple avec une marque fictive. Créez la vôtre dans le <a href="https://lmsdigital.ca/marque/">créateur de marque</a> : le kit complet coûte ${escK(String(kitPrix(cat)))} $.</p>` : ""}`;
+  ${exemple ? `<p class="note">Exemple avec une marque fictive. Créez la vôtre dans le <a href="https://lmsdigital.ca/marque/">créateur de marque</a> : la trousse complète coûte ${escK(String(kitPrix(cat)))} $.</p>` : ""}`;
   return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${titre} · LMS Digital</title>
 <style>
 :root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C}
@@ -55,7 +55,7 @@ ${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}<
 <script>
 (function () {
   var D = JSON.parse(document.getElementById("design").textContent), go = document.getElementById("go"), et = document.getElementById("et"), ap = document.getElementById("ap");
-  function erreur(e) { et.textContent = "Un problème est survenu : " + (e && e.message ? e.message : e) + ". Écrivez-nous à info@lmsdigital.ca, nous vous enverrons le kit."; }
+  function erreur(e) { et.textContent = "Un problème est survenu : " + (e && e.message ? e.message : e) + ". Écrivez-nous à info@lmsdigital.ca, nous vous enverrons la trousse."; }
   if (!window.LMSKit || !window.LMSMarque || !window.opentype || !window.JSZip || !window.jspdf) { erreur("composants non chargés"); return; }
   var s = LMSMarque.valider(D), k = s.couleurs;
   Promise.all([LMSKit.logoSVG(s, "clair"), LMSKit.logoSVG(s, "fonce"), LMSKit.iconeSVG(s, 256)]).then(function (r) {
@@ -68,7 +68,7 @@ ${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}<
     go.disabled = true;
     LMSKit.kit(D, function (t) { et.textContent = t; }).then(function (r) {
       var a = document.createElement("a"); a.href = URL.createObjectURL(r.zip); a.download = r.nom; document.body.appendChild(a); a.click(); a.remove();
-      et.textContent = "Kit téléchargé : " + r.fichiers.length + " fichiers. Vous pouvez le télécharger de nouveau en tout temps avec ce lien.";
+      et.textContent = "Trousse téléchargée : " + r.fichiers.length + " fichiers. Vous pouvez la télécharger de nouveau en tout temps avec ce lien.";
       go.disabled = false;
     }).catch(function (e) { erreur(e); go.disabled = false; });
   });
