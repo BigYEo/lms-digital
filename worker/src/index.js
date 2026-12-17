@@ -36,6 +36,8 @@
  */
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
+// typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
+import { typoTexte, typoHtml } from "./typo.js";
 import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
@@ -135,8 +137,8 @@ async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom 
       from: { address: courriels.expediteur.adresse, name: courriels.expediteur.nom },
       reply_to: [repondreA ? { address: repondreA, name: repondreNom || repondreA } : { address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
       to: [{ email_address: { address: a, name: nom || a } }],
-      subject: objet,
-      textbody: corps
+      subject: typoTexte(objet),           // typographie québécoise (typo.js) : « Total : 129 $ » ne se coupe jamais avant « : » ou « $ »
+      textbody: typoTexte(corps)
     })
   });
   let detail = "";
@@ -839,6 +841,9 @@ export default {
     const r = await router(req, env, ctx);
     const h = new Headers(r.headers);
     h.set("X-Robots-Tag", "noindex, nofollow");          // le serveur ne doit jamais apparaître dans Google
+    // Pages : typographie québécoise (typo.js), comme les pages du site (tools/build.py) : espaces insécables dans le texte
+    // seulement (balises, attributs, scripts et styles intacts). Un seul passage, quelques dizaines de microsecondes.
+    if (r.body && /^text\/html/i.test(h.get("Content-Type") || "")) { h.delete("Content-Length"); return new Response(typoHtml(await r.text()), { status: r.status, statusText: r.statusText, headers: h }); }
     return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
   },
   async scheduled(evt, env) {

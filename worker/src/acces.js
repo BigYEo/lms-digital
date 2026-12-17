@@ -33,6 +33,7 @@
  */
 import { SQL_SORTIE, cheminClient, texteBase64 } from "./depart.js";
 import { jetonValide } from "./soumission.js";
+import { TYPO_CLIENT } from "./typo.js";
 
 /* ------------------------------------------------------------------ 1. champs légaux */
 const ACC_MEL_LEGAL = ["legale", "boutique"];          // mises en ligne avec pages légales
@@ -302,6 +303,7 @@ ${n ? `<h2>${n}. Donnez-nous accès à vos comptes</h2>` : ""}
 ${cartes}
 <script>
 (function () {
+  ${TYPO_CLIENT}
   var cs = document.querySelectorAll("[data-acces]");
   Array.prototype.forEach.call(cs, function (c) {
     c.addEventListener("change", function () {
@@ -309,8 +311,8 @@ ${cartes}
       Array.prototype.forEach.call(document.querySelectorAll('[data-acces="' + t + '"]'), function (x) { if (x !== c) x.checked = false; });
       e.textContent = "Enregistrement…";
       fetch(${JSON.stringify(url)}, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: t, etat: v }) })
-        .then(function (r) { return r.json(); }).then(function (j) { e.textContent = j.ok ? (j.texte || "Enregistré.") : (j.erreur || "Erreur : réessayez."); })
-        .catch(function () { e.textContent = "Erreur de connexion : réessayez."; });
+        .then(function (r) { return r.json(); }).then(function (j) { e.textContent = lmsFr(j.ok ? (j.texte || "Enregistré.") : (j.erreur || "Erreur : réessayez.")); })
+        .catch(function () { e.textContent = lmsFr("Erreur de connexion : réessayez."); });
     });
   });
 })();

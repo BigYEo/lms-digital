@@ -27,6 +27,7 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 - `assets/js/nav.js` (toutes les pages) : menu cellulaire, mémoire de l'onglet (nom de l'entreprise, logo créé, domaine vérifié), aperçu de l'accueil.
 - `assets/js/site.js` (pages avec aperçus ou configurateur) : vitrine, boutiques, configurateur, envoi des demandes. `marque.js` : créateur de marque. `apercus.js` : mini-sites des modèles.
 - Chaque page ne charge que ses scripts ; le catalogue n'est intégré que là où il sert.
+- Typographie québécoise (OQLF) : une seule liste de règles, `data/typo.json` (espace insécable U+00A0 avant « : ; ? ! » et « » », après « « », entre un nombre et « $ », « % », « h » ou « min », dans les milliers et dans « 9 h 30 »). `tools/typo.py` l'applique aux pages (`build.py`, texte seulement : balises, attributs, scripts, styles et `<textarea>` intacts) ; `assets/js/typo.js` (chargé avant `apercus.js`, `marque.js` et `site.js`) au texte que les scripts ajoutent à la page, à son arrivée ; `worker/src/typo.js` aux pages et aux courriels du serveur. `build.py` recopie la liste dans les deux fichiers JavaScript ; `node worker/test.mjs` vérifie que les trois donnent le même résultat. Exemples et cas à ne pas toucher : `python3 tools/typo.py`.
 
 ## Navigation
 - Ordinateur : barre du haut (6 liens, page courante soulignée, bouton « Obtenir mon prix »).

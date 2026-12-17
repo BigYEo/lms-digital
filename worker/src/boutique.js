@@ -36,6 +36,7 @@
 import { ID_SITE, APERCU, originesSite } from "./sites.js";
 import { formulaire, verifierSignature, STRIPE_VERSION, ErreurStripe } from "./stripe.js";
 import { nouveauJeton, jetonValide } from "./soumission.js";
+import { TYPO_CLIENT } from "./typo.js";
 
 export const BQ_API = "https://api.stripe.com/v1/";
 export const BQ_MAX_LIGNES = 25;            // produits différents par commande
@@ -751,6 +752,7 @@ async function bqAdmin(req, env, ctx, o, action) {
 const BQ_SCRIPT = String.raw`/* Panier · LMS Digital · lmsdigital.ca · paiement sécurisé par Stripe */
 (function () {
 "use strict";
+${TYPO_CLIENT}
 if (window.lmsBoutique || !document.documentElement) return;
 var moi = document.currentScript, SITE = moi ? moi.getAttribute("data-site") || "" : "";
 if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(SITE)) { try { console.warn("Panier LMS Digital : attribut data-site manquant ou invalide."); } catch (e) {} return; }
@@ -773,9 +775,12 @@ var T = EN ? {
   retirer: "Retirer", retirerLong: "Retirer du panier : ", max: "Quantité maximale atteinte.", indisponible: "Ce produit n'est plus disponible.",
   bientot: "La boutique en ligne ouvre bientôt.", reseau: "Connexion impossible. Réessayez dans un instant.", limite: "Trop de tentatives. Réessayez dans quelques minutes, ou communiquez directement avec le commerce."
 };
+// typographie québécoise (espace insécable avant « : », dans « 12,50 $ »…) : libellés et messages en français seulement
+var fr = function (t) { return EN || t == null ? t : lmsFr(t); };
+if (!EN) for (var k in T) if (typeof T[k] === "string") T[k] = fr(T[k]);
 var fmt = null;
 try { fmt = new Intl.NumberFormat(EN ? "en-CA" : "fr-CA", { style: "currency", currency: "CAD" }); } catch (e) {}
-function argent(c) { return fmt ? fmt.format(c / 100) : (c / 100).toFixed(2) + " $"; }
+function argent(c) { return fr(fmt ? fmt.format(c / 100) : (c / 100).toFixed(2) + " $"); }
 var SKU = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 /* panier : codes et quantités seulement (les prix viennent du serveur) */
@@ -888,8 +893,8 @@ function contraste() {
     hote.style.setProperty("--act", 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.4 ? "#18181B" : "#FFFFFF");
   } catch (e) {}
 }
-function dire(t) { annonce.textContent = ""; setTimeout(function () { annonce.textContent = t; }, 50); }
-function montrerErreur(t) { erreur.textContent = t || ""; }
+function dire(t) { annonce.textContent = ""; setTimeout(function () { annonce.textContent = fr(t); }, 50); }
+function montrerErreur(t) { erreur.textContent = fr(t || ""); }
 
 function rendre() {
   var n = nb(), libre = !document.querySelector("[data-lms-panier]");
