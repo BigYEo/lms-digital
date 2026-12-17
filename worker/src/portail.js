@@ -1,5 +1,5 @@
 /**
- * LMS Digital — Portail client (option à 399 $ des sites clients) : un espace sécurisé où les clients d'un commerce
+ * LMS Digital — Portail client (option des sites clients, prix dans data/catalogue.json) : un espace sécurisé où les clients d'un commerce
  * retrouvent leurs factures, leur historique de rendez-vous et leurs documents. Construit une seule fois sur le serveur :
  * chaque site qui achète l'option est activé par LMS (POST /admin/portail), rien d'autre à faire par site.
  *

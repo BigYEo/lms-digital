@@ -1,5 +1,5 @@
 /**
- * LMS Digital — Assistant de clavardage IA (option des sites clients : 99 $ plus un frais mensuel).
+ * LMS Digital — Assistant de clavardage IA (option des sites clients : prix et frais mensuel dans data/catalogue.json).
  * « Un assistant qui répond à vos clients jour et nuit, à votre image. » Construit une seule fois : chaque site a sa fiche.
  *
  * POST /c/<site>             conversation en JSON (10 derniers messages au plus) → réponse de l'API Messages d'Anthropic.

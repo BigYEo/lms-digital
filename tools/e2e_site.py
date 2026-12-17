@@ -1,12 +1,15 @@
 # Parcours réel du configurateur dans un navigateur : site local, serveur simulé, charges utiles capturées dans /tmp/e2e
 # Utilisation : python3 -m http.server 8765 (à la racine du dépôt), puis python3 tools/e2e_site.py, puis E2E_DIR=/tmp/e2e node worker/test.mjs
+# Autre port ou autre dossier (plusieurs copies en parallèle) : E2E_PORT=8781 E2E_DIR=/tmp/e2e-prix python3 tools/e2e_site.py
 # Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude.
 import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
-BASE = "http://127.0.0.1:8765/index.html"
+PORT = os.environ.get("E2E_PORT", "8765")
+DOSSIER = os.environ.get("E2E_DIR", "/tmp/e2e")
+BASE = f"http://127.0.0.1:{PORT}/index.html"
 CAT = json.loads((pathlib.Path(__file__).resolve().parent.parent / "data/catalogue.json").read_text(encoding="utf-8"))
 ETUDE = {o["id"] for g in CAT["options"] for o in g["items"] if o.get("etude")}
-os.makedirs("/tmp/e2e", exist_ok=True)
+os.makedirs(DOSSIER, exist_ok=True)
 captures, errs, echecs = [], [], []
 
 def api(route, req):
@@ -40,7 +43,7 @@ def parcours(b, nom, vw, etapes, attendu):
     bouton = pg.locator("#cfgDone a.btn").first
     lien, libelle = (bouton.get_attribute("href"), bouton.inner_text().strip()) if bouton.count() else (None, None)
     debord = pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
-    done.screenshot(path=f"/tmp/e2e/{nom}.png") if done.is_visible() else pg.screenshot(path=f"/tmp/e2e/{nom}.png")
+    done.screenshot(path=f"{DOSSIER}/{nom}.png") if done.is_visible() else pg.screenshot(path=f"{DOSSIER}/{nom}.png")
     print(f"--- {nom} ({vw}px) : débordement horizontal={debord}\n{texte.strip()[:400]}\nbouton : {libelle} → {lien}")
     if libelle != attendu or debord: echecs.append(f"{nom} : bouton « {libelle} » (attendu « {attendu} »), débordement={debord}")
     pg.close()
@@ -71,6 +74,6 @@ with sync_playwright() as p:
     parcours(b, "site-cell", 390, site, "Voir ma soumission et payer le dépôt")
     parcours(b, "kit-cell", 390, kit, "Payer et télécharger mon kit")
     b.close()
-for i, d in enumerate(captures): json.dump(d, open(f"/tmp/e2e/charge-{i}.json", "w"), ensure_ascii=False)
+for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)
 print("charges capturées :", len(captures), "| erreurs :", errs[:5], "| échecs :", echecs)
 sys.exit(1 if errs or echecs or len(captures) != 4 else 0)
