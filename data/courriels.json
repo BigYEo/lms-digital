@@ -1,15 +1,19 @@
 {
   "version": "2026-12-16",
   "note": "Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).",
-  "expediteur": { "nom": "LMS Digital", "adresse": "info@lmsdigital.ca", "repondre_a": "info@lmsdigital.ca" },
+  "expediteur": {
+    "nom": "LMS Digital",
+    "adresse": "info@lmsdigital.ca",
+    "repondre_a": "info@lmsdigital.ca"
+  },
   "pied": "—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html",
   "modeles": [
     {
       "id": "accuse_reception",
       "declencheur": "Demande reçue par le configurateur",
       "delai": "Immédiat",
-      "objet": "Demande {code} reçue : votre maquette arrive d'ici 48 h",
-      "texte": "Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (prix de lancement, vous économisez {economie})\n\nLa suite :\n1. On prépare votre maquette gratuite, à vos couleurs.\n2. Vous la recevez d'ici 48 h avec une soumission écrite.\n3. Si elle vous plaît, vous payez le dépôt de 50 % et la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"
+      "objet": "Demande {code} reçue : votre soumission arrive d'ici 24 h",
+      "texte": "Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (prix de lancement, vous économisez {economie})\n\nLa suite :\n1. On vérifie votre projet.\n2. Vous recevez votre soumission écrite d'ici 24 h, avec un lien pour l'accepter.\n3. Vous payez le dépôt de 50 % en ligne, puis vous remplissez le questionnaire de démarrage : la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"
     },
     {
       "id": "maquette_prete",

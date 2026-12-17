@@ -333,7 +333,7 @@
         "id": "kit",
         "nom": "Kit autonome",
         "prix": 35,
-        "delai": "Livré en 24 h",
+        "delai": "Téléchargé tout de suite après le paiement",
         "texte": "Les fichiers de la marque que vous avez créée, sans filigrane.",
         "inclus": [
           "Logo en SVG, PNG et PDF (clair et foncé)",
