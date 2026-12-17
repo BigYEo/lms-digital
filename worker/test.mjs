@@ -2324,7 +2324,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   // 3. Panier sur mesure : pas de soumission, « à l'étude », courriels, etude.json en file
   sent.length = 0; waits.length = 0;
   const mes = { ...bonne, entreprise: "Déneigement Lavoie", nom: "Éric Lavoie", contact: "eric@exemple.ca", message: "40 clients, 3 camions, routes par secteur",
-    projet: { ref: "LMS-261216-PA03", depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 129 + 149 + 129 + 1299 + 199 } } };
+    projet: { ref: "LMS-261216-PA03", depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "boutique", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 129 + 149 + 129 + 1299 + 349 } } };
   r = await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx); j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.equal(j.etude, true); assert.ok(!j.soumission, "sur mesure : pas de lien");
   assert.ok(!soums.some(x => x.demande === "LMS-261216-PA03"), "sur mesure : aucune soumission créée");
@@ -2332,7 +2332,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   const fEt = sortieT.find(x => x.chemin === "clients/LMS-261216-PA03/etude.json"); assert.ok(fEt, "etude.json dans la file de production");
   const et = JSON.parse(Buffer.from(fEt.contenu, "base64").toString());
   assert.equal(et.type, "etude"); assert.equal(et.message, "40 clients, 3 camions, routes par secteur"); assert.deepEqual(et.options_etude.map(o => o.id), ["gestion"]);
-  assert.deepEqual(et.panier.options, ["soumission", "paiements", "gestion"]); assert.equal(et.calcul.total, 129 + 149 + 129 + 1299 + 199); assert.equal(et.client.contact, "eric@exemple.ca");
+  assert.deepEqual(et.panier.options, ["soumission", "paiements", "gestion"]); assert.equal(et.calcul.total, 129 + 149 + 129 + 1299 + 349); assert.ok(/^Aucun forfait qui héberge le site/.test(et.alertes[0]), "etude.json : alertes pour la production"); assert.equal(et.client.contact, "eric@exemple.ca");
   assert.ok(et.a_faire.some(x => x.includes("-etude_soumission-") && x.includes('"lignes"')) && !et.a_faire.some(x => /(GET|POST) [^ ]*\/admin/.test(x)), "la production sait quoi faire, par le canal des retours");
   const cE = auClient("eric@exemple.ca"); assert.equal(cE.length, 1);
   assert.equal(cE[0].subject, "Demande LMS-261216-PA03 reçue : votre soumission d'ici 24 h");
@@ -5112,15 +5112,18 @@ function csRequete(sql) {
   const OPTO = id => CAT.options.flatMap(g => g.items).find(o => o.id === id), GAMO = id => CAT.gammes.find(g => g.id === id), MELO = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id);
   const den = CAT.templates.find(t => t.id === "deneigement-saison");
   assert.deepEqual(den.inclus, ["soumission", "paiements"], "le modèle Déneigement recommande Soumission avec calcul et Paiements et dépôts");
-  const projO = (options, o = {}) => ({ depart: "deneigement-saison", gamme: "essentiel", options, mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", ...o });
+  // mise en ligne envoyée comme le configurateur : boutique avec une option qui vend (Boutique, Paiements), sinon la légale
+  const melO = options => (options.some(o => S.OPTIONS_VENTE.includes(o)) ? "boutique" : "legale");
+  const projO = (options, o = {}) => ({ depart: "deneigement-saison", gamme: "essentiel", options, mise_en_ligne: melO(options), forfaits_mensuels: [], region: "QC", ...o });
 
   // 1. Lignes : une option du modèle n'est jamais rajoutée d'office ; doublon compté une fois ; options comprises dans la gamme jamais facturées
   let l = S.lignesProjet(CAT, projO([]));
   assert.deepEqual(l.lignes.map(x => x.cle), ["gamme_essentiel", "mel_legale"], "options du modèle décochées : ni Soumission ni Paiements");
   assert.equal(l.total, GAMO("essentiel").prix + MELO("legale").prix);
-  assert.deepEqual(S.lignesProjet(CAT, projO(["paiements"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_paiements", "mel_legale"], "une seule gardée");
-  assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"])).total, GAMO("essentiel").prix + OPTO("soumission").prix + OPTO("paiements").prix + MELO("legale").prix, "modèle complet : prix « dès » + mise en ligne");
-  assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"]), { prixRegulier: true }).total, GAMO("essentiel").regulier + OPTO("soumission").regulier + OPTO("paiements").regulier + MELO("legale").regulier, "prix réguliers");
+  assert.deepEqual(S.lignesProjet(CAT, projO(["paiements"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_paiements", "mel_boutique"], "une seule gardée : Paiements, donc la mise en ligne boutique");
+  assert.deepEqual(S.lignesProjet(CAT, projO(["soumission"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_soumission", "mel_legale"], "sans vente en ligne : la légale");
+  assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"])).total, GAMO("essentiel").prix + OPTO("soumission").prix + OPTO("paiements").prix + MELO("boutique").prix, "modèle complet : prix « dès » + mise en ligne boutique");
+  assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"]), { prixRegulier: true }).total, GAMO("essentiel").regulier + OPTO("soumission").regulier + OPTO("paiements").regulier + MELO("boutique").regulier, "prix réguliers");
   assert.deepEqual(S.lignesProjet(CAT, projO(["soumission", "soumission"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_soumission", "mel_legale"], "option envoyée deux fois : comptée une fois");
   assert.deepEqual(S.lignesProjet(CAT, projO(["redaction", "anglais", "page"], { gamme: "haut" })).lignes.map(x => x.cle), ["gamme_haut", "opt_page", "mel_legale"], "Rédaction et Version anglaise comprises dans Haut de gamme : jamais facturées deux fois");
   assert.deepEqual(S.lignesProjet(CAT, projO(["redaction"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_redaction", "mel_legale"], "Essentiel : la Rédaction se paie");
@@ -5128,14 +5131,18 @@ function csRequete(sql) {
   for (const [k, v] of [["gamme", "toString"], ["options", ["toString"]], ["mise_en_ligne", "__proto__"], ["forfaits_mensuels", ["constructor"]], ["marque", { forfait: "hasOwnProperty" }]])
     assert.throws(() => S.lignesProjet(CAT, projO([], { [k]: v })), e => e.status === 400 && /Article inconnu/.test(e.message), k + " : nom d'une propriété JavaScript refusé (400), jamais une ligne sans prix");
   // prix « dès » des modèles (fiches de /sites/, cartes du configurateur) : la gamme du modèle et ses options recommandées, au complet
+  const sansMel = c => c.lignes.filter(l => !l.cle.startsWith("mel_")).reduce((a, l) => a + l.montant, 0);
   for (const t of CAT.templates) {
     const complet = S.lignesProjet(CAT, { depart: t.id, gamme: t.gamme, options: t.inclus, mise_en_ligne: null });
-    assert.equal(complet.total, GAMO(t.gamme).prix + t.inclus.reduce((a, o) => a + OPTO(o).prix, 0), t.id + " : prix « dès » = modèle complet");
-    assert.equal(S.lignesProjet(CAT, { depart: t.id, gamme: t.gamme, options: [], mise_en_ligne: null }).total, GAMO(t.gamme).prix, t.id + " : sans ses options recommandées, la gamme seule");
+    assert.equal(sansMel(complet), GAMO(t.gamme).prix + t.inclus.reduce((a, o) => a + OPTO(o).prix, 0), t.id + " : prix « dès » = modèle complet");
+    const req = Object.keys(t.requises || {});
+    assert.equal(sansMel(S.lignesProjet(CAT, { depart: t.id, gamme: t.gamme, options: [], mise_en_ligne: null })), GAMO(t.gamme).prix + req.reduce((a, o) => a + OPTO(o).prix, 0), t.id + " : sans ses options recommandées, la gamme seule (et ses options requises)");
+    for (const o of Object.keys({ ...t.requises, ...t.sans_option })) assert.ok(t.inclus.includes(o), t.id + " › " + o + " : requise ou texte « sans » d'une option recommandée seulement");
   }
 
   // 2. Options du modèle gardées et retirées (production, avis à LMS)
-  assert.deepEqual(S.optionsModele(CAT, projO(["paiements", "page"])), { id: "deneigement-saison", nom: `${den.metier} : ${den.type}`, recommandees: ["soumission", "paiements"], gardees: ["paiements"], retirees: ["soumission"], retirees_noms: ["Soumission avec calcul"] });
+  assert.deepEqual(S.optionsModele(CAT, projO(["paiements", "page"])), { id: "deneigement-saison", nom: `${den.metier} : ${den.type}`, recommandees: ["soumission", "paiements"], gardees: ["paiements"], retirees: ["soumission"], retirees_noms: ["Soumission avec calcul"],
+    sans_option: { soumission: "Le site affichera un tableau de vos prix et un formulaire « Réserver ma place »." } }, "options gardées, retirées, et ce que le site fait à la place");
   assert.deepEqual(S.optionsModele(CAT, projO(["soumission", "paiements"])).retirees, []);
   for (const p of [{ depart: "sur-mesure", options: [] }, { depart: "toString" }, { depart: "existant" }, null, undefined]) assert.equal(S.optionsModele(CAT, p), null, "hors modèle : " + JSON.stringify(p));
 
@@ -5156,6 +5163,8 @@ function csRequete(sql) {
   await hook({ id: "evt_op1", type: "invoice.paid", data: { object: { id: fO.id, total: fO.total, metadata: { demande: "LMS-261217-OP01", type: "depot" } } } }); await Promise.all(waits);
   const cmdO = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-OP01/commande.json").at(-1).contenu, "base64").toString());
   assert.deepEqual([cmdO.modele.id, cmdO.modele.retirees, cmdO.modele.gardees, cmdO.calcul.lignes.map(x => x.cle)], ["deneigement-saison", ["soumission", "paiements"], [], ["gamme_essentiel", "mel_legale"]], "la production sait quelles fonctions retirer du modèle");
+  assert.deepEqual(cmdO.modele.sans_option, den.sans_option, "et ce que le site fait à la place (phrases du configurateur)");
+  assert.ok(Array.isArray(cmdO.alertes) && cmdO.alertes.length === 1 && /^Aucun forfait qui héberge le site/.test(cmdO.alertes[0]), "aucun forfait d'hébergement : signalé à la production " + JSON.stringify(cmdO.alertes));
   // modèle complet : rien de retiré, aucune ligne de plus dans l'avis
   sent.length = 0; waits.length = 0;
   r = await corpsO("LMS-261217-OP02", ["soumission", "paiements"], "4.6.1.2"); await Promise.all(waits); assert.equal(r.status, 201);
@@ -5166,6 +5175,77 @@ function csRequete(sql) {
   const radio = (d, dep = null) => (DPO.pageDepart(CAT, d, "a1".repeat(20), dep, []).match(/name="redaction" value="(moi|nous)" checked/) || [])[1];
   assert.deepEqual([radio(dQ({})), radio(dQ({ options: ["redaction"] })), radio(dQ({ gamme: "haut" })), radio(dQ({ options: ["redaction"] }), { donnees: { redaction: "moi" } })], ["moi", "nous", "nous", "moi"]);
   console.log("Options d'un modèle : recommandées et décochables (lignes, prix « dès », avis à LMS, fiche de production), Migration et options de gamme jamais facturées deux fois, rédaction commandée cochée au questionnaire");
+}
+
+/* ------------------------------------------------------------------ cohérence d'une commande : option requise, mise en ligne qui suit la vente, alertes */
+{
+  const API = "https://api.lmsdigital.ca", envC = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const OPTC = id => CAT.options.flatMap(g => g.items).find(o => o.id === id), MELC = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id);
+  const cles = p => S.lignesProjet(CAT, p).lignes.map(x => x.cle), drop = CAT.templates.find(t => t.id === "boutique-dropshipping");
+  const pr = (depart, gamme, options, mise_en_ligne, forfaits_mensuels = ["hebergement"]) => ({ depart, gamme, options, mise_en_ligne, forfaits_mensuels, region: "QC" });
+
+  // 1. Boutique de dropshipping : la Boutique est requise (verrouillée sur le site), toujours facturée une fois, jamais « retirée »
+  assert.deepEqual(Object.keys(drop.requises), ["boutique"], "catalogue : la Boutique est requise par le modèle dropshipping");
+  assert.match(drop.requises.boutique, /boutique en ligne de ce modèle/);
+  assert.deepEqual(cles(pr("boutique-dropshipping", "essentiel", [], "legale")), ["gamme_essentiel", "opt_boutique", "mel_boutique"], "sans Boutique (requête forgée) : ajoutée d'office, avec la mise en ligne boutique");
+  assert.deepEqual(cles(pr("boutique-dropshipping", "essentiel", ["boutique", "boutique", "import"], "boutique")), ["gamme_essentiel", "opt_boutique", "opt_import", "mel_boutique"], "envoyée (même deux fois) : comptée une fois");
+  assert.equal(S.lignesProjet(CAT, pr("boutique-dropshipping", "essentiel", [], "boutique")).total, CAT.gammes[0].prix + OPTC("boutique").prix + MELC("boutique").prix, "jamais le prix d'une boutique sans rien à vendre (328 $)");
+  assert.deepEqual([S.optionsModele(CAT, pr("boutique-dropshipping", "essentiel", [], "boutique")).retirees, S.optionsModele(CAT, pr("boutique-dropshipping", "essentiel", [], "boutique")).gardees], [[], ["boutique"]], "la Boutique requise n'est jamais retirée");
+  assert.ok(S.alertesCommande(CAT, pr("boutique-dropshipping", "essentiel", [], "boutique")).some(a => /^Boutique en ligne ajoutée d'office/.test(a)), "ajoutée d'office : LMS le voit");
+  assert.deepEqual(S.alertesCommande(CAT, pr("boutique-dropshipping", "essentiel", ["boutique"], "boutique")), [], "commande du configurateur : rien à signaler");
+  assert.deepEqual(cles(pr("boutique-locale", "minimaliste", [], "legale")), ["gamme_minimaliste", "mel_legale"], "boutique locale : la Boutique reste décochable (catalogue vitrine)");
+
+  // 2. Mise en ligne qui suit la vente en ligne (même règle que site.js › melCoherente)
+  const melDe = p => (S.lignesProjet(CAT, p).lignes.find(l => l.cle.startsWith("mel_")) || {}).cle;
+  for (const [p, attendu, quoi] of [
+    [pr("toiture-soumission", "essentiel", ["soumission"], "boutique"), "mel_legale", "mise en ligne boutique sans rien à vendre → la légale (comme décocher la Boutique)"],
+    [pr("resto-reservation", "essentiel", ["rdv", "boutique"], "express"), "mel_boutique", "Boutique avec l'Express → boutique"],
+    [pr("deneigement-saison", "essentiel", ["soumission", "paiements"], "legale"), "mel_boutique", "Paiements avec la légale → boutique"],
+    [pr("finition-vente", "essentiel", ["paiements"], null), "mel_boutique", "Paiements sans mise en ligne → boutique"],
+    [pr("boutique-locale", "minimaliste", ["boutique"], "boutique"), "mel_boutique", "boutique cohérente : inchangée"],
+    [pr("electricite-local", "minimaliste", [], "express"), "mel_express", "sans vente : l'Express reste permise"],
+    [{ ...pr("sur-mesure", "minimaliste", ["paiements"], "legale") }, "mel_boutique", "sur mesure : même règle"],
+    [{ depart: "existant", existant: { url: "plomberieroy.ca", but: "refaire" }, gamme: "essentiel", options: ["boutique"], mise_en_ligne: "legale" }, "mel_boutique", "site actuel refait : même règle"],
+    [{ ...pr("deneigement-saison", "essentiel", ["paiements"], "legale"), panier_client: { options: ["paiements"] } }, "mel_legale", "après l'étude : les lignes de la production font foi"]
+  ]) assert.equal(melDe(p), attendu, quoi);
+  assert.throws(() => S.lignesProjet(CAT, pr("deneigement-saison", "essentiel", ["paiements"], "__proto__")), e => e.status === 400, "mise en ligne inconnue : toujours refusée (400)");
+  assert.deepEqual(cles({ depart: "existant", existant: { url: "monsite.ca", but: "heberger", plateforme: "html" }, options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] }), ["mel_express"], "site déménagé tel quel : inchangé");
+  const aMel = p => S.alertesCommande(CAT, p).filter(a => a.startsWith("Mise en ligne facturée"));
+  assert.match(aMel(pr("deneigement-saison", "essentiel", ["paiements"], "legale"))[0], /^Mise en ligne facturée : Mise en ligne boutique \(demandée : Mise en ligne légale\)\. La vente en ligne \(Paiements et dépôts\)/);
+  assert.match(aMel(pr("toiture-soumission", "essentiel", [], "boutique"))[0], /^Mise en ligne facturée : Mise en ligne légale \(demandée : Mise en ligne boutique\)\. Aucune option ne vend en ligne/);
+  assert.deepEqual(aMel(pr("deneigement-saison", "essentiel", ["paiements"], "boutique")), [], "cohérente : rien à signaler");
+
+  // 3. Forfaits mensuels sans hébergement chez LMS : pas une erreur, mais signalé (accès au site à demander)
+  const aHeb = f => S.alertesCommande(CAT, pr("electricite-local", "minimaliste", [], "legale", f));
+  assert.match(aHeb(["seo"])[0], /^Forfait SEO local sans forfait qui héberge le site \(Hébergement ou Tranquillité\) : le site reste chez l'hébergeur du client, ce n'est pas une erreur\. .*demander au client l'accès à son site/);
+  assert.match(aHeb(["reseaux", "croissance"])[0], /^Forfait Réseaux sociaux et Croissance sans forfait qui héberge/);
+  assert.equal(aHeb(["reseaux", "croissance"]).length, 1, "une seule alerte");
+  for (const f of [["seo", "hebergement"], ["croissance", "tranquillite"], ["hebergement"], ["tranquillite", "courriel"]]) assert.deepEqual(aHeb(f), [], f.join("+") + " : hébergé chez LMS, rien à signaler");
+  assert.match(aHeb([])[0], /^Aucun forfait qui héberge le site/, "site sans aucun forfait : qui paiera l'hébergement ?");
+  assert.match(S.alertesCommande(CAT, { depart: "existant", existant: { url: "monsite.ca", but: "google", plateforme: "wordpress" }, forfaits_mensuels: ["seo"] })[0], /^Forfait SEO local sans forfait/, "site actuel WordPress à référencer, hébergé ailleurs");
+  assert.deepEqual(S.alertesCommande(CAT, { depart: "marque", marque: { forfait: "kit" } }), [], "marque seule : rien");
+  assert.deepEqual([S.alertesCommande(CAT, null), S.alertesCommande(CAT, "x")], [[], []]);
+
+  // 4. Bout en bout : requête forgée (dropshipping sans Boutique, Express, SEO local seul) → acceptée et corrigée, LMS averti, production aussi
+  sent.length = 0; waits.length = 0;
+  const pF = { ref: "LMS-261217-COH1", ...pr("boutique-dropshipping", "essentiel", [], "express", ["seo"]) };
+  let r = await W.fetch(req({ ...bonne, entreprise: "Onde Test", nom: "Léa Onde", contact: "lea.onde@exemple.ca", metier: "Boutique en ligne (dropshipping) : Boutique 1 produit", options: "", projet: { ...pF, totaux: { avant_taxes: 278 } } }, { h: { "CF-Connecting-IP": "4.7.1.1" } }), envC, ctx);
+  let j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/);
+  const dC = (await (await admin("/admin/demandes", null, envC)).json()).demandes.find(x => x.id === "LMS-261217-COH1");
+  assert.deepEqual(dC.calcul.lignes.map(l => l.cle), ["gamme_essentiel", "opt_boutique", "mel_boutique"], "le serveur facture la boutique complète");
+  const avisC = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca").textbody;
+  assert.ok(avisC.includes("À vérifier :\n- Boutique en ligne ajoutée d'office") && avisC.includes("- Mise en ligne facturée : Mise en ligne boutique (demandée : Mise en ligne Express)") && avisC.includes("- Forfait SEO local sans forfait qui héberge le site"), "avis à LMS : " + avisC);
+  const jC = j.soumission.split("/s/")[1];
+  const html = await (await W.fetch(new Request(API + "/s/" + jC), envC, ctx)).text();
+  assert.ok(html.includes("Boutique en ligne") && html.includes("Mise en ligne boutique") && !html.includes("Mise en ligne Express"), "la soumission montre ce qui est facturé");
+  await pub("POST", "accepte=1", envC, jC); const fC = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_coh1", type: "invoice.paid", data: { object: { id: fC.id, total: fC.total, metadata: { demande: "LMS-261217-COH1", type: "depot" } } } }); await Promise.all(waits);
+  const cmdC = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-COH1/commande.json").at(-1).contenu, "base64").toString());
+  assert.equal(cmdC.alertes.length, 3, "commande.json : 3 alertes " + JSON.stringify(cmdC.alertes));
+  assert.ok(/^Forfait SEO local sans forfait/.test(cmdC.alertes[2]) && /accès à son site/.test(cmdC.alertes[2]), "la production demande l'accès au site");
+  assert.deepEqual([cmdC.modele.retirees, cmdC.modele.gardees], [[], ["boutique"]]);
+  console.log("Cohérence d'une commande : Boutique requise du dropshipping (verrouillée, facturée une fois), mise en ligne qui suit la vente en ligne (Boutique, Paiements), forfaits sans hébergement signalés (avis à LMS, commande.json, etude.json)");
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

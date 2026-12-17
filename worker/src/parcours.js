@@ -12,7 +12,7 @@
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul } from "./soumission.js";
-import { lignesProjet, enSolde, modeExistant, urlExistant } from "./stripe.js";
+import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
 
@@ -131,7 +131,7 @@ export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     client: { entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region },
     message: message || "",
     options_etude: etude.map(o => ({ id: o.id, nom: o.nom, prix_depart: o.prix, mensuel_depart: o.mensuel ?? null, description: o.desc })),
-    panier, calcul,
+    panier, calcul, alertes: alertesCommande(cat, d.donnees),        // à vérifier (stripe.js), comme dans commande.json
     ...(paSiteActuel(cat, d.donnees) ? { site_actuel: paSiteActuel(cat, d.donnees) } : {}),
     a_faire: [
       ...(etude.some(o => o.id === PA_EXISTANT) ? [`Examiner le site actuel (${(paSiteActuel(cat, d.donnees) || {}).url || "adresse dans panier.existant"}) : plateforme, hébergeur, nombre de pages. Fichiers statiques (HTML) : le déménager tel quel, lignes mel_express et forfait_hebergement (ou forfait_tranquillite ; forfait_seo pour le but « google »), sans gamme. Sinon : le refaire, lignes gamme_…, opt_migration, mel_… et les forfaits voulus. Une conversion sur mesure (ex. WordPress exporté en fichiers statiques) : une ligne sur mesure, avec la mise en ligne et un forfait qui l'héberge.`] : []),

@@ -92,11 +92,23 @@ et `etude: true` pour le sur mesure ; le message de fin et le bouton doivent sui
 **Options d'un modèle** (`catalogue.json › templates[].inclus`) : des recommandations cochées d'avance dans le configurateur, que le client
 peut décocher. Le serveur (`stripe.js › lignesProjet`) facture exactement `projet.options`, sans jamais rajouter celles du modèle ; une option
 envoyée deux fois compte une fois ; celles comprises dans la gamme (`OPTIONS_DE_GAMME` : Rédaction et Version anglaise en Haut de gamme, même
-règle que `site.js › INCL_GAMME`) ne sont jamais facturées. Seule exception ajoutée d'office : la Migration d'un site actuel refait (ci-dessous).
+règle que `site.js › INCL_GAMME`) ne sont jamais facturées. Ajoutées d'office (`stripe.js › optionsEffectives`) : la Migration d'un site actuel
+refait (ci-dessous) et une option **requise** par le modèle (`templates[].requises`, ex. la Boutique de `boutique-dropshipping` : sans elle, rien
+à vendre ; verrouillée dans le configurateur, comptée une fois).
 `stripe.js › optionsModele` donne les options du modèle gardées et retirées : ligne « Options du modèle retirées par le client » dans l'avis
-à `NOTIFIER`, et `modele: { id, nom, recommandees, gardees, retirees, retirees_noms }` dans `commande.json` (la production fait ces sections
-sans la fonction retirée). Le prix « dès » d'un modèle (`/sites/`, configurateur) reste celui du modèle complet : un prix de départ recommandé.
-Questionnaire de démarrage : la rédaction commandée (option ou Haut de gamme) coche d'avance « Écrivez-les pour moi » ; une réponse gardée l'emporte.
+à `NOTIFIER`, et `modele: { id, nom, recommandees, gardees, retirees, retirees_noms, sans_option }` dans `commande.json` (la production fait ces
+sections sans la fonction retirée ; `sans_option` : la phrase du configurateur qui dit au client ce que le site fait à la place,
+`templates[].sans_option`). Le prix « dès » d'un modèle (`/sites/`, configurateur) reste celui du modèle complet : un prix de départ recommandé.
+
+**Mise en ligne qui suit la vente en ligne** (`stripe.js › miseEnLigneCoherente`, même règle que `site.js › melCoherente`) : avec l'option
+Boutique ou Paiements, la mise en ligne facturée est la **boutique** (conditions de vente, taxes sur les reçus, paiement branché) ; la boutique
+sans option qui vend devient la **légale**. Le configurateur n'offre que les mises en ligne cohérentes ; une requête forgée ou une vieille page
+est corrigée (jamais refusée : la demande n'est pas perdue) et signalée. Pas de changement après l'étude de la production (`panier_client`).
+
+**Alertes** (`stripe.js › alertesCommande`) : bloc « À vérifier » de l'avis à `NOTIFIER`, `alertes: [...]` dans `commande.json` et `etude.json`
+(liste vide : rien à signaler) : option requise ou mise en ligne corrigée d'office ; forfait SEO local, Réseaux sociaux ou Croissance sans
+forfait qui héberge le site (Hébergement ou Tranquillité) : pas une erreur, le client garde son hébergeur, mais la production lui demande
+l'accès à son site ; site sans aucun forfait qui l'héberge (qui paiera l'hébergement et le domaine ?).
 
 **« J'ai déjà un site »** (`depart: "existant"`, `donnees.existant = { url, but, plateforme, voie }`, textes dans `catalogue.json › existant`).
 Le serveur chiffre seulement avec des articles existants, selon `stripe.js › modeExistant` (même règle dans `site.js`) :

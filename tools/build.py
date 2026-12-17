@@ -80,6 +80,18 @@ GAM = {g["id"]: g for g in cat["gammes"]}
 FMQ = {f["id"]: f for f in cat["createur_marque"]["forfaits"]}
 SOLDE = cat["solde"]
 
+# Options d'un modèle : « requises » (toujours dans le projet, verrouillées) et « sans_option » (ce que le site fait quand le client
+# décoche une option recommandée) ne parlent que des options recommandées du modèle (inclus). Une option recommandée sans texte
+# « sans_option » garde la phrase générale du configurateur : avertissement seulement.
+for _t in cat["templates"]:
+    for _cle in ("requises", "sans_option"):
+        for _o, _txt in (_t.get(_cle) or {}).items():
+            if _o not in OPT or _o not in _t["inclus"] or not isinstance(_txt, str) or not _txt.strip():
+                raise SystemExit(f"Catalogue : {_t['id']} › {_cle} › {_o} : option absente des options recommandées (inclus), ou texte vide")
+    for _o in _t["inclus"]:
+        if _o not in (_t.get("requises") or {}) and _o not in (_t.get("sans_option") or {}):
+            print(f"Avertissement : {_t['id']} › {_o} : pas de texte « sans_option » (le configurateur dira la phrase générale)")
+
 def tpl_prix(t):
     g = GAM[t["gamme"]]
     return g["prix"] + sum(OPT[o]["prix"] for o in t["inclus"]), g["regulier"] + sum(OPT[o]["regulier"] for o in t["inclus"])
