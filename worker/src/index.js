@@ -23,6 +23,7 @@
  * GET/POST /admin/surveillance  surveillance des sites clients (src/surveillance.js) : état, disponibilité, réglages.
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
+ * GET  /v?nom=…&modele=…&ville=…  lien de partage d'un aperçu de prospection (src/partage.js) : aperçu du lien (Open Graph), puis lmsdigital.ca.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité) ;
  *                            surveillance : rappels de renouvellement des domaines et rapport mensuel aux clients (le 1er).
  *                            Aux 5 minutes : synchronise le catalogue vers Stripe, un lot à la fois, seulement s'il a changé
@@ -56,6 +57,7 @@ import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, 
 import { fiAssurerSchema, fiVerifier, fiMemeAppareil } from "./fiabilite.js";
 import { csTables, csQuotidien, csRouter } from "./conservation.js";
 import { vpRouter } from "./vieprivee.js";
+import { PT_CHEMINS, ptPartage } from "./partage.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -824,7 +826,11 @@ async function router(req, env, ctx) {
     if (url.pathname.startsWith("/c/") || url.pathname === "/admin/chat") { const ia = await iaRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (ia) return ia; }
     if (url.pathname.startsWith("/p/") || url.pathname === "/admin/portail") { const pc = await pcRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (pc) return pc; }
     if (url.pathname === "/boutique.js" || url.pathname.startsWith("/boutique/") || url.pathname.startsWith("/admin/boutique") || url.pathname === "/stripe/connect/webhook") { const bq = await bqRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (bq) return bq; }
-    if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
+    // Liens de partage des aperçus (partage.js) : balises Open Graph du lien, puis la vraie page de lmsdigital.ca
+    if ((req.method === "GET" || req.method === "HEAD") && PT_CHEMINS.includes(url.pathname)) return ptPartage(req, catalogue);
+    // Tout est fermé aux robots, sauf /v : Facebook, LinkedIn, X et Slack lisent robots.txt avant de faire l'aperçu d'un lien
+    // (la page /v reste hors de Google : X-Robots-Tag noindex, plus bas).
+    if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /v\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     return json({ ok: false, erreur: "Introuvable." }, 404);
 }
 

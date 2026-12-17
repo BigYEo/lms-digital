@@ -6,3 +6,5 @@ Identifiants des photos : voir `data/catalogue.json` (champ `apercu.photos`). Ch
 Polices : Google Fonts (SIL Open Font License) — Bricolage Grotesque, Instrument Sans, Instrument Serif, JetBrains Mono, Archivo, Manrope, Fraunces, Space Grotesk, Syne.
 
 Logos et visuels du créateur de marque : dessinés en code (SVG), aucune image générée par IA.
+
+Images de partage des liens (`assets/img/partage/`) : faites en code (`tools/partage.py`, HTML rendu par Chromium) avec le logo, les polices et les couleurs du site ; maquettes = mini-sites des modèles (photos remplacées par des aplats de couleur) ; captures de nos réalisations (Jessiclean, Scellant Déneigement XTRA). Aucune image générée par IA.

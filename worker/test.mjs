@@ -480,7 +480,7 @@ r = await admin("/admin/statut", { id: "LMS-261216-AB12", statut: "maquette" });
 assert.equal(r.status, 200); assert.equal(rows.find(x => x.id === "LMS-261216-AB12").statut, "maquette");
 r = await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx); const page = await r.text(); assert.match(page, /Demandes du site/); assert.match(page, /href="https:\/\/claude\.ai\/artifact\//); assert.ok(!page.includes("__URL_CENTRE__"));
 for (const s of page.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));   // le script de la page se lit sans erreur
-r = await W.fetch(new Request("https://api.lmsdigital.ca/robots.txt"), env, ctx); assert.match(await r.text(), /Disallow: \//);
+r = await W.fetch(new Request("https://api.lmsdigital.ca/robots.txt"), env, ctx); assert.match(await r.text(), /\nDisallow: \/\n/);
 assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow");
 assert.ok(!rows.some(x => "ip" in x) && rows.every(x => /^[0-9a-f]{64}$/.test(x.ip_hash)), "jamais d'IP en clair");
 
@@ -5489,6 +5489,104 @@ function csRequete(sql) {
   assert.ok(/^Forfait SEO local sans forfait/.test(cmdC.alertes[2]) && /accès à son site/.test(cmdC.alertes[2]), "la production demande l'accès au site");
   assert.deepEqual([cmdC.modele.retirees, cmdC.modele.gardees], [[], ["boutique"]]);
   console.log("Cohérence d'une commande : Boutique requise du dropshipping (verrouillée, facturée une fois), mise en ligne qui suit la vente en ligne (Boutique, Paiements), forfaits sans hébergement signalés (avis à LMS, commande.json, etude.json)");
+}
+
+/* ------------------------------------------------------------------ liens de partage des aperçus (/v, src/partage.js) */
+{
+  const PT = await import(new URL("./src/partage.js", import.meta.url).href);
+  const { createHash } = await import("node:crypto");
+  const { existsSync, statSync } = await import("node:fs");
+  const SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
+  const IMESSAGE = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0";
+  const v = (qs, ua = SAFARI, methode = "GET") => W.fetch(new Request("https://api.lmsdigital.ca/v" + qs, { method: methode, headers: { "User-Agent": ua } }), env, ctx);
+  const meta = (h, p) => { const m = h.match(new RegExp(`<meta (?:property|name)="${p}" content="([^"]*)">`)); return m ? m[1] : null; };
+  const liens = h => [...h.matchAll(/(?:href="|url=)([^"]+)"/g)].map(m => m[1].replace(/&amp;/g, "&"));
+  let n = 0; const f0 = globalThis.fetch; globalThis.fetch = (u, o) => { n++; return f0(u, o); };
+  try {
+    // 1. Lien de prospection : aperçu au nom du prospect, puis la vraie page d'aperçu (mêmes paramètres)
+    let r = await v("?nom=%C3%89b%C3%A9nisterie+Exemple&modele=charpente-portfolio&ville=Gatineau"), h = await r.text();
+    const cible = "https://lmsdigital.ca/sites/?nom=%C3%89b%C3%A9nisterie+Exemple&modele=charpente-portfolio&ville=Gatineau";
+    assert.equal(r.status, 200); assert.equal(r.headers.get("Content-Type"), "text/html; charset=utf-8");
+    assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow"); assert.equal(r.headers.get("Cache-Control"), "public, max-age=3600"); assert.equal(r.headers.get("Vary"), "User-Agent");
+    assert.equal(r.headers.get("X-Frame-Options"), "DENY"); assert.equal(r.headers.get("X-Content-Type-Options"), "nosniff"); assert.equal(r.headers.get("Referrer-Policy"), "no-referrer");
+    const csp = r.headers.get("Content-Security-Policy");
+    assert.match(csp, /^default-src 'none'; script-src 'sha256-[^']+'; style-src 'unsafe-inline'; img-src https:\/\/lmsdigital\.ca; base-uri 'none'; form-action 'none'; frame-ancestors 'none'$/);
+    assert.equal(PT.PT_SCRIPT_SHA, "sha256-" + createHash("sha256").update(PT.PT_SCRIPT).digest("base64"), "empreinte CSP du script de redirection");
+    assert.ok(csp.includes(PT.PT_SCRIPT_SHA) && h.includes(`<script>${PT.PT_SCRIPT}</script>`), "le seul script de la page est celui de l'empreinte");
+    assert.equal(meta(h, "og:title"), "Un exemple de site web pour Ébénisterie Exemple"); assert.match(h, /<title>Un exemple de site web pour Ébénisterie Exemple<\/title>/);
+    const tC = CAT.templates.find(t => t.id === "charpente-portfolio");
+    assert.ok(meta(h, "og:description").includes(tC.accroche.replace(/'/g, "&#39;")) && meta(h, "og:description").includes("Pour Gatineau"), "description : modèle du catalogue et ville");
+    assert.equal(meta(h, "og:image"), "https://lmsdigital.ca/assets/img/partage/modeles/charpente-portfolio.jpg?v=" + encodeURIComponent(CAT.version));
+    assert.equal(meta(h, "og:image:secure_url"), meta(h, "og:image")); assert.equal(meta(h, "twitter:image"), meta(h, "og:image"));
+    assert.deepEqual([meta(h, "og:image:type"), meta(h, "og:image:width"), meta(h, "og:image:height"), meta(h, "twitter:card"), meta(h, "og:locale"), meta(h, "og:site_name")],
+      ["image/jpeg", "1200", "630", "summary_large_image", "fr_CA", "LMS Digital"]);
+    assert.equal(meta(h, "og:url").replace(/&amp;/g, "&"), "https://api.lmsdigital.ca/v?nom=%C3%89b%C3%A9nisterie+Exemple&modele=charpente-portfolio&ville=Gatineau", "og:url : le lien lui-même (Facebook lirait sinon la page d'arrivée)");
+    assert.ok(h.includes(`<meta http-equiv="refresh" content="0;url=${cible.replace(/&/g, "&amp;")}">`), "meta refresh 0 vers la vraie page");
+    assert.ok(h.includes(`<a id="aller" href="${cible.replace(/&/g, "&amp;")}">`), "lien visible");
+    assert.ok(h.indexOf("og:image\"") < 4000 && h.length < 8000, "balises au début d'une page légère");
+    // 2. Robots d'aperçu (iMessage se présente comme facebookexternalhit) : mêmes balises, sans redirection automatique
+    for (const ua of [IMESSAGE, "WhatsApp/2.23.20.0", "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)", "LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)",
+      "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)", "TelegramBot (like TwitterBot)", "Twitterbot/1.0"]) {
+      const hb = await (await v("?nom=%C3%89b%C3%A9nisterie+Exemple&modele=charpente-portfolio&ville=Gatineau", ua)).text();
+      assert.ok(!hb.includes("http-equiv=\"refresh\"") && !hb.includes("<script>"), "robot sans redirection : " + ua);
+      for (const p of ["og:title", "og:description", "og:image", "og:url"]) assert.equal(meta(hb, p), meta(h, p), "mêmes balises pour " + ua);
+      assert.ok(hb.includes(`href="${cible.replace(/&/g, "&amp;")}"`));
+    }
+    for (const ua of [SAFARI, "Mozilla/5.0 (Linux; Android 9; CUBOT X20 PRO) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0", ""]) assert.ok(!PT.PT_ROBOTS.test(ua), "navigateur d'une personne : redirigé (" + ua + ")");
+    // 3. Boutiques : vers /boutique/ ; sans ville ni nom
+    h = await (await v("?nom=Maison+Gr%C3%A8s&modele=boutique-locale")).text();
+    assert.ok(h.includes('href="https://lmsdigital.ca/boutique/?nom=Maison+Gr%C3%A8s&amp;modele=boutique-locale"'));
+    assert.equal(meta(h, "og:image"), "https://lmsdigital.ca/assets/img/partage/modeles/boutique-locale.jpg?v=" + encodeURIComponent(CAT.version));
+    assert.ok(!/Pour /.test(meta(h, "og:description")) && /Prêt en /.test(meta(h, "og:description")), "sans ville : description du modèle seulement");
+    h = await (await v("?modele=toiture-soumission")).text();
+    assert.equal(meta(h, "og:title"), "Exemple de site web\u00a0: Générateur de soumissions (Toiture)"); assert.ok(h.includes('href="https://lmsdigital.ca/sites/?modele=toiture-soumission"'));
+    // 4. Nom hostile : échappé partout, caractères de direction retirés, longueur bornée
+    h = await (await v("?nom=" + encodeURIComponent("<b>x</b>\"'&\u202Eevil\u200B") + "&modele=charpente-portfolio&ville=" + encodeURIComponent("\u202EHull<script>"))).text();
+    assert.ok(!h.includes("<b>x") && !h.includes("<script>Hull") && !h.includes("\u202E") && !h.includes("\u200B"), "aucun HTML injecté, aucun caractère de direction");
+    assert.equal(meta(h, "og:title"), "Un exemple de site web pour &lt;b&gt;x&lt;/b&gt;&quot;&#39;&amp;evil");
+    assert.ok(h.includes("<b>&lt;b&gt;x&lt;/b&gt;&quot;&#39;&amp;evil</b>") && meta(h, "og:description").includes("Pour Hull&lt;script&gt;"));
+    assert.ok(liens(h).includes("https://lmsdigital.ca/sites/?nom=%3Cb%3Ex%3C%2Fb%3E%22%27%26evil&modele=charpente-portfolio&ville=Hull%3Cscript%3E"), "valeurs nettoyées, encodées dans l'adresse");
+    h = await (await v("?nom=" + "É".repeat(500) + "&ville=" + "x".repeat(500) + "&modele=charpente-portfolio")).text();
+    assert.equal(meta(h, "og:title"), "Un exemple de site web pour " + "É".repeat(60), "60 caractères au plus");
+    assert.equal(PT.ptTexte("  A\u202E\u2066b\u0000  c\u00AD  "), "Ab c"); assert.equal(PT.ptTexte("e\u0301cole"), "école", "forme NFC");
+    // 5. Modèle inconnu : titre et image génériques, le paramètre tombe
+    for (const m of ["nope", "../../etc/passwd", "https://evil.com", "CHARPENTE-PORTFOLIO", "charpente-portfolio%00", "x".repeat(80)]) {
+      h = await (await v("?nom=Bob&modele=" + encodeURIComponent(m))).text();
+      assert.equal(meta(h, "og:image"), "https://lmsdigital.ca/assets/img/partage/accueil.jpg?v=" + encodeURIComponent(CAT.version), "image générique : " + m);
+      assert.equal(meta(h, "og:title"), "Des exemples de sites web pour Bob"); assert.ok(h.includes('href="https://lmsdigital.ca/sites/?nom=Bob"'), "modèle inconnu retiré : " + m);
+    }
+    h = await (await v("")).text(); assert.equal(meta(h, "og:title"), "Le bon site web pour votre métier, à Gatineau"); assert.ok(h.includes('href="https://lmsdigital.ca/sites/"'));
+    // 6. Aucune redirection ouverte : toute destination est sur https://lmsdigital.ca/sites/ ou /boutique/
+    for (const qs of ["?nom=https://evil.com&modele=charpente-portfolio", "?url=https://evil.com&cible=//evil.com&next=javascript:alert(1)", "?nom=%0d%0aLocation:%20https://evil.com",
+      "?modele=boutique-locale&ville=//evil.com/%2e%2e", "?nom=x&nom=y&modele=charpente-portfolio&modele=boutique-locale", "/?nom=a"]) {
+      const rr = await W.fetch(new Request("https://api.lmsdigital.ca/v" + qs, { headers: { "User-Agent": SAFARI } }), env, ctx), hh = await rr.text();
+      assert.equal(rr.status, 200); assert.equal(rr.headers.get("Location"), null, "jamais de redirection HTTP");
+      const ls = liens(hh).filter(x => !/^https:\/\/lmsdigital\.ca\/(favicon\.ico|apple-touch-icon\.png)$/.test(x));
+      assert.ok(ls.length === 2 && ls.every(x => /^https:\/\/lmsdigital\.ca\/(sites|boutique)\/(\?[^"<>\s]*)?$/.test(x)), qs + " → " + ls.join(" "));
+      assert.ok(!/[\r\n]/.test(meta(hh, "og:title")), "aucun saut de ligne");
+    }
+    // 7. HEAD, autres méthodes, robots.txt
+    r = await v("?modele=charpente-portfolio", IMESSAGE, "HEAD"); assert.equal(r.status, 200); assert.equal(await r.text(), ""); assert.equal(r.headers.get("Content-Type"), "text/html; charset=utf-8");
+    r = await W.fetch(new Request("https://api.lmsdigital.ca/v?modele=x", { method: "POST" }), env, ctx); assert.equal(r.status, 404);
+    const robotsT = await (await W.fetch(new Request("https://api.lmsdigital.ca/robots.txt"), env, ctx)).text();
+    assert.equal(robotsT, "User-agent: *\nAllow: /v\nDisallow: /\n", "robots.txt : /v ouvert aux robots d'aperçu (Facebook, LinkedIn, X et Slack le lisent), tout le reste fermé");
+    // 8. Images : une par modèle du catalogue, 1200 × 630, JPEG de base (non progressif), moins de 300 ko ; image générique aussi
+    const dims = f => { const b = readFileSync(f); assert.ok(b[0] === 0xFF && b[1] === 0xD8, f + " : JPEG"); let i = 2;
+      while (i < b.length) { const m = b[i + 1], lg = b.readUInt16BE(i + 2); if (m === 0xC2) return { prog: true }; if (m === 0xC0) return { prog: false, h: b.readUInt16BE(i + 5), l: b.readUInt16BE(i + 7) }; i += 2 + lg; } return {}; };
+    for (const f of [...CAT.templates.map(t => `modeles/${t.id}.jpg`), "accueil.jpg"]) {
+      const chemin = new URL("../assets/img/partage/" + f, import.meta.url);
+      assert.ok(existsSync(chemin), "image de partage manquante : " + f + " (python3 tools/build.py)");
+      assert.deepEqual(dims(chemin), { prog: false, h: 630, l: 1200 }, f); assert.ok(statSync(chemin).size <= 300 * 1024, f + " : moins de 300 ko");
+    }
+    // 9. Budget : aucune sous-requête, calcul minuscule (plan gratuit : 10 ms de CPU par requête)
+    assert.equal(n, 0, "aucune sous-requête");
+    const t0 = performance.now(), N = 2000;
+    for (let i = 0; i < N; i++) { const l = PT.ptLien(CAT, new URLSearchParams("nom=%C3%89b%C3%A9nisterie+Exemple&modele=charpente-portfolio&ville=Gatineau")); PT.ptPage(l, PT.ptApercu(CAT, l), false); }
+    const ms = (performance.now() - t0) / N;
+    assert.ok(ms < 0.5, `page /v : ${ms.toFixed(3)} ms de calcul`);
+    console.log(`Liens de partage (/v) : balises Open Graph au nom du prospect, image du modèle, redirection vers lmsdigital.ca (meta refresh, script, lien), robots d'aperçu sans redirection, nom hostile échappé, aucune redirection ouverte, ${CAT.templates.length} images vérifiées ; 0 sous-requête, ${(ms * 1000).toFixed(0)} µs de calcul par page`);
+  } finally { globalThis.fetch = f0; }
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

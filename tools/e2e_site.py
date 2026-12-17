@@ -400,14 +400,14 @@ def options_modele(b):
            f"{vw} px : envoi : {json.dumps(d.get('projet', {}).get('options'))} · {d.get('projet', {}).get('totaux')}")
         ok("Voir ma soumission et payer le dépôt" in txt(pg, "#cfgDone"), f"{vw} px : pas d'écran de soumission : {txt(pg, '#cfgDone')[:200]}")
         # 5. même onglet : lien Charpentes, puis « Obtenir mon prix » du menu (sans paramètre) : le modèle du lien bat l'ancien projet
-        pg.goto(lien(nom="Charpentes de la Vallée", modele="charpente-portfolio", ville="Gatineau")); pg.wait_for_timeout(800)
+        pg.goto(lien(nom="Ébénisterie Exemple", modele="charpente-portfolio", ville="Gatineau")); pg.wait_for_timeout(800)
         cta = ".pg-cta" if pg.locator(".pg-cta").is_visible() else ".pg-dock-cta"
         with pg.expect_navigation(): pg.click(cta)
         pg.wait_for_timeout(1000)
         ok(pg.locator("#cfgDone").is_hidden(), f"{vw} px : l'écran de fin de l'envoi précédent est revenu")
         ok(pg.locator('#cfgTpls .tc[data-id="charpente-portfolio"][aria-pressed="true"]').count() == 1 and METIER["charpente-portfolio"] in txt(pg, "#cfgSum .sum-t"), f"{vw} px : mauvais modèle après le lien Charpentes : {txt(pg, '#cfgSum .sum-t')}")
         ok("deneigementbelair" not in txt(pg, "#cfgSum") and not pg.evaluate("sessionStorage.getItem('lms-domaine')"), f"{vw} px : le domaine de l'autre entreprise a suivi")
-        ok(pg.input_value('#cfgForm input[name="entreprise"]') == "Charpentes de la Vallée", f"{vw} px : nom : {pg.input_value('#cfgForm input[name=entreprise]')}")
+        ok(pg.input_value('#cfgForm input[name="entreprise"]') == "Ébénisterie Exemple", f"{vw} px : nom : {pg.input_value('#cfgForm input[name=entreprise]')}")
         if vw >= 980: pg.locator("#cfgForm").screenshot(path=f"{DOSSIER}/{nom}-lien-charpentes-{vw}.png")
         # 6. le dernier modèle choisi par le visiteur gagne ensuite (rechargement, puis de nouveau le bouton du menu)
         pg.click('#cfgTpls .tc[data-id="toiture-soumission"]'); pg.wait_for_timeout(300); pg.reload(); pg.wait_for_timeout(900)

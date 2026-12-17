@@ -679,7 +679,7 @@ def _gd_jsonld(p, page):
         fiche = {"@type": "Article", "@id": u + "#article", "headline": p["h1"], "description": desc, "url": u, "mainEntityOfPage": u,
                  "inLanguage": "fr-CA", "datePublished": p["publie"], "dateModified": p["maj"], "wordCount": p["mots"],
                  "author": {"@id": ORG_ID}, "publisher": {"@id": ORG_ID}, "isPartOf": {"@id": liste + "#guides"}}
-        if OG_IMG_OK: fiche["image"] = SITE + IMG_PARTAGE
+        if img_partage(p["cle"])[0]: fiche["image"] = img_partage(p["cle"])[0].split("?")[0]
     else:
         fiche = {"@type": "CollectionPage", "@id": u + "#guides", "url": u, "name": p["h1"], "description": desc, "inLanguage": "fr-CA",
                  "publisher": {"@id": ORG_ID}, "mainEntity": {"@type": "ItemList", "itemListElement": [
@@ -701,9 +701,23 @@ def pied():
     assert faq in h, "pied de page : lien « Questions » introuvable, impossible d'y ajouter « Guides »"
     return h.replace(faq, faq + f'<li><a href="{lien("guides")}">{E(PAGES["guides"]["nom"])}</a></li>', 1)
 
+# ---------------------------------------------------------------- images de partage (aperçus de liens : iMessage, Facebook, WhatsApp…)
+# tools/partage.py : une image 1200 × 630 par page, par guide et par modèle (liens de prospection du serveur), faite en code.
+# Refaite seulement si son empreinte (textes, couleurs, script) a changé et si Playwright est là ; sinon l'image en place reste.
+import sys
+sys.path.insert(0, str(ROOT / "tools")); sys.dont_write_bytecode = True        # pas de tools/__pycache__ dans le dépôt
+import partage
+CARTES_PARTAGE = partage.cartes_site(PAGES, GUIDES, cat, EMB)
+IMGS_PARTAGE = partage.preparer(CARTES_PARTAGE, tout=os.environ.get("LMS_PARTAGE_TOUT") == "1")
+IMG_PAGE = {c["cle"]: c for c in CARTES_PARTAGE if c["fichier"] in IMGS_PARTAGE}
+def img_partage(cle):
+    """(adresse absolue avec ?v=, texte de remplacement) de l'image d'une page : la sienne, sinon celle de l'accueil."""
+    c = IMG_PAGE.get(cle) or IMG_PAGE.get("accueil")
+    if c: return f'{BASE}{c["fichier"]}?v={IMGS_PARTAGE[c["fichier"]]}', c["alt"]
+    return (BASE + IMG_PARTAGE, "LMS Digital : sites web par métier, boutiques en ligne et logos, à Gatineau") if (ROOT / IMG_PARTAGE).exists() else (None, None)
+
 # ---------------------------------------------------------------- rendu
 GAB = (ROOT / "src/gabarit.html").read_text(encoding="utf-8")
-OG_IMG_OK = (ROOT / IMG_PARTAGE).exists()
 # Anciens liens à ancre de la page unique (courriels, signets) : redirigés tout de suite vers la bonne page.
 ANCRES = {"demarrer": "soumission/", "templates": "sites/", "marque": "marque/", "mise-en-ligne": "mise-en-ligne/", "prix": "soumission/#prix",
           "realisations": "realisations/", "faq": "faq/", "boutiques": "boutique/", "processus": "sites/#processus"}
@@ -727,12 +741,15 @@ def rendre(p, contenu, legal=False):
     feuilles = "\n".join(f'<link rel="stylesheet" href="{RR}assets/css/{c}.css?v={{{{BUILD}}}}">' for c in css)
     js = "" if legal else "\n".join(f'<script defer src="{RR}assets/js/{s}.js?v={{{{BUILD}}}}"></script>' for s in ["nav"] + scripts)
     titre = phase(p["titre"])
-    og_img = (f'<meta property="og:image" content="{BASE}{IMG_PARTAGE}">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n'
-              f'<meta property="og:image:alt" content="LMS Digital : sites web par métier, boutiques en ligne et logos, à Gatineau">\n<meta name="twitter:card" content="summary_large_image">'
-              if OG_IMG_OK else '<meta name="twitter:card" content="summary">')
+    img, alt = img_partage(cle)
+    og_img = (f'<meta property="og:image" content="{E(img)}">\n<meta property="og:image:secure_url" content="{E(img)}">\n<meta property="og:image:type" content="image/jpeg">\n'
+              f'<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta property="og:image:alt" content="{E(alt)}">\n'
+              f'<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:image" content="{E(img)}">\n<meta name="twitter:image:alt" content="{E(alt)}">'
+              if img else '<meta name="twitter:card" content="summary">')
     V = {
         "CLE": cle, "CLASSE": f"pg-{cle}", "TITRE": E(remplacer(titre, R)), "DESCRIPTION": E(remplacer(phase(p["description"]), R)),
         "OG_TITRE": E(remplacer(phase(p.get("og_titre") or titre.split(" | ")[0]), R)), "CANONICAL": BASE + p["chemin"], "OG_IMAGE": og_img,
+        "OG_TYPE": "article" if p.get("guide") == "article" else "website",
         "PRECHARGE": "" if legal else f'<link rel="preload" href="{RR}assets/fonts/bricolage-grotesque.woff" as="font" type="font/woff" crossorigin>\n<link rel="preload" href="{RR}assets/fonts/instrument-sans.woff" as="font" type="font/woff" crossorigin>'
                      + ('\n<link rel="preconnect" href="https://images.unsplash.com">' if "apercus" in scripts else ""),
         "CSS": feuilles, "REDIRECTION": REDIRECTION if cle == "accueil" else "",
