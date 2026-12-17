@@ -45,6 +45,9 @@
   const regTpl = t => GAM[t.gamme].regulier + t.inclus.reduce((a, o) => a + OPT[o].regulier, 0);
   const pct = (p, r) => r ? Math.round((1 - p / r) * 100) : 0;
   const U = LMSApercus.U;
+  // Plusieurs pages : racine relative de la page (« ../ » dans un dossier) et mémoire de l'onglet partagée (nav.js)
+  const RACINE = document.documentElement.dataset.racine || "";
+  const MEMO = window.LMSMemo || { lire: () => null, ecrire: () => {} };
 
   /* ------------------------------------------------------------ boucle de défilement */
   const S = { y: scrollY, ty: scrollY, vh: innerHeight, vw: innerWidth, t: performance.now(), dt: 16 };
@@ -105,6 +108,7 @@
   /* ------------------------------------------------------------ personnalisation au nom du visiteur */
   function personnaliser(nom) {
     NOM = nom.trim().slice(0, 30);
+    MEMO.ecrire("lms-nom", NOM);
     TOUS.forEach(m => { if (!m.opts.marque) { peindre(m); ajuster(m); } });
     const dom = NOM ? LMSMarque.slug(NOM) : "";
     $$(".show-stage .url, .hero-frame .url, .shop-stage .url").forEach(u => { u.dataset.def = u.dataset.def || u.textContent; u.textContent = dom || u.dataset.def; });
@@ -140,6 +144,7 @@
   /* ------------------------------------------------------------ en-tête, menu */
   function entete() {
     const hd = $("#hd"), bg = $(".burger"), mn = $("#mnav");
+    if (!hd || !bg || !mn) return;
     let lastY = scrollY, ouvert = false;
     addEventListener("scroll", () => {
       const y = scrollY;
@@ -164,7 +169,8 @@
   /* ------------------------------------------------------------ héros */
   const H = { seq: ["charpente-portfolio", "electricite-local", "design-luxe", "resto-reservation", "boutique-dropshipping", "paysagement-reservation"], L: {}, i: 0, since: 0, z: 1 };
   function heroInit() {
-    H.el = $(".hero"); H.pin = $(".hero-pin"); H.fr = $(".hero-frame"); H.D = $("#heroD");
+    H.el = $(".hero"); if (!H.el) return;
+    H.pin = $(".hero-pin"); H.fr = $(".hero-frame"); H.D = $("#heroD");
     H.lines = $$(".hero-t .ln"); H.t = $(".hero-t"); H.foot = $(".hero-foot"); H.badge = $(".hero-badge"); H.lbl = $("#heroLbl");
     H.url = $(".hero-frame .url"); H.pa = $(".ph-a"); H.pb = $(".ph-b"); H.hint = $(".scroll-hint"); H.meta = $(".hero-meta");
     H.L[H.seq[0]] = monter(H.D, T[H.seq[0]], "d");
@@ -178,8 +184,9 @@
     const id = H.seq[k % H.seq.length];
     if (!H.L[id]) idle(() => { if (!H.L[id]) { const m = monter(H.D, T[id], "d"); m.layer.style.visibility = "hidden"; H.L[id] = m; } });
   }
-  function heroMonterSuivants() { heroPrep(1); }
+  function heroMonterSuivants() { if (H.el) heroPrep(1); }
   function heroLayout() {
+    if (!H.el) return;
     H.desk = desk() && !RM;
     H.top = docTop(H.el); H.h = H.el.offsetHeight;
     const st = (el, v) => { el.style.transform = v; };
@@ -253,7 +260,7 @@
 
   /* ------------------------------------------------------------ bandeau et manifeste */
   const MQ = { t: [] };
-  function mqLayout() { MQ.el = $(".marquee"); MQ.t = $$(".mq-t").map(el => ({ el, half: el.scrollWidth / 2 })); MQ.top = docTop(MQ.el); MQ.h = MQ.el.offsetHeight; }
+  function mqLayout() { MQ.el = $(".marquee"); if (!MQ.el) return; MQ.t = $$(".mq-t").map(el => ({ el, half: el.scrollWidth / 2 })); MQ.top = docTop(MQ.el); MQ.h = MQ.el.offsetHeight; }
   function mqUpdate(S) {
     if (!MQ.el || RM) return;
     if (S.y + S.vh < MQ.top - 50 || S.y > MQ.top + MQ.h + 50) return;
@@ -280,11 +287,19 @@
   /* ------------------------------------------------------------ vitrine des templates */
   const SH = { m: {}, act: -1, z: 1, mob: [] };
   function shInit() {
-    SH.el = $("#templates"); SH.chaps = $$(".chap"); SH.rail = $$(".show-rail a");
+    SH.el = $(".show"); if (!SH.el) return;
+    SH.onglets = SH.el.classList.contains("onglets");
+    SH.chaps = $$(".chap"); SH.rail = $$(".show-rail a");
     SH.D = $("#stageD"); SH.P = $("#stageP"); SH.url = $("#stageUrl"); SH.n = $("#stageN"); SH.prog = $(".stage-prog");
     $$(".filters button").forEach(b => b.addEventListener("click", () => {
       $$(".filters button").forEach(x => x.classList.toggle("on", x === b));
       const f = b.dataset.f;
+      if (SH.onglets) {   // une fiche à la fois : on garde les métiers de la catégorie et on ouvre le premier
+        SH.rail.forEach(a => { a.parentElement.hidden = f !== "tous" && a.dataset.cat !== f; });
+        const i = SH.chaps.findIndex(x => f === "tous" || x.dataset.cat === f);
+        if (i >= 0) shChoisir(i);
+        return;
+      }
       SH.rail.forEach(a => a.classList.toggle("dim", f !== "tous" && a.dataset.cat !== f));
       const c = SH.chaps.find(x => f === "tous" || x.dataset.cat === f);
       if (c) scrollTo({ top: docTop(c) - (desk() ? 0 : 70), behavior: RM ? "auto" : "smooth" });
@@ -300,6 +315,18 @@
       }
     }), { rootMargin: "600px 0px" });
     SH.chaps.forEach(c => io.observe(c));
+    if (SH.onglets) {
+      SH.sel = 0;
+      SH.rail.forEach((a, i) => a.addEventListener("click", e => { e.preventDefault(); shChoisir(i); }));
+      const i = SH.chaps.findIndex(c => "#" + c.id === location.hash);     // ancien lien #t-<modèle>
+      if (i > 0) shChoisir(i);
+    }
+  }
+  function shChoisir(i) {
+    SH.sel = i; SH.t0 = performance.now();
+    SH.chaps.forEach((c, j) => c.classList.toggle("on", j === i));
+    SH.rail.forEach((a, j) => { a.classList.toggle("on", j === i); if (j === i) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); });
+    if (desk()) shActiver(i);
   }
   function shMonter(i) {
     const id = SH.chaps[i].dataset.id;
@@ -323,19 +350,25 @@
     clearTimeout(SH.tm);
     SH.tm = setTimeout(() => { for (const k in SH.m) if (k !== SH.chaps[SH.act].dataset.id) { SH.m[k].d.layer.style.visibility = SH.m[k].p.layer.style.visibility = "hidden"; } }, 1150);
     SH.chaps.forEach((x, j) => x.classList.toggle("on", j === i));
-    SH.rail.forEach(a => a.classList.toggle("on", a.dataset.id === c.dataset.id));
+    SH.rail.forEach(a => { const on = a.dataset.id === c.dataset.id; a.classList.toggle("on", on); if (SH.onglets) { if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current"); } });
     SH.url.dataset.def = c.dataset.url; SH.url.textContent = NOM ? LMSMarque.slug(NOM) : c.dataset.url;
     SH.n.textContent = String(i + 1).padStart(2, "0");
     SH.prog.style.setProperty("--sp", ((i + 1) / SH.chaps.length).toFixed(3));
     idle(() => { if (i + 1 < SH.chaps.length) shMonter(i + 1); if (i > 0) shMonter(i - 1); });
   }
   function shLayout() {
+    if (!SH.el) return;
     SH.top = docTop(SH.el); SH.h = SH.el.offsetHeight;
     SH.tops = SH.chaps.map(docTop); SH.hs = SH.chaps.map(c => c.offsetHeight);
   }
   function shUpdate(S) {
     if (!SH.el) return;
-    if (desk()) {
+    if (desk() && SH.onglets) {     // une fiche à la fois : l'aperçu défile tout seul, lentement (immobile si mouvement réduit)
+      const r = SH.el.getBoundingClientRect(); if (r.bottom < 0 || r.top > S.vh) return;
+      if (SH.act !== SH.sel) shActiver(SH.sel);
+      const m = SH.m[SH.chaps[SH.act].dataset.id], t = RM ? 0 : ((S.t - (SH.t0 || 0)) / 9000) % 2, lp = t < 1 ? t : 2 - t;
+      defiler(m.d, E.smooth(lp)); defiler(m.p, E.smooth(lp));
+    } else if (desk()) {
       if (S.y + S.vh < SH.top - S.vh || S.y > SH.top + SH.h) return;
       if (SH.act < 0) shActiver(0);
       const ry = scrollY, mid = S.vh * .5;
@@ -358,7 +391,7 @@
   /* ------------------------------------------------------------ boutiques */
   const SP = { m: [] };
   function spInit() {
-    SP.el = $(".shops"); SP.tr = $(".shops-track");
+    SP.el = $(".shops"); SP.tr = $(".shops-track"); if (!SP.el) return;
     const io = new IntersectionObserver(es => {
       if (!es[0].isIntersecting) return; io.disconnect();
       $$(".shops [data-tpl]").forEach(vp => { const m = monter(vp, T[vp.dataset.tpl], vp.dataset.dev); m.cible = vp.dataset.cible || ""; viser(m); SP.m.push(m); });
@@ -372,6 +405,7 @@
     defiler(m, m.off);
   }
   function spLayout() {
+    if (!SP.el) return;
     SP.m.forEach(viser);
     SP.desk = desk() && !RM;
     if (SP.desk) { SP.tw = SP.tr.scrollWidth; SP.el.style.height = Math.round(SP.tw - innerWidth + innerHeight * 1.15) + "px"; }
@@ -406,15 +440,16 @@
   /* ------------------------------------------------------------ aperçu plein écran */
   const MD = {};
   function mdInit() {
-    MD.d = $("#modal"); MD.b = $("#mBody");
+    MD.d = $("#modal"); MD.b = $("#mBody"); if (!MD.d) return;
     $$(".modal-tg button").forEach(b => b.addEventListener("click", () => mdDev(b.dataset.dev)));
     $("#mClose").addEventListener("click", () => MD.d.close());
     MD.d.addEventListener("click", e => { if (e.target === MD.d) MD.d.close(); });
     MD.d.addEventListener("close", () => { MD.b.innerHTML = ""; document.documentElement.style.overflow = ""; });
-    $("#mPick").addEventListener("click", e => { e.preventDefault(); MD.d.close(); CF.choisir(MD.id, true); });
+    $("#mPick").addEventListener("click", e => { if (!CF.form) { MD.d.close(); return; } e.preventDefault(); MD.d.close(); CF.choisir(MD.id, true); });
   }
   function mdOuvrir(id) {
     const t = T[id]; MD.id = id;
+    $("#mPick").href = `${RACINE}soumission/?modele=${encodeURIComponent(id)}`;
     $("#mTitle").textContent = t.metier;
     $("#mType").textContent = `${t.type} · dès ${fmt(prixTpl(t))} au lieu de ${fmt(regTpl(t))}`;
     mdDev("d");
@@ -560,8 +595,26 @@
       if (this.st.domaine) $("#cfgDomIn").value = this.st.domaine;
       this.form.region.value = this.st.region;
       this.maj(); this.aller(this.st.step, { init: true });
+      this.entree();
       this.pret = true;
       this.reprendre();
+    },
+    // Arrivée depuis une autre page : ?modele=, ?gamme=, ?marque=, ?mel=, ?forfait=, ?domaine= (l'adresse est ensuite nettoyée),
+    // plus ce que l'onglet a gardé (domaine vérifié sur /mise-en-ligne/, logo du créateur de marque). Aucun défilement : la page s'ouvre en haut.
+    entree() {
+      const s = this.st; let k = null, q;
+      try { q = new URLSearchParams(location.search); } catch (e) { q = new URLSearchParams(""); }
+      const md = q.get("modele"); if (md && (T[md] || md === "sur-mesure" || md === "marque")) { this.choisir(md, false); k = this.chemin()[1]; }
+      const g = q.get("gamme"); if (g && GAM[g]) { this.gamme(g); k = s.depart ? "design" : "depart"; }
+      const f = q.get("marque"); if (f && FM[f]) { this.marque(f, false); k = "design"; }
+      const ml = q.get("mel"); if (ml && MEL[ml]) { s.mel = ml; k = this.site() ? "mel" : (k || s.step); }
+      const pl = q.get("forfait"); if (pl && PL[pl]) { if (!s.plans.includes(pl)) s.plans.push(pl); if (this.site() && !k) k = "mel"; }
+      const dm = DOMS.candidats(q.get("domaine") || MEMO.lire("lms-domaine") || "")[0] || "";
+      if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(dm) && dm !== s.domaine) { s.domaine = dm; const i = $("#cfgDomIn"); if (i) i.value = dm; }
+      const mq = MEMO.lire("lms-marque");
+      if (mq && s.marque && window.LMSMarque) { try { const d = LMSMarque.valider(JSON.parse(mq)); if (d) s.marque.design = d; } catch (e) { /* illisible : on garde l'ancien */ } }
+      if (location.search) { try { history.replaceState(history.state, "", location.pathname + location.hash); } catch (e) { /* adresse gardée */ } }
+      this.maj(); if (k) this.aller(k);
     },
     valider(st) {
       if (st.depart && !(T[st.depart] || st.depart === "sur-mesure" || st.depart === "marque")) st.depart = null;
@@ -603,8 +656,9 @@
     gamme(id) { this.st.gamme = id; this.st.gammeFixe = true; this.borner(); this.maj(); },
     melChoisir(id) { this.st.mel = id; this.maj(); this.aller(this.site() ? "mel" : this.st.step, { defil: true, force: true }); },
     domaine(d) {
-      this.st.domaine = d; const i = $("#cfgDomIn"); if (i) i.value = d;
+      this.st.domaine = d; MEMO.ecrire("lms-domaine", d); const i = $("#cfgDomIn"); if (i) i.value = d;
       const n = $(".mel .dom-n"); if (n) n.textContent = `${d} est ajouté à votre projet. On le réserve à votre nom à la mise en ligne.`;
+      if (!this.form) return;
       this.resume(); this.sauver();
     },
     marque(f, defil = true) {
@@ -613,7 +667,7 @@
       this.maj();
       if (defil) this.aller(this.st.depart === "marque" || this.st.step === "depart" ? "design" : this.st.step, { defil: true, force: true });
     },
-    exemple() { const d = this.st.marque && this.st.marque.design, i = $("#bcNom"); return !!(d && i && i.defaultValue && d.nom === i.defaultValue); },
+    exemple() { const d = this.st.marque && this.st.marque.design, i = $("#bcNom"), def = i ? i.defaultValue : (window.LMSMarque && LMSMarque.DEFAUT); return !!(d && def && d.nom === def); },
     aller(k, o = {}) {
       const ch = this.chemin();
       if (!ch.includes(k)) k = ch.find(c => ORDRE.indexOf(c) >= ORDRE.indexOf(k)) || ch[ch.length - 1];
@@ -774,11 +828,11 @@
       const s = this.st, el = $("#cfgBrand");
       if (s.marque && s.marque.design && window.LMSMarque) {
         const f = FM[s.marque.forfait];
-        el.innerHTML = `${LMSMarque.logo(s.marque.design, "clair", { slogan: false })}<p>${this.exemple() ? "<b>Ce logo porte encore le nom d'exemple.</b> Personnalisez-le dans le créateur de marque : c'est gratuit et vos choix restent ici." : `Votre logo du créateur de marque · <b>${esc(f.nom)}</b> (${fmt(f.prix)})`}</p><a href="#marque">${this.exemple() ? "Personnaliser mon logo" : "Modifier"}</a>${s.depart === "marque" ? "" : "<button type=\"button\" data-retirer>Retirer</button>"}`;
+        el.innerHTML = `${LMSMarque.logo(s.marque.design, "clair", { slogan: false })}<p>${this.exemple() ? "<b>Ce logo porte encore le nom d'exemple.</b> Personnalisez-le dans le créateur de marque : c'est gratuit et vos choix restent ici." : `Votre logo du créateur de marque · <b>${esc(f.nom)}</b> (${fmt(f.prix)})`}</p><a href="${RACINE}marque/">${this.exemple() ? "Personnaliser mon logo" : "Modifier"}</a>${s.depart === "marque" ? "" : "<button type=\"button\" data-retirer>Retirer</button>"}`;
         el.classList.toggle("warn", this.exemple());
       } else {
         el.classList.remove("warn");
-        el.innerHTML = `<p>Pas encore de logo ? Créez-le à l'écran dans le créateur de marque. Les fichiers sont offerts dès ${fmt(FM.kit.prix)}.</p><a href="#marque">Ouvrir le créateur</a>`;
+        el.innerHTML = `<p>Pas encore de logo ? Créez-le à l'écran dans le créateur de marque. Les fichiers sont offerts dès ${fmt(FM.kit.prix)}.</p><a href="${RACINE}marque/">Ouvrir le créateur</a>`;
       }
     },
     resume() {
@@ -987,6 +1041,11 @@
   function actions() {
     document.addEventListener("click", e => {
       const v = e.target.closest("[data-voir]"); if (v) { e.preventDefault(); mdOuvrir(v.dataset.voir); return; }
+      if (!CF.form) {     // configurateur sur /soumission/ : le lien y mène, avec le domaine vérifié sur cette page
+        const ml = e.target.closest("a[data-mel]"), d = MEMO.lire("lms-domaine");
+        if (ml && d && !/[?&]domaine=/.test(ml.href)) ml.href += (ml.href.includes("?") ? "&" : "?") + "domaine=" + encodeURIComponent(d);
+        return;
+      }
       // chaque appel à l'action mène directement à la bonne étape du configurateur
       const p = e.target.closest("[data-pick]"); if (p) { e.preventDefault(); CF.choisir(p.dataset.pick, true); return; }
       const g = e.target.closest("[data-gamme]"); if (g) { e.preventDefault(); CF.gamme(g.dataset.gamme); CF.aller(CF.st.depart ? "design" : "depart", { defil: true, force: true }); return; }
@@ -998,6 +1057,7 @@
     if (pj) { const j = Math.ceil((new Date(CAT.solde.fin + "T23:59:59") - new Date()) / 864e5); pj.textContent = j > 0 ? `${j} jours` : ""; if (j <= 0) $(".promo").hidden = true; }
     const pi = $("#persoNom");
     if (pi) { let to; pi.addEventListener("input", () => { clearTimeout(to); to = setTimeout(() => personnaliser(pi.value), 280); }); }
+    const n0 = MEMO.lire("lms-nom"); if (n0) { if (pi) pi.value = n0; personnaliser(n0); }   // nom tapé sur une autre page
   }
 
   /* ------------------------------------------------------------ mise en page */
@@ -1011,9 +1071,9 @@
   const relayout = () => { clearTimeout(lt); lt = setTimeout(layout, 140); };
 
   function rideau() {
-    const c = $(".curtain"), go = () => { document.documentElement.classList.add("ready"); if (c) { c.classList.add("done"); setTimeout(() => c.remove(), 1300); } heroMonterSuivants(); };
-    if (RM || !c) return go();
-    Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), new Promise(r => setTimeout(r, 1300))]).then(() => setTimeout(go, 200));
+    // plus de rideau : le texte s'affiche tout de suite (LCP) ; les animations d'entrée sont gardées
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.add("ready")));
+    heroMonterSuivants();
   }
 
   function init() {

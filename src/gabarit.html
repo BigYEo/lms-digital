@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr-CA" class="{{CLASSE}}" data-racine="{{R}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{TITRE}}</title>
+<meta name="description" content="{{DESCRIPTION}}">
+<!--prive--><meta name="robots" content="noindex"><!--/prive-->
+<meta name="theme-color" content="#F4F1EA">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="format-detection" content="telephone=no">
+<link rel="canonical" href="{{CANONICAL}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{NOM}}">
+<meta property="og:locale" content="fr_CA">
+<meta property="og:url" content="{{CANONICAL}}">
+<meta property="og:title" content="{{OG_TITRE}}">
+<meta property="og:description" content="{{DESCRIPTION}}">
+{{OG_IMAGE}}
+<link rel="icon" href="{{R}}favicon.svg" type="image/svg+xml">
+<link rel="icon" href="{{R}}favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="{{R}}apple-touch-icon.png">
+{{PRECHARGE}}
+<link rel="stylesheet" href="{{R}}assets/css/polices.css?v={{BUILD}}">
+{{CSS}}
+<script>document.documentElement.classList.add("js");if(matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("rm");addEventListener("pagereveal",function(e){if(e.viewTransition)document.documentElement.classList.add("vt")})</script>
+{{REDIRECTION}}
+<script type="application/ld+json">{{JSONLD}}</script>
+</head>
+<body class="pg pg-{{CLE}}">
+<a class="pg-skip" href="#main">Aller au contenu</a>
+{{ENTETE}}
+<main id="main" tabindex="-1">
+{{TETE_PAGE}}
+{{CONTENU}}
+{{FAQ}}
+{{SUITE}}
+</main>
+{{PIED}}
+{{DOCK}}
+{{EXTRA}}
+{{CATALOGUE_BLOC}}
+{{SCRIPTS}}
+{{STATS}}
+</body>
+</html>

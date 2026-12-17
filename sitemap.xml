@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://lmsdigital.ca/</loc><lastmod>2026-12-16</lastmod><priority>1.0</priority></url>
-  <url><loc>https://lmsdigital.ca/confidentialite.html</loc><lastmod>2026-12-16</lastmod><priority>0.3</priority></url>
-  <url><loc>https://lmsdigital.ca/conditions.html</loc><lastmod>2026-12-16</lastmod><priority>0.3</priority></url>
+  <url><loc>https://lmsdigital.ca/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/boutique/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/faq/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/forfaits/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/marque/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/mise-en-ligne/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/realisations/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/sites/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/soumission/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/confidentialite.html</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://lmsdigital.ca/conditions.html</loc><lastmod>2026-12-16</lastmod></url>
 </urlset>

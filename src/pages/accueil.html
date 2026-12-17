@@ -1,0 +1,56 @@
+<!--page
+cle: accueil
+chemin:
+nom: Accueil
+nav:
+menu: Par où commencer, en un coup d'œil.
+titre: Création de site web à Gatineau, prix affichés | LMS Digital
+og_titre: LMS Digital : le bon site web pour votre métier, à Gatineau
+description: Création de sites web à Gatineau dès {{DES_MIN}} : modèles par métier, boutiques en ligne et logos pour les PME de l'Outaouais. Prix affiché, dépôt payé en ligne.
+scripts: apercus marque site
+css: apercus
+-->
+<!-- HÉROS COURT : la promesse, le prix « dès », un seul bouton principal -->
+<section class="ac-hero" aria-labelledby="ac-h1">
+  <div class="wrap ac-hero-g">
+    <div class="ac-hero-t">
+      <h1 class="ac-h1" id="ac-h1">Création de sites web à Gatineau</h1>
+      <p class="ac-promesse">Le bon site pour votre métier, en ligne dès 7 jours.</p>
+      <p class="ac-sous">Modèles par métier, boutiques en ligne et logos. Votre prix s'affiche tout de suite, et vous payez le dépôt en ligne.</p>
+      <div class="ac-prix">{{PRIX_ACCUEIL}}<span class="ac-prix-n"><!--lancement-->Prix de lancement jusqu'au {{SOLDE_FIN}}, avant taxes<!--/lancement--><!--regulier-->Design du site, avant taxes<!--/regulier--></span></div>
+      <div class="ac-ctas"><a class="btn" href="{{R}}soumission/">Obtenir mon prix</a><a class="btn btn-o" href="{{R}}sites/">Voir les modèles</a></div>
+    </div>
+    <div class="ac-hero-v" aria-hidden="true" data-nosnippet>
+      <div class="frame frame-d ac-fd"><div class="bar"><i></i><i></i><i></i><span class="url" id="acUrl">toituresgagnon.ca</span></div><div class="vp" id="acD"></div></div>
+      <div class="frame frame-p ac-fp"><div class="vp" id="acP"></div></div>
+      <p class="ac-leg"><span class="ac-leg-d"></span><span id="acLeg">Modèle Toiture : générateur de soumissions</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- QUE VOULEZ-VOUS FAIRE ? Une carte par page -->
+<section class="ac-choix" aria-labelledby="choix-t">
+  <div class="wrap">
+    <h2 class="pg-h2" id="choix-t">Que voulez-vous faire ?</h2>
+    {{CARTES}}
+  </div>
+</section>
+
+<!-- RÉALISATIONS : aperçu de deux projets -->
+<section class="ac-real" aria-labelledby="real-t">
+  <div class="wrap">
+    <div class="pg-sh"><h2 class="pg-h2" id="real-t">Des sites qui travaillent déjà</h2><a class="pg-lien" href="{{R}}realisations/">Voir les réalisations</a></div>
+    <ul class="ac-real-l">
+      <li><a href="{{R}}realisations/#jessiclean"><span class="ac-real-i ac-real-jc"><picture><source type="image/webp" srcset="{{R}}assets/img/realisations/jessiclean-accueil.webp"><img src="{{R}}assets/img/realisations/jessiclean-accueil.jpg" width="1200" height="870" loading="lazy" decoding="async" alt="Page d'accueil du site Jessiclean"></picture></span><b>Jessiclean</b><span>Ménage résidentiel et commercial. Espace client, rappels automatiques et panneau d'administration.</span></a></li>
+      <li><a href="{{R}}realisations/#scellant"><span class="ac-real-i ac-real-xt"><picture><source type="image/webp" srcset="{{R}}assets/img/realisations/scellant-accueil.webp"><img src="{{R}}assets/img/realisations/scellant-accueil.jpg" width="1200" height="870" loading="lazy" decoding="async" alt="Page d'accueil du site Scellant Déneigement XTRA"></picture></span><b>Scellant Déneigement XTRA</b><span>Scellant l'été, déneigement l'hiver. Animations 3D, simulateur et bascule Hiver / Été.</span></a></li>
+    </ul>
+  </div>
+</section>
+
+<!-- APPEL FINAL -->
+<section class="final">
+  <div class="wrap">
+    <p class="final-t">Votre site dès {{DES_MIN}}, en ligne dès 7 jours.</p>
+    <div class="final-c"><a class="btn btn-light" href="{{R}}soumission/">Obtenir mon prix</a><a class="link" href="mailto:{{COURRIEL}}">{{COURRIEL}}</a></div>
+  </div>
+</section>

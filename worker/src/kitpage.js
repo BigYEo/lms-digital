@@ -26,7 +26,7 @@ export function pageKit(cat, design, { exemple = false, attente = false, nomClie
   <li>Le logo sur ses fonds, pour voir le rendu</li><li>Photo de profil Facebook et Instagram, icône 512 px, icône Apple et favicons</li>
   <li>Fiche de marque : couleurs (HEX et RVB), polices et bons usages</li></ul>
   <p class="mut small">Les fichiers sont fabriqués dans votre navigateur : vos données ne sont envoyées nulle part. Les lettres sont converties en contours, aucune police à installer.</p>
-  ${exemple ? `<p class="note">Exemple avec une marque fictive. Créez la vôtre dans le <a href="https://lmsdigital.ca/#marque">créateur de marque</a> : le kit complet coûte ${escK(String(kitPrix(cat)))} $.</p>` : ""}`;
+  ${exemple ? `<p class="note">Exemple avec une marque fictive. Créez la vôtre dans le <a href="https://lmsdigital.ca/marque/">créateur de marque</a> : le kit complet coûte ${escK(String(kitPrix(cat)))} $.</p>` : ""}`;
   return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${titre} · LMS Digital</title>
 <style>
 :root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C}

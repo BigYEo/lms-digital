@@ -1,4 +1,5 @@
 # Parcours réel du configurateur dans un navigateur : site local, serveur simulé, charges utiles capturées dans /tmp/e2e
+# Le configurateur est sur /soumission/, le créateur de marque sur /marque/ (le Kit s'achète depuis /marque/).
 # Utilisation : python3 -m http.server 8765 (à la racine du dépôt), puis python3 tools/e2e_site.py, puis E2E_DIR=/tmp/e2e node worker/test.mjs
 # Autre port ou autre dossier (plusieurs copies en parallèle) : E2E_PORT=8781 E2E_DIR=/tmp/e2e-prix python3 tools/e2e_site.py
 # Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude.
@@ -6,7 +7,8 @@ import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
 PORT = os.environ.get("E2E_PORT", "8765")
 DOSSIER = os.environ.get("E2E_DIR", "/tmp/e2e")
-BASE = f"http://127.0.0.1:{PORT}/index.html"
+BASE = f"http://127.0.0.1:{PORT}/"
+SOUMISSION = BASE + "soumission/"
 CAT = json.loads((pathlib.Path(__file__).resolve().parent.parent / "data/catalogue.json").read_text(encoding="utf-8"))
 ETUDE = {o["id"] for g in CAT["options"] for o in g["items"] if o.get("etude")}
 os.makedirs(DOSSIER, exist_ok=True)
@@ -28,14 +30,14 @@ def routeur(route):
     if "rdap" in u: return route.fulfill(status=404, headers={"Access-Control-Allow-Origin": "*"}, body="")
     return route.abort()
 
-def parcours(b, nom, vw, etapes, attendu):
+def parcours(b, nom, vw, depart, etapes, attendu):
     pg = b.new_page(viewport={"width": vw, "height": 900})
     pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
     pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
     pg.route("**/*", routeur)
-    pg.goto(BASE); pg.wait_for_timeout(800)
+    pg.goto(BASE + depart); pg.wait_for_timeout(800)
     pg.evaluate("localStorage.clear(); sessionStorage.clear()"); pg.reload(); pg.wait_for_timeout(800)
-    pg.locator("#demarrer").scroll_into_view_if_needed()
+    if pg.locator("#configurateur").count(): pg.locator("#configurateur").scroll_into_view_if_needed()
     etapes(pg)
     pg.wait_for_timeout(800)
     done = pg.locator("#cfgDone")
@@ -60,8 +62,12 @@ def site(pg):
     coords(pg, "Toitures Test inc.", "test@exemple.ca"); suivant(pg)
 
 def kit(pg):
+    # sur /marque/ : logo personnalisé, puis « Commander » le Kit : /soumission/ s'ouvre avec le Kit et ce logo
     pg.evaluate("const i = document.querySelector('#bcNom'); i.value = 'Polaire Test'; i.dispatchEvent(new Event('input', { bubbles: true }))"); pg.wait_for_timeout(500)
-    pg.click('#cfgTpls .tc[data-id="marque"]'); pg.wait_for_timeout(300)
+    with pg.expect_navigation(): pg.click('a[data-marque="kit"]')
+    pg.wait_for_timeout(800)
+    if "/soumission/" not in pg.url or "?" in pg.url: echecs.append(f"kit : adresse après « Commander » : {pg.url}")
+    pg.locator("#configurateur").scroll_into_view_if_needed()
     for _ in range(4):
         if pg.locator("#cfgForm input[name=entreprise]").is_visible(): break
         suivant(pg)
@@ -99,9 +105,9 @@ def fiabilite(b):
     pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
     pg.add_init_script(MAILTO); pg.route("**/*", routeur_f)
     def ouvrir():
-        pg.goto(BASE); pg.wait_for_timeout(800)
+        pg.goto(SOUMISSION); pg.wait_for_timeout(800)
         pg.evaluate("localStorage.clear(); sessionStorage.clear()"); pg.reload(); pg.wait_for_timeout(800)
-        pg.locator("#demarrer").scroll_into_view_if_needed()
+        pg.locator("#configurateur").scroll_into_view_if_needed()
         pg.click('#cfgTpls .tc[data-id="toiture-soumission"]'); pg.wait_for_timeout(300); suivant(pg)
         pg.click('#cfgOpts [data-o="page"]'); suivant(pg)
         pg.fill("#cfgDomIn", "toituresfiables"); pg.wait_for_timeout(1500); suivant(pg)
@@ -132,7 +138,7 @@ def fiabilite(b):
     ok("Réessayer l'envoi" in t and lien.count() == 1 and lien.inner_text().strip() == "Envoyer par courriel", "échec : bouton ou lien courriel absent : " + t[:200])
     ok(pg.evaluate("window.__mailto.length") == 0, "échec : courriel ouvert tout seul")
     pg.locator("#cfgDone").screenshot(path=f"{DOSSIER}/{nom}-echec.png")
-    pg.reload(); pg.wait_for_timeout(1000); pg.locator("#demarrer").scroll_into_view_if_needed()
+    pg.reload(); pg.wait_for_timeout(1000); pg.locator("#configurateur").scroll_into_view_if_needed()
     for _ in range(5):
         if pg.locator("#cfgForm input[name=entreprise]").is_visible(): break
         suivant(pg)
@@ -144,12 +150,63 @@ def fiabilite(b):
     print(f"--- {nom} : échec, rechargement, nouvel essai → références {etat['refs']}")
     pg.close()
 
+# ---------------------------------------------------------------- d'une page à l'autre (aucun envoi : toujours 4 charges)
+def liens(b):
+    nom = "liens"
+    def ok(cond, msg):
+        if not cond: echecs.append("liens : " + msg)
+    pg = b.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+    # le registre simulé répond 404 (« domaine libre ») : le navigateur le note dans la console, ce n'est pas une erreur
+    pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "404 (Not Found)" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
+    pg.route("**/*", routeur)
+    pg.goto(BASE + "sites/"); pg.evaluate("localStorage.clear(); sessionStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
+    # 1. nom de l'entreprise tapé sur /sites/ : repris sur /marque/ et dans le configurateur
+    pg.fill("#persoNom", "Toitures Gagnon"); pg.wait_for_timeout(600)
+    # 2. un modèle choisi sur /sites/ ouvre /soumission/ avec ce modèle, à l'étape suivante
+    pg.click('.show-rail a[data-id="toiture-soumission"]'); pg.wait_for_timeout(400)
+    ok(pg.locator('#t-toiture-soumission').is_visible() and not pg.locator('#t-charpente-portfolio').is_visible(), "fiche Toiture pas affichée seule")
+    with pg.expect_navigation(): pg.click('#t-toiture-soumission a[data-pick]')
+    pg.wait_for_timeout(700)
+    ok(pg.url.rstrip("/").endswith("/soumission"), f"adresse après « Choisir ce modèle » : {pg.url}")
+    ok(pg.locator('#cfgTpls .tc[data-id="toiture-soumission"][aria-pressed="true"]').count() == 1, "modèle Toiture pas présélectionné")
+    ok("Étape 2" in pg.locator("#cfgProg").inner_text(), "pas à l'étape 2 : " + pg.locator("#cfgProg").inner_text())
+    ok(pg.input_value('#cfgForm input[name="entreprise"]') == "Toitures Gagnon", "nom de l'entreprise pas repris dans le configurateur")
+    pg.goto(BASE + "marque/"); pg.wait_for_timeout(700)
+    ok(pg.input_value("#bcNom") == "Toitures Gagnon", "nom pas repris dans le créateur de marque : " + pg.input_value("#bcNom"))
+    # 3. domaine vérifié sur /mise-en-ligne/ : suit dans /soumission/
+    pg.goto(BASE + "mise-en-ligne/"); pg.wait_for_timeout(500)
+    pg.fill("#domIn", "toituresverif"); pg.click("#domBtn"); pg.wait_for_timeout(1200)
+    pg.locator("#domR .dom-ok").first.click(); pg.wait_for_timeout(300)
+    with pg.expect_navigation(): pg.click('a[data-mel="legale"]')
+    pg.wait_for_timeout(700)
+    ok(pg.input_value("#cfgDomIn") == "toituresverif.ca", "domaine pas repris : " + pg.input_value("#cfgDomIn"))
+    ok("Domaine : toituresverif.ca" in pg.locator("#cfgSum").inner_text(), "domaine absent du résumé")
+    # 4. anciens liens à ancre de la page unique
+    for ancre, attendu in (("#demarrer", "/soumission/"), ("#templates", "/sites/"), ("#prix", "/soumission/#prix"), ("#faq", "/faq/"), ("#t-deneigement-saison", "/sites/#t-deneigement-saison")):
+        pg.goto(BASE + ancre); pg.wait_for_timeout(700)
+        ok(pg.url.endswith(attendu), f"{ancre} → {pg.url}")
+    ok(pg.locator("#t-deneigement-saison").is_visible(), "#t-<modèle> : la bonne fiche n'est pas ouverte")
+    # 5. menu du cellulaire : s'ouvre, mène à la page, marque la page courante
+    pg.goto(BASE + "forfaits/"); pg.wait_for_timeout(500)
+    pg.click(".pg-dock-menu"); pg.wait_for_timeout(600)
+    ok(pg.locator("#pg-menu").is_visible(), "menu pas ouvert")
+    ok(pg.locator('#pg-menu a[aria-current="page"]').inner_text().startswith("Forfaits mensuels"), "page courante pas marquée dans le menu")
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
+    ok(not pg.locator("#pg-menu").is_visible(), "Échap ne ferme pas le menu")
+    pg.click(".pg-dock-menu"); pg.wait_for_timeout(500)
+    with pg.expect_navigation(): pg.locator("#pg-menu a", has_text="Logo et marque").click()
+    ok(pg.url.rstrip("/").endswith("/marque"), "menu : mauvaise page " + pg.url)
+    print(f"--- {nom} : modèle, nom, domaine, anciennes ancres et menu vérifiés")
+    pg.close()
+
 with sync_playwright() as p:
     b = p.chromium.launch()
-    parcours(b, "site-bureau", 1280, site, "Voir ma soumission et payer le dépôt")
-    parcours(b, "kit-bureau", 1280, kit, "Payer et télécharger mon kit")
-    parcours(b, "site-cell", 390, site, "Voir ma soumission et payer le dépôt")
-    parcours(b, "kit-cell", 390, kit, "Payer et télécharger mon kit")
+    parcours(b, "site-bureau", 1280, "soumission/", site, "Voir ma soumission et payer le dépôt")
+    parcours(b, "kit-bureau", 1280, "marque/", kit, "Payer et télécharger mon kit")
+    parcours(b, "site-cell", 390, "soumission/", site, "Voir ma soumission et payer le dépôt")
+    parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger mon kit")
+    liens(b)
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)

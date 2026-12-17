@@ -1,0 +1,51 @@
+<!--page
+cle: boutique
+chemin: boutique/
+nom: Boutique en ligne
+nav: Boutique
+menu: Vendre en ligne, taxes et paiement compris.
+carte: Vendre en ligne, avec paiement et taxes du Québec.
+titre: Boutique en ligne à Gatineau, dès {{SHOP_MIN}} | LMS Digital
+og_titre: Boutique en ligne pour les commerces de Gatineau
+description: Votre boutique en ligne prête à vendre : paiement en deux touches, TPS et TVQ calculées, livraison ou cueillette. Dès {{SHOP_MIN}}, prix affiché.
+h1: Boutiques en ligne pour les commerces d'ici
+sous: Voyez nos deux boutiques en exemple, ce qui est inclus, et lancez la vôtre au prix affiché.
+sujets: exemples=Les deux boutiques ; inclus=Ce qui est inclus ; questions=Questions
+suite: mise-en-ligne
+faq_titre: Questions sur la boutique
+scripts: apercus marque site
+css: apercus
+-->
+<section class="pg-perso wrap" aria-label="Personnaliser les aperçus">
+  <label class="perso"><span class="perso-l">Essayez avec le nom de votre commerce</span><span class="perso-f"><input id="persoNom" maxlength="30" placeholder="Ex. : Savons Boréal" autocomplete="organization" spellcheck="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></svg></span><span class="perso-n">Tous les aperçus s'affichent à votre nom.</span></label>
+</section>
+
+<!-- BOUTIQUES EN LIGNE : deux exemples, ce qui est inclus -->
+<section class="shops" id="exemples" aria-labelledby="exemples-t">
+  <div class="shops-pin">
+    <div class="shops-track">
+      <div class="panel p-intro">
+        <h2 id="exemples-t">La boutique en ligne qui vend <em>pendant que vous dormez.</em></h2>
+        <p>Pour le dropshipper qui lance un produit gagnant, ou le commerce de quartier qui veut son pignon sur web. Paiement en deux touches, taxes calculées, livraison ou cueillette.</p>
+        <ul class="shop-facts"><li><b>TPS et TVQ</b><span>calculées automatiquement</span></li><li><b>Apple Pay, Google Pay</b><span>et cartes de crédit</span></li><li><b>Livraison ou cueillette</b><span>au choix du client</span></li></ul>
+        <span class="drag-hint" aria-hidden="true">Défilez <i></i></span>
+      </div>
+      {{BOUTIQUES}}
+      <div class="panel p-end" id="inclus">
+        <h3 class="p-end-t">Inclus dans chaque boutique</h3>
+        <ul class="incl">
+          <li>Fiches produits optimisées pour Google</li><li>Panier, paiement sécurisé et reçus par courriel</li><li>Codes promo et cartes-cadeaux</li><li>Gestion des commandes et de l'inventaire</li><li>Taxes du Québec et de l'Ontario</li><li>Formation de 30 minutes à la mise en ligne</li>
+        </ul>
+        <a class="btn btn-light" href="{{R}}soumission/?modele=boutique-dropshipping" data-pick="boutique-dropshipping">Lancer ma boutique</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<dialog class="modal" id="modal" aria-label="Aperçu de la boutique">
+  <div class="modal-h"><div><b id="mTitle"></b><span id="mType"></span></div>
+    <div class="modal-tg" role="group" aria-label="Appareil"><button type="button" class="on" data-dev="d">Ordinateur</button><button type="button" data-dev="p">Cellulaire</button></div>
+    <a class="btn btn-sm" href="{{R}}soumission/" id="mPick">Choisir ce modèle</a><button type="button" class="modal-x" id="mClose" aria-label="Fermer">×</button></div>
+  <div class="modal-b" id="mBody" data-nosnippet></div>
+</dialog>

@@ -1,0 +1,56 @@
+<!--page
+cle: marque
+chemin: marque/
+nom: Logo et marque
+nav: Logo et marque
+menu: Créez votre logo à l'écran, fichiers dès {{KIT_MIN}}.
+carte: Créer mon logo à l'écran, gratuitement.
+titre: Créateur de logo en ligne : votre logo dès {{KIT_MIN}} | LMS Digital
+og_titre: Créez votre logo en deux minutes, les fichiers dès {{KIT_MIN}}
+description: Créez votre logo gratuitement à l'écran : nom, style, symbole, couleurs. Les fichiers dès {{KIT_MIN}}, à télécharger tout de suite après le paiement.
+h1: Logo et image de marque
+sous: Créez votre logo à l'écran, gratuitement. Quand il vous plaît, choisissez vos fichiers : dès {{KIT_MIN}}, à télécharger tout de suite après le paiement.
+sujets: createur=Le créateur de logo ; fichiers=Les forfaits ; questions=Questions
+suite: sites
+faq_titre: Questions sur le logo
+scripts: apercus marque site
+css: apercus
+-->
+<!-- CRÉATEUR DE MARQUE -->
+<section class="bc" id="createur" aria-labelledby="createur-t">
+  <header class="pg-sh wrap"><h2 class="pg-h2" id="createur-t">Créez votre logo en deux minutes</h2><p class="pg-sh-n">Nom, style, symbole, couleurs : votre marque s'affiche sur une carte d'affaires, une publication et votre futur site.</p></header>
+  <noscript><p class="nojs wrap">Le créateur de marque a besoin de JavaScript pour fonctionner.</p></noscript>
+  <div class="bc-grid wrap">
+    <form class="bc-ctrl" id="bcForm" autocomplete="off">
+      <div class="bc-f"><label for="bcNom">Nom de l'entreprise</label><input id="bcNom" name="nom" maxlength="30" value="Polaire Déneigement"></div>
+      <div class="bc-f"><label for="bcSlogan">Slogan <span>(optionnel)</span></label><input id="bcSlogan" name="slogan" maxlength="42" placeholder="Ex. : Déneigement résidentiel depuis 2009"></div>
+      <fieldset class="bc-f"><legend>Personnalité</legend><div class="seg" id="bcPerso"></div></fieldset>
+      <fieldset class="bc-f"><legend>Symbole</legend><div class="seg seg-4" id="bcSym"></div></fieldset>
+      <fieldset class="bc-f" id="bcIcoF"><legend>Icône</legend><div class="icos" id="bcIco"></div></fieldset>
+      <fieldset class="bc-f"><legend>Couleurs</legend><div class="pals" id="bcPal"></div><label class="custom-c"><input type="color" id="bcAc" value="#FF6A1F"> Couleur d'accent sur mesure</label></fieldset>
+      <fieldset class="bc-f"><legend>Disposition</legend><div class="seg seg-3" id="bcLay"></div></fieldset>
+      <button type="button" class="btn btn-o btn-sm" id="bcRandom">Surprenez-moi</button>
+    </form>
+    <div class="bc-out" data-nosnippet>
+      <div class="bc-tiles">
+        <div class="tile t-main wm" id="bcMain"></div>
+        <div class="tile t-dark wm" id="bcDark"></div>
+        <div class="tile t-acc wm" id="bcAcc"></div>
+      </div>
+      <div class="bc-specs">
+        <div class="tile t-pal" id="bcSw"></div>
+        <div class="tile t-type" id="bcType"></div>
+      </div>
+      <div class="bc-apps">
+        <div class="tile t-card wm" id="bcCard"></div>
+        <div class="tile t-post wm" id="bcPost"></div>
+      </div>
+      <div class="bc-site">
+        <div class="bc-site-h"><span class="kicker">Votre marque sur votre site</span><label class="sel"><span class="sr">Modèle</span><select id="bcTpl"></select></label></div>
+        <div class="frame frame-d wm" aria-hidden="true"><div class="bar"><i></i><i></i><i></i><span class="url" id="bcUrl"></span></div><div class="vp" id="bcVp"></div></div>
+      </div>
+    </div>
+  </div>
+  <header class="pg-sh wrap" id="fichiers"><h2 class="pg-h2">Choisissez vos fichiers</h2><p class="pg-sh-n">Votre création vous suit : elle est reprise telle quelle dans votre commande.</p></header>
+  <div class="bc-buy wrap" id="bcBuy">{{FORFAITS_MARQUE}}</div>
+</section>

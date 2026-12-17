@@ -1,0 +1,115 @@
+<!--page
+cle: soumission
+chemin: soumission/
+nom: Votre prix
+nav:
+menu: Composez votre projet, le total s'affiche en direct.
+carte: Voir mon total en direct, puis payer le dépôt en ligne.
+carte_nom: Obtenir mon prix
+titre: Votre prix en ligne : soumission instantanée | LMS Digital
+og_titre: Composez votre site et voyez votre prix tout de suite
+description: Composez votre site en 4 étapes : le total s'affiche en direct, la soumission tout de suite, et vous payez le dépôt en ligne. Sur mesure : soumission en 24 h.
+h1: Votre prix, tout de suite
+sous: Composez votre projet en 4 étapes. Le total s'affiche en direct, votre soumission dès l'envoi, et vous payez le dépôt en ligne.
+sujets: configurateur=Composer mon projet ; etapes=Après la soumission ; prix=Tous les prix ; questions=Questions
+suite: faq
+faq_titre: Questions sur le prix et le paiement
+scripts: apercus marque site
+-->
+<!-- CONFIGURATEUR : 4 étapes, total en direct, soumission à payer en ligne -->
+<section class="cfg" id="configurateur" aria-label="Composer mon projet">
+  <div class="cfg-grid wrap">
+    <noscript><p class="nojs">Le configurateur a besoin de JavaScript. Écrivez-nous à <a href="mailto:{{COURRIEL}}">{{COURRIEL}}</a> : on vous répond en moins de 24 h.</p></noscript>
+    <form class="cfg-form" id="cfgForm" novalidate>
+      <div class="cfg-top" id="cfgTop">
+        <div class="cfg-top-r"><button type="button" class="cfg-back" id="cfgPrev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Retour</button><p class="cfg-prog" id="cfgProg">Étape 1 sur 4 · Point de départ</p></div>
+        <div class="cfg-bar" aria-hidden="true"><i id="cfgBar"></i></div>
+        <ol class="cfg-steps" id="cfgSteps" aria-label="Étapes"></ol>
+      </div>
+      <div class="cfg-pane on" data-k="depart">
+        <h3 class="cfg-q" tabindex="-1">Par quoi commence-t-on ?</h3>
+        <p class="cfg-reco"><b>Recommandé : le template de votre métier.</b> Sa structure est déjà pensée pour faire sonner votre téléphone, et c'est la façon la plus rapide et la moins chère d'être en ligne.</p>
+        <div class="cfg-filters" id="cfgFilters"></div><div class="cfg-tpls" id="cfgTpls"></div>
+      </div>
+      <div class="cfg-pane" data-k="refs">
+        <h3 class="cfg-q" tabindex="-1">Les sites que vous aimez</h3><p class="hint" id="refHint">Collez l'adresse d'au moins un site dont vous aimez le style : on part de là pour dessiner le vôtre.</p>
+        <div class="cfg-refs-bloc" id="cfgRefsBloc">
+          <div class="cfg-refs">{{REFS}}</div>
+          <h4 class="cfg-h4">Ce que vous aimez</h4><div class="cfg-likes" id="cfgLikes"></div>
+          <label class="cfg-f"><span>Précisions</span><textarea name="aime" rows="3" maxlength="800" placeholder="Ex. : les grandes photos, le bouton d'appel toujours visible, les couleurs sobres."></textarea></label>
+        </div>
+      </div>
+      <div class="cfg-pane" data-k="design">
+        <h3 class="cfg-q" tabindex="-1" id="cfgGamH">Choisissez la gamme de votre site</h3>
+        <p class="cfg-reco" id="cfgGamReco"></p>
+        <div class="cfg-gammes" id="cfgGammes"></div>
+        <div id="cfgOptsZone"><h3 id="cfgOptH">Ajoutez des options <span>(facultatif)</span></h3><p class="hint" id="cfgOptHint"></p><div id="cfgOpts"></div></div>
+        <div class="cfg-brand" id="cfgBrand"></div>
+      </div>
+      <div class="cfg-pane" data-k="mel">
+        <h3 class="cfg-q" tabindex="-1">Choisissez votre mise en ligne</h3>
+        <p class="cfg-reco" id="cfgMelReco"></p>
+        <div class="cfg-gammes" id="cfgMel"></div>
+        <h3>Votre nom de domaine <span>(facultatif)</span></h3><p class="hint">Tapez le nom voulu : on vérifie s'il est libre. Vous pourrez le changer avant la mise en ligne.</p>
+        <div class="dom dom-in"><div class="dom-f"><input id="cfgDomIn" name="domaine" placeholder="Ex. : toituresgagnon" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="60" aria-label="Nom de domaine souhaité"><button class="btn btn-sm" type="button" id="cfgDomBtn">Vérifier</button></div><ul class="dom-r" id="cfgDomR" aria-live="polite"></ul></div>
+        <h3>Après la mise en ligne <span>(par mois, facultatif)</span></h3>
+        <p class="hint">Rien n'est coché d'avance. Votre site doit être hébergé pour rester en ligne : le forfait Hébergement s'en occupe. Vous avez déjà un hébergeur ? Laissez vide et précisez-le dans votre message. Tous les forfaits sont sans engagement : annulables en tout temps, sans frais.</p>
+        <div class="cfg-plans" id="cfgPlans"></div>
+      </div>
+      <div class="cfg-pane" data-k="coords">
+        <h3 class="cfg-q" tabindex="-1">Où vous envoyer votre soumission ?</h3>
+        <p class="hint">Trois champs obligatoires, marqués d'un astérisque.</p>
+        <div class="cfg-cols">
+          <label class="cfg-f"><span>Votre nom *</span><input name="nom" required maxlength="120" autocomplete="name" aria-describedby="cfE-nom"><small class="cfg-fe" id="cfE-nom"></small></label>
+          <label class="cfg-f"><span>Courriel *</span><input type="email" name="courriel" required maxlength="160" autocomplete="email" inputmode="email" spellcheck="false" autocapitalize="off" aria-describedby="cfE-courriel"><small class="cfg-fe" id="cfE-courriel"></small></label>
+          <label class="cfg-f"><span>Nom de l'entreprise *</span><input name="entreprise" required maxlength="160" autocomplete="organization" aria-describedby="cfE-entreprise"><small class="cfg-fe" id="cfE-entreprise"></small></label>
+          <label class="cfg-f"><span>Téléphone <i>(facultatif)</i></span><input type="tel" name="telephone" maxlength="40" autocomplete="tel" inputmode="tel" aria-describedby="cfE-telephone"><small class="cfg-fe" id="cfE-telephone"></small></label>
+          <label class="cfg-f"><span>Région</span><select name="region"><option value="QC">Québec (TPS + TVQ)</option><option value="ON">Ontario (TVH)</option></select></label>
+        </div>
+        <label class="hp" aria-hidden="true">Ne pas remplir<input name="site_web" tabindex="-1" autocomplete="off"></label>
+        <details class="cfg-plus" id="cfgPlus"><summary>Ajouter un message<span id="cfgPlusRefs"> ou des sites que vous aimez</span><i>(facultatif)</i></summary>
+          <label class="cfg-f"><span>Votre projet en quelques mots</span><textarea name="message" rows="3" maxlength="2000"></textarea></label>
+          <div id="cfgRefsSlot"></div>
+        </details>
+        <div class="cfg-rass" id="cfgRass"></div>
+        <p class="legal">Vos renseignements servent seulement à préparer votre projet et votre soumission. Ils ne sont jamais vendus. Détails dans notre <a href="{{R}}confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a> ; responsable : {{RESPONSABLE}}. Si vous acceptez la soumission, nos <a href="{{R}}conditions.html" target="_blank" rel="noopener">conditions de service</a> s'appliquent.</p>
+      </div>
+      <div class="cfg-nav" id="cfgNav"><a class="cfg-mini" id="cfgMini" href="#cfgSum"></a><span class="cfg-err" id="cfgErr" role="alert"></span><button type="button" class="btn" id="cfgNext">Continuer</button></div>
+      <div class="cfg-done" id="cfgDone" hidden tabindex="-1"></div>
+    </form>
+    <aside class="cfg-sum" id="cfgSum" aria-label="Résumé de votre projet" tabindex="-1"></aside>
+    <p class="sr" id="cfgLive" aria-live="polite"></p>
+  </div>
+</section>
+
+<!-- APRÈS LA SOUMISSION -->
+<section class="pg-ccm" aria-labelledby="etapes-t">
+  <div class="ccm wrap" id="etapes">
+    <h2 class="pg-h2 ccm-t" id="etapes-t">Après votre soumission, en 4 étapes</h2>
+    <ol class="ccm-l">
+      <li><b>Composez votre site</b><span>Template, options et mise en ligne. Le total se met à jour à chaque choix.</span></li>
+      <li><b>Payez le dépôt de 50&nbsp;%</b><span>Votre soumission s'affiche dès l'envoi. Paiement sécurisé par Stripe.</span></li>
+      <li><b>Envoyez textes et photos</b><span>Un court questionnaire, puis on produit votre site et vous en recevez l'aperçu.</span></li>
+      <li><b>Approuvez, on met en ligne</b><span>Vous payez le solde seulement quand le site vous plaît.</span></li>
+    </ol>
+    <p class="ccm-n">Certaines options avancées sont sur étude : vous recevez alors votre soumission en 24&nbsp;h, avant tout paiement.</p>
+  </div>
+</section>
+
+<!-- PRIX -->
+<section class="prix" id="prix">
+  <header class="sec-head wrap">
+    <h2><!--lancement-->Prix de lancement : jusqu'à −{{MAX_OFF}} sur tout.<!--/lancement--><!--regulier-->Le prix d'un site web, affiché et sans surprise.<!--/regulier--></h2>
+    <p class="sec-sub">{{SOLDE_TEXTE}}<!--lancement--> Prix de lancement en vigueur jusqu'au {{SOLDE_FIN}}.<!--/lancement--></p>
+  </header>
+  <div class="gammes wrap">{{GAMMES}}</div>
+  <p class="taxes wrap">Prix avant taxes. TPS et TVQ au Québec, TVH en Ontario. Le design du site et la mise en ligne se paient séparément : vous voyez chaque montant avant de commander.</p>
+  <div class="wrap">
+    <details class="pg-volet"><summary>Voir toutes les options, la mise en ligne et les forfaits mensuels<span>Chaque prix, ligne par ligne</span></summary>
+    <div class="prix-cols">
+      <div><h3>Options à la carte</h3>{{OPTIONS}}</div>
+      <div><h3>Mise en ligne</h3><p class="sub">Une seule fois, au lancement du site.</p>{{MEL_LISTE}}<h3 class="h3-2">Forfaits mensuels</h3><p class="sub">Sans contrat à long terme. Votre domaine reste à votre nom.</p>{{FORFAITS}}</div>
+    </div>
+    </details>
+  </div>
+</section>
