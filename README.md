@@ -47,6 +47,7 @@ Captures des réalisations (`assets/img/realisations/`) : tailles de 480 et 800 
 
 ## Vérifier
 - `python3 -m http.server 8765`, puis `python3 tools/e2e_site.py` (parcours du configurateur, Kit acheté depuis `/marque/`, « J'ai déjà un site » depuis `/forfaits/`, liens entre les pages, lien de prospection, fiabilité de l'envoi), puis `E2E_DIR=/tmp/e2e node worker/test.mjs`.
+- Liens de prospection (la liste reste privée, hors du dépôt) : `python3 tools/verif_liens.py <liens.csv> . --sortie <dossier hors du dépôt> [--prospects <liste d'origine.csv>]`. Le script sert le dossier lui-même (port 8771, `--port 8781` pour une deuxième copie) et ouvre chaque lien sur cellulaire (390 × 844) et sur bureau (1280 × 800) : modèle affiché, nom et ville (accents, apostrophes, &, nom hostile), console, débordement, puis le bouton vers `/soumission/` (modèle présélectionné, gamme, options cochées décochables, total et dépôt recalculés du catalogue) ; aussi un visiteur qui garde le projet d'un autre modèle. Données : modèle au catalogue, nom et ville décodés, modèle et métier de la liste d'origine. Rapport JSON et Markdown, code de sortie 1 si un lien ou une donnée échoue (`--help` pour les options).
 
 ## Sécurité et vie privée
 - Politique de sécurité du contenu (CSP) générée par `tools/build.py` pour chaque page : seuls nos scripts s'exécutent ; les petits scripts en ligne sont autorisés par leur empreinte. Pages légales : aucun script.
