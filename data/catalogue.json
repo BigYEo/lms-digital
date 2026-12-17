@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16g",
+  "version": "2026-12-16h",
   "devise": "CAD",
   "taxes": {
     "QC": [
@@ -43,7 +43,7 @@
     {
       "id": "essentiel",
       "nom": "Essentiel",
-      "prix": 79,
+      "prix": 129,
       "delai": "7 jours ouvrables",
       "corrections": 1,
       "pour": "Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.",
@@ -54,12 +54,12 @@
         "Fiche Google Business optimisée",
         "SEO de base"
       ],
-      "regulier": 199
+      "regulier": 259
     },
     {
       "id": "minimaliste",
       "nom": "Minimaliste",
-      "prix": 199,
+      "prix": 349,
       "delai": "10 jours ouvrables",
       "corrections": 2,
       "pour": "Pour la PME qui veut un site sobre, élégant et rapide.",
@@ -70,12 +70,12 @@
         "Google Analytics",
         "Liens vers vos réseaux sociaux"
       ],
-      "regulier": 499
+      "regulier": 699
     },
     {
       "id": "haut",
       "nom": "Haut de gamme",
-      "prix": 499,
+      "prix": 999,
       "plus": true,
       "delai": "3 à 5 semaines",
       "corrections": 3,
@@ -87,7 +87,7 @@
         "Version anglaise incluse",
         "1 option avancée : 3D, réservation ou portail"
       ],
-      "regulier": 1299
+      "regulier": 1999
     }
   ],
   "options": [
@@ -97,36 +97,36 @@
         {
           "id": "page",
           "nom": "Page supplémentaire",
-          "prix": 39,
-          "regulier": 79,
+          "prix": 59,
+          "regulier": 119,
           "desc": "Une page de plus : un service, un secteur desservi ou un projet."
         },
         {
           "id": "anglais",
           "nom": "Version anglaise",
-          "prix": 69,
-          "regulier": 149,
+          "prix": 119,
+          "regulier": 239,
           "desc": "Tout le site traduit en anglais, avec un bouton FR / EN."
         },
         {
           "id": "redaction",
           "nom": "Rédaction des textes",
-          "prix": 19,
-          "regulier": 39,
+          "prix": 29,
+          "regulier": 59,
           "desc": "On écrit les textes d'une page pour vous, pensés pour Google."
         },
         {
           "id": "galerie",
           "nom": "Galerie avant/après",
-          "prix": 49,
-          "regulier": 99,
+          "prix": 79,
+          "regulier": 159,
           "desc": "Vos réalisations en photos, avec un curseur avant / après."
         },
         {
           "id": "migration",
           "nom": "Migration d'un ancien site",
-          "prix": 79,
-          "regulier": 159,
+          "prix": 119,
+          "regulier": 239,
           "desc": "On récupère les textes et les photos de votre ancien site."
         }
       ]
@@ -137,15 +137,15 @@
         {
           "id": "rdv",
           "nom": "Rendez-vous en ligne",
-          "prix": 59,
-          "regulier": 129,
+          "prix": 89,
+          "regulier": 179,
           "desc": "Vos clients réservent un créneau en ligne et reçoivent un rappel."
         },
         {
           "id": "evenements",
           "nom": "Calendrier d'événements",
-          "prix": 69,
-          "regulier": 149,
+          "prix": 109,
+          "regulier": 219,
           "desc": "Un calendrier public de vos activités, cours ou événements."
         }
       ]
@@ -156,36 +156,36 @@
         {
           "id": "soumission",
           "nom": "Soumission avec calcul",
-          "prix": 89,
-          "regulier": 179,
+          "prix": 149,
+          "regulier": 299,
           "desc": "Le client entre ses mesures et voit tout de suite une fourchette de prix."
         },
         {
           "id": "paiements",
           "nom": "Paiements et dépôts",
-          "prix": 79,
-          "regulier": 159,
+          "prix": 129,
+          "regulier": 259,
           "desc": "Dépôts et paiements par carte, Apple Pay et Google Pay."
         },
         {
           "id": "boutique",
           "nom": "Boutique en ligne",
-          "prix": 249,
-          "regulier": 499,
+          "prix": 399,
+          "regulier": 799,
           "desc": "Catalogue, panier, paiement sécurisé et gestion des commandes."
         },
         {
           "id": "import",
           "nom": "Import de produits (jusqu'à 50)",
-          "prix": 49,
-          "regulier": 99,
+          "prix": 79,
+          "regulier": 159,
           "desc": "On ajoute jusqu'à 50 produits : photos, prix et descriptions."
         },
         {
           "id": "fournisseur",
           "nom": "Connexion fournisseur dropshipping",
-          "prix": 79,
-          "regulier": 159,
+          "prix": 149,
+          "regulier": 299,
           "desc": "Produits, stocks et commandes synchronisés avec votre fournisseur.",
           "etude": true
         }
@@ -197,24 +197,24 @@
         {
           "id": "anim2d",
           "nom": "Animations 2D",
-          "prix": 99,
-          "regulier": 199,
+          "prix": 149,
+          "regulier": 299,
           "desc": "Apparitions et mouvements au défilement, comme sur ce site."
         },
         {
           "id": "modele3d",
           "nom": "Modèle 3D interactif",
-          "prix": 249,
+          "prix": 399,
           "des": true,
-          "regulier": 499,
+          "regulier": 799,
           "desc": "Un objet ou une pièce en 3D que le visiteur fait tourner."
         },
         {
           "id": "config3d",
           "nom": "Configurateur 3D",
-          "prix": 499,
+          "prix": 799,
           "des": true,
-          "regulier": 999,
+          "regulier": 1599,
           "desc": "Le client choisit couleurs et matériaux et voit le résultat en 3D.",
           "etude": true
         }
@@ -226,37 +226,37 @@
         {
           "id": "chat",
           "nom": "Assistant de clavardage IA",
-          "prix": 99,
-          "mensuel": 15,
-          "regulier": 199,
-          "mensuel_regulier": 25,
+          "prix": 149,
+          "mensuel": 19,
+          "regulier": 299,
+          "mensuel_regulier": 39,
           "desc": "Un assistant qui répond à vos clients jour et nuit, à votre image."
         },
         {
           "id": "app",
           "nom": "Intégration d'une app",
-          "prix": 59,
-          "regulier": 119,
+          "prix": 99,
+          "regulier": 199,
           "desc": "On branche votre outil : agenda, CRM, infolettre, comptabilité."
         },
         {
           "id": "portail",
           "nom": "Portail client",
-          "prix": 399,
+          "prix": 599,
           "des": true,
-          "mensuel": 15,
-          "regulier": 799,
-          "mensuel_regulier": 20,
+          "mensuel": 19,
+          "regulier": 1199,
+          "mensuel_regulier": 39,
           "desc": "Un espace client sécurisé : factures, historique, documents."
         },
         {
           "id": "gestion",
           "nom": "App de gestion sur mesure",
-          "prix": 799,
+          "prix": 1299,
           "des": true,
-          "mensuel": 29,
-          "regulier": 1599,
-          "mensuel_regulier": 49,
+          "mensuel": 49,
+          "regulier": 2599,
+          "mensuel_regulier": 99,
           "desc": "Une app faite pour vos opérations, comme LMStrack pour le déneigement.",
           "etude": true
         }
@@ -268,15 +268,15 @@
         {
           "id": "logo",
           "nom": "Logo express",
-          "prix": 79,
-          "regulier": 199,
+          "prix": 129,
+          "regulier": 259,
           "desc": "Nous peaufinons votre logo : 3 propositions, 2 rondes de corrections."
         },
         {
           "id": "marque",
           "nom": "Image de marque complète",
-          "prix": 199,
-          "regulier": 449,
+          "prix": 349,
+          "regulier": 699,
           "desc": "Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."
         }
       ]
@@ -286,44 +286,44 @@
     {
       "id": "hebergement",
       "nom": "Hébergement",
-      "prix": 15,
+      "prix": 19,
       "texte": "Hébergement, certificat SSL, renouvellement du domaine .ca, surveillance.",
-      "regulier": 25
+      "regulier": 39
     },
     {
       "id": "courriel",
       "nom": "Courriel pro",
-      "prix": 5,
+      "prix": 9,
       "texte": "Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.",
-      "regulier": 8
+      "regulier": 15
     },
     {
       "id": "tranquillite",
       "nom": "Tranquillité",
-      "prix": 29,
+      "prix": 39,
       "texte": "Hébergement, sauvegardes et 30 minutes de modifications par mois.",
-      "regulier": 59
+      "regulier": 79
     },
     {
       "id": "seo",
       "nom": "SEO local",
-      "prix": 99,
-      "texte": "Fiche Google suivie, publications Google, 1 page ou article par mois, rapport.",
-      "regulier": 199
+      "prix": 149,
+      "texte": "Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.",
+      "regulier": 299
     },
     {
       "id": "reseaux",
       "nom": "Réseaux sociaux",
       "prix": 149,
-      "texte": "8 publications par mois sur 2 réseaux, visuels à vos couleurs.",
+      "texte": "4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).",
       "regulier": 299
     },
     {
       "id": "croissance",
       "nom": "Croissance",
-      "prix": 279,
-      "texte": "SEO local + réseaux sociaux (12 publications, 2 courtes vidéos) + gestion de pub.",
-      "regulier": 549
+      "prix": 349,
+      "texte": "SEO local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.",
+      "regulier": 699
     }
   ],
   "createur_marque": {
@@ -346,7 +346,7 @@
         "id": "logo",
         "option": "logo",
         "nom": "Logo express",
-        "prix": 79,
+        "prix": 129,
         "delai": "5 jours ouvrables",
         "texte": "Nous partons de votre création et la peaufinons.",
         "inclus": [
@@ -354,13 +354,13 @@
           "2 rondes de corrections",
           "Tous les fichiers du kit autonome"
         ],
-        "regulier": 199
+        "regulier": 259
       },
       {
         "id": "marque",
         "option": "marque",
         "nom": "Image de marque complète",
-        "prix": 199,
+        "prix": 349,
         "delai": "10 jours ouvrables",
         "texte": "Votre identité complète, prête pour le site, le camion et les réseaux.",
         "inclus": [
@@ -370,7 +370,7 @@
           "Gabarits de publications pour les réseaux sociaux",
           "Lettrage de véhicule (fichier prêt à imprimer)"
         ],
-        "regulier": 449
+        "regulier": 699
       }
     ],
     "personnalites": [
@@ -1121,8 +1121,8 @@
       {
         "id": "express",
         "nom": "Mise en ligne Express",
-        "prix": 99,
-        "regulier": 249,
+        "prix": 149,
+        "regulier": 299,
         "delai": "En ligne en 24 h",
         "texte": "Votre site en ligne, à votre nom, sécurisé.",
         "inclus": [
@@ -1137,8 +1137,8 @@
       {
         "id": "legale",
         "nom": "Mise en ligne légale",
-        "prix": 149,
-        "regulier": 349,
+        "prix": 199,
+        "regulier": 399,
         "delai": "En ligne en 48 h",
         "pop": true,
         "texte": "Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.",
@@ -1155,8 +1155,8 @@
       {
         "id": "boutique",
         "nom": "Mise en ligne boutique",
-        "prix": 249,
-        "regulier": 549,
+        "prix": 349,
+        "regulier": 699,
         "delai": "En ligne en 72 h",
         "texte": "Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.",
         "inclus": [

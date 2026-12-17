@@ -11,6 +11,7 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 - **Surveille les sites clients** en ligne (aux 5 minutes), avise LMS d'une panne et envoie chaque mois un rapport au client (voir plus bas).
 - **Stripe** (dès que le secret `STRIPE_KEY` existe) :
   - bouton « Synchroniser le catalogue Stripe » : crée les produits et les prix depuis `data/catalogue.json` (prix de lancement et prix régulier, clés `lms_<article>_lancement` / `_regulier`) ;
+  - changement de prix (nouvelle `version` du catalogue) : la synchronisation automatique (aux 5 minutes) crée un nouveau prix Stripe pour chaque montant changé, lui transfère la clé et retire l'ancien prix ; les abonnements déjà vendus gardent leur prix. Le 1er avril 2027, le prix par défaut de chaque produit passe au prix régulier sans créer de prix ;
   - boutons « Facturer le dépôt (50 %) », « Facturer le solde », « Facturer la commande » (marque seule) : le serveur recalcule les lignes à partir du catalogue, ajoute TPS + TVQ (QC) ou TVH (ON), et Stripe envoie la facture au client avec un lien de paiement ;
   - bouton « Démarrer les forfaits mensuels » : abonnement Stripe, facture envoyée chaque mois ;
   - `/stripe/webhook` : une facture payée met à jour la page /admin, la demande passe à « client » après le dépôt, et un avis part vers info@ (si ZeptoMail est configuré).
@@ -235,7 +236,7 @@ Tables (créées toutes seules ; colonnes `domaine_expire_source` et `domaine_ve
 
 ## Rendez-vous en ligne (`/r/<site>`)
 
-Option à 59 $ des sites clients (incluse dans le Haut de gamme). Un seul module (`src/rdv.js`) pour tous les sites : chaque site a ses réglages, rien d'autre à faire. Démo vivante : <https://api.lmsdigital.ca/r/demo-toiture>.
+Option « Rendez-vous en ligne » des sites clients (prix dans `data/catalogue.json` ; incluse dans le Haut de gamme). Un seul module (`src/rdv.js`) pour tous les sites : chaque site a ses réglages, rien d'autre à faire. Démo vivante : <https://api.lmsdigital.ca/r/demo-toiture>.
 
 | Route | Rôle |
 |---|---|
@@ -285,7 +286,7 @@ POST /admin/rdv-reglages
 
 ## Demandes de modifications des forfaits mensuels (`/m/<jeton>`, `src/modif.js`)
 
-Le forfait **Tranquillité** (29 $/mois) comprend 30 minutes de modifications par mois. Le client écrit ses demandes sur une page privée ; elles partent dans la file de production (`lms-production`), Claude les fait pendant la production quotidienne, puis signale le résultat au serveur, qui avise le client. Rien à faire à la main.
+Le forfait **Tranquillité** (prix mensuel dans `data/catalogue.json`) comprend 30 minutes de modifications par mois. Le client écrit ses demandes sur une page privée ; elles partent dans la file de production (`lms-production`), Claude les fait pendant la production quotidienne, puis signale le résultat au serveur, qui avise le client. Rien à faire à la main.
 
 | Route | Rôle |
 |---|---|
@@ -338,7 +339,7 @@ await modifActiverTranquillite(env, "toitures-gagnon", { envoyerCourriel, origin
 
 ## Assistant de clavardage IA (`/c/<site>`)
 
-Option à 99 $ (plus un frais mensuel) des sites clients : « Un assistant qui répond à vos clients jour et nuit, à votre image ». Un seul module (`src/chat.js`) pour tous les sites : chaque site a sa fiche de connaissances, rien d'autre à faire. Démo : `demo-toiture` (Toitures Boréal), réglages créés au démarrage (`INSERT OR IGNORE`).
+Option « Assistant de clavardage IA » des sites clients (prix et frais mensuel dans `data/catalogue.json`) : « Un assistant qui répond à vos clients jour et nuit, à votre image ». Un seul module (`src/chat.js`) pour tous les sites : chaque site a sa fiche de connaissances, rien d'autre à faire. Démo : `demo-toiture` (Toitures Boréal), réglages créés au démarrage (`INSERT OR IGNORE`).
 
 **Tant que le secret `ANTHROPIC_API_KEY` n'existe pas**, le widget s'affiche mais dit « Assistant bientôt disponible : écrivez-nous par le formulaire » (champ désactivé, lien vers le formulaire), et `POST /c/<site>` répond `503 { ok: false, indisponible: true }`. Aucun appel, rien de compté.
 
@@ -403,7 +404,7 @@ Tables (créées toutes seules) : `chat_reglages`, `chat_compteurs`, `chat_limit
 
 ## Portail client (`/p/<site>`)
 
-Option à 399 $ des sites clients : « Un espace client sécurisé : factures, historique, documents ». Un seul module (`src/portail.js`) pour tous les sites qui l'achètent. Un commerce client de LMS (ex. un couvreur) offre à **ses** clients un espace sécurisé, accessible depuis son site. Démo vivante : <https://api.lmsdigital.ca/p/demo-toiture> (administration : <https://api.lmsdigital.ca/p/demo-toiture/admin>, lien envoyé à info@lmsdigital.ca).
+Option « Portail client » des sites clients (prix dans `data/catalogue.json`) : « Un espace client sécurisé : factures, historique, documents ». Un seul module (`src/portail.js`) pour tous les sites qui l'achètent. Un commerce client de LMS (ex. un couvreur) offre à **ses** clients un espace sécurisé, accessible depuis son site. Démo vivante : <https://api.lmsdigital.ca/p/demo-toiture> (administration : <https://api.lmsdigital.ca/p/demo-toiture/admin>, lien envoyé à info@lmsdigital.ca).
 
 **Client final** (le client du commerce) :
 

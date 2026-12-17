@@ -438,10 +438,11 @@ while (depart !== null) {
 }
 assert.equal(st.products.size, arts.length); assert.equal(st.prices.length, nbPrix);
 const pEss = st.products.get("lms_gamme_essentiel");
-assert.equal(st.prices.find(x => x.id === pEss.default_price).unit_amount, 7900, "prix par défaut = lancement avant le 31 mars 2027");
-assert.equal(st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_regulier").unit_amount, 19900);
+assert.equal(st.prices.find(x => x.id === pEss.default_price).unit_amount, 12900, "prix par défaut = lancement avant le 31 mars 2027");
+assert.equal(st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_regulier").unit_amount, 25900);
 assert.deepEqual(st.prices.find(x => x.lookup_key === "lms_forfait_hebergement_lancement").recurring, { interval: "month" });
-assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_mensuel_lancement").unit_amount, 1500);
+assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_mensuel_lancement").unit_amount, 1900);
+assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_mensuel_regulier").unit_amount, 3900);
 assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_lancement").recurring, null);
 
 // Deuxième passage : rien à créer
@@ -450,23 +451,25 @@ while (depart !== null) { j = await (await admin("/admin/stripe/sync", { depart 
 assert.equal(crees, 0, "synchronisation idempotente");
 
 // Prix modifié dans le catalogue : nouveau prix, clé transférée, ancien retiré
-const cat2 = structuredClone(CAT); cat2.gammes[0].prix = 89; cat2.version = "test-2";
+const cat2 = structuredClone(CAT); cat2.gammes[0].prix = 139; cat2.version = "test-2";
 j = await S.synchroniser(envS, cat2, { depart: 0 });
 assert.equal(j.prix_crees, 1); assert.equal(j.prix_retires, 1);
 const neuf = st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_lancement");
-assert.equal(neuf.unit_amount, 8900); assert.equal(st.products.get("lms_gamme_essentiel").default_price, neuf.id);
+assert.equal(neuf.unit_amount, 13900); assert.equal(st.products.get("lms_gamme_essentiel").default_price, neuf.id);
 await S.synchroniser(envS, CAT, { depart: 0 });                                  // on revient au vrai catalogue
 // Après le 31 mars 2027, le prix par défaut devient le prix régulier
 await S.synchroniser(envS, CAT, { depart: 0, maintenant: new Date("2027-04-01T12:00:00Z") });
-assert.equal(st.prices.find(x => x.id === st.products.get("lms_gamme_essentiel").default_price).unit_amount, 19900);
+assert.equal(st.prices.find(x => x.id === st.products.get("lms_gamme_essentiel").default_price).unit_amount, 25900);
 await S.synchroniser(envS, CAT, { depart: 0 });
 
 /* ------------------------------------------------------------------ lignes et parts */
 const projet = { depart: "toiture-soumission", gamme: "essentiel", options: ["page", "chat"], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"], marque: null, region: "QC" };
 const calc = S.lignesProjet(CAT, projet);
-assert.deepEqual(calc.lignes.map(l => l.montant), [79, 39, 99, 149]); assert.equal(calc.total, 366);
+assert.deepEqual(calc.lignes.map(l => l.montant), [129, 59, 149, 199]); assert.equal(calc.total, 536);
 assert.deepEqual(calc.mensuels.map(m => m.cle), ["lms_opt_chat_mensuel_lancement", "lms_forfait_hebergement_lancement"]);
-assert.equal(S.lignesProjet(CAT, projet, { prixRegulier: true }).total, 199 + 79 + 199 + 349);
+assert.equal(S.lignesProjet(CAT, projet, { prixRegulier: true }).total, 259 + 119 + 299 + 399);
+assert.deepEqual(S.lignesProjet(CAT, projet, { prixRegulier: true }).mensuels.map(m => [m.cle, m.montant]), [["lms_opt_chat_mensuel_regulier", 39], ["lms_forfait_hebergement_regulier", 39]]);
+assert.deepEqual(calc.mensuels.map(m => m.montant), [19, 19]);
 for (const v of [79, 39.99, 0.01, 149, 1299]) assert.equal(S.part(v, "depot") + S.part(v, "solde"), Math.round(v * 100), "dépôt + solde = total au cent près");
 assert.throws(() => S.lignesProjet(CAT, { ...projet, options: ["inexistante"] }), /Article inconnu/);
 const marqueSeule = S.lignesProjet(CAT, { depart: "marque", marque: { forfait: "kit" } });
@@ -474,21 +477,21 @@ assert.equal(marqueSeule.site, false); assert.equal(marqueSeule.total, 35);
 
 /* ------------------------------------------------------------------ facturation */
 waits.length = 0;
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-FAC1", ...projet, totaux: { avant_taxes: 366, mensuel: 30 } } }, { h: { "CF-Connecting-IP": "9.9.9.9" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-FAC1", ...projet, totaux: { avant_taxes: 536, mensuel: 38 } } }, { h: { "CF-Connecting-IP": "9.9.9.9" } }), envS, ctx);
 assert.equal(r.status, 201);
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "depot" }, envS); j = await r.json();
 assert.equal(j.ok, true, j.erreur); assert.equal(j.envoyee, true); assert.equal(j.ecart, null);
 const fDepot = st.invoices.get(j.facture.id);
 assert.deepEqual(fDepot.default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(fDepot.collection_method, "send_invoice"); assert.equal(fDepot.envoyee, true);
 assert.match(fDepot.footer, /NEQ 1177624757/); assert.match(fDepot.footer, /TPS : 123456789 RT0001/); assert.match(fDepot.footer, /TVQ : 1234567890 TQ0001/);
-assert.equal(fDepot.sous_total, 18300, "dépôt = 50 % de 366 $");
-assert.equal(fDepot.total, 18300 + 917 + 1826, "TPS 5 % + TVQ 9,975 %, arrondies ligne par ligne");
+assert.equal(fDepot.sous_total, 26800, "dépôt = 50 % de 536 $");
+assert.equal(fDepot.total, 26800 + 1342 + 2673, "TPS 5 % + TVQ 9,975 %, arrondies ligne par ligne");
 assert.equal(st.customers.at(-1).email, "marc@exemple.ca");
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "depot" }, envS); assert.equal(r.status, 409, "pas de double facture");
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "solde" }, envS); j = await r.json(); assert.equal(j.ok, true, j.erreur);
 const fSolde = st.invoices.get(j.facture.id);
 assert.equal(fSolde.customer, fDepot.customer, "même client Stripe pour le solde");
-assert.equal(fSolde.sous_total + fDepot.sous_total, 36600, "dépôt + solde = total");
+assert.equal(fSolde.sous_total + fDepot.sous_total, 53600, "dépôt + solde = total");
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "pirate" }, envS); assert.equal(r.status, 400);
 r = await admin("/admin/facturer", { id: "LMS-000000-NOPE", type: "depot" }, envS); assert.equal(r.status, 404);
 r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/facturer", { method: "POST", body: "{}" }), envS, ctx); assert.equal(r.status, 401);
@@ -497,30 +500,30 @@ r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/facturer", { meth
 r = await W.fetch(req({ ...bonne, contact: "819 555-1234", projet: { ref: "LMS-261216-ONT1", ...projet, region: "ON", totaux: { avant_taxes: 300 } } }, { h: { "CF-Connecting-IP": "9.9.9.8" } }), envS, ctx);
 r = await admin("/admin/facturer", { id: "LMS-261216-ONT1", type: "depot" }, envS); j = await r.json();
 assert.equal(j.ok, true, j.erreur); assert.equal(j.envoyee, false); assert.match(j.facture.url, /^https:\/\/invoice\.stripe\.com\//);
-assert.deepEqual(st.invoices.get(j.facture.id).default_tax_rates, ["txr_tvh"]); assert.deepEqual(j.ecart, { site: 300, serveur: 366 });
+assert.deepEqual(st.invoices.get(j.facture.id).default_tax_rates, ["txr_tvh"]); assert.deepEqual(j.ecart, { site: 300, serveur: 536 });
 assert.equal(st.customers.at(-1).phone, "819 555-1234");
 
 // Marque seule : un seul paiement
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ1", depart: "marque", marque: { forfait: "logo" }, region: "QC", totaux: { avant_taxes: 79 } } }, { h: { "CF-Connecting-IP": "9.9.9.7" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ1", depart: "marque", marque: { forfait: "logo" }, region: "QC", totaux: { avant_taxes: 129 } } }, { h: { "CF-Connecting-IP": "9.9.9.7" } }), envS, ctx);
 r = await admin("/admin/facturer", { id: "LMS-261216-MRQ1", type: "depot" }, envS); assert.equal(r.status, 400);
 r = await admin("/admin/facturer", { id: "LMS-261216-MRQ1", type: "complet" }, envS); j = await r.json(); assert.equal(j.ok, true, j.erreur);
-assert.equal(st.invoices.get(j.facture.id).sous_total, 7900);
+assert.equal(st.invoices.get(j.facture.id).sous_total, 12900);
 
 // Forfaits mensuels
 r = await admin("/admin/abonner", { id: "LMS-261216-FAC1" }, envS); j = await r.json();
-assert.equal(j.ok, true, j.erreur); assert.equal(j.abonnement.mensuel_avant_taxes, 30);
+assert.equal(j.ok, true, j.erreur); assert.equal(j.abonnement.mensuel_avant_taxes, 38);
 assert.deepEqual(st.subs.at(-1).default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(st.subs.at(-1).customer, fDepot.customer);
 r = await admin("/admin/abonner", { id: "LMS-261216-FAC1" }, envS); assert.equal(r.status, 409);
 
 // La liste montre les factures et le calcul du serveur
 j = await (await admin("/admin/demandes", null, envS)).json();
 const dFac = j.demandes.find(d => d.id === "LMS-261216-FAC1");
-assert.equal(j.stripe, true); assert.equal(dFac.factures.length, 3); assert.equal(dFac.calcul.total, 366);
+assert.equal(j.stripe, true); assert.equal(dFac.factures.length, 3); assert.equal(dFac.calcul.total, 536);
 
 /* ------------------------------------------------------------------ soumission en ligne */
 waits.length = 0; sent.length = 0;
 const envSZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-SOU1", ...projet, domaine: "toituresgagnon.ca", totaux: { avant_taxes: 366 } } }, { h: { "CF-Connecting-IP": "9.9.9.6" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-SOU1", ...projet, domaine: "toituresgagnon.ca", totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "9.9.9.6" } }), envS, ctx);
 r = await admin("/admin/soumission", { id: "LMS-261216-SOU1" }, envS); j = await r.json();
 assert.equal(j.ok, true, j.erreur); assert.match(j.url, /^https:\/\/api\.lmsdigital\.ca\/s\/[0-9a-f]{40}$/);
 assert.equal(rows.find(x => x.id === "LMS-261216-SOU1").statut, "soumission", "la demande passe à « soumission »");
@@ -532,7 +535,7 @@ assert.equal(r.status, 200); assert.match(html, /Soumission S-261216-SOU1/); ass
 assert.match(html, /TPS 732314604 RT0001|TPS 123456789 RT0001/); assert.match(html, /name="accepte"/); assert.match(html, /noindex/);
 const dSou = { ...rows.find(x => x.id === "LMS-261216-SOU1") }; dSou.donnees = JSON.parse(dSou.donnees);
 const ch = SO.chiffrer(CAT, dSou);
-assert.equal(ch.sous, 36600); assert.equal(ch.type, "depot"); assert.equal(ch.premier + ch.reste, ch.total, "dépôt + solde = total");
+assert.equal(ch.sous, 53600); assert.equal(ch.type, "depot"); assert.equal(ch.premier + ch.reste, ch.total, "dépôt + solde = total");
 const fmtC = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(c / 100);
 assert.ok(html.includes(fmtC(ch.total)) && html.includes(fmtC(ch.premier)), "total et dépôt affichés");
 assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script dans la page client");
@@ -551,7 +554,7 @@ assert.equal(j.demandes.find(d => d.id === "LMS-261216-SOU1").soumission.statut,
 // lien invalide, soumission expirée, marque seule
 r = await pub("GET", null, envSZ, "pas-un-jeton"); assert.equal(r.status, 404);
 r = await pub("GET", null, envSZ, "0".repeat(40)); assert.equal(r.status, 404);
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-EXP1", ...projet, totaux: { avant_taxes: 366 } } }, { h: { "CF-Connecting-IP": "9.9.9.5" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-EXP1", ...projet, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "9.9.9.5" } }), envS, ctx);
 j = await (await admin("/admin/soumission", { id: "LMS-261216-EXP1" }, envS)).json();
 const jExp = j.url.split("/s/")[1]; soums.find(x => x.jeton === jExp).expire = "2026-01-01T00:00:00Z";
 r = await pub("GET", null, envSZ, jExp); assert.match(await r.text(), /a expiré/);
@@ -562,27 +565,27 @@ j = await (await admin("/admin/soumission", { id: "LMS-261216-MRQ2" }, envS)).js
 r = await pub("POST", "accepte=1", envSZ, j.url.split("/s/")[1]); assert.equal(r.status, 303);
 assert.equal([...st.invoices.values()].at(-1).metadata.type, "complet"); assert.equal([...st.invoices.values()].at(-1).sous_total, 3500);
 // sans Stripe : l'acceptation est quand même enregistrée
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-NOS1", ...projet, totaux: { avant_taxes: 366 } } }, { h: { "CF-Connecting-IP": "9.9.9.3" } }), env, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-NOS1", ...projet, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "9.9.9.3" } }), env, ctx);
 j = await (await admin("/admin/soumission", { id: "LMS-261216-NOS1" }, env)).json();
 r = await pub("POST", "accepte=1", { ...env }, j.url.split("/s/")[1]); assert.equal(r.status, 200); assert.match(await r.text(), /Votre facture vous sera envoyée/);
 
 /* ------------------------------------------------------------------ ajustements (options « dès », rabais) */
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU1", ...projet, options: ["page", "modele3d"], totaux: { avant_taxes: 516 } } }, { h: { "CF-Connecting-IP": "9.9.9.2" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU1", ...projet, options: ["page", "modele3d"], totaux: { avant_taxes: 786 } } }, { h: { "CF-Connecting-IP": "9.9.9.2" } }), envS, ctx);
 r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "Modèle 3D : deuxième objet", montant: 150 }, { nom: "Rabais de voisinage", montant: -16 }] }, envS); j = await r.json();
-assert.equal(j.ok, true, j.erreur); assert.equal(j.total, 79 + 39 + 249 + 149 + 150 - 16);
+assert.equal(j.ok, true, j.erreur); assert.equal(j.total, 129 + 59 + 399 + 199 + 150 - 16);
 r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "", montant: 10 }] }, envS); assert.equal(r.status, 400);
 r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "Rabais énorme", montant: -5000 }] }, envS); assert.equal(r.status, 400, "total négatif refusé");
 r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU2", ...projet, ajustements: [{ nom: "Rabais pirate", montant: -300 }], totaux: { avant_taxes: 66 } } }, { h: { "CF-Connecting-IP": "9.9.9.1" } }), envS, ctx);
 j = await (await admin("/admin/demandes", null, envS)).json();
-assert.equal(j.demandes.find(d => d.id === "LMS-261216-AJU2").calcul.total, 366, "un ajustement envoyé par le navigateur est ignoré");
+assert.equal(j.demandes.find(d => d.id === "LMS-261216-AJU2").calcul.total, 536, "un ajustement envoyé par le navigateur est ignoré");
 const dAj = j.demandes.find(d => d.id === "LMS-261216-AJU1");
-assert.equal(dAj.calcul.total, 650); assert.equal(dAj.ajustements.length, 2); assert.ok(dAj.calcul.lignes.some(l => l.nom === "Rabais de voisinage" && l.montant === -16));
+assert.equal(dAj.calcul.total, 920); assert.equal(dAj.ajustements.length, 2); assert.ok(dAj.calcul.lignes.some(l => l.nom === "Rabais de voisinage" && l.montant === -16));
 j = await (await admin("/admin/soumission", { id: "LMS-261216-AJU1" }, envS)).json();
 const jAj = j.url.split("/s/")[1];
 html = await (await pub("GET", null, envSZ, jAj)).text(); assert.match(html, /Modèle 3D : deuxième objet/); assert.match(html, /Rabais de voisinage/);
 r = await pub("POST", "accepte=1", envSZ, jAj); assert.equal(r.status, 303);
 const fAj = [...st.invoices.values()].at(-1); const dAj2 = { ...rows.find(x => x.id === "LMS-261216-AJU1") }; dAj2.donnees = JSON.parse(dAj2.donnees); dAj2.ajustements = JSON.parse(ajusts.get("LMS-261216-AJU1"));
-assert.equal(fAj.sous_total, 32500, "dépôt = 50 % de 650 $"); assert.equal(fAj.total, SO.chiffrer(CAT, dAj2).premier, "facture = soumission, ajustements compris");
+assert.equal(fAj.sous_total, 46000, "dépôt = 50 % de 920 $"); assert.equal(fAj.total, SO.chiffrer(CAT, dAj2).premier, "facture = soumission, ajustements compris");
 assert.ok(st.items.some(i => i.invoice === fAj.id && i.amount === -800), "rabais facturé en ligne négative");
 r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [] }, envS); assert.equal(r.status, 409, "prix verrouillé après acceptation");
 
@@ -1468,9 +1471,9 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   const fermee = d1.ferme;
   j = await (await admin("/admin/modif-statut", { id: d1.id, statut: "faite" }, envZ)).json();
   assert.equal(j.courriel, "aucun"); assert.equal(sent.length, 1, "déjà faite : pas de deuxième courriel"); assert.equal(d1.note, "Numéro changé sur les 5 pages et dans le pied de page.", "note gardée"); assert.equal(d1.ferme, fermee);
-  j = await (await admin("/admin/modif-statut", { id: d2.id, statut: "hors_forfait", note: "Le menu en ligne demande une nouvelle page : 39 $ avant taxes (option « Page »)." }, envZ)).json();
+  j = await (await admin("/admin/modif-statut", { id: d2.id, statut: "hors_forfait", note: "Le menu en ligne demande une nouvelle page : 59 $ avant taxes (option « Page »)." }, envZ)).json();
   assert.equal(j.courriel, "envoye"); assert.equal(d2.statut, "hors_forfait"); assert.ok(d2.ferme);
-  assert.match(sent.at(-1).subject, /^Votre demande de modification · hors forfait · Garage Moreau · /); assert.match(sent.at(-1).textbody, /39 \$ avant taxes/); assert.match(sent.at(-1).textbody, /Rien n'est facturé sans votre accord/);
+  assert.match(sent.at(-1).subject, /^Votre demande de modification · hors forfait · Garage Moreau · /); assert.match(sent.at(-1).textbody, /59 \$ avant taxes/); assert.match(sent.at(-1).textbody, /Rien n'est facturé sans votre accord/);
   j = await (await admin("/admin/modif-statut", { id: d3.id, statut: "faite", minutes: 3 }, env)).json(); assert.equal(j.courriel, "pas_active", "sans ZeptoMail : enregistré, client pas avisé");
 
   // minutes du mois : page, nouvelle demande, autre mois, temps dépassé
@@ -1520,7 +1523,7 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   assert.ok(!moLiens.has("lms-261216-sou1")); assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca", "sans fiche de site : LMS est avisée");
   assert.match(sent[0].subject, /^Forfait Tranquillité actif : lien des modifications à envoyer · LMS-261216-SOU1/); assert.match(sent[0].textbody, /aucune fiche de site « lms-261216-sou1 »/); assert.match(sent[0].textbody, /POST \/admin\/modif-lien/);
   // prix sans clé dans l'événement : la demande fait foi
-  r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-TRQ1", depart: "toiture-soumission", gamme: "essentiel", forfaits_mensuels: ["tranquillite"], region: "QC", totaux: { avant_taxes: 79 } } }, { h: { "CF-Connecting-IP": "7.1.1.1" } }), env, ctx); assert.equal(r.status, 201);
+  r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-TRQ1", depart: "toiture-soumission", gamme: "essentiel", forfaits_mensuels: ["tranquillite"], region: "QC", totaux: { avant_taxes: 129 } } }, { h: { "CF-Connecting-IP": "7.1.1.1" } }), env, ctx); assert.equal(r.status, 201);
   j = await (await admin("/admin/sites", { id: "lms-261216-trq1", nom: "Toitures TRQ", domaines: ["toiturestrq.ca"], courriel: "trq@exemple.ca" }, envZ)).json(); assert.ok(j.ok);
   sent.length = 0;
   await sub("customer.subscription.created", { id: "sub_trq", metadata: { demande: "LMS-261216-TRQ1" }, items: { data: [{ price: { id: "price_x" } }] } }); await Promise.all(waits);
@@ -2232,7 +2235,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   const auClient = (a, f = () => true) => sent.filter(m => m.to[0].email_address.address === a && f(m));
   const demandeDe = id => { const x = { ...rows.find(r => r.id === id) }; x.donnees = JSON.parse(x.donnees); x.ajustements = ajusts.has(id) ? JSON.parse(ajusts.get(id)) : []; return x; };
   const projetPA = { depart: "paysagement-reservation", gamme: "minimaliste", options: ["galerie", "chat"], mise_en_ligne: "express", domaine: "paysagementroy.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
-  const std = { ...bonne, entreprise: "Paysagement Roy", nom: "Julie Roy", contact: "julie@exemple.ca", projet: { ref: "LMS-261216-PA01", ...projetPA, totaux: { avant_taxes: 199 + 49 + 99 + 99 } } };
+  const std = { ...bonne, entreprise: "Paysagement Roy", nom: "Julie Roy", contact: "julie@exemple.ca", projet: { ref: "LMS-261216-PA01", ...projetPA, totaux: { avant_taxes: 349 + 79 + 149 + 149 } } };
   let r, j, html;
 
   // 1. Panier standard : soumission tout de suite, lien renvoyé, courriel de soumission (4 étapes, un seul lien) à la place de l'accusé
@@ -2258,7 +2261,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   // 3. Panier sur mesure : pas de soumission, « à l'étude », courriels, etude.json en file
   sent.length = 0; waits.length = 0;
   const mes = { ...bonne, entreprise: "Déneigement Lavoie", nom: "Éric Lavoie", contact: "eric@exemple.ca", message: "40 clients, 3 camions, routes par secteur",
-    projet: { ref: "LMS-261216-PA03", depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 79 + 89 + 79 + 799 + 149 } } };
+    projet: { ref: "LMS-261216-PA03", depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 129 + 149 + 129 + 1299 + 199 } } };
   r = await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx); j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.equal(j.etude, true); assert.ok(!j.soumission, "sur mesure : pas de lien");
   assert.ok(!soums.some(x => x.demande === "LMS-261216-PA03"), "sur mesure : aucune soumission créée");
@@ -2266,13 +2269,13 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   const fEt = sortieT.find(x => x.chemin === "clients/LMS-261216-PA03/etude.json"); assert.ok(fEt, "etude.json dans la file de production");
   const et = JSON.parse(Buffer.from(fEt.contenu, "base64").toString());
   assert.equal(et.type, "etude"); assert.equal(et.message, "40 clients, 3 camions, routes par secteur"); assert.deepEqual(et.options_etude.map(o => o.id), ["gestion"]);
-  assert.deepEqual(et.panier.options, ["soumission", "paiements", "gestion"]); assert.equal(et.calcul.total, 79 + 89 + 79 + 799 + 149); assert.equal(et.client.contact, "eric@exemple.ca");
+  assert.deepEqual(et.panier.options, ["soumission", "paiements", "gestion"]); assert.equal(et.calcul.total, 129 + 149 + 129 + 1299 + 199); assert.equal(et.client.contact, "eric@exemple.ca");
   assert.ok(et.a_faire.some(x => x.includes('"envoyer": true')) && et.a_faire.some(x => x.includes("/admin/ajustements")), "la production sait quoi faire");
   const cE = auClient("eric@exemple.ca"); assert.equal(cE.length, 1);
   assert.equal(cE[0].subject, "Demande LMS-261216-PA03 reçue : votre soumission d'ici 24 h");
   for (const t of ["App de gestion sur mesure", "1. D'ici 24 h", "2. Vous la vérifiez", "3. Vous payez le dépôt de 50 %", "4. Vous remplissez le questionnaire", "Rien à payer d'ici là", "13952983 Canada inc."]) assert.ok(cE[0].textbody.includes(t), "accusé sur mesure : " + t);
   const aE = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca"); assert.ok(aE, "avis à LMS");
-  assert.match(aE.subject, /^À l'étude · LMS-261216-PA03 · Déneigement Lavoie$/); assert.match(aE.textbody, /clients\/LMS-261216-PA03\/etude\.json/); assert.match(aE.textbody, /40 clients/); assert.match(aE.textbody, /App de gestion sur mesure \(dès 799 \$ \+ 29 \$\/mois\)/);
+  assert.match(aE.subject, /^À l'étude · LMS-261216-PA03 · Déneigement Lavoie$/); assert.match(aE.textbody, /clients\/LMS-261216-PA03\/etude\.json/); assert.match(aE.textbody, /40 clients/); assert.match(aE.textbody, /App de gestion sur mesure \(dès 1299 \$ \+ 49 \$\/mois\)/);
   j = await (await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx)).json(); assert.ok(j.doublon && j.etude && !j.soumission, "renvoi : toujours à l'étude");
   assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261216-PA03/etude.json").length, 1, "renvoi : pas de deuxième fiche");
   // sans Stripe aussi, le sur mesure passe à l'étude
@@ -2709,6 +2712,60 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBr }); assert.ok(!vus.some(q => /^DELETE FROM courriels_/.test(q)), "pas de purge aux 5 minutes");
   await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBr }); assert.ok(vus.includes("DELETE FROM courriels_jour WHERE jour < ?1") && vus.includes("DELETE FROM courriels_attente WHERE cree < ?1"), "purge quotidienne du compteur et de la file");
   sitesT.delete("plafond-test"); moLiens.delete("plafond-test"); crVider(); sent.length = 0;
+}
+
+/* ------------------------------------------------------------------ prix : nouvelle grille (catalogue 2026-12-16h) */
+{
+  // 1. Cohérence du catalogue : prix entiers positifs, régulier ≥ lancement, Logo express et Image de marque au même prix que leurs options
+  const OPTp = {}; CAT.options.forEach(g => g.items.forEach(o => { OPTp[o.id] = o; }));
+  const tousP = [...CAT.gammes, ...Object.values(OPTp), ...CAT.mise_en_ligne.forfaits, ...CAT.createur_marque.forfaits, ...CAT.forfaits];
+  for (const o of tousP) {
+    for (const k of ["prix", "regulier", "mensuel", "mensuel_regulier"]) if (k in o) assert.ok(Number.isInteger(o[k]) && o[k] > 0, `${o.id}.${k} : entier positif`);
+    assert.ok(o.regulier >= o.prix, o.id + " : le prix régulier barré est au moins le prix de lancement");
+    if ("mensuel" in o) assert.ok(o.mensuel_regulier >= o.mensuel, o.id + " : mensuel régulier ≥ mensuel de lancement");
+  }
+  for (const f of CAT.createur_marque.forfaits.filter(x => x.option)) {
+    assert.deepEqual([f.prix, f.regulier], [OPTp[f.option].prix, OPTp[f.option].regulier], `marque ${f.id} : même prix que l'option ${f.option}`);
+  }
+  assert.equal(CAT.createur_marque.forfaits.find(f => f.id === "kit").prix, 35, "Kit autonome : produit d'appel à 35 $");
+
+  // 2. Changement de grille : chaque montant changé donne un nouveau prix Stripe, la clé est transférée, l'ancien prix est retiré,
+  //    les mensuels restent récurrents, le prix par défaut suit la période, et chaque lot reste sous 45 sous-requêtes.
+  const vieux = structuredClone(CAT); vieux.version = "test-ancienne-grille";
+  const baisse = o => { for (const k of ["prix", "regulier", "mensuel", "mensuel_regulier"]) if (typeof o[k] === "number") o[k] = Math.max(1, o[k] - 10); };
+  [...vieux.gammes, ...vieux.mise_en_ligne.forfaits, ...vieux.createur_marque.forfaits, ...vieux.forfaits].forEach(baisse); vieux.options.forEach(g => g.items.forEach(baisse));
+  const janvier = new Date("2027-01-15T17:00:00Z");
+  const lots = async cat => { let d = 0, crees = 0, retires = 0; while (d !== null) { const avant = st.appels; const b = await S.synchroniser(envS, cat, { depart: d, maintenant: janvier }); assert.ok(st.appels - avant <= 45, "lot sous la limite de 50 sous-requêtes : " + (st.appels - avant)); crees += b.prix_crees; retires += b.prix_retires; d = b.suivant; } return { crees, retires }; };
+  await lots(vieux);
+  const subAvant = st.subs.at(-1), prixSub = subAvant.items.data.map(i => [i.price.id, i.price.unit_amount]);
+  const bilan = await lots(CAT);
+  assert.equal(bilan.crees, nbPrix, "un nouveau prix Stripe par montant changé"); assert.equal(bilan.retires, nbPrix, "chaque ancien prix est retiré");
+  for (const a of S.articles(CAT)) {
+    const id = S.idProduit(a.cle), voulus = S.prixVoulus(a);
+    for (const v of voulus) {
+      const actifs = st.prices.filter(x => x.lookup_key === v.cle);
+      assert.equal(actifs.length, 1, "clé transférée : " + v.cle);
+      assert.equal(actifs[0].unit_amount, v.montant, v.cle); assert.ok(actifs[0].active, v.cle); assert.equal(actifs[0].product, id);
+      assert.equal(!!actifs[0].recurring, v.mensuel, "récurrent seulement pour les mensuels : " + v.cle);
+    }
+    assert.equal(st.prices.filter(x => x.product === id && x.active).length, voulus.length, a.cle + " : aucun ancien prix encore actif");
+    const defaut = st.prices.find(x => x.id === st.products.get(id).default_price);
+    assert.equal(defaut.lookup_key, `lms_${a.cle}_lancement`, a.cle + " : prix par défaut = lancement en janvier 2027");
+  }
+  assert.equal(st.prices.find(x => x.lookup_key === "lms_forfait_seo_lancement").unit_amount, 14900);
+  assert.equal(st.prices.find(x => x.lookup_key === "lms_forfait_croissance_regulier").unit_amount, 69900);
+  assert.equal(st.prices.find(x => x.lookup_key === "lms_marque_kit_lancement").unit_amount, 3500);
+  assert.deepEqual(subAvant.items.data.map(i => [i.price.id, i.price.unit_amount]), prixSub, "un abonnement déjà vendu garde son prix");
+  // le 1er avril 2027, le prix par défaut devient le prix régulier, sans créer de prix
+  let d = 0, crees = 0; while (d !== null) { const b = await S.synchroniser(envS, CAT, { depart: d, maintenant: new Date("2027-04-01T12:00:00Z") }); crees += b.prix_crees; d = b.suivant; }
+  assert.equal(crees, 0, "bascule du 1er avril : aucun nouveau prix");
+  assert.equal(st.prices.find(x => x.id === st.products.get("lms_forfait_hebergement").default_price).unit_amount, 3900);
+  d = 0; while (d !== null) { const b = await S.synchroniser(envS, CAT, { depart: d }); d = b.suivant; }
+
+  // 3. Page d'exemple du kit : prix de lancement, puis prix régulier après le 31 mars 2027
+  const KP = await import(new URL("./src/kitpage.js", import.meta.url).href);
+  assert.equal(KP.kitPrix(CAT, "2027-03-31T12:00:00Z"), 35); assert.equal(KP.kitPrix(CAT, "2027-04-01T12:00:00Z"), 79);
+  if (S.enSolde(CAT)) { const h = await (await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx)).text(); assert.match(h, /le kit complet coûte 35 \$/); }
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
