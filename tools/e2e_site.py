@@ -1,5 +1,6 @@
 # Parcours réel du configurateur dans un navigateur : site local, serveur simulé, charges utiles capturées dans /tmp/e2e
 # Le configurateur est sur /soumission/, le créateur de marque sur /marque/ (le Kit s'achète depuis /marque/).
+# La page de téléchargement de la Trousse (Worker, /kit/exemple) est ouverte aussi : fichiers fabriqués dans le navigateur, aucun CDN (trousse).
 # Utilisation : python3 -m http.server 8765 (à la racine du dépôt), puis python3 tools/e2e_site.py, puis E2E_DIR=/tmp/e2e node worker/test.mjs
 # Autre port ou autre dossier (plusieurs copies en parallèle) : E2E_PORT=8781 E2E_DIR=/tmp/e2e-prix python3 tools/e2e_site.py
 # Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude
@@ -186,6 +187,89 @@ def fiabilite(b):
     ok(pg.evaluate("window.__mailto.length") == 0, "courriel ouvert tout seul")
     print(f"--- {nom} : échec, rechargement, nouvel essai → références {etat['refs']}")
     pg.close()
+
+# ---------------------------------------------------------------- page de la Trousse de marque (téléchargement, aucun envoi)
+# La page telle que le Worker assemblé la rend (/kit/exemple : même gabarit et même CSP que /s/<jeton>/kit), dans Chromium ;
+# lmsdigital.ca est servi par le serveur local (avec Access-Control-Allow-Origin: *, comme GitHub Pages). Aucune requête ailleurs
+# qu'à api.lmsdigital.ca et lmsdigital.ca (jamais cdnjs, jsDelivr ni unpkg), aucune violation de la CSP ; les bibliothèques
+# viennent de assets/vendor avec leur empreinte (SRI). Le .zip est fabriqué dans le navigateur et ouvert ici : SVG en contours,
+# PNG de 3000 px, PDF de jsPDF, fiche de marque. Puis un fichier de bibliothèque modifié d'un octet : refusé par le navigateur.
+RACINE = pathlib.Path(__file__).resolve().parent.parent
+KIT_NODE = """const { assembler } = await import(process.env.LMS_RACINE + "/worker/assembler.mjs");
+const W = (await import("data:text/javascript;base64," + Buffer.from(assembler()).toString("base64"))).default;
+const r = await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), {}, { waitUntil() {}, passThroughOnException() {} });
+process.stdout.write(JSON.stringify({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() }));"""
+CDN = ("cdnjs.cloudflare.com", "cdn.jsdelivr.net", "jsdelivr", "unpkg.com")
+
+def trousse(b):
+    import io, struct, subprocess, zipfile
+    nom = "trousse"
+    def ok(cond, msg):
+        if not cond: echecs.append("trousse : " + msg)
+    page = json.loads(subprocess.run(["node", "--input-type=module", "-e", KIT_NODE], env={**os.environ, "LMS_RACINE": str(RACINE)},
+                                     capture_output=True, check=True, text=True).stdout)
+    csp = page["headers"].get("content-security-policy", "")
+    ok(page["status"] == 200 and "script-src https://lmsdigital.ca/assets/js/ https://lmsdigital.ca/assets/vendor/ 'sha256-" in csp, f"page ou CSP : {page['status']} · {csp}")
+    def ouvrir(vw, alterer=None):
+        reqs = []
+        pg = b.new_page(viewport={"width": vw, "height": 844 if vw < 500 else 900}, is_mobile=vw < 500, has_touch=vw < 500, accept_downloads=True)
+        if not alterer:
+            pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+            pg.on("console", lambda m: m.type == "error" and errs.append(f"{nom} console: {m.text[:200]}"))
+        pg.add_init_script("window.__csp = []; document.addEventListener('securitypolicyviolation', e => window.__csp.push(e.violatedDirective + ' ' + e.blockedURI));")
+        def route(r):
+            u = r.request.url; reqs.append(u)
+            if u == "https://api.lmsdigital.ca/kit/exemple": return r.fulfill(status=page["status"], headers=page["headers"], body=page["body"])
+            if u.startswith("https://lmsdigital.ca/"):
+                rep = r.fetch(url=BASE + u.split("https://lmsdigital.ca/", 1)[1])
+                corps = rep.body() + (b"/**/" if alterer and alterer in u else b"")
+                h = {k: v for k, v in rep.headers.items() if k.lower() != "content-length"}
+                return r.fulfill(status=rep.status, headers={**h, "access-control-allow-origin": "*"}, body=corps)
+            return r.abort()
+        pg.route("**/*", route)
+        pg.goto("https://api.lmsdigital.ca/kit/exemple"); pg.wait_for_timeout(300)
+        return pg, reqs
+    def reseau(reqs, quand):
+        hotes = {u.split("/")[2] for u in reqs if u.startswith("http")}
+        ok(not [u for u in reqs if any(c in u for c in CDN)], f"{quand} : requête vers un CDN : {[u for u in reqs if any(c in u for c in CDN)]}")
+        ok(hotes <= {"api.lmsdigital.ca", "lmsdigital.ca"}, f"{quand} : autres hôtes contactés : {hotes}")
+        vend = sorted({u.split("/assets/vendor/")[1] for u in reqs if "/assets/vendor/" in u})
+        ok(vend == ["jspdf-2.5.1/jspdf.umd.min.js", "jszip-3.10.1/jszip.min.js", "opentype.js-1.3.4/opentype.min.js", "svg2pdf.js-2.2.3/svg2pdf.umd.min.js"], f"{quand} : bibliothèques : {vend}")
+    # 1. ordinateur : aperçu, téléchargement, fichiers du .zip
+    pg, reqs = ouvrir(1280)
+    pg.wait_for_selector("#go:not([disabled])", timeout=20000)
+    ok(pg.locator("#ap figure svg").count() == 3, "aperçu : 3 logos attendus")
+    pg.screenshot(path=f"{DOSSIER}/{nom}-1280.png", full_page=True)
+    with pg.expect_download(timeout=120000) as dl: pg.click("#go")
+    zchemin = f"{DOSSIER}/{dl.value.suggested_filename}"; dl.value.save_as(zchemin)
+    pg.wait_for_function("document.getElementById('et').textContent.includes('Trousse téléchargée')", timeout=20000)
+    statut = pg.inner_text("#et"); n = int("".join(c for c in statut.split("fichiers")[0] if c.isdigit()) or 0)
+    reseau(reqs, "1280 px"); ok(pg.evaluate("window.__csp") == [], f"violations de la CSP : {pg.evaluate('window.__csp')}")
+    pg.close()
+    z = zipfile.ZipFile(zchemin); fichiers = {i.filename: z.read(i.filename) for i in z.infolist() if not i.is_dir()}
+    ok(len(fichiers) == n == 21, f"{len(fichiers)} fichiers dans le .zip, {n} annoncés : « {statut} »")
+    ok(zchemin.endswith("trousse-de-marque-polaire-deneigement.zip"), f"nom du .zip : {zchemin}")
+    largeur = lambda o: struct.unpack(">II", o[16:24]) if o[:8] == b"\x89PNG\r\n\x1a\n" else None
+    for f, o in fichiers.items():
+        if f.endswith(".svg"): ok(o.startswith(b"<svg xmlns=") and b"<path" in o and b"<text" not in o, f"{f} : SVG en contours")
+        if f.endswith(".png"): ok(largeur(o) is not None and len(o) > 200, f"{f} : PNG illisible")
+        if f.endswith(".pdf"): ok(o.startswith(b"%PDF-") and b"jsPDF 2.5.1" in o and o.rstrip().endswith(b"%%EOF"), f"{f} : PDF de jsPDF 2.5.1")
+    for f in ("logo/polaire-deneigement-logo-couleur.png", "logo/polaire-deneigement-logo-blanc.png"):
+        ok(f in fichiers and largeur(fichiers[f])[0] == 3000, f"{f} : 3000 px de large : {largeur(fichiers.get(f, b''))}")
+    ok(largeur(fichiers.get("icones/polaire-deneigement-profil-facebook-instagram-1080.png", b"")) == (1080, 1080), "photo de profil 1080 × 1080")
+    ok(len(fichiers.get("polaire-deneigement-fiche-de-marque.pdf", b"")) > 20000 and b"Polaire" in fichiers.get("LISEZMOI.txt", b""), "fiche de marque ou LISEZMOI")
+    # 2. cellulaire : aperçu sans débordement
+    pg, reqs = ouvrir(390)
+    pg.wait_for_selector("#go:not([disabled])", timeout=20000)
+    ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), "390 px : débordement horizontal")
+    pg.screenshot(path=f"{DOSSIER}/{nom}-390.png", full_page=True); reseau(reqs, "390 px"); pg.close()
+    # 3. JSZip servi avec un octet de plus : l'empreinte ne correspond plus, le navigateur ne l'exécute pas
+    pg, reqs = ouvrir(1280, alterer="jszip-3.10.1/jszip.min.js"); pg.wait_for_timeout(700)
+    ok("composants non chargés" in pg.inner_text("#et") and pg.evaluate("typeof JSZip") == "undefined" and pg.locator("#go[disabled]").count() == 1,
+       f"fichier modifié exécuté quand même : « {pg.inner_text('#et')} »")
+    pg.close()
+    tailles = sum(len(o) for o in fichiers.values())
+    print(f"--- {nom} : bibliothèques de lmsdigital.ca/assets/vendor (SRI), aucun CDN ; {len(fichiers)} fichiers fabriqués dans le navigateur ({tailles // 1024} ko) ; fichier modifié refusé")
 
 # ---------------------------------------------------------------- d'une page à l'autre (aucun envoi)
 def liens(b):
@@ -566,6 +650,7 @@ with sync_playwright() as p:
     parcours(b, "kit-bureau", 1280, "marque/", kit, "Payer et télécharger ma trousse")
     parcours(b, "site-cell", 390, "soumission/", site, "Voir ma soumission et payer le dépôt")
     parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger ma trousse")
+    trousse(b)
     parcours(b, "existant-cell", 390, "forfaits/", existant, "Voir ma soumission et payer")
     liens(b)
     apercu(b)

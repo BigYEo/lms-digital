@@ -1377,6 +1377,57 @@ const escK = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<":
 const kitPrix = (cat, quand) => { const k = cat.createur_marque.forfaits.find(f => f.id === "kit") || {}; return enSolde(cat, quand) ? k.prix : (k.regulier ?? k.prix); };
 const enJson = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
+/**
+ * Bibliothèques de la Trousse, servies par lmsdigital.ca (assets/vendor/) : plus aucun CDN tiers (cdnjs, jsDelivr) sur cette page,
+ * qui partage l'origine de /admin. Provenance (dépôt, étiquette, commit) et empreintes : assets/vendor/SOURCES.md.
+ * integrity : sha384 des octets servis ; un fichier modifié n'est pas exécuté. worker/test.mjs recalcule chaque empreinte.
+ */
+const KIT_VENDOR = "https://lmsdigital.ca/assets/vendor/";
+const KIT_LIBS = [
+  ["opentype.js-1.3.4/opentype.min.js", "sha384-3TaxGqyHrMuRIWY5Z5WHNIzgNRqGIUJE+mk6tm+g1wkm9Ux2kUyOLfy9AsNWXA6u"],
+  ["jszip-3.10.1/jszip.min.js", "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"],
+  ["jspdf-2.5.1/jspdf.umd.min.js", "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk"],
+  ["svg2pdf.js-2.2.3/svg2pdf.umd.min.js", "sha384-HoxAKaOOcVifYbcey45SDVl9ja1q3b04qwykef9f6tzQAkkmNNGH3lclNdTquUX9"]
+];
+/** Script en ligne de la page (constant : la CSP l'autorise par son empreinte). */
+const KIT_SCRIPT = `
+(function () {
+  ${TYPO_CLIENT}
+  var D = JSON.parse(document.getElementById("design").textContent), go = document.getElementById("go"), et = document.getElementById("et"), ap = document.getElementById("ap");
+  function erreur(e) { et.textContent = lmsFr("Un problème est survenu : " + (e && e.message ? e.message : e) + ". Écrivez-nous à info@lmsdigital.ca, nous vous enverrons la trousse."); }
+  if (!window.LMSKit || !window.LMSMarque || !window.opentype || !window.JSZip || !window.jspdf) { erreur("composants non chargés"); return; }
+  var s = LMSMarque.valider(D), k = s.couleurs;
+  Promise.all([LMSKit.logoSVG(s, "clair"), LMSKit.logoSVG(s, "fonce"), LMSKit.iconeSVG(s, 256)]).then(function (r) {
+    ap.innerHTML = '<figure style="background:' + k.paper + '">' + r[0].svg + '<figcaption>Logo couleur</figcaption></figure>' +
+      '<figure style="background:' + k.ink + '">' + r[1].svg + '<figcaption style="color:#ccc">Logo blanc</figcaption></figure>' +
+      '<figure style="background:#fff">' + r[2].replace("<svg ", '<svg style="max-width:120px;border-radius:24px" ') + '<figcaption>Icône</figcaption></figure>';
+    go.disabled = false;
+  }).catch(erreur);
+  go.addEventListener("click", function () {
+    go.disabled = true;
+    LMSKit.kit(D, function (t) { et.textContent = lmsFr(t); }).then(function (r) {
+      var a = document.createElement("a"); a.href = URL.createObjectURL(r.zip); a.download = r.nom; document.body.appendChild(a); a.click(); a.remove();
+      et.textContent = lmsFr("Trousse téléchargée : " + r.fichiers.length + " fichiers. Vous pouvez la télécharger de nouveau en tout temps avec ce lien.");
+      go.disabled = false;
+    }).catch(function (e) { erreur(e); go.disabled = false; });
+  });
+})();
+`;
+let CSP_KIT = null;
+/**
+ * CSP de la page de la Trousse (même origine que /admin) : seuls nos scripts de lmsdigital.ca (assets/js, assets/vendor) et le
+ * script en ligne (empreinte calculée une fois par isolat) s'exécutent ; les polices du kit se lisent sur lmsdigital.ca ; les PNG
+ * passent par des images blob: ; rien d'autre n'est chargé ni envoyé.
+ */
+async function cspKit() {
+  if (!CSP_KIT) {
+    const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(KIT_SCRIPT)));
+    CSP_KIT = `default-src 'none'; script-src https://lmsdigital.ca/assets/js/ ${KIT_VENDOR} 'sha256-${btoa(String.fromCharCode(...d))}'; ` +
+      "style-src 'unsafe-inline'; connect-src https://lmsdigital.ca/assets/fonts/kit/; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  }
+  return CSP_KIT;
+}
+
 function pageKit(cat, design, { exemple = false, attente = false, nomClient = "" } = {}) {
   const v = encodeURIComponent(cat.version);
   const titre = exemple ? "Exemple de Trousse de marque" : "Votre Trousse de marque";
@@ -1408,37 +1459,12 @@ ${corps}
 </div><footer>${escK(cat.entreprise.raison_sociale)} · ${escK(cat.entreprise.nom_commercial)} · info@lmsdigital.ca · 819 921-2085</footer></main>
 ${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}</script>
 <script type="application/json" id="design">${enJson(design)}</script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/opentype.js/1.3.4/opentype.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js"></script>
+${KIT_LIBS.map(([f, h]) => `<script src="${KIT_VENDOR}${f}" integrity="${h}" crossorigin="anonymous"></script>`).join("\n")}
 <script src="https://lmsdigital.ca/assets/js/typo.js?v=${v}"></script>
 <script src="https://lmsdigital.ca/assets/js/apercus.js?v=${v}"></script>
 <script src="https://lmsdigital.ca/assets/js/marque.js?v=${v}"></script>
 <script src="https://lmsdigital.ca/assets/js/kit.js?v=${v}"></script>
-<script>
-(function () {
-  ${TYPO_CLIENT}
-  var D = JSON.parse(document.getElementById("design").textContent), go = document.getElementById("go"), et = document.getElementById("et"), ap = document.getElementById("ap");
-  function erreur(e) { et.textContent = lmsFr("Un problème est survenu : " + (e && e.message ? e.message : e) + ". Écrivez-nous à info@lmsdigital.ca, nous vous enverrons la trousse."); }
-  if (!window.LMSKit || !window.LMSMarque || !window.opentype || !window.JSZip || !window.jspdf) { erreur("composants non chargés"); return; }
-  var s = LMSMarque.valider(D), k = s.couleurs;
-  Promise.all([LMSKit.logoSVG(s, "clair"), LMSKit.logoSVG(s, "fonce"), LMSKit.iconeSVG(s, 256)]).then(function (r) {
-    ap.innerHTML = '<figure style="background:' + k.paper + '">' + r[0].svg + '<figcaption>Logo couleur</figcaption></figure>' +
-      '<figure style="background:' + k.ink + '">' + r[1].svg + '<figcaption style="color:#ccc">Logo blanc</figcaption></figure>' +
-      '<figure style="background:#fff">' + r[2].replace("<svg ", '<svg style="max-width:120px;border-radius:24px" ') + '<figcaption>Icône</figcaption></figure>';
-    go.disabled = false;
-  }).catch(erreur);
-  go.addEventListener("click", function () {
-    go.disabled = true;
-    LMSKit.kit(D, function (t) { et.textContent = lmsFr(t); }).then(function (r) {
-      var a = document.createElement("a"); a.href = URL.createObjectURL(r.zip); a.download = r.nom; document.body.appendChild(a); a.click(); a.remove();
-      et.textContent = lmsFr("Trousse téléchargée : " + r.fichiers.length + " fichiers. Vous pouvez la télécharger de nouveau en tout temps avec ce lien.");
-      go.disabled = false;
-    }).catch(function (e) { erreur(e); go.disabled = false; });
-  });
-})();
-</script>`}
+<script>${KIT_SCRIPT}</script>`}
 </body></html>`;
 }
 
@@ -10213,6 +10239,8 @@ function entetesSurete(h) {
   if (/^text\/html/i.test(h.get("Content-Type") || "") && !h.has("X-Frame-Options") && !/frame-ancestors/i.test(h.get("Content-Security-Policy") || "")) h.set("X-Frame-Options", "DENY");
 }
 const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
+/** Page de la Trousse (/s/<jeton>/kit, /kit/exemple) : même origine que /admin, donc sa propre CSP stricte (kitpage.js › cspKit). */
+const pageKitRep = async html => new Response(html, { headers: { ...ENTETES_PAGE, "Content-Security-Policy": await cspKit() } });
 
 async function kitClient(req, env, jeton) {
   const introuvable = () => pageHtml(pageMessage("Trousse introuvable", "Ce lien n'est pas valide."), 404);
@@ -10222,7 +10250,7 @@ async function kitClient(req, env, jeton) {
   const d = so && await lireDemande(env, so.demande);
   if (!d || !avecKit(d)) return introuvable();
   const fs = await facturesDe(env, d.id);
-  return pageHtml(pageKit(catalogue, d.donnees.marque.design, { attente: !kitPaye(fs), nomClient: d.entreprise }));
+  return pageKitRep(pageKit(catalogue, d.donnees.marque.design, { attente: !kitPaye(fs), nomClient: d.entreprise }));
 }
 
 /* ------------------------------------------------------------------ questionnaire de démarrage */
@@ -10559,7 +10587,7 @@ async function router(req, env, ctx) {
     if (url.pathname === "/admin/acces" || /^\/s\/[^/]+\/acces$/.test(url.pathname)) { const ac = await accRouter(req, env, ctx, OUTILS_ACC); if (ac) return ac; }
     const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
     if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
-    if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
+    if (req.method === "GET" && url.pathname === "/kit/exemple") return pageKitRep(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
