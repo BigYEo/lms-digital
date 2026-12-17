@@ -609,6 +609,13 @@
   };
   const exHote = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
   const INCL_GAMME = { haut: ["redaction", "anglais"] };   // déjà compris dans la gamme Haut de gamme : jamais facturés deux fois
+  // Options sans lesquelles un modèle n'a plus de sens (catalogue : templates[].requises, ex. la Boutique de la boutique de dropshipping) :
+  // toujours dans le projet, verrouillées, raison affichée, facturées. Même règle que le serveur (stripe.js › optionsEffectives).
+  const requises = t => (t && t.requises ? Object.keys(t.requises).filter(o => OPT[o]) : []);
+  // Vente en ligne (Boutique ou Paiements) : la mise en ligne boutique est nécessaire (conditions de vente, retours, taxes, paiement branché) ;
+  // sans vente en ligne, elle n'a rien à brancher : la légale. Même règle que le serveur (stripe.js › miseEnLigneCoherente).
+  const VENTE = ["boutique", "paiements"];
+  const vend = st => st.opts.some(o => VENTE.includes(o));
   const RE_SOUM = /^https:\/\/api\.lmsdigital\.ca\/s\/[a-f0-9]{40}$/;
   const RE_REF = /^LMS-\d{6}-[A-Z0-9]{4}$/;
   const RE_COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;     // même règle que le serveur
@@ -650,14 +657,13 @@
         const xp = x.closest("[data-exp]"); if (xp) { const e = this.st.existant; if (e.plateforme === xp.dataset.exp) return; e.plateforme = xp.dataset.exp; e.voie = null; e.vu = false; this.err.textContent = ""; this.borner(); this.maj(); return; }
         const xv = x.closest(".gc[data-voie]"); if (xv) { this.st.existant.voie = xv.dataset.voie; this.borner(); this.maj(); return; }
         const g = x.closest(".gc[data-g]"); if (g) { this.st.gamme = g.dataset.g; this.borner(); this.maj(); return; }
-        const mg = x.closest(".gc[data-m]"); if (mg) { this.st.mel = mg.dataset.m; this.maj(); return; }
+        const mg = x.closest(".gc[data-m]"); if (mg) { this.st.mel = mg.dataset.m; this.maj(); return; }     // maj() : melCoherente()
         const fmq = x.closest(".gc[data-fm]"); if (fmq) { this.marque(fmq.dataset.fm, false); return; }
         const o = x.closest(".oc[data-o]");
         if (o) {
           if (o.classList.contains("lock")) return;
           const L = this.st.opts, i = L.indexOf(o.dataset.o); i < 0 ? L.push(o.dataset.o) : L.splice(i, 1);
-          if (o.dataset.o === "boutique") this.st.mel = i < 0 ? "boutique" : (this.st.mel === "boutique" ? "legale" : this.st.mel);
-          this.maj(); return;
+          this.melCoherente(); this.maj(); return;      // Boutique ou Paiements cochée : mise en ligne boutique ; plus aucune : la légale
         }
         const om = x.closest(".oc[data-fm]"); if (om) { this.st.marque && this.st.marque.forfait === om.dataset.fm ? (this.st.marque = null) : this.marque(om.dataset.fm, false); this.maj(); return; }
         const pl = x.closest(".oc[data-p]"); if (pl) { const L = this.st.plans, i = L.indexOf(pl.dataset.p); i < 0 ? L.push(pl.dataset.p) : L.splice(i, 1); this.maj(); return; }
@@ -791,6 +797,15 @@
       }
       const m = this.gMin(st); if (RANG[st.gamme] < RANG[m]) st.gamme = m;
       const inc = INCL_GAMME[st.gamme] || []; st.opts = st.opts.filter(o => !inc.includes(o));
+      requises(T[st.depart]).forEach(o => { if (!st.opts.includes(o)) st.opts.unshift(o); });
+      return this.melCoherente(st);
+    },
+    // Mise en ligne qui suit la vente en ligne (voir VENTE) : boutique avec une option qui vend, jamais sans. Point de départ pas encore
+    // choisi (?mel= d'une autre page) : rien ne change avant le choix.
+    melCoherente(st = this.st) {
+      if (!this.site(st)) return st;
+      if (vend(st)) st.mel = MEL.boutique ? "boutique" : st.mel;
+      else if (st.mel === "boutique") st.mel = "legale";
       return st;
     },
     // Point de départ choisi. Le même qu'avant (carte cliquée de nouveau, retour arrière, même lien rouvert) : rien n'est remis à zéro,
@@ -799,10 +814,10 @@
       const s = this.st, meme = s.depart === id; s.depart = id; s.choixLe = Date.now();
       if (T[id]) MEMO.ecrire("lms-modele", id);              // /sites/ rouvre la fiche du dernier modèle choisi
       if (meme) { /* rien à remettre à zéro */ }
-      else if (T[id]) { const t = T[id]; this.plus = null; if (RANG[t.gamme] > RANG[s.gamme] || !s.gammeFixe) s.gamme = t.gamme; s.opts = [...t.inclus]; s.mel = t.inclus.includes("boutique") ? "boutique" : (s.mel === "boutique" ? "legale" : s.mel); }
+      else if (T[id]) { const t = T[id]; this.plus = null; if (RANG[t.gamme] > RANG[s.gamme] || !s.gammeFixe) s.gamme = t.gamme; s.opts = [...t.inclus]; }     // mise en ligne : borner() (boutique avec une option qui vend)
       else if (id === "sur-mesure") { this.plus = null; if (RANG[s.gamme] < 1) s.gamme = "minimaliste"; s.opts = []; }
       else if (id === "marque") { this.plus = null; s.opts = []; if (!s.marque) s.marque = { forfait: "kit", design: window.LMSMarque ? LMSMarque.etat() : null }; }
-      else if (id === "existant") { this.plus = null; s.opts = []; if (!s.gammeFixe && RANG[s.gamme] < 1) s.gamme = "minimaliste"; if (s.mel === "boutique") s.mel = "legale"; const u = exUrl(s.existant.url), h = u ? exHote(u) : ""; s.domaine = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(h) ? h : ""; }
+      else if (id === "existant") { this.plus = null; s.opts = []; if (!s.gammeFixe && RANG[s.gamme] < 1) s.gamme = "minimaliste"; const u = exUrl(s.existant.url), h = u ? exHote(u) : ""; s.domaine = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(h) ? h : ""; }
       this.borner(); this.maj();
       if (aller) this.aller(this.chemin()[1], { defil: true }); else this.aller(s.step);
     },
@@ -946,6 +961,7 @@
       return null;
     },
     maj() {
+      this.melCoherente();                 // tout changement (option, ?mel=, état gardé) : la mise en ligne suit la vente en ligne
       const s = this.st, t = T[s.depart], foc = this.cleFocus();
       $$("#cfgTpls .tc").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.id === s.depart)));
       const bx = $("#cfgEx"); if (bx) bx.setAttribute("aria-pressed", String(s.depart === "existant"));
@@ -980,18 +996,22 @@
           : ex ? `<b>Recommandé : ${esc(GAM[grec].nom)}.</b> ${esc(GAM[grec].inclus[0])} : de quoi reprendre les pages de votre site actuel sur un modèle pensé pour votre métier. Une seule page vous suffit ? ${esc(gr.nom)}.${mig && OPT[mig] ? ` La ${esc(OPT[mig].nom.toLowerCase())} (${fmt(OPT[mig].prix)}) fait partie du projet : on récupère vos textes et vos photos.` : ""}` : "";
         $("#cfgGammes").innerHTML = CAT.gammes.filter(g => RANG[g.id] >= RANG[gm]).map(g => carte("data-g", g.id, s.gamme === g.id, g, g.id === grec)).join("");
         zone.hidden = false;
-        // Trois sortes d'options cochées d'avance :
+        // Quatre sortes d'options cochées d'avance :
         //  - celles du modèle (t.inclus) : recommandées, cochées au choix du modèle, que le visiteur peut décocher et recocher ;
+        //    décochée, une note dit ce que le site fait à la place (catalogue : templates[].sans_option, sinon une phrase générale) ;
+        //  - celles sans lesquelles le modèle n'a plus de sens (t.requises, ex. la Boutique du dropshipping) : verrouillées, raison affichée ;
         //  - la Migration d'un site actuel refait : nécessaire (on reprend ses textes et ses photos), verrouillée, raison affichée ;
         //  - celles comprises dans la gamme (INCL_GAMME) : verrouillées et jamais facturées, raison affichée.
-        const incT = t ? t.inclus.filter(o => OPT[o]) : [], incM = mig && OPT[mig] ? [mig] : [], inc = [...incT, ...incM], incG = INCL_GAMME[s.gamme] || [];
+        const incR = requises(t), incT = t ? t.inclus.filter(o => OPT[o] && !incR.includes(o)) : [], incM = mig && OPT[mig] ? [mig] : [];
+        const inc = [...incR, ...incT, ...incM], incG = INCL_GAMME[s.gamme] || [];
         const rec = t ? t.recommandees.filter(o => OPT[o] && !inc.includes(o) && !incG.includes(o)) : [];
         const rangee = o => {
-          const lockM = incM.includes(o.id), lockG = incG.includes(o.id), lock = lockM || lockG, modT = !lock && incT.includes(o.id), on = lock || s.opts.includes(o.id);
-          const px = lockG ? `Comprise dans la gamme ${esc(GAM[s.gamme].nom)}` : lockM ? `Nécessaire pour reprendre votre site actuel · ${fmt(o.prix)}`
+          const lockR = incR.includes(o.id), lockM = incM.includes(o.id), lockG = incG.includes(o.id), lock = lockR || lockM || lockG, modT = !lock && incT.includes(o.id), on = lock || s.opts.includes(o.id);
+          const px = lockG ? `Comprise dans la gamme ${esc(GAM[s.gamme].nom)}` : lockR ? `Nécessaire : ${esc(t.requises[o.id])} · ${fmt(o.prix)}`
+            : lockM ? `Nécessaire pour reprendre votre site actuel · ${fmt(o.prix)}`
             : modT ? `Recommandé avec ce modèle · ${fmt(o.prix)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
           const tag = o.etude && !lock ? '<span class="rec rec-e">sur étude</span>' : "";
-          const sans = modT && !on ? '<small class="o-sans">Le modèle montrera cette section sans cette fonction.</small>' : "";
+          const sans = modT && !on ? `<small class="o-sans">${esc((t.sans_option && t.sans_option[o.id]) || "Le modèle montrera cette section sans cette fonction.")}</small>` : "";
           return ligne("data-o", o.id, on, o.nom, o.desc + (o.etude && !lock ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || modT || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : modT ? " mod" : "", sans);
         };
         const autres = CAT.options.filter(g => g.groupe !== "Marque").map(g => ({ groupe: g.groupe, items: g.items.filter(o => !rec.includes(o.id) && !inc.includes(o.id)) })).filter(g => g.items.length);
@@ -1000,18 +1020,25 @@
         const ouvert = this.plus === null ? cache : this.plus;
         $("#cfgOptHint").textContent = incT.length
           ? "Les options recommandées avec ce modèle sont cochées d'avance : décochez celles dont vous n'avez pas besoin, le total suit. Vous pourrez aussi en ajouter plus tard, au prix du catalogue."
+          : incR.length ? `${incR.map(o => OPT[o].nom).join(" et ")} fait partie de ce modèle. Les autres options sont facultatives : vous pourrez aussi en ajouter plus tard, au prix du catalogue.`
           : "Facultatif : votre site fonctionne très bien sans. Vous pourrez aussi en ajouter plus tard, au prix du catalogue.";
         $("#cfgOpts").innerHTML = (inc.length || rec.length ? `<div class="og og-rec"><h4>${t ? `Recommandé pour ${esc(t.metier)}` : "Compris pour votre site actuel"}</h4><div class="orows">${[...inc, ...rec].map(id => rangee(OPT[id])).join("")}</div></div>` : "")
           + `<details class="cfg-more"${ouvert ? " open" : ""}><summary>${inc.length || rec.length ? "Voir toutes les autres options" : "Voir toutes les options"} <span>(${n})</span></summary>`
           + autres.map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="orows">${g.items.map(rangee).join("")}</div></div>`).join("")
           + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix), prom(f) ? fmt(f.regulier) : "")).join("")}</div></div></details>`;
       }
-      const mrec = s.opts.includes("boutique") && MEL.boutique ? "boutique" : ((CAT.mise_en_ligne.forfaits.find(f => f.pop) || {}).id || "legale");
-      $("#cfgMel").innerHTML = CAT.mise_en_ligne.forfaits.map(m => carte("data-m", m.id, s.mel === m.id, m, m.id === mrec)).join("");
-      $("#cfgMelReco").innerHTML = (mrec === "boutique"
-        ? `<b>Recommandé pour vendre en ligne : ${esc(MEL.boutique.nom)}.</b> En plus de la Loi 25, elle met en règle ce que la vente en ligne demande au Québec : conditions de vente, retours, TPS et TVQ sur les reçus.`
-        : `<b>Recommandé : ${esc(MEL[mrec].nom)}.</b> Au Québec, la Loi 25 demande à tout site qui recueille des renseignements personnels, même par un simple formulaire de contact, d'afficher une politique de confidentialité et de nommer un responsable. Ce forfait s'en occupe, avec les autres règles du Québec.`)
-        + " Une mise en ligne est nécessaire : c'est elle qui publie votre site à votre nom, sur votre domaine, avec le cadenas HTTPS. Choisissez celle qui vous convient.";
+      // Mises en ligne offertes : avec une option qui vend (Boutique, Paiements), seulement la boutique (nécessaire, raison dite) ;
+      // sans, toutes sauf la boutique (rien à brancher). Comme les gammes trop simples d'un modèle : pas offertes, la raison est dite.
+      const venteS = this.site() && vend(s) && MEL.boutique, optV = s.opts.filter(o => VENTE.includes(o)), nomsV = optV.map(o => OPT[o].nom).join(" et ");
+      const retirable = optV.some(o => !requises(T[s.depart]).includes(o));     // dropshipping : la Boutique ne se retire pas, rien à dire de « sans vente »
+      const mrec = venteS ? "boutique" : ((CAT.mise_en_ligne.forfaits.find(f => f.pop) || {}).id || "legale");
+      $("#cfgMel").innerHTML = CAT.mise_en_ligne.forfaits.filter(m => !this.site() || (venteS ? m.id === "boutique" : m.id !== "boutique"))
+        .map(m => carte("data-m", m.id, s.mel === m.id, m, m.id === mrec && !venteS)).join("");     // seule offerte : nécessaire, pas « recommandée »
+      $("#cfgMelReco").innerHTML = (venteS
+        ? `<b>Nécessaire pour vendre en ligne : ${esc(MEL.boutique.nom)}.</b> Votre projet comprend ${esc(nomsV)}. En plus de la Loi 25, cette mise en ligne met en règle ce que la vente en ligne demande au Québec : conditions de vente, retours, TPS et TVQ sur les reçus, paiement branché et achat-test.${retirable ? " Sans vente en ligne, l'Express ou la légale suffit." : ""}`
+        : `<b>Recommandé : ${esc(MEL[mrec].nom)}.</b> Au Québec, la Loi 25 demande à tout site qui recueille des renseignements personnels, même par un simple formulaire de contact, d'afficher une politique de confidentialité et de nommer un responsable. Ce forfait s'en occupe, avec les autres règles du Québec.`
+          + (MEL.boutique && this.site() ? ` La ${esc(MEL.boutique.nom.toLowerCase())} vient avec l'option ${esc(VENTE.filter(o => OPT[o]).map(o => OPT[o].nom).join(" ou "))}.` : ""))
+        + ` Une mise en ligne est nécessaire : c'est elle qui publie votre site à votre nom, sur votre domaine, avec le cadenas HTTPS.${venteS ? "" : " Choisissez celle qui vous convient."}`;
       // site actuel refait : on garde son domaine (rien à vérifier), et le forfait voulu au départ est coché une fois
       const exD = s.depart === "existant", hote = exD ? exHote(exUrl(s.existant.url) || "") : "";
       $("#cfgDomZone").hidden = exD; $("#cfgDomEx").hidden = !exD;

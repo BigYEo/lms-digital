@@ -322,7 +322,7 @@ def apercu(b):
     pg.close()
     print(f"--- {nom} : lien personnalisé (390 et 1440 px), injection affichée comme texte, modèle inconnu ignoré")
 
-# ---------------------------------------------------------------- options d'un modèle et lien d'aperçu (2 envois : 7 charges en tout)
+# ---------------------------------------------------------------- options d'un modèle et lien d'aperçu (2 envois : 7 charges, 8 avec la cohérence)
 # Lien d'aperçu Déneigement → « Obtenir mon prix pour … » → les options recommandées du modèle sont cochées d'avance mais se
 # décochent (et se recochent) : total, dépôt, économie et résumé suivent ; rechargement et retour à l'étape 1 : le choix défait
 # ne revient pas ; l'envoi intercepté n'a plus ces options. Puis, dans le même onglet, lien Charpentes et bouton « Obtenir mon prix »
@@ -350,7 +350,7 @@ def options_modele(b):
     txt = lambda pg, sel: pg.locator(sel).inner_text().replace("\u00a0", " ").replace("\u202f", " ") if pg.locator(sel).count() else ""
     presse = lambda pg, o: pg.get_attribute(f'#cfgOpts [data-o="{o}"]', "aria-pressed")
     METIER = {t["id"]: t["metier"] for t in CAT["templates"]}
-    complet, _ = totaux_site("essentiel", ["soumission", "paiements"], "legale")
+    complet, _ = totaux_site("essentiel", ["soumission", "paiements"], "boutique")     # Paiements : la mise en ligne boutique suit
     sans, depot = totaux_site("essentiel", [], "legale")
     avec1, _ = totaux_site("essentiel", ["soumission"], "legale")
     for vw in (390, 1440):
@@ -374,7 +374,9 @@ def options_modele(b):
         for o in ("soumission", "paiements"): pg.click(f'#cfgOpts [data-o="{o}"]'); pg.wait_for_timeout(250)
         pg.wait_for_timeout(900)
         ok(presse(pg, "soumission") == "false" and presse(pg, "paiements") == "false", f"{vw} px : options du modèle pas décochées")
-        ok(pg.locator("#cfgOpts .o-sans").count() == 2 and "sans cette fonction" in txt(pg, '#cfgOpts [data-o="soumission"] .o-sans'), f"{vw} px : note « sans cette fonction » absente")
+        SANS = next(t for t in CAT["templates"] if t["id"] == "deneigement-saison")["sans_option"]
+        ok(pg.locator("#cfgOpts .o-sans").count() == 2 and all(SANS[o] in txt(pg, f'#cfgOpts [data-o="{o}"] .o-sans') for o in ("soumission", "paiements")),
+           f"{vw} px : note propre au modèle absente : {txt(pg, '#cfgOpts .og-rec')[:300]}")
         somme = txt(pg, "#cfgSum")
         ok(f"{sans} $" in txt(pg, "#sumTot") and "Soumission avec calcul" not in somme and "Paiements et dépôts" not in somme, f"{vw} px : résumé pas à jour : {somme[:300]}")
         if vw >= 980: ok(fmt_c(depot) in txt(pg, "#cfgMini"), f"{vw} px : dépôt attendu {fmt_c(depot)} : {txt(pg, '#cfgMini')}")
@@ -426,6 +428,64 @@ def options_modele(b):
         print(f"--- {nom} ({vw}px) : options du modèle décochées ({complet} $ → {sans} $, dépôt {fmt_c(depot)}), gardées au rechargement, envoi sans elles ; lien Charpentes gagnant")
         pg.close()
 
+# ---------------------------------------------------------------- cohérence d'une commande (cellulaire, 1 envoi : 8e charge)
+# Boutique de dropshipping : la Boutique est verrouillée (« Nécessaire : … », pas décochable) et la seule mise en ligne offerte est la
+# boutique. Boutique locale : Boutique décochée → note propre au modèle (catalogue vitrine), mise en ligne légale, la boutique n'est
+# plus offerte ; recochée → boutique. Déneigement : Paiements seule décochée → légale. Captures d'écran à 390 px (étape 2).
+def coherence(b):
+    nom = "coherence"
+    def ok(cond, msg):
+        if not cond: echecs.append("cohérence : " + msg)
+    txt = lambda pg, sel: pg.locator(sel).inner_text().replace("\u00a0", " ").replace("\u202f", " ") if pg.locator(sel).count() else ""
+    presse = lambda pg, sel: pg.get_attribute(sel, "aria-pressed")
+    mels = lambda pg: [x.get_attribute("data-m") for x in pg.locator("#cfgMel [data-m]").all()]
+    melOn = lambda pg: pg.locator('#cfgMel [data-m][aria-pressed="true"]').get_attribute("data-m") if pg.locator('#cfgMel [data-m][aria-pressed="true"]').count() else None
+    T = {t["id"]: t for t in CAT["templates"]}
+    pg = b.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+    pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "404 (Not Found)" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
+    pg.route("**/*", routeur)
+    pg.goto(SOUMISSION); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
+    # 1. boutique de dropshipping : Boutique verrouillée avec sa raison, jamais décochée ; total du modèle complet
+    pg.goto(SOUMISSION + "?modele=boutique-dropshipping"); pg.wait_for_timeout(900)
+    r = pg.locator('#cfgOpts [data-o="boutique"]')
+    ok(presse(pg, '#cfgOpts [data-o="boutique"]') == "true" and r.get_attribute("aria-disabled") == "true" and "lock" in r.get_attribute("class")
+       and f"Nécessaire : {T['boutique-dropshipping']['requises']['boutique']}" in pg.locator('#cfgOpts [data-o="boutique"] .op').text_content().replace("\u00a0", " "),
+       f"Boutique pas verrouillée avec sa raison : {r.get_attribute('class')} · {pg.locator('#cfgOpts [data-o=boutique] .op').text_content()}")
+    r.scroll_into_view_if_needed(); r.click(force=True); pg.wait_for_timeout(300)
+    total, _ = totaux_site("essentiel", ["boutique"], "boutique")
+    ok(presse(pg, '#cfgOpts [data-o="boutique"]') == "true" and f"{total} $" in txt(pg, "#cfgMini"), f"Boutique décochée ou total faux ({total} $) : {txt(pg, '#cfgMini')}")
+    pg.evaluate("document.querySelector('#cfgOpts .og-rec').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
+    pg.screenshot(path=f"{DOSSIER}/{nom}-dropshipping-390.png")
+    suivant(pg)
+    ok(mels(pg) == ["boutique"] and melOn(pg) == "boutique" and "Nécessaire pour vendre en ligne" in txt(pg, "#cfgMelReco"), f"mise en ligne du dropshipping : {mels(pg)} · {melOn(pg)} · {txt(pg, '#cfgMelReco')[:120]}")
+    pg.screenshot(path=f"{DOSSIER}/{nom}-mel-boutique-390.png")
+    pg.fill("#cfgDomIn", "ondetest"); pg.wait_for_timeout(1200); suivant(pg)
+    n0 = len(captures); coords(pg, "Onde Test", "onde@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
+    d = captures[-1] if len(captures) == n0 + 1 else {"projet": {}}
+    ok(d["projet"].get("options") == ["boutique"] and d["projet"].get("mise_en_ligne") == "boutique" and d["projet"].get("totaux", {}).get("avant_taxes") == total,
+       f"envoi du dropshipping : {json.dumps(d.get('projet', {}))[:300]}")
+    # 2. boutique locale : Boutique décochée → note « catalogue vitrine », mise en ligne légale (la boutique n'est plus offerte)
+    pg.goto(SOUMISSION + "?modele=boutique-locale"); pg.wait_for_timeout(900)
+    r = pg.locator('#cfgOpts [data-o="boutique"]')
+    ok(r.get_attribute("aria-disabled") is None and "mod" in r.get_attribute("class"), "boutique locale : Boutique pas décochable")
+    r.click(); pg.wait_for_timeout(500)
+    note = txt(pg, '#cfgOpts [data-o="boutique"] .o-sans')
+    ok(presse(pg, '#cfgOpts [data-o="boutique"]') == "false" and note == T["boutique-locale"]["sans_option"]["boutique"], f"boutique locale : note « sans » : {note}")
+    pg.evaluate("document.querySelector('#cfgOpts .og-rec').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
+    pg.screenshot(path=f"{DOSSIER}/{nom}-boutique-locale-decochee-390.png")
+    suivant(pg)
+    ok("boutique" not in mels(pg) and melOn(pg) == "legale" and "vient avec l'option" in txt(pg, "#cfgMelReco"), f"boutique locale sans Boutique : {mels(pg)} · {melOn(pg)}")
+    pg.click("#cfgPrev"); pg.wait_for_timeout(300); pg.click('#cfgOpts [data-o="boutique"]'); pg.wait_for_timeout(300); suivant(pg)
+    ok(mels(pg) == ["boutique"] and melOn(pg) == "boutique", f"Boutique recochée : {mels(pg)} · {melOn(pg)}")
+    # 3. déneigement : Paiements seule décochée → légale ; recochée → boutique
+    pg.goto(SOUMISSION + "?modele=deneigement-saison"); pg.wait_for_timeout(900)
+    pg.click('#cfgOpts [data-o="paiements"]'); pg.wait_for_timeout(300); suivant(pg)
+    ok(melOn(pg) == "legale" and set(mels(pg)) == {"express", "legale"}, f"déneigement sans Paiements : {mels(pg)} · {melOn(pg)}")
+    debord = pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"); ok(not debord, "débordement horizontal")
+    print(f"--- {nom} (390px) : Boutique requise du dropshipping ({total} $ avec la mise en ligne boutique), boutique locale sans Boutique → légale, Paiements décochée → légale")
+    pg.close()
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     parcours(b, "site-bureau", 1280, "soumission/", site, "Voir ma soumission et payer le dépôt")
@@ -436,8 +496,9 @@ with sync_playwright() as p:
     liens(b)
     apercu(b)
     options_modele(b)
+    coherence(b)
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)
 print("charges capturées :", len(captures), "| erreurs :", errs[:5], "| échecs :", echecs)
-sys.exit(1 if errs or echecs or len(captures) != 7 else 0)
+sys.exit(1 if errs or echecs or len(captures) != 8 else 0)

@@ -92,11 +92,23 @@ et `etude: true` pour le sur mesure ; le message de fin et le bouton doivent sui
 **Options d'un modèle** (`catalogue.json › templates[].inclus`) : des recommandations cochées d'avance dans le configurateur, que le client
 peut décocher. Le serveur (`stripe.js › lignesProjet`) facture exactement `projet.options`, sans jamais rajouter celles du modèle ; une option
 envoyée deux fois compte une fois ; celles comprises dans la gamme (`OPTIONS_DE_GAMME` : Rédaction et Version anglaise en Haut de gamme, même
-règle que `site.js › INCL_GAMME`) ne sont jamais facturées. Seule exception ajoutée d'office : la Migration d'un site actuel refait (ci-dessous).
+règle que `site.js › INCL_GAMME`) ne sont jamais facturées. Ajoutées d'office (`stripe.js › optionsEffectives`) : la Migration d'un site actuel
+refait (ci-dessous) et une option **requise** par le modèle (`templates[].requises`, ex. la Boutique de `boutique-dropshipping` : sans elle, rien
+à vendre ; verrouillée dans le configurateur, comptée une fois).
 `stripe.js › optionsModele` donne les options du modèle gardées et retirées : ligne « Options du modèle retirées par le client » dans l'avis
-à `NOTIFIER`, et `modele: { id, nom, recommandees, gardees, retirees, retirees_noms }` dans `commande.json` (la production fait ces sections
-sans la fonction retirée). Le prix « dès » d'un modèle (`/sites/`, configurateur) reste celui du modèle complet : un prix de départ recommandé.
-Questionnaire de démarrage : la rédaction commandée (option ou Haut de gamme) coche d'avance « Écrivez-les pour moi » ; une réponse gardée l'emporte.
+à `NOTIFIER`, et `modele: { id, nom, recommandees, gardees, retirees, retirees_noms, sans_option }` dans `commande.json` (la production fait ces
+sections sans la fonction retirée ; `sans_option` : la phrase du configurateur qui dit au client ce que le site fait à la place,
+`templates[].sans_option`). Le prix « dès » d'un modèle (`/sites/`, configurateur) reste celui du modèle complet : un prix de départ recommandé.
+
+**Mise en ligne qui suit la vente en ligne** (`stripe.js › miseEnLigneCoherente`, même règle que `site.js › melCoherente`) : avec l'option
+Boutique ou Paiements, la mise en ligne facturée est la **boutique** (conditions de vente, taxes sur les reçus, paiement branché) ; la boutique
+sans option qui vend devient la **légale**. Le configurateur n'offre que les mises en ligne cohérentes ; une requête forgée ou une vieille page
+est corrigée (jamais refusée : la demande n'est pas perdue) et signalée. Pas de changement après l'étude de la production (`panier_client`).
+
+**Alertes** (`stripe.js › alertesCommande`) : bloc « À vérifier » de l'avis à `NOTIFIER`, `alertes: [...]` dans `commande.json` et `etude.json`
+(liste vide : rien à signaler) : option requise ou mise en ligne corrigée d'office ; forfait SEO local, Réseaux sociaux ou Croissance sans
+forfait qui héberge le site (Hébergement ou Tranquillité) : pas une erreur, le client garde son hébergeur, mais la production lui demande
+l'accès à son site ; site sans aucun forfait qui l'héberge (qui paiera l'hébergement et le domaine ?).
 
 **« J'ai déjà un site »** (`depart: "existant"`, `donnees.existant = { url, but, plateforme, voie }`, textes dans `catalogue.json › existant`).
 Le serveur chiffre seulement avec des articles existants, selon `stripe.js › modeExistant` (même règle dans `site.js`) :
@@ -215,8 +227,15 @@ clients/<demande>/
   photos/01-toiture.jpg                  photos (numéro jamais réutilisé, nom simplifié, extension du vrai type)
   photos/04-chantier.jpg.partie-1 … -3   fichier de plus de 900 Ko : en parties (voir « Gros fichiers »)
   logo.svg | logo.png | logo.jpg         logo (un seul : le nouveau remplace l'ancien)
-  questionnaire.json                     réponses, liste des fichiers (avec « parties »), consigne_fichiers ; réécrit à chaque envoi final
+  questionnaire.json                     réponses, questions_modele, liste des fichiers (avec « parties » et « legende »), consigne, consigne_fichiers ; réécrit à chaque envoi final
 ```
+
+**Ce que le questionnaire demande en plus** (`depart.js`) :
+- **Textes** : « Écrivez-les pour moi » n'est offert que si la Rédaction est payée (option `redaction`) ou comprise (Haut de gamme) (`redactionComprise`). Sinon la page dit que la rédaction est une option, avec son prix du catalogue du jour (par page), à demander dans les remarques ou à info@ ; le serveur ramène `redaction: "nous"` à `"moi"` et demande alors la description.
+- **Questions du modèle** (`QUESTIONS_MODELE`, une liste par modèle du catalogue, courtes et facultatives : prix par taille d'entrée et secteurs du déneigement, 10 meilleurs produits des boutiques, menu du restaurant, inscriptions du courtier, projets par type…) : `donnees.modele`, puis `questionnaire.json › questions_modele` (`{ modele, reponses: [{ id, question, reponse }] }`, `reponse: null` = rien donné : annexe D.2 de lms-sites, rien d'inventé).
+- **Prix d'un service** (facultatif, `services[].prix`) et **légende de chaque photo** (`donnees.legendes`, puis `fichiers[].legende` : nom du produit, type de travaux, saison, « menu »).
+- **Durée de conservation des demandes** reçues par le site du client : `conservation_mois` 6, 12 (par défaut) ou 24, pour sa politique de confidentialité (annexe A.1, `{{DUREE}}`).
+- `questionnaire.json › consigne` : ces règles en une phrase, pour la production.
 
 **Gros fichiers.** Dans le navigateur, une photo de plus de 400 Ko est réduite à 2000 px en JPEG (qualité 0,85, puis 0,75, puis 1600 px…) jusqu'à tenir dans 900 Ko : une photo = un seul fichier, dans le cas normal. Le logo n'est jamais converti en JPEG (transparence) : il part tel quel, ou réduit en PNG s'il dépasse 2,5 Mo. Côté serveur, en filet de sécurité, un fichier de plus de `PARTIE_OCTETS` (900 000 octets) est mis en file en parties `nom.partie-1`, `nom.partie-2`… ; la ligne `fichiers` (colonne `parties`) et toutes les parties sont écrites en un seul lot D1 (tout ou rien). Même règle pour les pièces jointes des modifications (`modif.js`).
 - D1 : une ligne (texte ou BLOB) ne dépasse pas 2 000 000 octets ([limites D1](https://developers.cloudflare.com/d1/platform/limits/)). 2,5 Mo font 3,3 Mo en base64 : une seule ligne échouerait. Une partie de 900 Ko fait 1,2 Mo en base64.

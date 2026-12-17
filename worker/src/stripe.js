@@ -193,19 +193,97 @@ export function validerExistant(cat, p) {
 export const OPTIONS_DE_GAMME = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
 const optionsDeGamme = g => (typeof g === "string" && Object.prototype.hasOwnProperty.call(OPTIONS_DE_GAMME, g) ? OPTIONS_DE_GAMME[g] : []);     // « toString » n'est pas une gamme
 
+/** Options qui vendent ou encaissent en ligne (même liste que site.js › VENTE et acces.js › ACC_OPTIONS_VENTE). */
+export const OPTIONS_VENTE = Object.freeze(["boutique", "paiements"]);
+const modeleDe = (cat, p) => (p && typeof p.depart === "string" ? (cat.templates || []).find(x => x.id === p.depart) || null : null);
+/** Options sans lesquelles le modèle n'a plus de sens (catalogue : templates[].requises, ex. la Boutique du dropshipping). */
+const requisesDe = (cat, p) => { const t = modeleDe(cat, p); return t && t.requises && typeof t.requises === "object" ? Object.keys(t.requises) : []; };
+/** Site produit par LMS (gamme, options, mise en ligne) : ni marque seule, ni site actuel déménagé tel quel ou à l'étude. */
+const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude"); };
+
+/**
+ * Options facturées d'une demande : exactement celles que le client a gardées, sans doublon. Celles d'un modèle (inclus) sont des
+ * recommandations cochées d'avance sur le site, que le client peut décocher : jamais rajoutées. Exceptions, les mêmes que le site :
+ *  - option déjà comprise dans la gamme (OPTIONS_DE_GAMME, ex. Rédaction en Haut de gamme) : jamais facturée deux fois ;
+ *  - option requise par le modèle (templates[].requises, ex. Boutique du dropshipping) : toujours là (site.js › requises) ;
+ *  - site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise.
+ * Rend { opts, ajoutees } : ajoutees = options requises ou Migration absentes de la demande (ajoutées d'office).
+ */
+export function optionsEffectives(cat, p) {
+  p = p || {};
+  const mig = modeExistant(p) === "refaire" ? (((cat.existant || {}).buts || []).find(b => b.id === "refaire") || {}).option || "migration" : null;
+  const deGamme = optionsDeGamme(p.gamme);
+  const opts0 = [...new Set(Array.isArray(p.options) ? p.options : [])].filter(id => !deGamme.includes(id));
+  const ajoutees = [...requisesDe(cat, p), ...(mig ? [mig] : [])].filter((id, i, a) => !opts0.includes(id) && a.indexOf(id) === i);
+  const req = ajoutees.filter(id => id !== mig);
+  return { opts: [...req, ...opts0, ...ajoutees.filter(id => id === mig)], ajoutees };
+}
+
+/**
+ * Mise en ligne d'un site, selon la même règle que le configurateur (site.js › melCoherente) :
+ *  - vente en ligne (option Boutique ou Paiements) : la mise en ligne boutique est nécessaire (conditions de vente, retours,
+ *    TPS et TVQ sur les reçus, paiement branché, achat-test), comme quand on coche la Boutique sur le site ;
+ *  - mise en ligne boutique sans vente en ligne : rien à brancher, la légale, comme quand on décoche la Boutique.
+ * Hors site (marque, site actuel déménagé ou à l'étude) et après l'étude de la production (panier_client) : inchangée.
+ * Une mise en ligne inconnue reste telle quelle (lignesProjet la refuse : 400).
+ * Rend { mise_en_ligne, demandee, vente } : demandee = celle de la demande ; vente = options qui vendent.
+ */
+export function miseEnLigneCoherente(cat, p) {
+  const m = p && p.mise_en_ligne != null ? p.mise_en_ligne : null, MEL = cat.mise_en_ligne.forfaits.map(f => f.id);
+  if (!estSite(p) || p.panier_client || (m !== null && !MEL.includes(m))) return { mise_en_ligne: m, demandee: m, vente: [] };
+  const vente = optionsEffectives(cat, p).opts.filter(id => OPTIONS_VENTE.includes(id));
+  if (vente.length && m !== "boutique" && MEL.includes("boutique")) return { mise_en_ligne: "boutique", demandee: m, vente };
+  if (!vente.length && m === "boutique" && MEL.includes("legale")) return { mise_en_ligne: "legale", demandee: m, vente };
+  return { mise_en_ligne: m, demandee: m, vente };
+}
+
+/** Forfaits qui travaillent sur le site ou les comptes du client chaque mois (accès requis). */
+const FORFAITS_ACCES = ["seo", "reseaux", "croissance"];
+/**
+ * Points à vérifier par LMS et la production (avis à NOTIFIER, commande.json et etude.json › alertes) : ce que le serveur a
+ * corrigé d'office dans une demande que le configurateur n'aurait pas envoyée, et ce qui n'est pas une erreur mais demande une
+ * action (forfait mensuel sans hébergement chez LMS). Liste vide : rien à signaler.
+ */
+export function alertesCommande(cat, p) {
+  if (!p || typeof p !== "object") return [];
+  const A = [], OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+  const MEL = Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f])), PL = Object.fromEntries(cat.forfaits.map(f => [f.id, f]));
+  const nomO = id => (OPT[id] ? OPT[id].nom : id), nomM = id => (id && MEL[id] ? MEL[id].nom : "aucune");
+  if (estSite(p) && !p.panier_client) {
+    const t = modeleDe(cat, p);
+    for (const id of optionsEffectives(cat, p).ajoutees.filter(id => requisesDe(cat, p).includes(id)))
+      A.push(`${nomO(id)} ajoutée d'office : elle est nécessaire au modèle « ${t.metier} » (${t.requises[id]}), et la demande ne l'avait pas. Le configurateur la verrouille : demande à vérifier avec le client.`);
+    const mc = miseEnLigneCoherente(cat, p);
+    if (mc.mise_en_ligne !== mc.demandee) A.push(mc.mise_en_ligne === "boutique"
+      ? `Mise en ligne facturée : ${nomM("boutique")} (demandée : ${nomM(mc.demandee)}). La vente en ligne (${mc.vente.map(nomO).join(", ")}) exige les conditions de vente, les taxes sur les reçus et le paiement branché. Le configurateur ne permet pas cette combinaison : demande à vérifier avec le client.`
+      : `Mise en ligne facturée : ${nomM("legale")} (demandée : ${nomM(mc.demandee)}). Aucune option ne vend en ligne (Boutique ou Paiements) : rien à brancher. Le configurateur ne permet pas cette combinaison : demande à vérifier avec le client.`);
+  }
+  const plans = [...new Set(Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : [])].filter(id => typeof id === "string" && Object.prototype.hasOwnProperty.call(PL, id));
+  const heb = (cat.existant || {}).hebergent || ["hebergement", "tranquillite"], hebNoms = heb.filter(id => PL[id]).map(id => PL[id].nom).join(" ou ");
+  const acces = plans.filter(id => FORFAITS_ACCES.includes(id));
+  if (!plans.some(id => heb.includes(id))) {
+    if (acces.length) A.push(`Forfait ${acces.map(id => PL[id].nom).join(" et ")} sans forfait qui héberge le site (${hebNoms}) : le site reste chez l'hébergeur du client, ce n'est pas une erreur. Avant le premier mois, demander au client l'accès à son site (publier la page ou l'article du mois, ajouter les liens) et le nom de son hébergeur, ou lui proposer l'Hébergement.`);
+    else if (estSite(p)) A.push(`Aucun forfait qui héberge le site (${hebNoms}) : personne ne paie l'hébergement ni le renouvellement du domaine après la première année. Demander au client où le site sera hébergé, ou lui proposer l'Hébergement, avant la mise en ligne.`);
+  }
+  return A;
+}
+
 /**
  * Modèle choisi et ses options recommandées (inclus) : celles que le client a gardées, celles qu'il a retirées. null hors modèle.
- * Pour la production (commande.json) et l'avis à LMS : le modèle est produit sans les sections des options retirées.
+ * Pour la production (commande.json) et l'avis à LMS : le modèle est produit sans les sections des options retirées ; sans_option
+ * donne, pour chaque option retirée, ce que le site fait à la place (texte du configurateur, catalogue templates[].sans_option).
+ * Une option requise par le modèle (templates[].requises) n'est jamais retirée.
  */
 export function optionsModele(cat, p) {
-  const t = p && typeof p.depart === "string" ? (cat.templates || []).find(x => x.id === p.depart) : null;
+  const t = modeleDe(cat, p);
   if (!t) return null;
   const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
-  const choisies = Array.isArray(p.options) ? p.options : [], deGamme = optionsDeGamme(p.gamme);
+  const choisies = optionsEffectives(cat, p).opts, deGamme = optionsDeGamme(p.gamme);
   const inclus = (t.inclus || []).filter(id => OPT[id]);
   const retirees = inclus.filter(id => !choisies.includes(id) && !deGamme.includes(id));
+  const sans = t.sans_option && typeof t.sans_option === "object" ? t.sans_option : {};
   return { id: t.id, nom: `${t.metier} : ${t.type}`, recommandees: inclus, gardees: inclus.filter(id => !retirees.includes(id)), retirees,
-    retirees_noms: retirees.map(id => OPT[id].nom) };
+    retirees_noms: retirees.map(id => OPT[id].nom), sans_option: Object.fromEntries(retirees.filter(id => typeof sans[id] === "string").map(id => [id, sans[id]])) };
 }
 
 export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
@@ -224,14 +302,11 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
   const ex = modeExistant(p);
   if (ex) validerExistant(cat, p);
   const site = p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude";
-  // Options : exactement celles que le client a gardées. Celles d'un modèle (inclus) sont des recommandations cochées d'avance
-  // sur le site, que le client peut décocher : le serveur ne les rajoute jamais. Deux exceptions, les mêmes que le site :
-  //  - site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise ;
-  //  - option déjà comprise dans la gamme (OPTIONS_DE_GAMME, ex. Rédaction en Haut de gamme) : jamais facturée deux fois.
-  // Une option envoyée deux fois n'est comptée qu'une fois.
-  const mig = ex === "refaire" ? (((cat.existant || {}).buts || []).find(b => b.id === "refaire") || {}).option || "migration" : null;
-  const deGamme = optionsDeGamme(p.gamme);
-  const opts0 = [...new Set(Array.isArray(p.options) ? p.options : [])].filter(id => !deGamme.includes(id)), opts = mig && !opts0.includes(mig) ? [...opts0, mig] : opts0;
+  // Options : exactement celles que le client a gardées, plus les exceptions du site (optionsEffectives : option requise par le
+  // modèle, Migration d'un site actuel refait ; jamais une option comprise dans la gamme). Une option envoyée deux fois compte une fois.
+  // Mise en ligne d'un site : celle qui suit la vente en ligne (miseEnLigneCoherente, même règle que le configurateur).
+  const opts = optionsEffectives(cat, p).opts;
+  const mel = site ? miseEnLigneCoherente(cat, p).mise_en_ligne : p.mise_en_ligne;
   const options = () => {
     for (const id of opts) {
       const o = OPT[id] || inconnu("option " + id);
@@ -239,7 +314,7 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
       if (nombre(o.mensuel)) mensuels.push({ cle: `lms_opt_${o.id}_mensuel_${prixRegulier ? "regulier" : "lancement"}`, nom: o.nom + " (mensuel)", montant: prixRegulier && nombre(o.mensuel_regulier) ? o.mensuel_regulier : o.mensuel });
     }
   };
-  const miseEnLigne = () => { if (p.mise_en_ligne) { const m = MEL[p.mise_en_ligne] || inconnu("mise en ligne " + p.mise_en_ligne); lignes.push({ cle: "mel_" + m.id, nom: m.nom, montant: px(m) }); } };
+  const miseEnLigne = () => { if (mel) { const m = MEL[mel] || inconnu("mise en ligne " + mel); lignes.push({ cle: "mel_" + m.id, nom: m.nom, montant: px(m) }); } };
   const forfaits = () => {
     for (const id of Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : []) {
       const f = PL[id] || inconnu("forfait " + id);

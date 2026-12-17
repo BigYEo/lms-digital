@@ -37,7 +37,7 @@
     "code_postal": "J8Y 1B5",
     "responsable_rp": "Simon Martel",
     "legal_maj": "2026-12-17",
-    "legal_maj_texte": "16 décembre 2026"
+    "legal_maj_texte": "17 décembre 2026"
   },
   "gammes": [
     {
@@ -67,7 +67,7 @@
         "Jusqu'à 5 pages",
         "Design sur mesure, épuré",
         "SEO local page par page",
-        "Google Analytics",
+        "Statistiques de visite sans témoins",
         "Liens vers vos réseaux sociaux"
       ],
       "regulier": 699
@@ -492,6 +492,9 @@
         "modele3d",
         "redaction"
       ],
+      "sans_option": {
+        "galerie": "Vos réalisations s'afficheront en 3 à 6 photos fixes avec une légende, sans filtre ni curseur avant/après."
+      },
       "apercu": {
         "mise": "portfolio",
         "marque": "Charpente Boréal",
@@ -543,6 +546,9 @@
         "galerie",
         "page"
       ],
+      "sans_option": {
+        "soumission": "Le site affichera un formulaire « Demander une soumission » (adresse, type de toit, précisions) : vous répondez avec votre prix."
+      },
       "apercu": {
         "mise": "devis",
         "marque": "Toitures Cap-Nord",
@@ -685,6 +691,9 @@
         "redaction",
         "galerie"
       ],
+      "sans_option": {
+        "paiements": "Vos forfaits gardent leur prix affiché : le bouton « Réserver ma date » mène à un formulaire, et le dépôt se paie selon vos modes habituels."
+      },
       "apercu": {
         "mise": "vente",
         "marque": "Finitions Lumen",
@@ -783,6 +792,9 @@
         "paiements",
         "galerie"
       ],
+      "sans_option": {
+        "rdv": "Le site affichera un formulaire « Demander une visite » : vous confirmez la date au client."
+      },
       "apercu": {
         "mise": "reservation",
         "marque": "Verdure et Pierre",
@@ -881,6 +893,10 @@
       "recommandees": [
         "gestion"
       ],
+      "sans_option": {
+        "soumission": "Le site affichera un tableau de vos prix et un formulaire « Réserver ma place ».",
+        "paiements": "Vos clients réservent par le formulaire ou au téléphone et vous paient selon vos modes habituels (virement, chèque), sans paiement ni signature en ligne."
+      },
       "apercu": {
         "mise": "saison",
         "marque": "Polaire Déneigement",
@@ -928,6 +944,9 @@
         "boutique",
         "evenements"
       ],
+      "sans_option": {
+        "rdv": "Le site affichera un bouton « Réserver » qui appelle le restaurant, et un formulaire de demande de réservation si vous le voulez."
+      },
       "apercu": {
         "mise": "resto",
         "marque": "Sel et Braise",
@@ -978,6 +997,10 @@
         "portail",
         "chat"
       ],
+      "sans_option": {
+        "rdv": "Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.",
+        "paiements": "Vos prix par forfait restent affichés : vos clients paient après le service, selon vos modes de paiement."
+      },
       "apercu": {
         "mise": "portail",
         "marque": "Éclat Maison",
@@ -1028,6 +1051,9 @@
         "import",
         "anim2d"
       ],
+      "requises": {
+        "boutique": "c'est la boutique en ligne de ce modèle"
+      },
       "apercu": {
         "mise": "dropship",
         "marque": "ONDE",
@@ -1078,6 +1104,9 @@
         "anglais",
         "marque"
       ],
+      "sans_option": {
+        "boutique": "Votre catalogue sera une vitrine : réservation par téléphone ou formulaire, paiement en boutique."
+      },
       "apercu": {
         "mise": "boutique",
         "marque": "Maison Grès",
@@ -1145,7 +1174,7 @@
         "inclus": [
           "Tout le forfait Express",
           "Politique de confidentialité et responsable des renseignements personnels (Loi 25)",
-          "Bandeau de consentement aux témoins, désactivés par défaut",
+          "Sans témoins de suivi ; bandeau de consentement si vous en ajoutez un jour",
           "Site en français (Charte de la langue française)",
           "Mentions légales : nom légal, NEQ, coordonnées",
           "Conditions d'utilisation",
