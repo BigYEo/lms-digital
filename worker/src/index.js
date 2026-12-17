@@ -35,6 +35,7 @@ import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALID
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
 import { SQL_DEPART, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, validerDepart, manquants, cheminClient, nomFichier, typeReel, enBase64, texteBase64, pageDepart, pousserSortie } from "./depart.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
+import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -201,6 +202,7 @@ async function assurerTables(env) {
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
     .bind(id, nom, JSON.stringify(["lmsdigital.ca"]), env.NOTIFIER || courriels.expediteur.adresse, "2026-12-16T00:00:00.000Z").run();
+  await rvTables(env);                                   // rendez-vous en ligne (rdv.js) : tables et réglages de la démo
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -653,6 +655,9 @@ async function adminSites(req, env) {
   return json({ ok: true, sites: (results || []).map(x => ({ ...x, domaines: JSON.parse(x.domaines || "[]"), messages_30j: (par[x.id] || {}).n || 0, envoyes_30j: (par[x.id] || {}).envoyes || 0 })) });
 }
 
+/** Ce dont le module des rendez-vous (rdv.js) a besoin. */
+const OUTILS_RDV = { envoyerCourriel, hacher, autorise, assurerTables };
+
 async function router(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS" && url.pathname === "/demande") {
@@ -685,6 +690,7 @@ async function router(req, env, ctx) {
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
+    if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     return json({ ok: false, erreur: "Introuvable." }, 404);
 }
@@ -702,7 +708,9 @@ export default {
       await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
       await assurerTables(env);
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
+      await rvPurger(env);                               // rendez-vous : 90 jours après leur date
     }
+    try { await rvRappels(env, OUTILS_RDV); } catch (e) { console.log("Rappels de rendez-vous :", e && e.message); }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }

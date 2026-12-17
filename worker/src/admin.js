@@ -63,6 +63,11 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(560px,92vw);box-shadow:var(--sh);visibility:hidden}#toast.on{visibility:visible}
 </style>
 <div id="l"></div>
+<!-- Rendez-vous en ligne (rdv.js) -->
+<section id="rv" hidden style="margin-top:34px">
+<style>#rv h2{font-size:22px;margin:0 0 4px}#rv textarea{width:100%;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px;margin-top:8px}#rv .li li{align-items:center}#rv .a select{max-width:100%}</style>
+<h2>Rendez-vous</h2><p class="sub" id="rv-maj">Chargement…</p><div id="rv-l"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -150,6 +155,34 @@ document.addEventListener("click",async ev=>{if(ev.target.id!=="ct")return;const
 document.addEventListener("click",async ev=>{if(ev.target.id!=="sy")return;const b=ev.target;b.disabled=true;let d=0,n=0;try{while(d!==null){b.textContent="Synchronisation… "+n+" articles";const j=await api("/admin/stripe/sync",{depart:d});if(!j.ok)throw new Error(j.erreur);n+=j.traites.length;d=j.suivant}toast("Catalogue synchronisé : "+n+" articles.")}catch(x){toast("Erreur : "+x.message)}charger()});
 setInterval(()=>{if(K&&!SALE&&!el("app").hidden&&document.visibilityState==="visible"&&!(document.activeElement&&el("l").contains(document.activeElement)&&document.activeElement.tagName==="INPUT"))charger()},60000);
 if(K)charger();else montrer(false);
+}
+</script>
+<!-- Rendez-vous en ligne (rdv.js) : section chargée par /admin/rdv avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const MODELE={services:[{id:"rendez-vous",nom:"Rendez-vous",duree_min:60}],horaires:{lun:["09:00-17:00"],mar:["09:00-17:00"],mer:["09:00-17:00"],jeu:["09:00-17:00"],ven:["09:00-17:00"]},conges:[],pas_min:30,delai_h:12,horizon_j:60,fuseau:"America/Toronto",adresse:""};
+let R=null,occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("rv").hidden=true;$("rv-l").innerHTML="";R=null;return}if(occupe)return;
+const j=await api("/admin/rdv");$("rv").hidden=false;if(!j.ok){$("rv-maj").textContent=j.erreur||"Rendez-vous indisponibles.";return}R=j;rendre()}
+function rendre(){const ouverts=[...document.querySelectorAll("#rv-l details[open]")].map(d=>d.closest("[data-rv-site]").dataset.rvSite);
+const avec=R.sites.filter(s=>s.reglages),sans=R.sites.filter(s=>!s.reglages),n=avec.reduce((t,s)=>t+s.rdv.length,0),c=R.courriels||{};
+$("rv-maj").textContent=n+" rendez-vous à venir · "+avec.length+" site"+(avec.length>1?"s":"")+" avec la prise de rendez-vous"+(c.actifs?" · courriels des rendez-vous aujourd'hui : "+c.n+" / "+c.plafond:" · courriels pas encore branchés");
+$("rv-l").innerHTML=avec.map(s=>'<article class="c" data-rv-site="'+e(s.id)+'"><div class="top"><div><b>'+e(s.nom)+'</b><span class="st'+(s.reglages.actif?' client">Actif':'">En pause')+'</span></div><a href="'+e(s.lien)+'" target="_blank" rel="noopener">Page de réservation</a></div>'+
+(s.rdv.length?'<ul class="li">'+s.rdv.map(r=>'<li><span><b>'+e(r.quand)+'</b> · '+e(r.service)+'<br>'+e(r.nom)+' · <a href="mailto:'+e(r.courriel)+'">'+e(r.courriel)+'</a>'+(r.telephone?' · <a href="tel:'+e(String(r.telephone).replace(/[^\d+]/g,""))+'">'+e(r.telephone)+'</a>':'')+(r.note?'<br><span class="mut">'+e(r.note)+'</span>':'')+'</span><span><button class="btn" data-rv-annuler="'+e(r.id)+'">Annuler</button></span></li>').join("")+'</ul>':'<p class="m">Aucun rendez-vous à venir.</p>')+
+'<details'+(ouverts.includes(s.id)?' open':'')+'><summary>Réglages (services, horaires, congés)</summary><textarea data-rv-json rows="14" spellcheck="false" aria-label="Réglages de '+e(s.nom)+' en JSON">'+e(JSON.stringify(s.reglages,null,2))+'</textarea><div class="a"><button class="btn pri" data-rv-sauver>Enregistrer</button></div><p class="small mut">Jours : dim, lun, mar, mer, jeu, ven, sam. Plages « 09:00-12:00 ». Pas : 15, 30 ou 60 min. Délai en heures, horizon en jours. Congés : dates AAAA-MM-JJ. « actif » à 0 : prise de rendez-vous en pause.</p></details></article>').join("")+
+(sans.length?'<div class="a"><select id="rv-nouveau" aria-label="Site sans prise de rendez-vous">'+sans.map(s=>'<option value="'+e(s.id)+'">'+e(s.nom)+' ('+e(s.id)+')</option>').join("")+'</select><button class="btn" data-rv-activer>Activer la prise de rendez-vous</button></div>':"")}
+$("rv-l").addEventListener("click",async ev=>{
+const a=ev.target.closest("[data-rv-annuler]");if(a){if(!confirm("Annuler ce rendez-vous ? Le client et le commerce recevront un avis par courriel."))return;a.disabled=true;const j=await api("/admin/rdv/annuler",{id:a.dataset.rvAnnuler});if(!j.ok){msg(j.erreur||"Erreur.");a.disabled=false;return}msg("Rendez-vous annulé : le client et le commerce sont avisés.");charger();return}
+const sv=ev.target.closest("[data-rv-sauver]");if(sv){const art=sv.closest("[data-rv-site]");let b;try{b=JSON.parse(art.querySelector("[data-rv-json]").value)}catch(x){msg("JSON invalide : "+x.message);return}b.site_id=art.dataset.rvSite;sv.disabled=true;const j=await api("/admin/rdv-reglages",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;msg("Réglages enregistrés.");charger();return}
+const ac=ev.target.closest("[data-rv-activer]");if(ac){ac.disabled=true;const j=await api("/admin/rdv-reglages",Object.assign({site_id:$("rv-nouveau").value},MODELE));ac.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}msg("Prise de rendez-vous activée : ajuste les services et les horaires dans « Réglages ».");charger()}});
+$("rv-l").addEventListener("focusin",ev=>{if(ev.target.matches("textarea"))occupe=true});$("rv-l").addEventListener("focusout",ev=>{if(ev.target.matches("textarea"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }
 </script></body></html>`;
 
