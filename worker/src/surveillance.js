@@ -9,15 +9,18 @@
  *   - SV_ECHECS_ALERTE échecs de suite : un seul courriel « Site en panne » à NOTIFIER ; au retour, « Site rétabli »
  *     avec la durée. Le client n'est jamais avisé d'une panne : LMS Digital s'en occupe.
  *   - Compteur par site et par jour (vérifications / réussites) : la disponibilité du mois et des 30 derniers jours.
- * Chaque jour (cron quotidien) : purge (400 jours), rappels de renouvellement des domaines (30 puis 7 jours avant),
- *   et à partir du 1er, le rapport du mois précédent à chaque client (SV_RAPPORTS_JOUR par jour au plus, la suite
- *   les jours suivants), avec une copie groupée à NOTIFIER. Chaque envoi est noté : rien ne part deux fois.
+ * Chaque jour (cron quotidien) : purge (400 jours), date d'expiration des domaines lue par RDAP (SV_RDAP_JOUR domaines
+ *   au plus, en rotation, seulement si la date est inconnue ou proche), rappels de renouvellement des domaines (30 puis
+ *   7 jours avant), et à partir du 1er, le rapport du mois précédent à chaque client (SV_RAPPORTS_JOUR par jour au plus,
+ *   la suite les jours suivants), avec une copie groupée à NOTIFIER. Chaque envoi est noté : rien ne part deux fois.
+ * RDAP (RFC 9083) : https://rdap.org/domain/<domaine> redirige vers le registre (CIRA pour .ca, Verisign pour .com) ;
+ *   on lit l'événement « expiration ». Seul le nom de domaine du client est envoyé ; rien sur les visiteurs.
  *
  * Aucun import : l'envoi de courriel (envoyerCourriel de index.js) est passé en paramètre.
  * Tout le code finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés sv / SV_.
  */
 export const SQL_SURVEILLANCE = [
-  "CREATE TABLE IF NOT EXISTS surveillance (site_id TEXT PRIMARY KEY, url TEXT, etat TEXT NOT NULL DEFAULT 'attente', depuis TEXT, echecs INTEGER NOT NULL DEFAULT 0, premier_echec TEXT, derniere_verif TEXT, ms INTEGER, code INTEGER, detail TEXT, methode TEXT, alerte INTEGER NOT NULL DEFAULT 0, en_ligne TEXT, surveiller INTEGER NOT NULL DEFAULT 1, rapport INTEGER NOT NULL DEFAULT 1, domaine_expire TEXT, maj TEXT)",
+  "CREATE TABLE IF NOT EXISTS surveillance (site_id TEXT PRIMARY KEY, url TEXT, etat TEXT NOT NULL DEFAULT 'attente', depuis TEXT, echecs INTEGER NOT NULL DEFAULT 0, premier_echec TEXT, derniere_verif TEXT, ms INTEGER, code INTEGER, detail TEXT, methode TEXT, alerte INTEGER NOT NULL DEFAULT 0, en_ligne TEXT, surveiller INTEGER NOT NULL DEFAULT 1, rapport INTEGER NOT NULL DEFAULT 1, domaine_expire TEXT, maj TEXT, domaine_expire_source TEXT, domaine_verifie TEXT)",
   "CREATE TABLE IF NOT EXISTS surveillance_jours (site_id TEXT NOT NULL, jour TEXT NOT NULL, verifs INTEGER NOT NULL DEFAULT 0, reussites INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, jour))",
   "CREATE TABLE IF NOT EXISTS surveillance_pannes (site_id TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT, PRIMARY KEY (site_id, debut))",
   "CREATE TABLE IF NOT EXISTS surveillance_envois (cle TEXT PRIMARY KEY, site_id TEXT NOT NULL, type TEXT NOT NULL, periode TEXT NOT NULL, quand TEXT NOT NULL)"
@@ -28,13 +31,31 @@ export const SV_ECHECS_ALERTE = 2;
 export const SV_RETENTION_JOURS = 400;
 export const SV_RAPPELS_DOMAINE = [30, 7];  // jours avant l'expiration du domaine
 export const SV_RAPPORTS_JOUR = 12;         // rapports mensuels par jour (variable SURVEILLANCE_RAPPORTS_JOUR pour changer)
-const SV_RAPPORTS_MAX = 40;                 // jamais plus par passage : 50 sous-requêtes, 100 courriels par jour chez ZeptoMail
+const SV_RAPPORTS_MAX = 40;                 // jamais plus par passage : 50 sous-requêtes, 100 courriels par jour chez ZeptoMail (moins les requêtes RDAP du jour)
+export const SV_RDAP = "https://rdap.org/domain/";   // redirige vers le registre du domaine (bootstrap IANA)
+export const SV_RDAP_JOUR = 3;              // domaines interrogés par jour au plus (3 sous-requêtes chacun au pire)
+export const SV_RDAP_FENETRE = 45;          // seulement si la date est inconnue ou passe dans moins de 45 jours
+const SV_RDAP_DELAI_MS = 5000;
+const SV_RDAP_REDIRECTIONS = 2;
+const SV_RDAP_MAX_OCTETS = 262144;
+const SV_SUFFIXES_2 = new Set(["qc.ca", "on.ca", "bc.ca", "ab.ca", "sk.ca", "mb.ca", "nb.ca", "ns.ca", "pe.ca", "nl.ca", "nt.ca", "nu.ca", "yk.ca", "gc.ca", "co.uk", "org.uk", "com.au"]);
 const SV_FUSEAU = "America/Toronto";
 const SV_PAGE_ADMIN = "https://api.lmsdigital.ca/admin";
 const SV_AGENT = "LMS-Digital-Surveillance/1.0 (+https://lmsdigital.ca)";
 const SV_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
-const SV_SQL_SITES = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif, v.url, v.etat, v.depuis, v.echecs, v.premier_echec, v.derniere_verif, v.ms, v.code, v.detail, v.methode, v.alerte, v.en_ligne, v.surveiller, v.rapport, v.domaine_expire " +
+const SV_SQL_SITES = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif, v.url, v.etat, v.depuis, v.echecs, v.premier_echec, v.derniere_verif, v.ms, v.code, v.detail, v.methode, v.alerte, v.en_ligne, v.surveiller, v.rapport, v.domaine_expire, v.domaine_expire_source, v.domaine_verifie " +
   "FROM sites s LEFT JOIN surveillance v ON v.site_id = s.id WHERE s.id NOT LIKE 'demo-%' ORDER BY s.id";
+/** Colonnes ajoutées après coup (source de la date d'expiration, dernière lecture RDAP) ; appelé par assurerTables. */
+const SV_SQL_COLONNES = ["ALTER TABLE surveillance ADD COLUMN domaine_expire_source TEXT", "ALTER TABLE surveillance ADD COLUMN domaine_verifie TEXT"];
+// Ne touche ni la date ni sa source si une saisie à la main est arrivée entre la lecture et l'écriture (domaine_expire IS ?5).
+const SV_SQL_RDAP = "INSERT INTO surveillance (site_id, domaine_expire, domaine_expire_source, domaine_verifie, maj) VALUES (?1, ?2, ?3, ?4, ?4) " +
+  "ON CONFLICT(site_id) DO UPDATE SET domaine_expire = excluded.domaine_expire, domaine_expire_source = excluded.domaine_expire_source, domaine_verifie = excluded.domaine_verifie WHERE surveillance.domaine_expire IS ?5";
+const SV_SQL_OUBLIER_RAPPELS = "DELETE FROM surveillance_envois WHERE site_id = ?1 AND type = 'domaine' AND periode < ?2";
+
+/** Ajoute les colonnes à une base créée avant la lecture RDAP. Déjà là : SQLite refuse (« duplicate column ») et on passe. */
+export async function svColonnes(env) {
+  await Promise.allSettled(SV_SQL_COLONNES.map(async s => env.DB.prepare(s).run()));
+}
 const SV_SQL_COMPTEURS = "SELECT site_id, SUM(verifs) AS verifs, SUM(reussites) AS reussites FROM surveillance_jours WHERE jour >= ?1 AND jour < ?2 GROUP BY site_id";
 const SV_SQL_PANNES = "SELECT site_id, debut, fin FROM surveillance_pannes WHERE debut < ?2 AND (fin IS NULL OR fin >= ?1) ORDER BY debut";
 
@@ -88,7 +109,9 @@ function svLigne(x) {
     surveille: actif && !!domaine && surveiller && !/^demo-/.test(x.id),
     etat: x.etat || "attente", depuis: x.depuis || null, echecs: Number(x.echecs) || 0, premier_echec: x.premier_echec || null,
     derniere_verif: x.derniere_verif || null, ms: x.ms == null ? null : Number(x.ms), code: x.code == null ? null : Number(x.code), detail: x.detail || "",
-    methode: x.url === url ? x.methode || null : null, alerte: Number(x.alerte) === 1, en_ligne: x.en_ligne || null, domaine_expire: x.domaine_expire || null
+    methode: x.url === url ? x.methode || null : null, alerte: Number(x.alerte) === 1, en_ligne: x.en_ligne || null, domaine_expire: x.domaine_expire || null,
+    // Date inscrite avant la lecture RDAP : saisie à la main.
+    domaine_expire_source: x.domaine_expire ? (x.domaine_expire_source === "rdap" ? "rdap" : "manuel") : null, domaine_verifie: x.domaine_verifie || null
   };
 }
 async function svSites(env) { return ((await env.DB.prepare(SV_SQL_SITES).all()).results || []).map(svLigne); }
@@ -203,8 +226,112 @@ function svCourrielRetour(liste) {
   };
 }
 
+/* ------------------------------------------------------------------ date d'expiration des domaines (RDAP) */
+/** Domaine enregistré auprès du registre : boutique.exemple.ca → exemple.ca ; garde les suffixes à deux niveaux connus (exemple.qc.ca). */
+export function svDomaineRacine(d) {
+  const l = String(d || "").toLowerCase().replace(/\.$/, "").split(".");
+  if (l.length < 2 || !l.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(x))) return "";
+  return l.slice(-(l.length >= 3 && SV_SUFFIXES_2.has(l.slice(-2).join(".")) ? 3 : 2)).join(".");
+}
+
+/**
+ * Lit la date d'expiration d'une réponse RDAP (RFC 9083) : objet « domain », tableau « events », événement dont
+ * eventAction vaut « expiration » (eventDate en RFC 3339). Rend { date: AAAA-MM-JJ } ou { erreur }. La date est celle du
+ * registre en UTC, comme l'affichent les registraires (Cloudflare) : une date saisie à la main d'après eux concorde.
+ */
+export function svRdapExpiration(j, domaine) {
+  if (!j || typeof j !== "object" || Array.isArray(j)) return { erreur: "réponse illisible" };
+  if (j.objectClassName != null && j.objectClassName !== "domain") return { erreur: "pas un objet domaine" };
+  if (typeof j.ldhName === "string" && j.ldhName.toLowerCase().replace(/\.$/, "") !== domaine) return { erreur: "réponse pour un autre domaine" };
+  const t = (Array.isArray(j.events) ? j.events : [])
+    .filter(e => e && typeof e.eventAction === "string" && e.eventAction.toLowerCase() === "expiration" && typeof e.eventDate === "string")
+    .map(e => Date.parse(e.eventDate)).filter(x => Number.isFinite(x) && x > Date.UTC(2000, 0, 1) && x < Date.UTC(2100, 0, 1));
+  return t.length ? { date: new Date(Math.max(...t)).toISOString().slice(0, 10) } : { erreur: "aucune date d'expiration" };
+}
+
+/**
+ * Interroge RDAP pour un domaine : suit au plus SV_RDAP_REDIRECTIONS redirections (HTTPS seulement), délai court par
+ * requête. Ne lance jamais d'erreur : { date } ou { erreur } ; { inconnu: true } si le Worker est à court de sous-requêtes.
+ * requetes : nombre de sous-requêtes utilisées.
+ */
+export async function svRdap(domaine) {
+  let url = SV_RDAP + domaine, requetes = 0;
+  const jeter = async r => { if (r.body) try { await r.body.cancel(); } catch { /* déjà lu */ } };
+  try {
+    for (let sauts = 0; ; sauts++) {
+      const ac = new AbortController(), minuterie = setTimeout(() => ac.abort(), SV_RDAP_DELAI_MS);
+      try {
+        requetes++;
+        const r = await fetch(url, { method: "GET", redirect: "manual", signal: ac.signal, headers: { "Accept": "application/rdap+json, application/json", "User-Agent": SV_AGENT } });
+        if ([301, 302, 303, 307, 308].includes(r.status)) {
+          await jeter(r);
+          const loc = r.headers.get("Location");
+          if (!loc) return { erreur: "redirection sans adresse", requetes };
+          if (sauts >= SV_RDAP_REDIRECTIONS) return { erreur: "trop de redirections", requetes };
+          const suite = new URL(loc, url);
+          if (suite.protocol !== "https:") return { erreur: "redirection hors HTTPS", requetes };
+          url = suite.href;
+          continue;
+        }
+        if (r.status !== 200) { await jeter(r); return { erreur: "HTTP " + r.status, requetes }; }
+        if (Number(r.headers.get("Content-Length")) > SV_RDAP_MAX_OCTETS) { await jeter(r); return { erreur: "réponse trop longue", requetes }; }
+        const texte = await r.text();
+        if (texte.length > SV_RDAP_MAX_OCTETS) return { erreur: "réponse trop longue", requetes };
+        let j = null;
+        try { j = JSON.parse(texte); } catch { return { erreur: "réponse illisible", requetes }; }
+        return { ...svRdapExpiration(j, domaine), requetes };
+      } finally { clearTimeout(minuterie); }
+    }
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (/subrequest/i.test(msg)) return { inconnu: true, requetes };
+    return { erreur: e && (e.name === "AbortError" || e.name === "TimeoutError") ? `délai dépassé (${SV_RDAP_DELAI_MS / 1000} s)` : "aucune réponse (" + msg.slice(0, 80) + ")", requetes };
+  }
+}
+
+/** Nouvelle date à garder : une date saisie à la main n'est jamais remplacée par une plus ancienne ; une date RDAP suit le registre. */
+export function svDateRetenue(actuelle, source, lue) {
+  if (!lue) return actuelle || null;
+  if (!actuelle || source === "rdap" || lue > actuelle) return lue;
+  return actuelle;
+}
+
+/**
+ * Tâche quotidienne : lit par RDAP la date d'expiration d'au plus SV_RDAP_JOUR domaines par jour, en rotation (jamais
+ * interrogé d'abord, puis le plus ancien), seulement si la date est inconnue ou passe dans moins de SV_RDAP_FENETRE jours.
+ * Date repoussée (domaine renouvelé) : les rappels déjà envoyés pour l'ancienne date sont effacés. Met à jour « sites ».
+ */
+export async function svMajDomaines(env, sites, maintenant = new Date()) {
+  const aujourdhui = svJour(maintenant), quand = maintenant.toISOString();
+  const auj = s => !!s.domaine_verifie && svJour(new Date(s.domaine_verifie)) === aujourdhui;
+  const restant = SV_RDAP_JOUR - sites.filter(auj).length;            // la tâche peut repasser le même jour : jamais plus de 3 par jour
+  const bilan = { interroges: 0, maj: 0, echecs: 0, requetes: 0 };
+  if (restant <= 0) return bilan;
+  const choix = sites.filter(s => s.actif && svDomaineRacine(s.domaine) && !auj(s) && (!s.domaine_expire || svEcartJours(aujourdhui, s.domaine_expire) < SV_RDAP_FENETRE))
+    .sort((a, b) => (a.domaine_verifie || "").localeCompare(b.domaine_verifie || "") || a.id.localeCompare(b.id))
+    .slice(0, restant);
+  if (!choix.length) return bilan;
+  const res = await Promise.all(choix.map(s => svRdap(svDomaineRacine(s.domaine))));
+  const ecrits = [];
+  choix.forEach((s, i) => {
+    const r = res[i];
+    bilan.requetes += r.requetes || 0;
+    if (r.inconnu) return;                                             // à court de sous-requêtes : on réessaiera
+    bilan.interroges++;
+    if (r.erreur) { bilan.echecs++; console.log(`RDAP ${svDomaineRacine(s.domaine)} : ${r.erreur}`); }
+    const date = svDateRetenue(s.domaine_expire, s.domaine_expire_source, r.date);
+    const change = date !== s.domaine_expire, source = change ? "rdap" : s.domaine_expire_source;
+    ecrits.push(env.DB.prepare(SV_SQL_RDAP).bind(s.id, date, source, quand, s.domaine_expire));
+    if (change && s.domaine_expire && date > s.domaine_expire) ecrits.push(env.DB.prepare(SV_SQL_OUBLIER_RAPPELS).bind(s.id, date));   // renouvelé : les rappels repartiront
+    if (change) bilan.maj++;
+    Object.assign(s, { domaine_expire: date, domaine_expire_source: source, domaine_verifie: quand });
+  });
+  await svLot(env, ecrits);
+  return bilan;
+}
+
 /* ------------------------------------------------------------------ tâche quotidienne */
-/** Purge, rappels de domaine et rapports mensuels. Chaque envoi est noté dans surveillance_envois (jamais deux fois). */
+/** Purge, dates d'expiration (RDAP), rappels de domaine et rapports mensuels. Chaque envoi est noté dans surveillance_envois (jamais deux fois). */
 export async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}) {
   const limite = new Date(+maintenant - SV_RETENTION_JOURS * 864e5);
   await svLot(env, [
@@ -215,6 +342,9 @@ export async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}
   ]);
   const aujourdhui = svJour(maintenant), periode = svMoisDecale(svMoisDe(aujourdhui), -1);
   const sites = await svSites(env);
+  // Dates d'expiration lues chez le registre (RDAP), avant les rappels : un domaine renouvelé n'en reçoit plus.
+  const rdap = await svMajDomaines(env, sites, maintenant)
+    .catch(e => { console.log("RDAP :", e && e.message); return { interroges: 0, maj: 0, echecs: 0, requetes: SV_RDAP_JOUR * (SV_RDAP_REDIRECTIONS + 1) }; });
   const { results: dejaL } = await env.DB.prepare("SELECT cle, type, quand FROM surveillance_envois WHERE (type = 'rapport' AND periode = ?1) OR type = 'domaine'").bind(periode).all();
   const deja = new Set((dejaL || []).map(x => x.cle));
   const noter = (cle, site, type, per) => env.DB.prepare("INSERT OR IGNORE INTO surveillance_envois (cle, site_id, type, periode, quand) VALUES (?1, ?2, ?3, ?4, ?5)").bind(cle, site, type, per, maintenant.toISOString());
@@ -238,10 +368,10 @@ export async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}
   const debutJ = periode + "-01", finJ = svMoisDecale(periode, 1) + "-01";
   const debutI = svMinuit(debutJ).toISOString(), finI = svMinuit(finJ).toISOString();
   const attente = sites.filter(s => s.surveille && s.rapport && s.en_ligne && s.en_ligne < finI && SV_COURRIEL.test(s.courriel) && !deja.has(`rapport|${periode}|${s.id}`));
-  const bilan = { domaines: rappels.length, rapports: 0, restants: 0 };
+  const bilan = { domaines: rappels.length, rapports: 0, restants: 0, rdap };
   if (!attente.length) return bilan;
   const voulu = Math.floor(Number(env.SURVEILLANCE_RAPPORTS_JOUR));
-  const limiteJour = Math.min(voulu > 0 ? voulu : SV_RAPPORTS_JOUR, SV_RAPPORTS_MAX);
+  const limiteJour = Math.min(voulu > 0 ? voulu : SV_RAPPORTS_JOUR, SV_RAPPORTS_MAX - rdap.requetes);   // les requêtes RDAP comptent dans les 50
   const debutAujourdhui = svMinuit(aujourdhui).toISOString();
   const budget = limiteJour - (dejaL || []).filter(x => x.type === "rapport" && x.quand >= debutAujourdhui).length;
   const cpt = Object.fromEntries(((await env.DB.prepare(SV_SQL_COMPTEURS).bind(debutJ, finJ).all()).results || []).map(x => [x.site_id, x]));
@@ -279,7 +409,8 @@ function svCourrielDomaines(liste) {
     corps: [
       ...liste.map(({ s, jours }) => `${s.domaine} (${s.nom}) : échéance le ${svDate(s.domaine_expire)}, ${quand(jours)}.`), "",
       "Cloudflare Registrar renouvelle tout seul si le renouvellement automatique est activé et que la carte au dossier est valide : vérifie-le dans Cloudflare › Gestion de domaines.",
-      "Une fois renouvelé, inscris la nouvelle date d'expiration dans la page d'administration (Sites surveillés) : " + SV_PAGE_ADMIN
+      "Une fois le domaine renouvelé, la nouvelle date est lue toute seule chez le registre (RDAP) dans les jours suivants, et les rappels repartent pour la prochaine échéance.",
+      "Au besoin, inscris-la dans la page d'administration (Sites surveillés) : " + SV_PAGE_ADMIN
     ].join("\n")
   };
 }
@@ -313,12 +444,14 @@ const svPublic = (s, c30 = {}, p30 = 0, aujourdhui = "") => ({
   id: s.id, nom: s.nom, domaine: s.domaine, url: s.url, actif: s.actif, surveiller: s.surveiller, rapport: s.rapport, surveille: s.surveille,
   etat: s.etat, depuis: s.depuis, echecs: s.echecs, derniere_verif: s.derniere_verif, ms: s.ms, code: s.code, detail: s.detail, en_ligne: s.en_ligne,
   dispo_30j: Number(c30.verifs) > 0 ? Math.floor(Number(c30.reussites) / Number(c30.verifs) * 10000) / 100 : null, verifs_30j: Number(c30.verifs) || 0, pannes_30j: p30,
-  domaine_expire: s.domaine_expire, jours_avant_expiration: s.domaine_expire && aujourdhui ? svEcartJours(aujourdhui, s.domaine_expire) : null
+  domaine_expire: s.domaine_expire, jours_avant_expiration: s.domaine_expire && aujourdhui ? svEcartJours(aujourdhui, s.domaine_expire) : null,
+  domaine_expire_source: s.domaine_expire_source, domaine_verifie: s.domaine_verifie
 });
 
 /**
  * GET  /admin/surveillance : état de chaque site client (hors démos), disponibilité sur 30 jours.
  * POST /admin/surveillance : { id, surveiller?: bool, rapport?: bool, domaine_expire?: "AAAA-MM-JJ" | null }.
+ *   Une date inscrite ici est « manuel » : la lecture RDAP ne la remplace que par une date plus tardive.
  * La clé d'administration est vérifiée par index.js avant l'appel.
  */
 export async function svAdmin(req, env, { maintenant = new Date() } = {}) {
@@ -338,15 +471,17 @@ export async function svAdmin(req, env, { maintenant = new Date() } = {}) {
       if (expire && !(/^\d{4}-\d{2}-\d{2}$/.test(expire) && new Date(svUtc(expire)).toISOString().slice(0, 10) === expire)) return svJson({ ok: false, erreur: "Date d'expiration du domaine invalide (AAAA-MM-JJ)." }, 400);
     }
     const quand = maintenant.toISOString();
-    const qs = [env.DB.prepare("INSERT INTO surveillance (site_id, surveiller, rapport, domaine_expire, maj) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(site_id) DO UPDATE SET surveiller = excluded.surveiller, rapport = excluded.rapport, domaine_expire = excluded.domaine_expire, maj = excluded.maj")
-      .bind(s.id, surveiller ? 1 : 0, rapport ? 1 : 0, expire, quand)];
+    const source = b.domaine_expire !== undefined ? (expire ? "manuel" : null) : s.domaine_expire_source;   // saisie à la main : protégée des dates RDAP plus anciennes
+    const qs = [env.DB.prepare("INSERT INTO surveillance (site_id, surveiller, rapport, domaine_expire, maj, domaine_expire_source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(site_id) DO UPDATE SET surveiller = excluded.surveiller, rapport = excluded.rapport, domaine_expire = excluded.domaine_expire, maj = excluded.maj, domaine_expire_source = excluded.domaine_expire_source")
+      .bind(s.id, surveiller ? 1 : 0, rapport ? 1 : 0, expire, quand, source)];
+    if (expire && s.domaine_expire && expire > s.domaine_expire) qs.push(env.DB.prepare(SV_SQL_OUBLIER_RAPPELS).bind(s.id, expire));   // renouvelé : les rappels repartiront
     if (s.surveiller && !surveiller) {
       // Surveillance coupée : on ferme la panne en cours et on repart à zéro (aucun « Site rétabli » à la reprise).
       qs.push(env.DB.prepare("UPDATE surveillance_pannes SET fin = ?2 WHERE site_id = ?1 AND fin IS NULL").bind(s.id, quand));
       qs.push(env.DB.prepare("UPDATE surveillance SET etat = 'attente', depuis = ?2, echecs = 0, premier_echec = NULL, alerte = 0 WHERE site_id = ?1").bind(s.id, quand));
     }
     await svLot(env, qs);
-    const n = { ...s, surveiller, rapport, domaine_expire: expire, surveille: s.actif && !!s.domaine && surveiller };
+    const n = { ...s, surveiller, rapport, domaine_expire: expire, domaine_expire_source: source, surveille: s.actif && !!s.domaine && surveiller };
     if (s.surveiller && !surveiller) Object.assign(n, { etat: "attente", depuis: quand, echecs: 0, alerte: false });
     return svJson({ ok: true, site: svPublic(n, {}, 0, aujourdhui) });
   }

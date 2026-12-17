@@ -12,6 +12,8 @@
  * Tâches planifiées : rappel environ 24 h avant (aux 5 minutes, quelques-uns à la fois) ; purge 90 jours après la date.
  *
  * Heures : calculées dans le fuseau du site (America/Toronto) avec Intl, heure avancée comprise ; enregistrées en UTC (ISO).
+ * Jours fériés du Québec (Loi sur les normes du travail, liste de la CNESST) exclus automatiquement, calculés pour toute
+ *   année (réglage « feries », vrai par défaut ; « feries_26dec » ajoute le 26 décembre). Les « conges » s'y ajoutent.
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
 import { ID_SITE, originesSite } from "./sites.js";
@@ -43,17 +45,19 @@ export const RV_DEMO = {
 };
 
 export const RV_SQL_TABLES = [
-  "CREATE TABLE IF NOT EXISTS rdv_reglages (site_id TEXT PRIMARY KEY, actif INTEGER NOT NULL DEFAULT 1, services TEXT NOT NULL, horaires TEXT NOT NULL, conges TEXT NOT NULL DEFAULT '[]', pas_min INTEGER NOT NULL DEFAULT 30, delai_h INTEGER NOT NULL DEFAULT 12, horizon_j INTEGER NOT NULL DEFAULT 60, fuseau TEXT NOT NULL DEFAULT 'America/Toronto', adresse TEXT, maj TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS rdv_reglages (site_id TEXT PRIMARY KEY, actif INTEGER NOT NULL DEFAULT 1, services TEXT NOT NULL, horaires TEXT NOT NULL, conges TEXT NOT NULL DEFAULT '[]', pas_min INTEGER NOT NULL DEFAULT 30, delai_h INTEGER NOT NULL DEFAULT 12, horizon_j INTEGER NOT NULL DEFAULT 60, fuseau TEXT NOT NULL DEFAULT 'America/Toronto', adresse TEXT, maj TEXT NOT NULL, feries INTEGER, feries_26dec INTEGER)",
   "CREATE TABLE IF NOT EXISTS rdv (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, service TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, nom TEXT NOT NULL, courriel TEXT NOT NULL, telephone TEXT, note TEXT, statut TEXT NOT NULL DEFAULT 'confirme', jeton_hash TEXT NOT NULL, rappel_envoye INTEGER NOT NULL DEFAULT 0, ip_hash TEXT, cree TEXT NOT NULL)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_rdv_creneau ON rdv (site_id, debut) WHERE statut = 'confirme'",
   "CREATE INDEX IF NOT EXISTS idx_rdv_debut ON rdv (debut)",
   "CREATE TABLE IF NOT EXISTS rdv_envois (jour TEXT PRIMARY KEY, n INTEGER NOT NULL)"
 ];
+/** Colonnes ajoutées après coup (jours fériés) : NULL dans les réglages déjà en base, lu comme « fériés exclus, 26 décembre ouvert ». */
+const RV_SQL_COLONNES = ["ALTER TABLE rdv_reglages ADD COLUMN feries INTEGER", "ALTER TABLE rdv_reglages ADD COLUMN feries_26dec INTEGER"];
 const RV_SQL_DEMO = "INSERT OR IGNORE INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj) VALUES (?1, 1, ?2, ?3, '[]', ?4, ?5, ?6, 'America/Toronto', NULL, ?7)";
-const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) " +
-  "ON CONFLICT(site_id) DO UPDATE SET actif = excluded.actif, services = excluded.services, horaires = excluded.horaires, conges = excluded.conges, pas_min = excluded.pas_min, delai_h = excluded.delai_h, horizon_j = excluded.horizon_j, fuseau = excluded.fuseau, adresse = excluded.adresse, maj = excluded.maj";
-const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj FROM rdv_reglages ORDER BY site_id";
-const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
+const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) " +
+  "ON CONFLICT(site_id) DO UPDATE SET actif = excluded.actif, services = excluded.services, horaires = excluded.horaires, conges = excluded.conges, pas_min = excluded.pas_min, delai_h = excluded.delai_h, horizon_j = excluded.horizon_j, fuseau = excluded.fuseau, adresse = excluded.adresse, maj = excluded.maj, feries = excluded.feries, feries_26dec = excluded.feries_26dec";
+const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec FROM rdv_reglages ORDER BY site_id";
+const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, g.feries, g.feries_26dec FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
 const RV_SQL_OCCUPES = "SELECT debut, fin FROM rdv WHERE site_id = ?1 AND statut = 'confirme' AND fin > ?2 AND debut < ?3";
 const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip";
 // Vérifie le chevauchement dans la même instruction que l'insertion (atomique) ; l'index unique (site_id, debut) est le filet de sécurité.
@@ -76,6 +80,53 @@ export async function rvTables(env) {
     env.DB.prepare(RV_SQL_DEMO).bind(RV_DEMO.site_id, JSON.stringify(RV_DEMO.services), JSON.stringify(RV_DEMO.horaires), RV_DEMO.pas_min, RV_DEMO.delai_h, RV_DEMO.horizon_j, "2026-12-16T00:00:00.000Z")];
   if (typeof env.DB.batch === "function") await env.DB.batch(q);
   else for (const s of q) await s.run();
+  // Base créée avant les jours fériés : ajoute les colonnes (en parallèle, hors du lot) ; déjà là, SQLite refuse (« duplicate column ») et on passe.
+  await Promise.allSettled(RV_SQL_COLONNES.map(async s => env.DB.prepare(s).run()));
+}
+
+/* ------------------------------------------------------------------ jours fériés du Québec */
+const rvIso = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10);
+const rvJourSem = (y, m, d) => new Date(Date.UTC(y, m - 1, d)).getUTCDay();          // 0 dimanche … 6 samedi
+/** Dimanche de Pâques (calendrier grégorien, algorithme anonyme de Meeus, Jones et Butcher) : AAAA-MM-JJ. */
+export function rvPaques(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return rvIso(y, Math.floor(n / 31), (n % 31) + 1);
+}
+/** n-ième lundi d'un mois. */
+const rvLundi = (y, mois, n) => rvIso(y, mois, 1 + ((8 - rvJourSem(y, mois, 1)) % 7) + 7 * (n - 1));
+const rvFeriesCache = new Map();
+/**
+ * Jours fériés du Québec d'une année : Map AAAA-MM-JJ → nom. Liste de la CNESST (Loi sur les normes du travail, art. 60,
+ * et Loi sur la fête nationale) : 1er janvier, Vendredi saint et lundi de Pâques (les deux : l'employeur choisit l'un ou
+ * l'autre, la plupart des commerces ferment les deux), Journée nationale des patriotes (lundi qui précède le 25 mai),
+ * 24 juin (s'il tombe un dimanche, congé le 25 juin), 1er juillet (s'il tombe un dimanche, férié le 2 juillet ; dans
+ * ces deux cas, le dimanche reste fermé aussi), fête du Travail (1er lundi de septembre), Action de grâce (2e lundi
+ * d'octobre), 25 décembre ; 26 décembre en option (pas un jour férié de la loi).
+ */
+export function rvFeriesQuebec(y, avec26 = false) {
+  const cle = y + (avec26 ? "+" : "");
+  let f = rvFeriesCache.get(cle);
+  if (f) return f;
+  const paques = Date.parse(rvPaques(y) + "T00:00:00Z"), decale = n => new Date(paques + n * 864e5).toISOString().slice(0, 10);
+  const recul = (rvJourSem(y, 5, 25) + 6) % 7 || 7;                                    // jours entre le lundi précédent et le 25 mai
+  f = new Map([
+    [rvIso(y, 1, 1), "Jour de l'An"], [decale(-2), "Vendredi saint"], [decale(1), "Lundi de Pâques"],
+    [rvIso(y, 5, 25 - recul), "Journée nationale des patriotes"], [rvIso(y, 6, 24), "Fête nationale du Québec"], [rvIso(y, 7, 1), "Fête du Canada"],
+    [rvLundi(y, 9, 1), "Fête du Travail"], [rvLundi(y, 10, 2), "Action de grâce"], [rvIso(y, 12, 25), "Noël"]
+  ]);
+  if (rvJourSem(y, 6, 24) === 0) f.set(rvIso(y, 6, 25), "Fête nationale du Québec (congé reporté)");
+  if (rvJourSem(y, 7, 1) === 0) f.set(rvIso(y, 7, 2), "Fête du Canada (congé reporté)");
+  if (avec26) f.set(rvIso(y, 12, 26), "Lendemain de Noël");
+  if (rvFeriesCache.size > 50) rvFeriesCache.clear();
+  rvFeriesCache.set(cle, f);
+  return f;
+}
+/** Nom du jour férié qui ferme cette date selon les réglages du site, sinon "". Réglage absent (ancien) : fériés exclus. */
+export function rvFerie(reg, date) {
+  if (!reg || reg.feries === false || !rvDateValide(date)) return "";
+  return rvFeriesQuebec(Number(date.slice(0, 4)), reg.feries_26dec === true).get(date) || "";
 }
 
 /* ------------------------------------------------------------------ heures locales (Intl, heure avancée comprise) */
@@ -132,12 +183,12 @@ const rvFuseau = f => (RV_FUSEAUX[f] ? f : "America/Toronto");
 
 /**
  * Heures libres d'une journée locale pour un service : [{ debut, fin, heure, minutes }] (debut et fin en UTC ISO).
- * Respecte les plages du jour de semaine, les congés, le pas, le délai minimum, l'horizon et les rendez-vous occupés [{ debut, fin }].
+ * Respecte les plages du jour de semaine, les jours fériés, les congés, le pas, le délai minimum, l'horizon et les rendez-vous occupés [{ debut, fin }].
  */
 export function rvCreneaux(reg, service, date, maintenant = Date.now(), occupes = [], limite = Infinity) {
   if (!service || !rvDateValide(date)) return [];
   const f = rvFuseau(reg.fuseau), auj = rvAujourdhui(maintenant, f);
-  if (date < auj || date > rvPlusJours(auj, reg.horizon_j) || (reg.conges || []).includes(date)) return [];
+  if (date < auj || date > rvPlusJours(auj, reg.horizon_j) || (reg.conges || []).includes(date) || rvFerie(reg, date)) return [];
   const plages = (reg.horaires || {})[RV_JOURS[new Date(date + "T00:00:00Z").getUTCDay()]] || [];
   if (!plages.length) return [];
   const duree = service.duree_min, min = maintenant + reg.delai_h * 3600e3, lo = rvNaif(date, 0) - 864e5, hi = lo + 3 * 864e5;
@@ -210,13 +261,17 @@ export function rvValiderReglages(b) {
   if (horizon_j === null) return { erreur: "Horizon : un nombre de jours entier, de 1 à 365." };
   const fuseau = b.fuseau == null || b.fuseau === "" ? "America/Toronto" : String(b.fuseau);
   if (!RV_FUSEAUX[fuseau]) return { erreur: "Fuseau non pris en charge (ex. America/Toronto)." };
-  return { reglages: { site_id, actif: b.actif === false || b.actif === 0 ? 0 : 1, services, horaires, conges: [...new Set(cg)].sort(), pas_min, delai_h, horizon_j, fuseau, adresse: rvT(b.adresse, 200) || null } };
+  const oui = (v, defaut) => v == null || v === "" ? defaut : v === true || v === 1 || v === "1" ? true : v === false || v === 0 || v === "0" ? false : null;
+  const feries = oui(b.feries, true), feries_26dec = oui(b.feries_26dec, false);
+  if (feries === null || feries_26dec === null) return { erreur: "feries et feries_26dec : true ou false." };
+  return { reglages: { site_id, actif: b.actif === false || b.actif === 0 ? 0 : 1, services, horaires, conges: [...new Set(cg)].sort(), pas_min, delai_h, horizon_j, fuseau, adresse: rvT(b.adresse, 200) || null, feries, feries_26dec } };
 }
-/** Ligne de la base → réglages utilisables (null si illisibles). */
+/** Ligne de la base → réglages utilisables (null si illisibles). feries absent (réglages d'avant) : vrai ; feries_26dec absent : faux. */
 function rvDepuisLigne(r) {
   try {
     return { site_id: r.site_id || r.id, actif: Number(r.actif) ? 1 : 0, services: JSON.parse(r.services), horaires: JSON.parse(r.horaires), conges: JSON.parse(r.conges || "[]"),
-      pas_min: Number(r.pas_min), delai_h: Number(r.delai_h), horizon_j: Number(r.horizon_j), fuseau: rvFuseau(r.fuseau), adresse: r.adresse || null };
+      pas_min: Number(r.pas_min), delai_h: Number(r.delai_h), horizon_j: Number(r.horizon_j), fuseau: rvFuseau(r.fuseau), adresse: r.adresse || null,
+      feries: r.feries == null ? true : Number(r.feries) === 1, feries_26dec: Number(r.feries_26dec) === 1 };
   } catch { return null; }
 }
 const rvService = (reg, id) => reg.services.find(s => s.id === id) || null;
@@ -290,9 +345,10 @@ export function rvPageReservation(site, reg, v) {
 <label for="rv-service">Service</label><select id="rv-service" name="service">${reg.services.map(s => `<option value="${rvEsc(s.id)}"${s.id === v.service.id ? " selected" : ""}>${rvEsc(s.nom)} (${rvDuree(s.duree_min)})</option>`).join("")}</select>
 <label for="rv-date">Date</label><input id="rv-date" type="date" name="date" value="${rvEsc(v.date)}" min="${auj}" max="${rvPlusJours(auj, reg.horizon_j)}" required>
 <button class="btn sec">Voir les heures libres</button>${jours}</form>`;
+  const ferie = v.date ? rvFerie(reg, v.date) : "";
   const heures = v.creneaux.length
     ? v.creneaux.map((c, i) => `<label><input type="radio" name="debut" value="${c.debut}"${i ? "" : " required"}${c.debut === val.debut ? " checked" : ""}><span>${c.heure}</span></label>`).join("")
-    : '<p class="mut">Aucune heure libre ce jour-là. Choisissez une autre date.</p>';
+    : `<p class="mut">${ferie ? `Jour férié (${rvEsc(ferie)}) : aucune heure ce jour-là.` : "Aucune heure libre ce jour-là."} Choisissez une autre date.</p>`;
   const resa = v.date ? `<form id="rv-reserver" method="post" action="${base}">${cache}<input type="hidden" name="service" value="${rvEsc(v.service.id)}">
 <fieldset><legend id="rv-legende">2. Heure · ${rvEsc(rvJourLong(v.date))}</legend><div class="heures" id="rv-heures">${heures}</div><p class="small mut">Heures en ${RV_FUSEAUX[f]}.</p></fieldset>
 <div id="rv-coord"${v.creneaux.length ? "" : " hidden"}><fieldset><legend>3. Vos coordonnées</legend>
@@ -336,7 +392,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp
 g.addEventListener("change",function(){var s=g.elements.service.value,d=g.elements.date.value,m=++n;if(!s||!/^\\d{4}-\\d{2}-\\d{2}$/.test(d))return;z.setAttribute("aria-busy","true");
 fetch(g.getAttribute("action")+"/creneaux?service="+encodeURIComponent(s)+"&date="+d,{headers:{Accept:"application/json"}}).then(function(r){return r.json()}).then(function(j){if(m!==n)return;if(!j.ok){g.submit();return}
 f.elements.service.value=s;l.textContent="2. Heure · "+j.date_longue;
-z.innerHTML=j.creneaux.length?j.creneaux.map(function(c,i){return'<label><input type="radio" name="debut" value="'+esc(c.debut)+'"'+(i?"":" required")+"><span>"+esc(c.heure)+"</span></label>"}).join(""):'<p class="mut">Aucune heure libre ce jour-là. Choisissez une autre date.</p>';
+z.innerHTML=j.creneaux.length?j.creneaux.map(function(c,i){return'<label><input type="radio" name="debut" value="'+esc(c.debut)+'"'+(i?"":" required")+"><span>"+esc(c.heure)+"</span></label>"}).join(""):'<p class="mut">'+(j.ferie?"Jour férié ("+esc(j.ferie)+") : aucune heure ce jour-là.":"Aucune heure libre ce jour-là.")+' Choisissez une autre date.</p>';
 if(k)k.hidden=!j.creneaux.length;z.removeAttribute("aria-busy");try{var u=new URL(location.href);u.searchParams.set("service",s);u.searchParams.set("date",d);history.replaceState(null,"",u)}catch(e){}}).catch(function(){g.submit()})})})();`;
 
 /* ------------------------------------------------------------------ courriels */
@@ -442,7 +498,7 @@ async function rvCreneauxJson(req, env, site, reg, h) {
   const maintenant = Date.now(), jour0 = Date.parse(date + "T00:00:00Z");
   const creneaux = rvCreneaux(reg, svc, date, maintenant, await rvOccupes(env, site.id, Math.max(maintenant, jour0 - 864e5), jour0 + 2 * 864e5));
   return rvJson({ ok: true, site: site.id, service: svc, date, date_longue: rvJourLong(date), fuseau: reg.fuseau,
-    creneaux: creneaux.map(c => ({ debut: c.debut, fin: c.fin, heure: c.heure })), services }, 200, h);
+    creneaux: creneaux.map(c => ({ debut: c.debut, fin: c.fin, heure: c.heure })), ferie: rvFerie(reg, date) || null, services }, 200, h);
 }
 
 async function rvReserver(req, env, ctx, o, site, reg, h) {
@@ -527,7 +583,7 @@ async function rvAdminReglages(req, env, o) {
     const s = await env.DB.prepare("SELECT id, nom FROM sites WHERE id = ?1").bind(g.site_id).first();
     if (!s) return rvJson({ ok: false, erreur: "Site introuvable : créez d'abord sa fiche (POST /admin/sites)." }, 404);
     await env.DB.prepare(RV_SQL_REGLER).bind(g.site_id, g.actif, JSON.stringify(g.services), JSON.stringify(g.horaires), JSON.stringify(g.conges),
-      g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, new Date().toISOString()).run();
+      g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, new Date().toISOString(), g.feries ? 1 : 0, g.feries_26dec ? 1 : 0).run();
     return rvJson({ ok: true, reglages: g, lien: new URL(req.url).origin + "/r/" + g.site_id });
   }
   const voulu = new URL(req.url).searchParams.get("site");

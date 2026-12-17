@@ -11,14 +11,15 @@ const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.met
 /* ------------------------------------------------------------------ D1 simulée */
 const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [], departsT = new Map(), fichiersT = [], sortieT = [], gh = new Map();
 /* D1 simulée : rendez-vous en ligne (rdv.js) — tables rdv_reglages, rdv, rdv_envois */
-const rvReg = new Map(), rvRows = [], rvEnvois = new Map();
+const rvReg = new Map(), rvRows = [], rvEnvois = new Map(), rvAlter = [];
 const rvJoint = r => { const s = sitesT.get(r.site_id) || {}, g = rvReg.get(r.site_id) || {}; return { ...r, site_nom: s.nom, site_courriel: s.courriel, site_domaines: s.domaines, adresse: g.adresse ?? null, fuseau: g.fuseau ?? null }; };
 const rvParDebut = (a, b) => a.debut.localeCompare(b.debut);
 function rvSim(sql, a, mode) {
   if (!/\brdv/.test(sql) || sql.startsWith("CREATE")) return undefined;
   if (mode === "run") {
     if (sql.startsWith("INSERT OR IGNORE INTO rdv_reglages")) { if (!rvReg.has(a[0])) rvReg.set(a[0], { site_id: a[0], actif: 1, services: a[1], horaires: a[2], conges: "[]", pas_min: a[3], delai_h: a[4], horizon_j: a[5], fuseau: "America/Toronto", adresse: null, maj: a[6] }); return { meta: { changes: 1 } }; }
-    if (sql.startsWith("INSERT INTO rdv_reglages")) { const [site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj] = a; rvReg.set(site_id, { site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO rdv_reglages")) { const [site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec] = a; rvReg.set(site_id, { site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("ALTER TABLE rdv_reglages ADD COLUMN")) { rvAlter.push(sql); throw new Error("duplicate column name: " + sql.split(" ")[5]); }   // base déjà à jour
     if (sql.startsWith("INSERT INTO rdv (")) {
       assert.match(sql, /WHERE NOT EXISTS \(SELECT 1 FROM rdv WHERE site_id = \?2 AND statut = 'confirme' AND debut < \?5 AND fin > \?4\)/, "chevauchement vérifié dans l'insertion");
       const [id, site_id, service, debut, fin, nom, courriel, telephone, note, jeton_hash, rappel_envoye, ip_hash, cree] = a;
@@ -112,7 +113,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
   } }; } };
 
 /* ------------------------------------------------------------------ D1 simulée : surveillance des sites (src/surveillance.js) */
-const svT = new Map(), svJours = new Map(), svPannes = [], svEnvois = new Map();
+const svT = new Map(), svJours = new Map(), svPannes = [], svEnvois = new Map(), svAlter = [];
 const SV_MOCK = /surveillance|FROM messages WHERE recu >= \?1 AND recu < \?2/;
 const prepareD1 = DB.prepare;
 DB.prepare = sql => SV_MOCK.test(sql) ? svRequete(sql) : prepareD1.call(DB, sql);
@@ -129,8 +130,16 @@ function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this
       svT.set(site_id, { ...x, site_id, url, etat, depuis, echecs, premier_echec, derniere_verif, ms, code, detail, methode, alerte, en_ligne, maj: derniere_verif }); return { meta: { changes: 1 } };
     }
     if (sql.startsWith("INSERT INTO surveillance (site_id, surveiller")) {
-      const [site_id, surveiller, rapport, domaine_expire, maj] = a;
-      svT.set(site_id, { etat: "attente", echecs: 0, alerte: 0, ...(svT.get(site_id) || {}), site_id, surveiller, rapport, domaine_expire, maj }); return { meta: { changes: 1 } };
+      const [site_id, surveiller, rapport, domaine_expire, maj, domaine_expire_source] = a;
+      svT.set(site_id, { etat: "attente", echecs: 0, alerte: 0, ...(svT.get(site_id) || {}), site_id, surveiller, rapport, domaine_expire, maj, domaine_expire_source }); return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith("ALTER TABLE surveillance ADD COLUMN")) { svAlter.push(sql); throw new Error("duplicate column name: " + sql.split(" ")[5]); }   // base déjà à jour
+    if (sql.startsWith("INSERT INTO surveillance (site_id, domaine_expire, domaine_expire_source, domaine_verifie")) {   // lecture RDAP, protégée d'une saisie entre-temps
+      assert.match(sql, /WHERE surveillance\.domaine_expire IS \?5$/);
+      const [site_id, domaine_expire, domaine_expire_source, domaine_verifie, lu] = a, x = svT.get(site_id);
+      if (!x) { svT.set(site_id, { site_id, etat: "attente", echecs: 0, alerte: 0, surveiller: 1, rapport: 1, domaine_expire, domaine_expire_source, domaine_verifie, maj: domaine_verifie }); return { meta: { changes: 1 } }; }
+      if ((x.domaine_expire ?? null) !== lu) return { meta: { changes: 0 } };
+      Object.assign(x, { domaine_expire, domaine_expire_source, domaine_verifie }); return { meta: { changes: 1 } };
     }
     if (sql.startsWith("UPDATE surveillance SET etat = 'attente'")) { const x = svT.get(a[0]); if (x) Object.assign(x, { etat: "attente", depuis: a[1], echecs: 0, premier_echec: null, alerte: 0 }); return { meta: {} }; }
     if (sql.startsWith("INSERT INTO surveillance_jours")) {
@@ -142,6 +151,7 @@ function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this
     if (sql.startsWith("INSERT OR IGNORE INTO surveillance_envois")) { if (!svEnvois.has(a[0])) svEnvois.set(a[0], { cle: a[0], site_id: a[1], type: a[2], periode: a[3], quand: a[4] }); return { meta: {} }; }
     if (sql.startsWith("DELETE FROM surveillance_jours")) { for (const [k, x] of svJours) if (x.jour < a[0] || svSiteSupprime(x.site_id)) svJours.delete(k); return { meta: {} }; }
     if (sql.startsWith("DELETE FROM surveillance_pannes")) { for (let i = svPannes.length - 1; i >= 0; i--) if (svPannes[i].debut < a[0] || svSiteSupprime(svPannes[i].site_id)) svPannes.splice(i, 1); return { meta: {} }; }
+    if (sql.startsWith("DELETE FROM surveillance_envois WHERE site_id = ?1 AND type = 'domaine' AND periode < ?2")) { for (const [k, x] of svEnvois) if (x.site_id === a[0] && x.type === "domaine" && x.periode < a[1]) svEnvois.delete(k); return { meta: {} }; }
     if (sql.startsWith("DELETE FROM surveillance_envois")) { for (const [k, x] of svEnvois) if (x.quand < a[0]) svEnvois.delete(k); return { meta: {} }; }
     if (sql.startsWith("DELETE FROM surveillance WHERE")) { for (const k of [...svT.keys()]) if (svSiteSupprime(k)) svT.delete(k); return { meta: {} }; }
     throw new Error("SQL non simulé (surveillance, run) : " + sql);
@@ -149,7 +159,7 @@ function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this
   async all() {
     const a = this._a;
     if (/FROM sites s LEFT JOIN surveillance v/.test(sql)) return { results: [...sitesT.values()].filter(x => !/^demo-/i.test(x.id)).sort((x, y) => x.id.localeCompare(y.id)).map(x => {
-      const v = svT.get(x.id) || {}; return { id: x.id, nom: x.nom, domaines: x.domaines, courriel: x.courriel, actif: x.actif, url: v.url ?? null, etat: v.etat ?? null, depuis: v.depuis ?? null, echecs: v.echecs ?? null, premier_echec: v.premier_echec ?? null, derniere_verif: v.derniere_verif ?? null, ms: v.ms ?? null, code: v.code ?? null, detail: v.detail ?? null, methode: v.methode ?? null, alerte: v.alerte ?? null, en_ligne: v.en_ligne ?? null, surveiller: v.surveiller ?? null, rapport: v.rapport ?? null, domaine_expire: v.domaine_expire ?? null }; }) };
+      const v = svT.get(x.id) || {}; return { id: x.id, nom: x.nom, domaines: x.domaines, courriel: x.courriel, actif: x.actif, url: v.url ?? null, etat: v.etat ?? null, depuis: v.depuis ?? null, echecs: v.echecs ?? null, premier_echec: v.premier_echec ?? null, derniere_verif: v.derniere_verif ?? null, ms: v.ms ?? null, code: v.code ?? null, detail: v.detail ?? null, methode: v.methode ?? null, alerte: v.alerte ?? null, en_ligne: v.en_ligne ?? null, surveiller: v.surveiller ?? null, rapport: v.rapport ?? null, domaine_expire: v.domaine_expire ?? null, domaine_expire_source: v.domaine_expire_source ?? null, domaine_verifie: v.domaine_verifie ?? null }; }) };
     if (/FROM surveillance_jours WHERE jour >= \?1 AND jour < \?2 GROUP BY site_id/.test(sql)) { const g = {}; for (const x of svJours.values()) if (x.jour >= a[0] && x.jour < a[1]) { g[x.site_id] = g[x.site_id] || { site_id: x.site_id, verifs: 0, reussites: 0 }; g[x.site_id].verifs += x.verifs; g[x.site_id].reussites += x.reussites; } return { results: Object.values(g) }; }
     if (/FROM surveillance_pannes WHERE debut < \?2 AND \(fin IS NULL OR fin >= \?1\)/.test(sql)) return { results: svPannes.filter(p => p.debut < a[1] && (!p.fin || p.fin >= a[0])).sort((x, y) => x.debut.localeCompare(y.debut)) };
     if (/FROM surveillance_envois WHERE \(type = 'rapport' AND periode = \?1\) OR type = 'domaine'/.test(sql)) return { results: [...svEnvois.values()].filter(x => (x.type === "rapport" && x.periode === a[0]) || x.type === "domaine") };
@@ -810,7 +820,7 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   assert.deepEqual(cr("2026-03-09", { ...reg, horaires: { lun: ["08:00-10:00", "09:00-11:00"] } }).map(x => x.heure), ["8 h", "9 h", "10 h"], "plages qui se recoupent : pas de doublon");
   // réglages
   const base = { site_id: "salon-x", services: [{ nom: "Coupe homme", duree_min: 30 }], horaires: { lun: ["13:00-17:00", "09:00-12:00"] } };
-  assert.deepEqual(RV.rvValiderReglages(base).reglages, { site_id: "salon-x", actif: 1, services: [{ id: "coupe-homme", nom: "Coupe homme", duree_min: 30 }], horaires: { lun: ["09:00-12:00", "13:00-17:00"] }, conges: [], pas_min: 30, delai_h: 12, horizon_j: 60, fuseau: "America/Toronto", adresse: null });
+  assert.deepEqual(RV.rvValiderReglages(base).reglages, { site_id: "salon-x", actif: 1, services: [{ id: "coupe-homme", nom: "Coupe homme", duree_min: 30 }], horaires: { lun: ["09:00-12:00", "13:00-17:00"] }, conges: [], pas_min: 30, delai_h: 12, horizon_j: 60, fuseau: "America/Toronto", adresse: null, feries: true, feries_26dec: false });
   assert.match(RV.rvValiderReglages({ ...base, pas_min: 20 }).erreur, /15, 30 ou 60/);
   assert.match(RV.rvValiderReglages({ ...base, horaires: { lun: ["9h-12h"] } }).erreur, /Plage invalide/);
   assert.match(RV.rvValiderReglages({ ...base, horaires: { lundi: ["09:00-12:00"] } }).erreur, /Jour inconnu/);
@@ -827,7 +837,7 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   const post = (chemin, champs, o = {}) => W.fetch(new Request(API + chemin, { method: "POST",
     headers: { Origin: o.origin ?? API, "CF-Connecting-IP": o.ip || "2.2.2.2", "Content-Type": o.json ? "application/json" : "application/x-www-form-urlencoded", ...(o.json ? { Accept: "application/json" } : {}) },
     body: o.json ? JSON.stringify(champs) : new URLSearchParams(champs).toString() }), o.env || envR, ctx);
-  const jourOuvrable = d => { while ([0, 6].includes(new Date(d + "T00:00:00Z").getUTCDay())) d = RV.rvPlusJours(d, 1); return d; };
+  const jourOuvrable = d => { while ([0, 6].includes(new Date(d + "T00:00:00Z").getUTCDay()) || RV.rvFerie({}, d)) d = RV.rvPlusJours(d, 1); return d; };   // ni fin de semaine ni jour férié
   const D = jourOuvrable(RV.rvPlusJours(RV.rvLocal(Date.now(), "America/Toronto").date, 3)), D2 = jourOuvrable(RV.rvPlusJours(D, 1));
   const libresDe = async d => (await (await get(`/r/demo-toiture/creneaux?service=inspection&date=${d}`)).json()).creneaux;
 
@@ -951,6 +961,179 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   await W.scheduled({ cron: "17 7 * * *" }, envR);
   assert.ok(!rvRows.includes(vieux), "rendez-vous de plus de 90 jours effacé"); assert.ok(!rvRows.includes(rv1), "annulation passée effacée");
   assert.ok(rvRows.includes(recent) && rvRows.includes(prochain) && rvRows.includes(cible), "les autres restent"); assert.ok(!rvEnvois.has("2020-01-01"), "vieux compteurs effacés");
+}
+
+/* ------------------------------------------------------------------ amélioration : jours fériés du Québec (rdv.js) et dates d'expiration des domaines par RDAP (surveillance.js) */
+{ // jours fériés : calculés pour toute année (fonctions pures)
+  assert.equal(RV.rvPaques(2026), "2026-04-05", "Pâques 2026"); assert.equal(RV.rvPaques(2027), "2027-03-28", "Pâques 2027"); assert.equal(RV.rvPaques(2028), "2028-04-16", "Pâques 2028");
+  assert.equal(RV.rvPaques(2285), "2285-03-22", "la plus tôt possible"); assert.equal(RV.rvPaques(2038), "2038-04-25", "la plus tard possible");
+  const F = (y, a26) => [...RV.rvFeriesQuebec(y, a26).keys()].sort();
+  assert.deepEqual(F(2026), ["2026-01-01", "2026-04-03", "2026-04-06", "2026-05-18", "2026-06-24", "2026-07-01", "2026-09-07", "2026-10-12", "2026-12-25"], "2026 : les 9 jours");
+  assert.deepEqual(F(2027), ["2027-01-01", "2027-03-26", "2027-03-29", "2027-05-24", "2027-06-24", "2027-07-01", "2027-09-06", "2027-10-11", "2027-12-25"], "2027 : les 9 jours");
+  assert.equal(RV.rvFeriesQuebec(2027).get("2027-05-24"), "Journée nationale des patriotes", "patriotes 2027 : lundi 24 mai");
+  assert.equal(RV.rvFeriesQuebec(2026).get("2026-05-18"), "Journée nationale des patriotes", "25 mai 2026 est un lundi : le lundi d'avant, 18 mai");
+  assert.equal(RV.rvFeriesQuebec(2028).get("2028-04-14"), "Vendredi saint"); assert.equal(RV.rvFeriesQuebec(2028).get("2028-04-17"), "Lundi de Pâques");
+  const f29 = RV.rvFeriesQuebec(2029);                                        // 24 juin et 1er juillet 2029 : des dimanches
+  assert.equal(f29.get("2029-07-02"), "Fête du Canada (congé reporté)", "1er juillet un dimanche : férié le 2 juillet"); assert.equal(f29.get("2029-06-25"), "Fête nationale du Québec (congé reporté)");
+  assert.ok(!RV.rvFeriesQuebec(2026).has("2026-07-02"), "1er juillet 2026 (mercredi) : pas de report");
+  assert.ok(!RV.rvFeriesQuebec(2026).has("2026-12-26") && RV.rvFeriesQuebec(2026, true).has("2026-12-26"), "26 décembre : seulement en option");
+  assert.equal(RV.rvFerie({}, "2026-12-25"), "Noël", "réglages d'avant (sans « feries ») : fériés exclus"); assert.equal(RV.rvFerie({ feries: false }, "2026-12-25"), "");
+  assert.equal(RV.rvFerie({ feries_26dec: true }, "2026-12-26"), "Lendemain de Noël"); assert.equal(RV.rvFerie({}, "2026-12-26"), "");
+
+  // créneaux : réglages de la démo (lun-ven), le 25 décembre 2026 est un vendredi
+  const insp = RV.RV_DEMO.services[0], m0 = Date.parse("2026-12-01T12:00:00Z");
+  const demo = { services: RV.RV_DEMO.services, horaires: RV.RV_DEMO.horaires, conges: [], pas_min: 60, delai_h: 24, horizon_j: 60, fuseau: "America/Toronto" };
+  const tous = { ...demo, horaires: Object.fromEntries(RV.RV_JOURS.map(j => [j, ["08:00-16:00"]])) };
+  const cr = (d, reg = demo) => RV.rvCreneaux(reg, insp, d, m0);
+  assert.equal(cr("2026-12-24").length, 8); assert.equal(cr("2026-12-25").length, 0, "aucun créneau le 25 décembre 2026"); assert.equal(cr("2026-12-28").length, 8);
+  assert.equal(cr("2026-12-26", tous).length, 8, "26 décembre ouvert par défaut"); assert.equal(cr("2026-12-26", { ...tous, feries_26dec: true }).length, 0, "feries_26dec : fermé");
+  assert.equal(cr("2026-12-25", { ...demo, feries: false }).length, 8, "feries:false désactive l'exclusion");
+  assert.equal(cr("2026-12-24", { ...demo, conges: ["2026-12-24"] }).length, 0, "les congés s'ajoutent"); assert.equal(cr("2026-12-25", { ...demo, conges: ["2026-12-24"] }).length, 0);
+  assert.equal(RV.rvCreneaux(tous, insp, "2027-01-01", Date.parse("2026-12-20T12:00:00Z")).length, 0, "1er janvier");
+  assert.equal(RV.rvCreneaux({ ...tous, horizon_j: 365 }, insp, "2027-05-24", m0).length, 0, "patriotes"); assert.equal(RV.rvCreneaux({ ...tous, horizon_j: 365 }, insp, "2027-05-25", m0).length, 8);
+
+  // réglages : défauts, validation, aller-retour en base, démo déjà en base (sans la colonne) : fériés exclus
+  const base = { site_id: "salon-x", services: [{ nom: "Coupe", duree_min: 30 }], horaires: { lun: ["09:00-12:00"] } };
+  assert.equal(RV.rvValiderReglages({ ...base, feries: false }).reglages.feries, false); assert.equal(RV.rvValiderReglages({ ...base, feries_26dec: 1 }).reglages.feries_26dec, true);
+  assert.match(RV.rvValiderReglages({ ...base, feries: "peut-être" }).erreur, /feries et feries_26dec/);
+  assert.deepEqual(rvAlter.map(q => q.split(" ")[5]), ["feries", "feries_26dec"], "colonnes ajoutées aux bases d'avant (erreur « duplicate column » ignorée)");
+  const API = "https://api.lmsdigital.ca", envR = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  let j = await (await admin("/admin/rdv-reglages?site=demo-toiture", null, envR)).json();
+  assert.equal(rvReg.get("demo-toiture").feries, undefined, "démo d'avant : pas de valeur en base"); assert.equal(j.reglages[0].feries, true); assert.equal(j.reglages[0].feries_26dec, false);
+  j = await (await W.fetch(new Request(API + "/r/demo-toiture/creneaux?service=inspection&date=2026-12-25"), envR, ctx)).json();
+  assert.deepEqual(j.creneaux, [], "la démo ne propose plus le vendredi 25 décembre"); assert.equal(j.ferie, "Noël");
+  let html = await (await W.fetch(new Request(API + "/r/demo-toiture?service=inspection&date=2026-12-25"), envR, ctx)).text();
+  assert.match(html, /Jour férié \(Noël\) : aucune heure ce jour-là/); assert.ok(!/name="debut"/.test(html));
+  const reglesG = { site_id: "toitures-gagnon", services: [{ nom: "Estimation", duree_min: 45 }], horaires: { ven: ["09:00-12:00"] }, feries: false };
+  j = await (await admin("/admin/rdv-reglages", reglesG, envR)).json(); assert.ok(j.ok, j.erreur); assert.equal(rvReg.get("toitures-gagnon").feries, 0);
+  j = await (await admin("/admin/rdv-reglages?site=toitures-gagnon", null, envR)).json(); assert.equal(j.reglages[0].feries, false, "aller-retour");
+  j = await (await W.fetch(new Request(API + "/r/toitures-gagnon/creneaux?date=2026-12-25"), envR, ctx)).json(); assert.equal(j.ferie, null, "feries:false : rien n'est exclu");
+  j = await (await admin("/admin/rdv-reglages", { ...reglesG, feries: true, feries_26dec: true }, envR)).json(); assert.ok(j.ok);
+  assert.deepEqual([rvReg.get("toitures-gagnon").feries, rvReg.get("toitures-gagnon").feries_26dec], [1, 1]);
+  assert.equal((await admin("/admin/rdv-reglages", { ...reglesG, feries: "non" }, envR)).status, 400);
+  const script = await (await W.fetch(new Request(API + "/r/rdv.js"), envR, ctx)).text(); assert.match(script, /Jour férié/); new Function(script);
+}
+{ // RDAP : registre simulé (rdap.org redirige vers CIRA pour .ca, Verisign pour .com), aucun accès réseau réel
+  const SVM = await import(new URL("./src/surveillance.js", import.meta.url).href);
+  const rdap = new Map(), rdapVus = [];   // domaine → { date, statut, erreur, nom, corps, boucle, http }
+  const fetchAvant = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    const url = new URL(String(u));
+    if (!/(^|\.)rdap\./.test(url.hostname)) return fetchAvant(u, o);
+    assert.equal(o.method, "GET"); assert.equal(o.redirect, "manual", "RDAP : redirections suivies à la main"); assert.ok(o.signal, "RDAP : délai court");
+    assert.match(o.headers.Accept, /application\/rdap\+json/); assert.match(o.headers["User-Agent"], /LMS-Digital/);
+    rdapVus.push(url.href);
+    const dom = url.pathname.split("/domain/")[1].toLowerCase(), b = rdap.get(dom) || { statut: 404 };
+    if (b.erreur) { const e = new Error(b.erreur); if (/aborted/.test(b.erreur)) e.name = "AbortError"; throw e; }
+    if (url.hostname === "rdap.org") {
+      if (b.boucle) return new Response(null, { status: 302, headers: { Location: "/domain/" + dom } });                  // adresse relative, en boucle
+      if (b.http) return new Response(null, { status: 302, headers: { Location: "http://rdap.ca.fury.ca/rdap/domain/" + dom } });
+      return new Response(null, { status: 302, headers: { Location: dom.endsWith(".com") ? "https://rdap.verisign.com/com/v1/domain/" + dom.toUpperCase() : "https://rdap.ca.fury.ca/rdap/domain/" + dom } });
+    }
+    if (b.statut) return new Response(JSON.stringify({ errorCode: b.statut, title: "Not Found" }), { status: b.statut, headers: { "Content-Type": "application/rdap+json" } });
+    if (b.corps !== undefined) return new Response(b.corps, { status: 200 });
+    return new Response(JSON.stringify({ objectClassName: "domain", handle: "D" + dom.length, ldhName: b.nom || (dom.endsWith(".com") ? dom.toUpperCase() : dom),
+      events: [{ eventAction: "registration", eventDate: "2019-03-02T15:04:05Z" }, { eventAction: "expiration", eventDate: b.date }, { eventAction: "last update of RDAP database", eventDate: "2027-01-01T00:00:00Z" }] }),
+      { status: 200, headers: { "Content-Type": "application/rdap+json" } });
+  };
+  try {
+    // fonctions pures
+    assert.equal(SVM.svDomaineRacine("boutique.Rdapa.ca"), "rdapa.ca"); assert.equal(SVM.svDomaineRacine("www.exemple.qc.ca"), "exemple.qc.ca"); assert.equal(SVM.svDomaineRacine("exemple.com"), "exemple.com");
+    assert.equal(SVM.svDomaineRacine("localhost"), ""); assert.equal(SVM.svDomaineRacine("a b.ca"), "");
+    const ev = (...e) => ({ objectClassName: "domain", ldhName: "x.ca", events: e.map(([eventAction, eventDate]) => ({ eventAction, eventDate })) });
+    assert.deepEqual(SVM.svRdapExpiration(ev(["registration", "2020-01-01T00:00:00Z"], ["expiration", "2027-03-14T04:00:00Z"]), "x.ca"), { date: "2027-03-14" }, "date du registre (UTC)");
+    assert.equal(SVM.svRdapExpiration(ev(["expiration", "2027-03-14T04:00:00Z"], ["expiration", "2028-03-14T04:00:00Z"]), "x.ca").date, "2028-03-14");
+    assert.match(SVM.svRdapExpiration(ev(["registration", "2020-01-01T00:00:00Z"]), "x.ca").erreur, /aucune date/);
+    assert.match(SVM.svRdapExpiration(ev(["expiration", "pas une date"]), "x.ca").erreur, /aucune date/);
+    assert.match(SVM.svRdapExpiration({ ...ev(["expiration", "2027-03-14T04:00:00Z"]), ldhName: "autre.ca" }, "x.ca").erreur, /autre domaine/);
+    assert.match(SVM.svRdapExpiration({ objectClassName: "entity" }, "x.ca").erreur, /pas un objet domaine/); assert.match(SVM.svRdapExpiration([], "x.ca").erreur, /illisible/);
+    assert.equal(SVM.svDateRetenue(null, null, "2027-05-01"), "2027-05-01"); assert.equal(SVM.svDateRetenue("2027-05-01", "manuel", "2027-04-01"), "2027-05-01", "manuelle : jamais une date plus ancienne");
+    assert.equal(SVM.svDateRetenue("2027-05-01", "manuel", "2028-05-01"), "2028-05-01"); assert.equal(SVM.svDateRetenue("2027-05-01", "rdap", "2027-04-01"), "2027-04-01", "RDAP suit le registre");
+    assert.equal(SVM.svDateRetenue("2027-05-01", "manuel", undefined), "2027-05-01");
+
+    // .ca et .com : redirection de rdap.org suivie jusqu'au registre
+    rdap.set("rdapa.ca", { date: "2027-06-30T23:59:59Z" }); rdap.set("rdapb.com", { date: "2028-01-05T05:00:00Z" });
+    rdapVus.length = 0; let r = await SVM.svRdap("rdapa.ca");
+    assert.deepEqual(r, { date: "2027-06-30", requetes: 2 }); assert.deepEqual(rdapVus, ["https://rdap.org/domain/rdapa.ca", "https://rdap.ca.fury.ca/rdap/domain/rdapa.ca"], ".ca : CIRA");
+    rdapVus.length = 0; r = await SVM.svRdap("rdapb.com");
+    assert.deepEqual(r, { date: "2028-01-05", requetes: 2 }); assert.equal(rdapVus[1], "https://rdap.verisign.com/com/v1/domain/RDAPB.COM", ".com : Verisign (nom en majuscules accepté)");
+    // échecs silencieux : jamais d'exception
+    rdap.set("boucle.ca", { boucle: true }); rdapVus.length = 0;
+    assert.deepEqual(await SVM.svRdap("boucle.ca"), { erreur: "trop de redirections", requetes: 3 }); assert.equal(rdapVus.length, 3, "2 redirections au plus");
+    rdap.set("clair.ca", { http: true }); assert.match((await SVM.svRdap("clair.ca")).erreur, /hors HTTPS/);
+    rdap.set("panne.ca", { erreur: "connect ECONNREFUSED" }); assert.match((await SVM.svRdap("panne.ca")).erreur, /aucune réponse/);
+    rdap.set("lent.ca", { erreur: "The operation was aborted" }); assert.match((await SVM.svRdap("lent.ca")).erreur, /délai dépassé \(5 s\)/);
+    assert.deepEqual(await SVM.svRdap("inconnu.ca"), { erreur: "HTTP 404", requetes: 2 });
+    rdap.set("bizarre.ca", { corps: "<html>pas du JSON</html>" }); assert.match((await SVM.svRdap("bizarre.ca")).erreur, /illisible/);
+    rdap.set("autre.ca", { date: "2027-06-30T00:00:00Z", nom: "pas-le-bon.ca" }); assert.match((await SVM.svRdap("autre.ca")).erreur, /autre domaine/);
+    rdap.set("limite.ca", { erreur: "Too many subrequests." }); assert.equal((await SVM.svRdap("limite.ca")).inconnu, true, "limite de sous-requêtes : ni réussite ni échec");
+
+    // tâche quotidienne : les anciens sites sont mis de côté pour ce scénario
+    const mis = [...sitesT.values()].filter(s => s.actif && !s.id.startsWith("demo-")); for (const s of mis) s.actif = 0;
+    const envZ = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" }, jour = quand => W.scheduled({ cron: "17 7 * * *", scheduledTime: quand }, envZ);
+    const creer = async (id, dom) => { const x = await (await admin("/admin/sites", { id, nom: "Site " + id, domaines: [dom], courriel: "client@" + dom })).json(); assert.ok(x.ok, x.erreur); };
+    const sv = id => svT.get(id) || {}, vusDe = () => [...new Set(rdapVus.filter(u => u.startsWith("https://rdap.org/")).map(u => u.split("/domain/")[1]))];
+    for (const [id, dom] of [["rdap-a", "boutique.rdapa.ca"], ["rdap-b", "rdapb.com"], ["rdap-c", "rdapc.ca"], ["rdap-d", "rdapd.ca"], ["rdap-e", "rdape.qc.ca"]]) await creer(id, dom);
+    rdap.set("rdapc.ca", { erreur: "connect ECONNREFUSED" }); rdap.set("rdape.qc.ca", { date: "2027-11-30T12:00:00Z" });   // rdapd.ca : inconnu du registre (404)
+    const T0 = Date.UTC(2027, 1, 10, 7, 17), J = 864e5, iso = t => new Date(t).toISOString();
+    // jour 1 : 3 domaines au plus (jamais interrogés d'abord, puis par identifiant)
+    rdapVus.length = 0; sent.length = 0; await jour(T0);
+    assert.deepEqual(vusDe(), ["rdapa.ca", "rdapb.com", "rdapc.ca"], "rotation : 3 par jour");
+    assert.deepEqual([sv("rdap-a").domaine_expire, sv("rdap-a").domaine_expire_source, sv("rdap-a").domaine_verifie], ["2027-06-30", "rdap", iso(T0)], ".ca : date du registre");
+    assert.deepEqual([sv("rdap-b").domaine_expire, sv("rdap-b").domaine_expire_source], ["2028-01-05", "rdap"], ".com : date du registre");
+    assert.deepEqual([sv("rdap-c").domaine_expire ?? null, sv("rdap-c").domaine_verifie], [null, iso(T0)], "échec silencieux : rien d'inventé, mais compté dans la rotation");
+    assert.equal(sent.filter(m => /domaine/i.test(m.subject)).length, 0, "aucun courriel pour un échec RDAP");
+    rdapVus.length = 0; await jour(T0 + 3600e3); assert.equal(rdapVus.length, 0, "même jour : déjà 3 domaines, rien de plus");
+    // jour 2 : les deux jamais interrogés, puis le plus ancien encore inconnu ; une date connue et lointaine n'est plus interrogée
+    rdapVus.length = 0; await jour(T0 + J);
+    assert.deepEqual(vusDe(), ["rdapd.ca", "rdape.qc.ca", "rdapc.ca"]); assert.equal(sv("rdap-e").domaine_expire, "2027-11-30", "suffixe .qc.ca gardé");
+    assert.equal(sv("rdap-d").domaine_expire ?? null, null, "404 : date toujours inconnue");
+    rdapVus.length = 0; await jour(T0 + 2 * J); assert.deepEqual(vusDe(), ["rdapc.ca", "rdapd.ca"], "jour 3 : seulement les dates inconnues");
+    let j = await (await admin("/admin/surveillance")).json(), ja = j.sites.find(x => x.id === "rdap-a");
+    assert.deepEqual([ja.domaine_expire, ja.domaine_expire_source, ja.domaine_verifie], ["2027-06-30", "rdap", iso(T0)], "page d'administration : source et dernière lecture");
+    for (const id of ["rdap-a", "rdap-b", "rdap-c", "rdap-d", "rdap-e"]) sitesT.get(id).actif = 0;
+
+    // date saisie à la main : jamais remplacée par une plus ancienne ; lointaine, jamais interrogée
+    await creer("rdap-m", "rdapm.ca"); await creer("rdap-n", "rdapn.ca");
+    j = await (await admin("/admin/surveillance", { id: "rdap-m", domaine_expire: "2027-03-01" })).json(); assert.ok(j.ok, j.erreur); assert.equal(j.site.domaine_expire_source, "manuel");
+    j = await (await admin("/admin/surveillance", { id: "rdap-n", domaine_expire: "2027-12-31" })).json(); assert.equal(sv("rdap-n").domaine_expire_source, "manuel");
+    rdap.set("rdapm.ca", { date: "2027-02-20T12:00:00Z" }); rdap.set("rdapn.ca", { date: "2027-01-01T00:00:00Z" });
+    rdapVus.length = 0; sent.length = 0; await jour(T0 + 3 * J);
+    assert.deepEqual(vusDe(), ["rdapm.ca"], "date manuelle à plus de 45 jours : pas interrogée");
+    assert.deepEqual([sv("rdap-m").domaine_expire, sv("rdap-m").domaine_expire_source, sv("rdap-m").domaine_verifie], ["2027-03-01", "manuel", iso(T0 + 3 * J)], "date manuelle protégée");
+    const rappels = () => sent.filter(m => /^Renouvellement/.test(m.subject) && m.textbody.includes("rdapm.ca (Site rdap-m)"));
+    assert.equal(rappels().length, 1, "rappel des 30 jours, tel quel"); assert.match(rappels()[0].subject, /dans 16 jours$/); assert.match(rappels()[0].textbody, /lue toute seule chez le registre \(RDAP\)/);
+    assert.ok(svEnvois.has("domaine|rdap-m|2027-03-01|30"));
+    // domaine renouvelé : date repoussée, rappels de l'ancienne date effacés, puis ils repartent au prochain cycle
+    rdap.set("rdapm.ca", { date: "2028-03-01T00:00:00Z" }); sent.length = 0;
+    await jour(T0 + 4 * J);
+    assert.deepEqual([sv("rdap-m").domaine_expire, sv("rdap-m").domaine_expire_source], ["2028-03-01", "rdap"], "date manuelle remplacée par une plus tardive");
+    assert.ok(![...svEnvois.values()].some(x => x.site_id === "rdap-m" && x.type === "domaine"), "rappels de l'ancienne date effacés"); assert.equal(rappels().length, 0, "renouvelé : plus de rappel");
+    rdapVus.length = 0; await jour(T0 + 5 * J); await jour(T0 + 300 * J); assert.ok(!vusDe().includes("rdapm.ca"), "date lointaine : plus interrogée");
+    rdapVus.length = 0; sent.length = 0; await jour(Date.UTC(2028, 1, 10, 7, 17));
+    assert.ok(vusDe().includes("rdapm.ca"), "à moins de 45 jours : relu chez le registre"); assert.equal(sv("rdap-n").domaine_expire, "2027-12-31", "échue, relue : la date manuelle reste");
+    assert.equal(rappels().length, 1, "le rappel repart pour la nouvelle date"); assert.match(rappels()[0].textbody, /rdapm\.ca \(Site rdap-m\) : échéance le 1(?:er)? mars 2028, dans 20 jours\./);
+    assert.ok(svEnvois.has("domaine|rdap-m|2028-03-01|30"));
+    // une date repoussée à la main efface aussi les rappels de l'ancienne date
+    svEnvois.set("domaine|rdap-n|2027-12-31|30", { cle: "domaine|rdap-n|2027-12-31|30", site_id: "rdap-n", type: "domaine", periode: "2027-12-31", quand: iso(T0) });
+    j = await (await admin("/admin/surveillance", { id: "rdap-n", domaine_expire: "2028-12-31" })).json(); assert.ok(j.ok);
+    assert.ok(!svEnvois.has("domaine|rdap-n|2027-12-31|30")); assert.equal(j.site.domaine_expire_source, "manuel");
+    j = await (await admin("/admin/surveillance", { id: "rdap-n", domaine_expire: null })).json(); assert.equal(j.site.domaine_expire_source, null, "date effacée : plus de source");
+    j = await (await admin("/admin/surveillance", { id: "rdap-m", rapport: false })).json(); assert.equal(sv("rdap-m").domaine_expire_source, "rdap", "autre réglage : la source ne change pas");
+
+    // à court de sous-requêtes : rien d'écrit, nouvel essai plus tard ; les rapports gardent de la place pour RDAP
+    const sites = [{ id: "rdap-l", actif: true, domaine: "rdapl.ca", domaine_expire: null, domaine_expire_source: null, domaine_verifie: null }];
+    rdap.set("rdapl.ca", { erreur: "Too many subrequests." });
+    let b = await SVM.svMajDomaines({ DB }, sites, new Date(T0)); assert.deepEqual([b.interroges, sites[0].domaine_verifie, svT.has("rdap-l")], [0, null, false]);
+    rdap.set("rdapl.ca", { date: "2027-08-01T00:00:00Z" });
+    b = await SVM.svMajDomaines({ DB }, sites, new Date(T0)); assert.deepEqual([b.interroges, b.maj, b.requetes, sv("rdap-l").domaine_expire], [1, 1, 2, "2027-08-01"]);
+    svT.delete("rdap-l");
+    assert.deepEqual(svAlter.map(q => q.split(" ")[5]), ["domaine_expire_source", "domaine_verifie"], "colonnes ajoutées aux bases d'avant (erreur « duplicate column » ignorée)");
+    await SVM.svColonnes({ DB }); assert.equal(svAlter.length, 4, "sans planter si elles existent déjà");
+    html = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx)).text(); assert.match(html, /lue chez le registre/);
+    for (const s of mis) s.actif = 1;
+    for (const id of ["rdap-a", "rdap-b", "rdap-c", "rdap-d", "rdap-e", "rdap-m", "rdap-n"]) sitesT.delete(id);
+  } finally { globalThis.fetch = fetchAvant; }
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

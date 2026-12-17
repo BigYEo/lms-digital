@@ -74,16 +74,21 @@ Pour les forfaits Hébergement, Tranquillité et SEO local. Rien à faire : tout
 - **Sites surveillés** : fiches actives (`actif = 1`) avec un vrai domaine (pas `*.lmsdigital.ca`), sauf les démos (`demo-…`) et les sites où la surveillance est coupée. Tant que son domaine n'a jamais répondu, un site reste « Pas encore en ligne » : aucune alerte, et rien ne compte dans la disponibilité. Une fiche créée par le questionnaire de démarrage passe donc en surveillance toute seule le jour de la mise en ligne.
 - **Aux 5 minutes** : 8 sites au plus par passage, en rotation (le plus ancien d'abord ; un site qui vient d'échouer est revérifié au passage suivant). `HEAD https://<domaine>/` (GET si HEAD est refusé, retenu pour la suite), délai de 8 s, redirections non suivies. Réponse 2xx, 3xx ou 429 : en ligne ; 4xx, 5xx, délai dépassé ou aucune réponse : échec. Avec N sites, chacun est vérifié environ aux ⌈N/8⌉ × 5 minutes.
 - **Alertes** (à `NOTIFIER`, jamais au client) : 2 échecs de suite, un seul courriel « Site en panne · <nom> » ; au retour, « Site rétabli · <nom> » avec la durée de la panne. Plusieurs sites tombés au même passage : un seul courriel groupé.
-- **Domaines** : date d'expiration facultative (`domaine_expire`), à inscrire dans /admin (Sites surveillés). Rappel à `NOTIFIER` 30 jours puis 7 jours avant, une fois chacun (Cloudflare Registrar renouvelle lui-même ; le rappel sert à voir venir).
+- **Domaines** : date d'expiration (`domaine_expire`) lue toute seule chez le registre par **RDAP** (tâche quotidienne), ou inscrite dans /admin (Sites surveillés). Rappel à `NOTIFIER` 30 jours puis 7 jours avant, une fois chacun (Cloudflare Registrar renouvelle lui-même ; le rappel sert à voir venir).
+- **RDAP** (RFC 9083, aucun compte ni secret) : `GET https://rdap.org/domain/<domaine>`, qui redirige vers le registre (CIRA pour les .ca, Verisign pour les .com) ; on lit l'événement `eventAction: "expiration"` (date UTC du registre). Au plus 3 domaines par jour, en rotation (jamais interrogés d'abord, puis la plus ancienne lecture), et seulement si la date est inconnue ou passe dans moins de 45 jours. Redirections suivies à la main (2 au plus, HTTPS seulement), délai de 5 s par requête ; un échec (délai, 404, réponse illisible) est seulement noté dans les journaux et le domaine repasse dans la rotation. Le domaine interrogé est le domaine enregistré (`boutique.exemple.ca` → `exemple.ca`, `exemple.qc.ca` gardé). Seul ce nom part : rien sur les visiteurs.
+  - `domaine_expire_source` : `manuel` (inscrite dans /admin, ou d'avant RDAP) ou `rdap` ; `domaine_verifie` : dernière lecture RDAP (réussie ou non).
+  - Une date `manuel` n'est **jamais remplacée par une date plus ancienne** ; une date `rdap` suit le registre.
+  - Date repoussée (domaine renouvelé, par RDAP ou dans /admin) : les rappels déjà envoyés pour l'ancienne date sont effacés ; ils repartent 30 et 7 jours avant la nouvelle.
+  - Les requêtes RDAP (9 au pire) sont déduites du plafond de 40 rapports par passage (50 sous-requêtes).
 - **Rapport mensuel** (tâche quotidienne, à partir du 1er) : au courriel du client (`sites.courriel`), pour le mois précédent : disponibilité en %, pannes (date et durée), nombre de messages reçus par le formulaire (jamais leur contenu), état du domaine et date de renouvellement si connue, phrase de contact. Au plus 12 rapports par jour (variable facultative `SURVEILLANCE_RAPPORTS_JOUR`, 40 au plus : 50 sous-requêtes par passage et 100 courriels par jour chez ZeptoMail), la suite les jours suivants. Une copie groupée par jour part à `NOTIFIER`. Chaque envoi est noté dans `surveillance_envois` : rien ne part deux fois. Un client qui répond « désabonner » : `"rapport": false` (ci-dessous).
 - **Purge** (quotidienne) : compteurs, pannes et envois de plus de 400 jours ; état des fiches supprimées.
 - **Limites du plan gratuit** : la vérification passe en dernier dans la tâche aux 5 minutes et ses écritures partent en un seul lot D1. Si le Worker atteint sa limite de sous-requêtes (synchronisation Stripe en cours, par exemple), la vérification est ignorée, jamais comptée comme une panne.
 
 Routes (clé d'administration, comme les autres) :
-- `GET /admin/surveillance` : chaque site (hors démos) avec son état (`ok`, `panne`, `attente`), la dernière vérification, le temps de réponse, la disponibilité et les pannes des 30 derniers jours, la date d'expiration du domaine.
-- `POST /admin/surveillance` : `{ "id": "toitures-gagnon", "surveiller": false }` (ou `true`), `{ "id": "…", "domaine_expire": "2027-03-14" }` (ou `null` pour l'effacer), `{ "id": "…", "rapport": false }`. Couper la surveillance ferme la panne en cours et remet le site à zéro.
+- `GET /admin/surveillance` : chaque site (hors démos) avec son état (`ok`, `panne`, `attente`), la dernière vérification, le temps de réponse, la disponibilité et les pannes des 30 derniers jours, la date d'expiration du domaine, sa source (`domaine_expire_source`) et la dernière lecture RDAP (`domaine_verifie`).
+- `POST /admin/surveillance` : `{ "id": "toitures-gagnon", "surveiller": false }` (ou `true`), `{ "id": "…", "domaine_expire": "2027-03-14" }` (date `manuel` ; `null` pour l'effacer), `{ "id": "…", "rapport": false }`. Couper la surveillance ferme la panne en cours et remet le site à zéro.
 
-Tables (créées toutes seules) : `surveillance` (état et réglages par site), `surveillance_jours` (vérifications et réussites par jour, heure du Québec), `surveillance_pannes` (début, fin), `surveillance_envois` (rapports et rappels envoyés).
+Tables (créées toutes seules ; colonnes `domaine_expire_source` et `domaine_verifie` ajoutées toutes seules aux bases d'avant) : `surveillance` (état et réglages par site), `surveillance_jours` (vérifications et réussites par jour, heure du Québec), `surveillance_pannes` (début, fin), `surveillance_envois` (rapports et rappels envoyés).
 
 ## Rendez-vous en ligne (`/r/<site>`)
 
@@ -101,6 +106,8 @@ Option à 59 $ des sites clients (incluse dans le Haut de gamme). Un seul module
 
 **Règles** : jamais deux rendez-vous qui se chevauchent pour un même site (vérifié dans l'instruction d'insertion, plus un index unique) ; 3 rendez-vous à venir au plus par courriel et par site ; 5 réservations par heure au plus par adresse IP (empreinte salée, jamais l'IP) ; champ piège ; Origin obligatoire au POST (la page elle-même ou un domaine du site). Heures calculées dans le fuseau du site (America/Toronto) avec `Intl`, heure avancée comprise ; enregistrées en UTC.
 
+**Jours fériés du Québec** (réglage `feries`, vrai par défaut ; un réglage enregistré avant n'a pas la valeur : vrai aussi) : exclus automatiquement, calculés pour toute année selon la liste de la CNESST : 1er janvier, Vendredi saint et lundi de Pâques (Pâques par l'algorithme grégorien), Journée nationale des patriotes (lundi qui précède le 25 mai), 24 juin (s'il tombe un dimanche, le 25 juin aussi), 1er juillet (s'il tombe un dimanche, le 2 juillet aussi), fête du Travail (1er lundi de septembre), Action de grâce (2e lundi d'octobre), 25 décembre. `feries_26dec: true` ferme aussi le 26 décembre (faux par défaut : ce n'est pas un jour férié de la loi). `feries: false` désactive la liste (commerce ouvert les jours fériés, ou hors Québec). Les `conges` s'ajoutent toujours. Un jour férié choisi affiche « Jour férié (Noël) : aucune heure ce jour-là » ; le JSON des créneaux donne `ferie` (nom ou `null`).
+
 **Courriels** (ZeptoMail, français, sobres) : confirmation au client (date, heure de l'Est, service, adresse si connue, lien d'annulation ; « Répondre » écrit au commerce) ; avis au commerce (`sites.courriel`, « Répondre » écrit au client) ; rappel environ 24 h avant (tâche aux 5 minutes, 5 au plus par passage, une seule fois, seulement si le rendez-vous a été pris plus de 30 h d'avance) ; avis d'annulation. Plafond : 60 courriels de rendez-vous par jour (variable `RDV_COURRIELS_JOUR`, pour garder de la place dans les 100 par jour de ZeptoMail) ; les rappels s'arrêtent 10 avant pour garder la place des confirmations. Au plafond, la réservation passe quand même et la page montre le lien d'annulation.
 
 **Conservation** : rendez-vous effacés 90 jours après leur date ; annulations effacées dès que leur date est passée (purge quotidienne). Le jeton d'annulation n'est gardé que haché.
@@ -112,10 +119,10 @@ POST /admin/rdv-reglages
 { "site_id": "toitures-gagnon", "adresse": "12, rue Principale, Gatineau",
   "services": [{ "id": "estimation", "nom": "Estimation gratuite", "duree_min": 60 }],
   "horaires": { "lun": ["08:00-12:00", "13:00-16:00"], "mar": ["08:00-16:00"], "ven": ["08:00-12:00"] },
-  "conges": ["2026-12-25", "2027-01-01"], "pas_min": 30, "delai_h": 24, "horizon_j": 60 }
+  "conges": ["2026-12-24", "2026-12-31"], "feries": true, "feries_26dec": true, "pas_min": 30, "delai_h": 24, "horizon_j": 60 }
 ```
 
-   Jours : `dim lun mar mer jeu ven sam` ; plages `HH:MM-HH:MM` (plusieurs par jour) ; pas 15, 30 ou 60 min ; `actif: false` met en pause ; fuseau `America/Toronto` par défaut.
+   Jours : `dim lun mar mer jeu ven sam` ; plages `HH:MM-HH:MM` (plusieurs par jour) ; pas 15, 30 ou 60 min ; `actif: false` met en pause ; fuseau `America/Toronto` par défaut ; jours fériés du Québec exclus d'office (`conges` : seulement les fermetures en plus).
 
 2. Dans le site client, un lien (le plus simple, marche partout) :
 
