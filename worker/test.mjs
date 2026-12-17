@@ -154,6 +154,11 @@ function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this
       svT.set(site_id, { etat: "attente", echecs: 0, alerte: 0, ...(svT.get(site_id) || {}), site_id, surveiller, rapport, domaine_expire, maj, domaine_expire_source }); return { meta: { changes: 1 } };
     }
     if (sql.startsWith("ALTER TABLE surveillance ADD COLUMN")) { svAlter.push(sql); throw new Error("duplicate column name: " + sql.split(" ")[5]); }   // base déjà à jour
+    if (sql.startsWith("INSERT INTO surveillance (site_id, domaine_expire, domaine_expire_source, maj) VALUES (?1, ?2, 'manuel', ?3)")) {   // échéance du retour mise_en_ligne_faite
+      assert.match(sql, /ON CONFLICT\(site_id\) DO UPDATE SET domaine_expire = excluded\.domaine_expire, domaine_expire_source = excluded\.domaine_expire_source, maj = excluded\.maj$/);
+      const [site_id, domaine_expire, maj] = a;
+      svT.set(site_id, { etat: "attente", echecs: 0, alerte: 0, surveiller: 1, rapport: 1, ...(svT.get(site_id) || {}), site_id, domaine_expire, domaine_expire_source: "manuel", maj }); return { meta: { changes: 1 } };
+    }
     if (sql.startsWith("INSERT INTO surveillance (site_id, domaine_expire, domaine_expire_source, domaine_verifie")) {   // lecture RDAP, protégée d'une saisie entre-temps
       assert.match(sql, /WHERE surveillance\.domaine_expire IS \?5$/);
       const [site_id, domaine_expire, domaine_expire_source, domaine_verifie, lu] = a, x = svT.get(site_id);
@@ -3512,8 +3517,17 @@ function rtExec(sql, a) {
   if (S("INSERT INTO rt_traces")) {
     const [id, type, demande, site_id, service, mois, donnees, etat, quand] = a, t = B.traces.get(id);
     if (t && /DO NOTHING$/.test(sql)) return ok(0);
+    if (t && /DO UPDATE SET donnees = excluded\.donnees, maj = excluded\.maj$/.test(sql)) { Object.assign(t, { donnees, maj: quand }); return ok(); }   // l'état reste
     if (t) Object.assign(t, { donnees, etat, maj: quand }); else B.traces.set(id, { id, type, demande, site_id, service, mois, donnees, etat, cree: quand, maj: quand });
     return ok();
+  }
+  if (S("SELECT demande, donnees, etat, cree, maj FROM rt_traces WHERE type = 'en_ligne'")) return [...B.traces.values()].filter(t => t.type === "en_ligne");
+  if (S("SELECT demande, service, donnees, maj FROM rt_traces WHERE type = 'acces' ORDER BY maj DESC")) return [...B.traces.values()].filter(t => t.type === "acces").sort((x, y) => y.maj.localeCompare(x.maj));
+  if (S("SELECT (SELECT etat FROM rt_traces WHERE id = 'approbation|' || ?1) AS approbation, (SELECT donnees FROM rt_traces WHERE id = 'en_ligne|' || ?1) AS en_ligne, (SELECT domaines FROM sites WHERE id = ?2) AS domaines, (SELECT domaine_expire FROM surveillance WHERE site_id = ?2) AS domaine_expire, ")) {
+    assert.match(sql, /\(SELECT json_group_array\(json_object\('id', id, 'type', type, 'statut', statut, 'montant', montant, 'client', client\)\) FROM \(SELECT id, type, statut, montant, client FROM factures WHERE demande = \?1 ORDER BY cree\)\) AS factures$/);
+    const ap = B.traces.get("approbation|" + a[0]), el = B.traces.get("en_ligne|" + a[0]), s = sitesT.get(a[1]), v = svT.get(a[1]);
+    const fs = factures.filter(f => f.demande === a[0]).sort((x, y) => String(x.cree).localeCompare(String(y.cree))).map(f => ({ id: f.id, type: f.type, statut: f.statut, montant: f.montant ?? null, client: f.client ?? null }));
+    return [{ approbation: ap ? ap.etat : null, en_ligne: el ? el.donnees : null, domaines: s ? s.domaines : null, domaine_expire: v ? v.domaine_expire ?? null : null, factures: JSON.stringify(fs) }];
   }
   if (S("UPDATE rt_traces SET etat = ?2")) { const t = B.traces.get(a[0]); if (t) Object.assign(t, { etat: a[1], maj: a[2] }); return ok(t ? 1 : 0); }
   if (S("UPDATE rt_traces SET etat = 'feu_vert'")) { const t = B.traces.get(a[0]); if (!t || t.etat !== "attente_solde") return ok(0); Object.assign(t, { etat: "feu_vert", maj: a[1] }); return ok(); }
@@ -3559,7 +3573,7 @@ function rtExec(sql, a) {
   const API = "https://api.lmsdigital.ca", B = rtBD();
   const envR = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test", GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" };
   /* Dépôt lms-production simulé : retours/ (liste, blob exact d'un sha, suppression avec sha) ; le reste va au GitHub simulé du haut. */
-  const depot = new Map(), ghVus = []; let panneZepto = 0, panneListe = 0, pannePour = "";
+  const depot = new Map(), ghVus = []; let panneZepto = 0, panneListe = 0, pannePour = "", panneStripe = 0; const idemVus = [];
   const shaDe = t => createHash("sha1").update("blob " + Buffer.byteLength(t) + "\0" + t).digest("hex");
   { const f0 = globalThis.fetch;
     globalThis.fetch = async (u, o = {}) => {
@@ -3567,6 +3581,10 @@ function rtExec(sql, a) {
       if (/zeptomail|zohocloud/.test(url) && (panneZepto > 0 || (pannePour && JSON.parse(o.body).to[0].email_address.address === pannePour))) {
         if (panneZepto > 0) panneZepto--; else pannePour = "";
         return new Response(JSON.stringify({ error: { message: "panne simulée" } }), { status: 500 });
+      }
+      if (/^https:\/\/api\.stripe\.com\/v1\/subscriptions/.test(url)) {           // forfaits mensuels : clé d'idempotence notée, panne simulée
+        idemVus.push(o.headers["Idempotency-Key"]);
+        if (panneStripe > 0) { panneStripe--; return new Response(JSON.stringify({ error: { message: "panne Stripe simulée" } }), { status: 500 }); }
       }
       const m = url.match(/^https:\/\/api\.github\.com\/repos\/BigYEo\/lms-production\/(contents\/retours(?:\/([^?]+))?|git\/blobs\/([0-9a-f]{40}))$/);
       if (!m) return f0(u, o);
@@ -3840,6 +3858,162 @@ function rtExec(sql, a) {
   deposer("2026-12-22-livraison_mensuelle-LMS-261221-RTP3.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP3", service: "hebergement", mois: "2026-12", resume: "Site surveillé, certificat renouvelé." }); sent.length = 0; b = await traiter();
   assert.equal(b.traites, 1); assert.ok(sent.some(m => /^À transmettre au client · Votre forfait Hébergement/.test(m.subject) && /819 555-0199/.test(m.textbody)), "LMS reçoit le message à transmettre");
 
+  // 8b. mise_en_ligne_faite et acces_recu : ce que seul /admin faisait (forfaits mensuels, échéance du domaine, accès reçus)
+  {
+    const jourPlus = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), ech = jourPlus(400), ech2 = jourPlus(430);
+    const errT = (o, nom) => (RT.rtValider(o, CAT, nom, new Date(T)).erreurs || []).join(" | ");
+    // validation stricte (fonction pure)
+    const nO = "2026-12-21-mise_en_ligne_faite-LMS-261221-RTP1.json", melOk = { type: "mise_en_ligne_faite", demande: "LMS-261221-RTP1", url: "https://paysagementretour.ca/", domaine: "paysagementretour.ca", domaine_expire_le: "2027-12-21" };
+    assert.deepEqual(RT.rtValider(melOk, CAT, nO, new Date(T)).v, { ...melOk, message: null });
+    assert.ok(RT.rtValider({ ...melOk, url: "https://www.paysagementretour.ca/accueil", message: "Votre courriel pro est prêt." }, CAT, nO, new Date(T)).v, "www, page et mot facultatif permis");
+    assert.match(errT({ ...melOk, statut: "en_ligne" }, nO), /champ inconnu « statut »/);
+    for (const k of ["demande", "url", "domaine", "domaine_expire_le"]) assert.match(errT({ ...melOk, [k]: undefined }, nO), new RegExp(`champ obligatoire « ${k} » manquant`), k);
+    for (const dom of ["www.paysagementretour.ca", "boutique.paysagementretour.ca", "PaysagementRetour.ca", "https://paysagementretour.ca", "client.lmsdigital.ca", "lmsdigital.ca", "localhost", 42])
+      assert.match(errT({ ...melOk, domaine: dom }, nO), /« domaine » : le nom de domaine enregistré du client/, String(dom));
+    assert.match(errT({ ...melOk, domaine: "boutique.paysagementretour.ca" }, nO), /\(ici : paysagementretour\.ca\)/, "sous-domaine : le domaine enregistré est suggéré");
+    for (const u of ["http://paysagementretour.ca/", "https://user:pw@paysagementretour.ca/", "paysagementretour.ca", "javascript:alert(1)", 5]) assert.match(errT({ ...melOk, url: u }, nO), /« url » : adresse https complète/, String(u));
+    for (const u of ["https://apercu.lmsdigital.ca/lms-261221-rtp1/", "https://paysagementretour.ca.evil.com/", "https://autre.ca/"]) assert.match(errT({ ...melOk, url: u }, nO), /« url » : le site en ligne doit être sur le domaine paysagementretour\.ca/, u);
+    for (const x of ["2027-02-30", "21/12/2027", "2027-12-21T00:00:00Z", 20271221]) assert.match(errT({ ...melOk, domaine_expire_le: x }, nO), /« domaine_expire_le » : date AAAA-MM-JJ/, String(x));
+    assert.match(errT({ ...melOk, domaine_expire_le: "2026-12-21" }, nO), /n'est pas dans le futur/, "aujourd'hui, heure du Québec");
+    assert.match(errT({ ...melOk, domaine_expire_le: "2025-06-01" }, nO), /n'est pas dans le futur/);
+    assert.ok(RT.rtValider({ ...melOk, domaine_expire_le: "2036-12-21" }, CAT, nO, new Date(T)).v, "10 ans d'avance : permis"); assert.match(errT({ ...melOk, domaine_expire_le: "2036-12-22" }, nO), /plus de 10 ans/);
+    assert.match(errT({ ...melOk, message: "x".repeat(2001) }, nO), /« message » trop long/);
+    assert.match(errT(melOk, "2026-12-21-site_pret-LMS-261221-RTP1.json"), /le nom annonce « site_pret » mais le fichier est de type « mise_en_ligne_faite »/);
+    assert.match(errT(melOk, "2026-12-21-mise_en_ligne_faite-LMS-261221-AUTR.json"), /doit commencer par « LMS-261221-RTP1 »/);
+    const nA = "2026-12-21-acces_recu-LMS-261221-RTP1-google.json", accOk = { type: "acces_recu", demande: "LMS-261221-RTP1", plateforme: "google", statut: "recu" };
+    assert.deepEqual(RT.rtValider(accOk, CAT, nA).v, { ...accOk, note: null });
+    assert.equal(RT.rtValider({ ...accOk, plateforme: "meta", statut: "refuse", note: "  Invitation introuvable.  " }, CAT, "2026-12-21-acces_recu-LMS-261221-RTP1-meta.json").v.note, "Invitation introuvable.");
+    assert.match(err({ ...accOk, plateforme: "tiktok" }, nA), /« plateforme » : google ou meta/); assert.match(err({ ...accOk, statut: "envoye" }, nA), /« statut » : recu \(.*\) ou refuse/);
+    assert.match(err({ ...accOk, etat: "recu" }, nA), /champ inconnu « etat »/); assert.match(err({ ...accOk, note: "x".repeat(2001) }, nA), /« note » trop long/);
+    for (const k of ["demande", "plateforme", "statut"]) assert.match(err({ ...accOk, [k]: undefined }, nA), new RegExp(`champ obligatoire « ${k} » manquant`));
+
+    // a. Fiche du site absente, puis d'un autre domaine : rejeté, rien d'appliqué (ni trace, ni échéance, ni abonnement, ni courriel)
+    const ID1 = "LMS-261221-RTP1", S1 = "lms-261221-rtp1", sP = "Votre courriel pro julie@paysagementretour.ca est prêt : vos identifiants arrivent par Zoho.";
+    const mel1 = { ...melOk, domaine_expire_le: ech, message: sP }, nbSubs0 = st.subs.length;
+    const rien = q => { assert.ok(!B.traces.has("en_ligne|" + ID1) && !svT.has(S1) && st.subs.length === nbSubs0 && !factures.some(x => x.demande === ID1 && x.type === "abonnement") && pour("julie@retour.ca").length === 0, "rejeté : rien d'appliqué (" + q + ")"); };
+    sent.length = 0;
+    const n1a = "2026-12-24-mise_en_ligne_faite-LMS-261221-RTP1.json"; deposer(n1a, mel1); b = await traiter(); assert.equal(b.rejetes, 1);
+    assert.match(fichier(n1a).detail, /fiche du site lms-261221-rtp1 introuvable ou sans domaine/); assert.ok(rejet(n1a) && !depot.has(n1a)); rien("sans fiche");
+    sitesT.set(S1, { id: S1, nom: "Paysagement Retour", domaines: JSON.stringify(["autredomaine.ca", "lms-261221-rtp1.lmsdigital.ca"]), courriel: "julie@retour.ca", actif: 1, cree: iso });
+    const n1b = "2026-12-24T0901-mise_en_ligne_faite-LMS-261221-RTP1.json"; deposer(n1b, mel1); b = await traiter(); assert.equal(b.rejetes, 1);
+    assert.match(fichier(n1b).detail, /« domaine » paysagementretour\.ca : la fiche du site lms-261221-rtp1 a autredomaine\.ca/); rien("autre domaine");
+    // b. Appliqué : site en ligne, échéance, forfaits démarrés par la fonction du bouton de /admin, courriel au client, avis à LMS
+    sitesT.set(S1, { ...sitesT.get(S1), domaines: JSON.stringify(["paysagementretour.ca"]) });
+    const n1c = "2026-12-24T0902-mise_en_ligne_faite-LMS-261221-RTP1.json"; deposer(n1c, mel1); sent.length = 0; idemVus.length = 0;
+    sousRequetes.mise_en_ligne_faite = await compte(); assert.equal(sousRequetes.mise_en_ligne_faite.bilan.traites, 1, (fichier(n1c) || {}).detail);
+    assert.equal(fichier(n1c).etat, "fait"); assert.ok(!depot.has(n1c), "fichier supprimé");
+    const tE = B.traces.get("en_ligne|" + ID1), dE1 = JSON.parse(tE.donnees);
+    assert.deepEqual([tE.type, tE.demande, tE.site_id, tE.etat, dE1.url, dE1.domaine, dE1.domaine_expire_le, dE1.message], ["en_ligne", ID1, S1, "envoye", "https://paysagementretour.ca/", "paysagementretour.ca", ech, sP]);
+    assert.deepEqual([svT.get(S1).domaine_expire, svT.get(S1).domaine_expire_source], [ech, "manuel"], "échéance inscrite comme une saisie de /admin");
+    assert.equal(st.subs.length, nbSubs0 + 1, "un abonnement"); assert.deepEqual([st.subs.at(-1).metadata.demande, st.subs.at(-1).customer], [ID1, "cus_rt"]);
+    assert.deepEqual(idemVus, ["lms-abonnement-" + ID1], "même clé d'idempotence que le bouton de /admin");
+    const abE = factures.find(x => x.demande === ID1 && x.type === "abonnement"); assert.ok(abE && abE.statut === "active" && abE.id === st.subs.at(-1).id, "abonnement noté dans factures");
+    const prixH = S.enSolde(CAT, rows.find(x => x.id === ID1).recu) ? CAT.forfaits.find(f => f.id === "hebergement").prix : CAT.forfaits.find(f => f.id === "hebergement").regulier;
+    assert.equal(abE.montant, prixH);
+    const cE1 = pour("julie@retour.ca"); assert.equal(cE1.length, 1, "un courriel au client"); assert.equal(cE1[0].subject, "paysagementretour.ca est en ligne !");
+    for (const t of ["Bonjour Julie,", "votre site est en ligne à https://paysagementretour.ca", "- Domaine à votre nom et cadenas HTTPS", "- Nom de domaine paysagementretour.ca enregistré jusqu'au",
+      `- Abonnements : Forfait Hébergement (${fmtC(prixH * 100)} par mois avant taxes) : la facture arrive chaque mois par courriel`, "Un mot de notre équipe :\n" + sP, "Garantie : pendant 30 jours", "13952983 Canada inc.", "demande " + ID1])
+      assert.ok(cE1[0].textbody.includes(t), "courriel « site en ligne » : " + t);
+    assert.ok(!/\{[a-z_]+\}/.test(cE1[0].textbody) && !/Un petit service/.test(cE1[0].textbody), "sans lien d'avis Google (AVIS_GOOGLE absent) : paragraphe retiré, aucune variable laissée");
+    const aE1 = sent.find(m => /^Site en ligne · LMS-261221-RTP1 · Paysagement Retour$/.test(m.subject)); assert.ok(aE1, "avis à LMS");
+    for (const t of ["https://paysagementretour.ca/", `échéance du ${ech} inscrite`, "Forfaits mensuels démarrés (abonnement Stripe " + abE.id, "rien à faire dans /admin", "Courriel « paysagementretour.ca est en ligne ! » envoyé au client"]) assert.ok(aE1.textbody.includes(t), "avis à LMS : " + t);
+    html = await (await suivi()).text(); assert.match(html, /Votre site est en ligne/); assert.ok(html.includes('href="https://paysagementretour.ca/"') && /enregistré jusqu&#39;au|enregistré jusqu'au/.test(html), "page de suivi : en ligne");
+    j = await (await admin("/admin/demandes", null, envR)).json(); assert.deepEqual([j.demandes.find(x => x.id === ID1).en_ligne.url, j.demandes.find(x => x.id === ID1).en_ligne.domaine_expire_le], ["https://paysagementretour.ca/", ech], "/admin : statut en ligne");
+    assert.equal(j.demandes.find(x => x.id === "LMS-261221-RTP2").en_ligne, null);
+    r = await admin("/admin/abonner", { id: ID1 }, envR); assert.equal(r.status, 409, "/admin : déjà démarrés"); assert.equal(st.subs.length, nbSubs0 + 1);
+    // c. Même fichier redéposé (même sha) : rien n'est refait ; nouveau contenu (échéance corrigée) : échéance mise à jour, ni courriel ni abonnement de plus
+    deposer(n1c, mel1); sent.length = 0; b = await traiter(); assert.deepEqual([b.traites, b.supprimes, sent.length, st.subs.length], [0, 1, 0, nbSubs0 + 1], "même contenu : jamais réappliqué");
+    svEnvois.set("domaine|" + S1 + "|" + ech + "|30", { cle: "domaine|" + S1 + "|" + ech + "|30", site_id: S1, type: "domaine", periode: ech, quand: iso });
+    const n1d = "2026-12-26-mise_en_ligne_faite-LMS-261221-RTP1.json"; deposer(n1d, { ...mel1, domaine_expire_le: ech2, message: undefined }); b = await traiter(); assert.equal(b.traites, 1, (fichier(n1d) || {}).detail);
+    assert.equal(svT.get(S1).domaine_expire, ech2); assert.ok(![...svEnvois.values()].some(x => x.site_id === S1 && x.type === "domaine"), "échéance repoussée : rappels de l'ancienne effacés (comme /admin)");
+    assert.deepEqual([pour("julie@retour.ca").length, st.subs.length, B.traces.get("en_ligne|" + ID1).etat, JSON.parse(B.traces.get("en_ligne|" + ID1).donnees).en_ligne_le], [0, nbSubs0 + 1, "envoye", dE1.en_ligne_le], "deuxième retour : ni courriel ni abonnement, date de mise en ligne gardée");
+    const aE2 = sent.find(m => /^Mise en ligne mise à jour · LMS-261221-RTP1/.test(m.subject)); assert.ok(aE2 && aE2.textbody.includes("Forfaits mensuels déjà démarrés (active)") && aE2.textbody.includes("avant : " + ech) && aE2.textbody.includes("pas de nouveau courriel"));
+    assert.equal(JSON.parse(fichier(n1d).etapes).forfaits.etat, "deja");
+
+    /** Demande prête pour la mise en ligne : dépôt et solde payés, approbation (feu vert ou attente du solde), fiche du site. */
+    const pretMel = async (ref, ip, forfaits = ["hebergement"], etat = "feu_vert") => {
+      j = await (await W.fetch(req({ ...std, contact: "client-" + ref.slice(-4).toLowerCase() + "@retour.ca", projet: { ...std.projet, ref, forfaits_mensuels: forfaits } }, { h: { "CF-Connecting-IP": ip } }), envR, ctx)).json(); await Promise.all(waits);
+      factures.push({ id: "in_dep_" + ref, demande: ref, type: "depot", statut: "paid", montant: 100, client: "cus_" + ref, cree: iso }, { id: "in_sol_" + ref, demande: ref, type: "solde", statut: etat === "feu_vert" ? "paid" : "open", montant: 100, client: "cus_" + ref, cree: iso });
+      B.traces.set("approbation|" + ref, { id: "approbation|" + ref, type: "approbation", demande: ref, site_id: ref.toLowerCase(), service: null, mois: null, donnees: "{}", etat, cree: iso, maj: iso });
+      const dom = ref.slice(-4).toLowerCase() + "retour.ca";
+      sitesT.set(ref.toLowerCase(), { id: ref.toLowerCase(), nom: "Site " + ref, domaines: JSON.stringify([dom]), courriel: "form@" + dom, actif: 1, cree: iso });
+      return { type: "mise_en_ligne_faite", demande: ref, url: "https://www." + dom + "/", domaine: dom, domaine_expire_le: ech };
+    };
+    // d. Refusé avant le solde (approbation en attente du solde, facture ouverte) ; payé, feu vert de l'heure, puis appliqué ; Stripe pas branché : forfaits à démarrer dans /admin
+    const m5 = await pretMel("LMS-261221-RTM5", "9.2.2.5", ["hebergement"], "attente_solde"), n5 = "2026-12-24-mise_en_ligne_faite-LMS-261221-RTM5.json";
+    deposer(n5, m5); sent.length = 0; b = await traiter(); assert.equal(b.rejetes, 1); assert.match(fichier(n5).detail, /pas de feu vert de mise en ligne pour LMS-261221-RTM5 : le site doit être approuvé et le solde payé \(clients\/LMS-261221-RTM5\/mise_en_ligne\.json\)/);
+    assert.ok(!B.traces.has("en_ligne|LMS-261221-RTM5") && !svT.has("lms-261221-rtm5") && !factures.some(x => x.demande === "LMS-261221-RTM5" && x.type === "abonnement") && pour("client-rtm5@retour.ca").length === 0, "avant le solde : rien d'appliqué");
+    assert.deepEqual(lireB64(rejet(n5)).erreurs.length, 1);
+    // solde payé (webhook) : le passage donne d'abord le feu vert (mise_en_ligne.json), puis applique le retour
+    factures.find(x => x.id === "in_sol_LMS-261221-RTM5").statut = "paid";
+    const n5b = "2026-12-24T1100-mise_en_ligne_faite-LMS-261221-RTM5.json"; deposer(n5b, m5); sent.length = 0; b = await traiter({ ...envR, STRIPE_KEY: undefined }); assert.equal(b.traites, 1, (fichier(n5b) || {}).detail);
+    assert.equal(B.traces.get("approbation|LMS-261221-RTM5").etat, "feu_vert"); assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261221-RTM5/mise_en_ligne.json").length, 1, "mise_en_ligne.json, une fois");
+    assert.equal(JSON.parse(fichier(n5b).etapes).forfaits.etat, "stripe_absent"); assert.ok(sent.some(m => /^Site en ligne · LMS-261221-RTM5/.test(m.subject) && /Forfaits mensuels NON démarrés : Stripe n'est pas branché/.test(m.textbody)), "LMS avisée : à démarrer dans /admin");
+    const c5 = pour("client-rtm5@retour.ca", m => /est en ligne/.test(m.subject)); assert.equal(c5.length, 1); assert.ok(!/facture arrive chaque mois/.test(c5[0].textbody) && /Abonnements : Forfait Hébergement/.test(c5[0].textbody), "forfaits pas démarrés : rien d'annoncé sur la facture");
+    r = await admin("/admin/abonner", { id: "LMS-261221-RTM5" }, envR); assert.equal((await r.json()).ok, true, "/admin démarre toujours les forfaits à la main");
+    // e. Forfaits démarrés dans /admin avant le retour : laissés tels quels (aucun deuxième abonnement)
+    const m2 = await pretMel("LMS-261221-RTM2", "9.2.2.2"); j = await (await admin("/admin/abonner", { id: "LMS-261221-RTM2" }, envR)).json(); assert.equal(j.ok, true, j.erreur);
+    const nbSubs2 = st.subs.length; deposer("2026-12-24-mise_en_ligne_faite-LMS-261221-RTM2.json", m2); b = await traiter(); assert.equal(b.traites, 1);
+    assert.equal(st.subs.length, nbSubs2, "démarrer deux fois : rien de plus"); assert.equal(factures.filter(x => x.demande === "LMS-261221-RTM2" && x.type === "abonnement").length, 1);
+    assert.deepEqual(JSON.parse(fichier("2026-12-24-mise_en_ligne_faite-LMS-261221-RTM2.json").etapes).forfaits, { etat: "deja", statut: "active" });
+    // abonnement annulé depuis : jamais redémarré par un retour (seul le bouton de /admin peut le refaire)
+    factures.find(x => x.demande === "LMS-261221-RTM2" && x.type === "abonnement").statut = "canceled";
+    deposer("2026-12-25-mise_en_ligne_faite-LMS-261221-RTM2.json", { ...m2, domaine_expire_le: ech2 }); b = await traiter(); assert.equal(b.traites, 1); assert.equal(st.subs.length, nbSubs2, "annulé : laissé tel quel");
+    // f. Panne passagère de Stripe : reprise 10 minutes plus tard, sans rien refaire, un seul abonnement
+    const m3 = await pretMel("LMS-261221-RTM3", "9.2.2.3"), n3 = "2026-12-24-mise_en_ligne_faite-LMS-261221-RTM3.json", nbSubs3 = st.subs.length;
+    deposer(n3, m3); panneStripe = 1; sent.length = 0; b = await traiter(); assert.equal(b.reprises, 1);
+    assert.ok(JSON.parse(fichier(n3).etapes).maj && JSON.parse(fichier(n3).etapes).forfaits === undefined && svT.get("lms-261221-rtm3").domaine_expire === ech, "étape maj notée, forfaits à reprendre");
+    assert.equal(pour("client-rtm3@retour.ca", m => /est en ligne/.test(m.subject)).length, 0, "pas de courriel avant la fin"); assert.ok(depot.has(n3));
+    fichier(n3).pris = new Date(Date.now() - 11 * 60e3).toISOString(); b = await traiter(); assert.equal(b.traites, 1);
+    assert.equal(st.subs.length, nbSubs3 + 1, "un seul abonnement après la reprise"); assert.equal(pour("client-rtm3@retour.ca", m => /est en ligne/.test(m.subject)).length, 1); assert.equal(fichier(n3).essais, 2);
+    // g. Commande sans forfait mensuel : rien à démarrer, ligne des abonnements retirée du courriel ; lien d'avis Google (AVIS_GOOGLE) : paragraphe gardé
+    const m4 = await pretMel("LMS-261221-RTM4", "9.2.2.4", []); deposer("2026-12-24-mise_en_ligne_faite-LMS-261221-RTM4.json", m4);
+    const nbSubs4 = st.subs.length; b = await traiter({ ...envR, AVIS_GOOGLE: "https://g.page/r/lms-digital/review" }); assert.equal(b.traites, 1);
+    assert.equal(st.subs.length, nbSubs4); assert.equal(JSON.parse(fichier("2026-12-24-mise_en_ligne_faite-LMS-261221-RTM4.json").etapes).forfaits.etat, "aucun");
+    const c4 = pour("client-rtm4@retour.ca", m => /est en ligne !$/.test(m.subject))[0].textbody; assert.ok(!/Abonnements/.test(c4) && c4.includes("un avis Google nous aide beaucoup :\nhttps://g.page/r/lms-digital/review") && !/\{[a-z_]+\}/.test(c4));
+    // h. Site actuel déménagé tel quel (payé comptant, sans approbation) : refusé tant que la commande n'est pas payée, puis appliqué
+    sitesT.set("lms-261221-rtx1", { id: "lms-261221-rtx1", nom: "Plomberie Retour", domaines: JSON.stringify(["plomberieretour.ca"]), courriel: "luc@retour.ca", actif: 1, cree: iso });
+    const mX = { type: "mise_en_ligne_faite", demande: "LMS-261221-RTX1", url: "https://plomberieretour.ca/", domaine: "plomberieretour.ca", domaine_expire_le: ech };
+    deposer("2026-12-24-mise_en_ligne_faite-LMS-261221-RTX1.json", mX); b = await traiter(); assert.equal(b.rejetes, 1, "déménagement pas encore payé : refusé");
+    factures.push({ id: "in_rtx1_complet", demande: "LMS-261221-RTX1", type: "complet", statut: "paid", montant: 300, client: "cus_rtx1", cree: iso });
+    const nbSubsX = st.subs.length; deposer("2026-12-24T1200-mise_en_ligne_faite-LMS-261221-RTX1.json", mX); b = await traiter(); assert.equal(b.traites, 1, (fichier("2026-12-24T1200-mise_en_ligne_faite-LMS-261221-RTX1.json") || {}).detail);
+    assert.equal(st.subs.length, nbSubsX + 1, "hébergement du site déménagé démarré"); assert.equal(st.subs.at(-1).metadata.demande, "LMS-261221-RTX1");
+    // i. Rappels de renouvellement (domaines.js) : l'échéance et l'abonnement d'hébergement inscrits par le retour suffisent
+    const lD = (await (await admin("/admin/domaines", null, envR)).json()).domaines.find(x => x.site_id === S1);
+    assert.deepEqual([lD.domaine, lD.expire, lD.statut, lD.source_date], ["paysagementretour.ca", ech2, "actif", "manuel"], "rappels J-60 et J-45 : domaine, échéance, hébergement actif");
+    // j. Demande inconnue, demande de marque seule : refusées
+    deposer("2026-12-24-mise_en_ligne_faite-LMS-261221-NOPE.json", { ...mel1, demande: "LMS-261221-NOPE" }); b = await traiter(); assert.match(fichier("2026-12-24-mise_en_ligne_faite-LMS-261221-NOPE.json").detail, /demande introuvable/);
+
+    // k. acces_recu : « Reçu » et « Remettre à faire » de /admin, sans la clé
+    accBD.lignes.set(ID1, { demande: ID1, google: "envoye", google_maj: iso, meta: "envoye", meta_maj: iso, debut: iso, rappel3: null, rappel7: null, maj: iso });
+    const fAcc = () => { const ls = sortieT.filter(x => x.chemin === "clients/" + ID1 + "/acces.json" && !x.pousse); assert.equal(ls.length, 1, "une seule version d'acces.json en attente"); return lireB64(ls[0]); };
+    const nG = "2026-12-24-acces_recu-LMS-261221-RTP1-google.json"; deposer(nG, { ...accOk, note: "Invitation acceptée avec le compte de LMS." }); sent.length = 0;
+    sousRequetes.acces_recu = await compte(); assert.equal(sousRequetes.acces_recu.bilan.traites, 1, (fichier(nG) || {}).detail);
+    assert.equal(accBD.lignes.get(ID1).google, "recu", "accès reçu : rappels J+3 et J+7 arrêtés"); assert.equal(fAcc().google.etat, "recu", "acces.json à jour pour la production");
+    assert.ok(/acces_recu/.test(fAcc().consigne) && !/(GET|POST) [^ ]*\/admin/.test(fAcc().consigne), "consigne : le retour, jamais /admin");
+    assert.deepEqual([B.traces.get("acces|" + ID1 + "|google").etat, JSON.parse(B.traces.get("acces|" + ID1 + "|google").donnees).avant], ["recu", "envoye"]);
+    assert.equal(sent.length, 0, "reçu : aucun avis"); assert.ok(!depot.has(nG) && fichier(nG).etat === "fait");
+    const nM8 = "2026-12-24-acces_recu-LMS-261221-RTP1-meta.json"; deposer(nM8, { ...accOk, plateforme: "meta", statut: "refuse", note: "Aucune invitation dans le portefeuille de LMS." }); b = await traiter(); assert.equal(b.traites, 1);
+    assert.equal(accBD.lignes.get(ID1).meta, "attente", "refusé : remis à faire par le client"); assert.equal(fAcc().meta.etat, "attente");
+    assert.ok(sent.some(m => /^Accès Meta à refaire · LMS-261221-RTP1/.test(m.subject) && /Aucune invitation dans le portefeuille de LMS\./.test(m.textbody)), "LMS avisée");
+    j = await (await admin("/admin/acces", null, envR)).json(); const xA = j.acces.find(x => x.demande === ID1);
+    assert.deepEqual([xA.production.google.statut, xA.production.meta.statut, xA.production.meta.note], ["recu", "refuse", "Aucune invitation dans le portefeuille de LMS."], "/admin : notes de la production");
+    assert.ok(xA.alertes.some(a => /Facebook et Instagram : la production n'a pas pu accepter l'invitation .*Aucune invitation/.test(a)), "/admin : alerte");
+    deposer("2026-12-24-acces_recu-LMS-261221-RTM2-google.json", { ...accOk, demande: "LMS-261221-RTM2" }); b = await traiter(); assert.equal(b.rejetes, 1);
+    assert.match(fichier("2026-12-24-acces_recu-LMS-261221-RTM2-google.json").detail, /aucun suivi de l'accès google pour LMS-261221-RTM2/);
+    deposer("2026-12-24-acces_recu-LMS-261221-NOPE-google.json", { ...accOk, demande: "LMS-261221-NOPE" }); b = await traiter(); assert.match(fichier("2026-12-24-acces_recu-LMS-261221-NOPE-google.json").detail, /demande introuvable/);
+    j = await (await admin("/admin/acces", { demande: ID1, type: "meta", etat: "recu" }, envR)).json(); assert.ok(j.ok && accBD.lignes.get(ID1).meta === "recu", "/admin marque toujours à la main");
+    // passage complet aux 5 minutes avec une mise en ligne (file de production, Stripe, parcours, courriels) : sous les 50 du plan gratuit
+    const m6 = await pretMel("LMS-261221-RTM6", "9.2.2.6"); deposer("2026-12-24-mise_en_ligne_faite-LMS-261221-RTM6.json", m6);
+    const c6 = { d1: 0, reseau: 0 }, f6 = globalThis.fetch;
+    const enr6 = q => ({ _q: q, bind(...a) { q.bind(...a); return this; }, first() { c6.d1++; return q.first(); }, all() { c6.d1++; return q.all(); }, run() { c6.d1++; return q.run(); } });
+    globalThis.fetch = (u, o) => { c6.reseau++; return f6(u, o); };
+    try { await passe({ ...envR, DB: { prepare: sql => enr6(DB.prepare(sql)), batch: async qs => { c6.d1++; return DB.batch(qs.map(x => x._q || x)); } } }); } finally { globalThis.fetch = f6; }
+    assert.equal(fichier("2026-12-24-mise_en_ligne_faite-LMS-261221-RTM6.json").etat, "fait");
+    sousRequetes.passage_complet_mise_en_ligne = { ...c6, total: c6.d1 + c6.reseau }; assert.ok(c6.d1 + c6.reseau < 50, `passage complet avec une mise en ligne : ${c6.d1 + c6.reseau} sous-requêtes`);
+    assert.equal(depot.size, 0);
+  }
+
   // 9. Abandon après RT_ESSAIS prises (bail échu à chaque fois) : erreur, LMS avisée, réponse à la production
   deposer("2026-12-23-livraison_mensuelle-rt-reseaux-ab.json", { type: "livraison_mensuelle", site: "rt-reseaux", service: "reseaux", mois: "2026-12", resume: "Huit publications, version b." });
   const kAb = "retours/2026-12-23-livraison_mensuelle-rt-reseaux-ab.json|" + depot.get("2026-12-23-livraison_mensuelle-rt-reseaux-ab.json").sha;
@@ -3854,7 +4028,7 @@ function rtExec(sql, a) {
   // sous-requêtes par fichier (liste du dossier, prise, blob, application, courriels, fin, suppression) : un fichier par passage
   // reste bien sous les 50 du plan gratuit, avec la file de production, Stripe et la surveillance dans le même passage.
   sousRequetes.vide = await compte(); assert.ok(sousRequetes.vide.total <= 2, "dossier vide : 1 requête GitHub (+ feu vert)");
-  for (const [t, x] of Object.entries(sousRequetes)) if (t !== "passage_complet") assert.ok(x.total <= 25, `${t} : ${x.total} sous-requêtes (${x.d1} D1, ${x.reseau} réseau)`);
+  for (const [t, x] of Object.entries(sousRequetes)) if (!t.startsWith("passage_complet")) assert.ok(x.total <= 25, `${t} : ${x.total} sous-requêtes (${x.d1} D1, ${x.reseau} réseau)`);
   { // passage complet aux 5 minutes (file de production, Stripe, parcours, courriels, surveillance de 8 sites) avec le fichier le plus lourd
     j = await (await W.fetch(req({ ...mes, projet: { ...mes.projet, ref: "LMS-261221-RTE4" } }, { h: { "CF-Connecting-IP": "9.2.1.7" } }), envR, ctx)).json(); await Promise.all(waits);
     deposer("2026-12-21-etude_soumission-LMS-261221-RTE4.json", { ...etudeOk, demande: "LMS-261221-RTE4" });
@@ -4776,7 +4950,7 @@ function csRequete(sql) {
   const cmdX = sortieT.slice(nSortie).find(x => x.chemin === "clients/LMS-261217-EX01/commande.json"); assert.ok(cmdX, "fiche de production en file");
   const cmd = JSON.parse(Buffer.from(cmdX.contenu, "base64").toString());
   assert.deepEqual([cmd.site_actuel.url, cmd.site_actuel.domaine, cmd.site_actuel.plateforme, cmd.site_actuel.mode, cmd.questionnaire], ["https://plomberieroy.ca/", "plomberieroy.ca", "html", "demenager", null]);
-  assert.ok(cmd.a_faire.some(x => /remboursé|rembourser/.test(x)) && cmd.a_faire.some(x => /Démarrer les forfaits mensuels/.test(x)), "la production sait quoi faire");
+  assert.ok(cmd.a_faire.some(x => /remboursé|rembourser/.test(x)) && cmd.a_faire.some(x => /le retour mise_en_ligne_faite/.test(x) && /forfaits mensuels/.test(x)) && !cmd.a_faire.some(x => /Démarrer les forfaits mensuels|(GET|POST) [^ ]*\/admin/.test(x)), "la production sait quoi faire (forfaits démarrés par le retour, sans /admin)");
   const pX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(pX.length, 1); assert.match(pX[0].subject, /^Merci ! Prochaine étape pour le site de Plomberie Roy$/);
   assert.ok(pX[0].textbody.includes("l'accès à votre domaine (plomberieroy.ca)") && !/\/depart/.test(pX[0].textbody), "pas de questionnaire à remplir");
   assert.equal((await W.fetch(new Request(API + "/s/" + jX + "/depart"), envX, ctx)).status, 404, "déménagement : pas de questionnaire de démarrage");

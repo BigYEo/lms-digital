@@ -32,6 +32,9 @@ CONSERVATION_SIMULATION = "1"
 # le questionnaire dit « on vous envoie les instructions par courriel » (aussi réglables dans /admin › Accès aux comptes).
 # ACCES_GOOGLE_COURRIEL = "info@lmsdigital.ca"
 # ACCES_META_ID = "1234567890123456"
+# Lien « laisser un avis Google » de LMS Digital, ajouté au courriel « site en ligne » (modèle site_en_ligne, retour
+# mise_en_ligne_faite). Absent : ce paragraphe n'est pas envoyé (jamais un faux lien).
+# AVIS_GOOGLE = "https://g.page/r/…/review"
 
 # Journaux du Worker (gratuits) : Cloudflare › Workers › lms-demandes › Observability
 [observability]

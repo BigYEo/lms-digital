@@ -51,6 +51,20 @@ const SV_SQL_COLONNES = ["ALTER TABLE surveillance ADD COLUMN domaine_expire_sou
 const SV_SQL_RDAP = "INSERT INTO surveillance (site_id, domaine_expire, domaine_expire_source, domaine_verifie, maj) VALUES (?1, ?2, ?3, ?4, ?4) " +
   "ON CONFLICT(site_id) DO UPDATE SET domaine_expire = excluded.domaine_expire, domaine_expire_source = excluded.domaine_expire_source, domaine_verifie = excluded.domaine_verifie WHERE surveillance.domaine_expire IS ?5";
 const SV_SQL_OUBLIER_RAPPELS = "DELETE FROM surveillance_envois WHERE site_id = ?1 AND type = 'domaine' AND periode < ?2";
+// Échéance inscrite sans toucher aux réglages de la surveillance (retour mise_en_ligne_faite de la production) : comme une saisie de /admin.
+const SV_SQL_ECHEANCE = "INSERT INTO surveillance (site_id, domaine_expire, domaine_expire_source, maj) VALUES (?1, ?2, 'manuel', ?3) " +
+  "ON CONFLICT(site_id) DO UPDATE SET domaine_expire = excluded.domaine_expire, domaine_expire_source = excluded.domaine_expire_source, maj = excluded.maj";
+/** Domaine renouvelé (la date recule) : les rappels de l'ancienne échéance sont effacés, ils repartiront pour la nouvelle. */
+const svOublierSiRenouvele = (env, id, expire, avant) => expire && avant && expire > avant ? [env.DB.prepare(SV_SQL_OUBLIER_RAPPELS).bind(id, expire)] : [];
+/**
+ * Échéance du domaine d'une fiche, inscrite exactement comme « Domaine expire le » de /admin (POST /admin/surveillance
+ * { domaine_expire }) : source « manuel » (une lecture RDAP ne la remplace que par une date plus tardive), rappels de
+ * l'ancienne échéance effacés si elle recule. Les rappels au client (domaines.js : 60 et 45 jours) et à LMS (30 et 7 jours)
+ * suivent cette date. Rend les requêtes, pour le lot de l'appelant (retours.js : retour mise_en_ligne_faite).
+ */
+export function svSqlEcheance(env, siteId, expire, avant, quand) {
+  return [env.DB.prepare(SV_SQL_ECHEANCE).bind(siteId, expire, quand), ...svOublierSiRenouvele(env, siteId, expire, avant)];
+}
 
 /** Ajoute les colonnes à une base créée avant la lecture RDAP. Déjà là : SQLite refuse (« duplicate column ») et on passe. */
 export async function svColonnes(env) {
@@ -478,7 +492,7 @@ export async function svAdmin(req, env, { maintenant = new Date() } = {}) {
     const source = b.domaine_expire !== undefined ? (expire ? "manuel" : null) : s.domaine_expire_source;   // saisie à la main : protégée des dates RDAP plus anciennes
     const qs = [env.DB.prepare("INSERT INTO surveillance (site_id, surveiller, rapport, domaine_expire, maj, domaine_expire_source) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(site_id) DO UPDATE SET surveiller = excluded.surveiller, rapport = excluded.rapport, domaine_expire = excluded.domaine_expire, maj = excluded.maj, domaine_expire_source = excluded.domaine_expire_source")
       .bind(s.id, surveiller ? 1 : 0, rapport ? 1 : 0, expire, quand, source)];
-    if (expire && s.domaine_expire && expire > s.domaine_expire) qs.push(env.DB.prepare(SV_SQL_OUBLIER_RAPPELS).bind(s.id, expire));   // renouvelé : les rappels repartiront
+    qs.push(...svOublierSiRenouvele(env, s.id, expire, s.domaine_expire));   // renouvelé : les rappels repartiront
     if (s.surveiller && !surveiller) {
       // Surveillance coupée : on ferme la panne en cours et on repart à zéro (aucun « Site rétabli » à la reprise).
       qs.push(env.DB.prepare("UPDATE surveillance_pannes SET fin = ?2 WHERE site_id = ?1 AND fin IS NULL").bind(s.id, quand));
