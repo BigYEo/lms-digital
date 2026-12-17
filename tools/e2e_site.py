@@ -5,6 +5,7 @@
 # Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude
 # ou si un site actuel (« J'ai déjà un site ») ne peut pas être chiffré tout de suite (pas de gamme, pas en fichiers HTML).
 import json, os, pathlib, sys
+from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright
 PORT = os.environ.get("E2E_PORT", "8765")
 DOSSIER = os.environ.get("E2E_DIR", "/tmp/e2e")
@@ -240,6 +241,82 @@ def liens(b):
     print(f"--- {nom} : modèle, nom, domaine, anciennes ancres et menu vérifiés")
     pg.close()
 
+# ---------------------------------------------------------------- lien de prospection (aucun envoi : toujours 5 charges)
+# /sites/?nom=…&modele=…&ville=… : aperçus au nom de l'entreprise (et à sa ville), fiche du modèle ouverte, bandeau en haut et
+# « Obtenir mon prix pour … » vers /soumission/ avec ce modèle et ce nom (repris même sans la mémoire de l'onglet).
+# Nom avec accents et apostrophe ; tentative d'injection affichée comme texte ; modèle inconnu ignoré ; adresse canonique sans paramètres.
+def apercu(b):
+    nom, ent = "apercu", "Rénovations L'Écuyer"
+    dialogues = []
+    def ok(cond, msg):
+        if not cond: echecs.append("aperçu : " + msg)
+    def page(vw):
+        pg = b.new_page(viewport={"width": vw, "height": 844}, is_mobile=vw < 500, has_touch=vw < 500)
+        pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+        pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
+        pg.on("dialog", lambda d: (dialogues.append(d.message), d.dismiss()))
+        pg.route("**/*", routeur)
+        pg.goto(BASE + "sites/"); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
+        return pg
+    lien = lambda **q: BASE + "sites/?" + urlencode(q)
+    for vw in (390, 1440):
+        pg = page(vw)
+        pg.goto(lien(nom=ent, modele="finition-vente", ville="Aylmer")); pg.wait_for_timeout(900)
+        band, cta = pg.locator("#apercuPour"), pg.locator("#apercuPour .pr-cta")
+        ok(band.is_visible() and f"Voici à quoi pourrait ressembler le site de {ent}" in band.text_content(), f"{vw} px : bandeau absent ou texte : {band.text_content() if band.count() else '(aucun)'}")
+        ok(cta.text_content().strip() == f"Obtenir mon prix pour {ent}", f"{vw} px : bouton « {cta.text_content().strip()} »")
+        ok(pg.locator("#t-finition-vente").is_visible() and not pg.locator("#t-charpente-portfolio").is_visible(), f"{vw} px : fiche Finition pas ouverte seule")
+        ok(pg.input_value("#persoNom") == ent, f"{vw} px : nom pas repris dans « Essayez avec le nom » : {pg.input_value('#persoNom')}")
+        ok(pg.get_attribute('link[rel="canonical"]', "href") == "https://lmsdigital.ca/sites/", "adresse canonique : " + str(pg.get_attribute('link[rel="canonical"]', "href")))
+        ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"{vw} px : débordement horizontal")
+        if vw >= 980: ok(pg.locator("#stageUrl").text_content() == "renovationslecuyer.ca", "aperçu : adresse " + pg.locator("#stageUrl").text_content())
+        band.screenshot(path=f"{DOSSIER}/{nom}-{vw}.png")
+        pg.click("#apercuPour .pr-voir"); pg.wait_for_timeout(600)
+        mb = pg.locator("#mBody")
+        ok(pg.locator("#modal").is_visible() and ent in pg.locator("#mBody .nav .logo").text_content() and "Aylmer" in mb.text_content(),
+           f"{vw} px : aperçu en grand pas au nom ou à la ville de l'entreprise")
+        pg.click("#mClose"); pg.wait_for_timeout(300)
+        if vw < 500:
+            # le bouton mène à /soumission/ avec le modèle et le nom, même si la mémoire de l'onglet est vide (lien ouvert ailleurs)
+            ok("modele=finition-vente" in cta.get_attribute("href") and "nom=" in cta.get_attribute("href"), "lien du bouton : " + cta.get_attribute("href"))
+            pg.evaluate("sessionStorage.clear()")
+            with pg.expect_navigation(): cta.click()
+            pg.wait_for_timeout(800)
+            ok(pg.url.rstrip("/").endswith("/soumission"), f"adresse après « Obtenir mon prix pour … » : {pg.url}")
+            ok(pg.locator('#cfgTpls .tc[data-id="finition-vente"][aria-pressed="true"]').count() == 1, "modèle Finition pas présélectionné")
+            ok("Étape 2" in pg.locator("#cfgProg").inner_text(), "pas à l'étape 2 : " + pg.locator("#cfgProg").inner_text())
+            ok(pg.input_value('#cfgForm input[name="entreprise"]') == ent, "nom pas repris dans le configurateur : " + pg.input_value('#cfgForm input[name="entreprise"]'))
+        pg.close()
+    # tentative d'injection : affichée telle quelle, aucune balise créée, aucun script exécuté (bandeau, aperçus, aperçu en grand)
+    xss = "<img src=x onerror=alert(1)>"
+    pg = page(390)
+    pg.goto(lien(nom=xss, modele="toiture-soumission")); pg.wait_for_timeout(900)
+    ok(pg.locator("#apercuPour .pr-nom").text_content() == xss and pg.locator("#apercuPour .pr-cta").text_content().strip() == f"Obtenir mon prix pour {xss}", "injection : pas affichée comme texte")
+    pg.locator("#t-toiture-soumission .chap-mob").scroll_into_view_if_needed(); pg.wait_for_timeout(1200)
+    ok(xss in (pg.locator("#t-toiture-soumission .chap-mob .ms .logo").first.text_content() if pg.locator("#t-toiture-soumission .chap-mob .ms .logo").count() else ""), "injection : aperçu pas au nom tapé")
+    pg.evaluate("scrollTo(0, 0)"); pg.click("#apercuPour .pr-voir"); pg.wait_for_timeout(600)
+    ok(xss in pg.locator("#mBody .nav .logo").text_content(), "injection : aperçu en grand pas au nom tapé")
+    ok(pg.locator('img[src="x"]').count() == 0 and not dialogues, f"injection : balise créée ou script exécuté ({pg.locator('img[src=x]').count()} img, dialogues {dialogues})")
+    ok("<" not in pg.locator("#apercuPour .pr-cta").get_attribute("href"), "injection : lien du bouton pas encodé")
+    pg.locator("#apercuPour").screenshot(path=f"{DOSSIER}/{nom}-injection.png")
+    pg.close()
+    # modèle inconnu (ou nom d'une propriété JavaScript) : ignoré, le bandeau reste avec le nom
+    for inconnu in ("modele-inexistant", "toString"):
+        pg = page(390)
+        pg.goto(lien(nom="Test Modèle Inconnu", modele=inconnu)); pg.wait_for_timeout(800)
+        h = pg.locator("#apercuPour .pr-cta").get_attribute("href") if pg.locator("#apercuPour .pr-cta").count() else ""
+        ok(pg.locator("#apercuPour").is_visible() and "modele=" not in h and "nom=Test" in h and pg.locator("#apercuPour .pr-voir").count() == 0,
+           f"modèle inconnu « {inconnu} » pas ignoré : {h}")
+        ok(pg.locator("#t-charpente-portfolio").is_visible(), f"modèle inconnu « {inconnu} » : la première fiche n'est plus ouverte")
+        pg.close()
+    # boutique : même lien sur /boutique/ (les deux boutiques y sont montrées au nom de l'entreprise)
+    pg = page(390)
+    pg.goto(BASE + "boutique/?" + urlencode({"nom": "Poterie Test", "modele": "boutique-locale"})); pg.wait_for_timeout(800)
+    h = pg.locator("#apercuPour .pr-cta").get_attribute("href") if pg.locator("#apercuPour .pr-cta").count() else ""
+    ok("modele=boutique-locale" in h and pg.input_value("#persoNom") == "Poterie Test", f"/boutique/ : bandeau ou nom absent : {h}")
+    pg.close()
+    print(f"--- {nom} : lien personnalisé (390 et 1440 px), injection affichée comme texte, modèle inconnu ignoré")
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     parcours(b, "site-bureau", 1280, "soumission/", site, "Voir ma soumission et payer le dépôt")
@@ -248,6 +325,7 @@ with sync_playwright() as p:
     parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger mon kit")
     parcours(b, "existant-cell", 390, "forfaits/", existant, "Voir ma soumission et payer")
     liens(b)
+    apercu(b)
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)

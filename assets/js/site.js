@@ -23,6 +23,7 @@
   CONFIG.courriel = CAT.contact.courriel;
   CONFIG.endpoint = /^https:\/\//.test(CAT.contact.endpoint || "") ? CAT.contact.endpoint : "";
   const T = Object.fromEntries(CAT.templates.map(t => [t.id, t]));
+  const estModele = id => typeof id === "string" && Object.prototype.hasOwnProperty.call(T, id);   // « toString » n'est pas un modèle
   const OPT = {}; CAT.options.forEach(g => g.items.forEach(o => { OPT[o.id] = { ...o, groupe: g.groupe }; }));
   const GAM = Object.fromEntries(CAT.gammes.map(g => [g.id, g]));
   const PL = Object.fromEntries(CAT.forfaits.map(p => [p.id, p]));
@@ -49,6 +50,23 @@
   const RACINE = document.documentElement.dataset.racine || "";
   const MEMO = window.LMSMemo || { lire: () => null, ecrire: () => {} };
 
+  /* ------------------------------------------------------------ lien de prospection
+     /sites/?nom=<entreprise>&modele=<id du modèle>&ville=<ville> : comme si le visiteur avait tapé son nom et choisi le modèle
+     (aperçus à son nom, fiche du modèle ouverte, bandeau « Obtenir mon prix pour … »), puis gardé dans l'onglet (lms-nom,
+     lms-modele, lms-ville) pour la suite du parcours. Texte seulement, jamais inséré comme HTML : textContent, ou esc() dans
+     les aperçus. Lu dès le chargement : /soumission/ nettoie ensuite l'adresse. */
+  const NOM_MAX = 60;
+  // caractères de contrôle, invisibles et de direction (U+202E retournerait le texte) retirés, espaces regroupés, 60 caractères au plus
+  const texteLibre = (v, max = NOM_MAX) => Array.from(String(v || "").normalize("NFC")
+    .replace(/[\u0000-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]/g, "")
+    .replace(/\s+/g, " ").trim()).slice(0, max).join("").trim();
+  const PROSPECT = (() => {
+    let q; try { q = new URLSearchParams(location.search); } catch (e) { q = new URLSearchParams(""); }
+    const md = q.get("modele") || "";
+    return { nom: texteLibre(q.get("nom")), modele: estModele(md) ? md : "", ville: texteLibre(q.get("ville")) };
+  })();
+  let VILLE = "";
+
   /* ------------------------------------------------------------ boucle de défilement */
   const S = { y: scrollY, ty: scrollY, vh: innerHeight, vw: innerWidth, t: performance.now(), dt: 16 };
   const UPD = [];
@@ -66,8 +84,9 @@
   /* ------------------------------------------------------------ mini-sites montés */
   const TOUS = [];
   let NOM = "";
+  const perso = () => (NOM || VILLE ? { marque: { nom: NOM, ville: VILLE } } : {});     // aperçus au nom (et à la ville) du visiteur
   function peindre(m) {
-    const o = m.opts.marque ? { ...m.opts } : (NOM ? { marque: { nom: NOM } } : {});
+    const o = m.opts.marque ? { ...m.opts } : perso();
     o.q = m.q;
     m.layer.innerHTML = LMSApercus.rendre(m.t, o);
     m.ms = m.layer.firstElementChild;
@@ -107,7 +126,7 @@
 
   /* ------------------------------------------------------------ personnalisation au nom du visiteur */
   function personnaliser(nom) {
-    NOM = nom.trim().slice(0, 30);
+    NOM = texteLibre(nom);
     MEMO.ecrire("lms-nom", NOM);
     TOUS.forEach(m => { if (!m.opts.marque) { peindre(m); ajuster(m); } });
     const dom = NOM ? LMSMarque.slug(NOM) : "";
@@ -339,8 +358,17 @@
     if (SH.onglets) {
       SH.sel = 0;
       SH.rail.forEach((a, i) => a.addEventListener("click", e => { e.preventDefault(); shChoisir(i); }));
-      const i = SH.chaps.findIndex(c => "#" + c.id === location.hash);     // ancien lien #t-<modèle>
-      if (i > 0) shChoisir(i);
+      // lien de prospection (?modele=), sinon ancien lien #t-<modèle>, sinon le modèle gardé dans l'onglet
+      const fiche = id => SH.chaps.findIndex(c => c.dataset.id === id);
+      let i = PROSPECT.modele ? fiche(PROSPECT.modele) : -1;
+      if (i < 0) i = SH.chaps.findIndex(c => "#" + c.id === location.hash);
+      if (i < 0) { const mm = MEMO.lire("lms-modele"); if (mm) i = fiche(mm); }
+      if (i > 0) {
+        shChoisir(i);
+        // cellulaire : la bande des métiers défile jusqu'au modèle choisi (sans faire défiler la page)
+        const ol = $(".show-rail"), li = SH.rail[i].parentElement;
+        if (ol && ol.scrollWidth > ol.clientWidth) ol.scrollLeft += li.getBoundingClientRect().left - ol.getBoundingClientRect().left - (parseFloat(getComputedStyle(ol).paddingLeft) || 0);
+      }
     }
   }
   function shChoisir(i) {
@@ -482,7 +510,7 @@
   function mdDev(v) {
     $$(".modal-tg button").forEach(b => b.classList.toggle("on", b.dataset.dev === v));
     MD.b.classList.toggle("p", v === "p");
-    MD.b.innerHTML = `<div class="mwrap">${LMSApercus.rendre(T[MD.id], NOM ? { marque: { nom: NOM } } : {})}</div>`;
+    MD.b.innerHTML = `<div class="mwrap">${LMSApercus.rendre(T[MD.id], perso())}</div>`;
     $(".ms", MD.b).style.width = "100%";
     MD.b.scrollTop = 0;
   }
@@ -647,7 +675,9 @@
     entree() {
       const s = this.st; let k = null, q;
       try { q = new URLSearchParams(location.search); } catch (e) { q = new URLSearchParams(""); }
-      const md = q.get("modele"); if (md && (T[md] || md === "sur-mesure" || md === "marque")) { this.choisir(md, false); k = this.chemin()[1]; }
+      const md = q.get("modele"); if (md && (estModele(md) || md === "sur-mesure" || md === "marque")) { this.choisir(md, false); k = this.chemin()[1]; }
+      // arrivée sans paramètre (bouton « Obtenir mon prix » du menu) après un lien de prospection : son modèle est déjà choisi à l'étape 1
+      else if (!s.depart && !q.toString()) { const mm = MEMO.lire("lms-modele"); if (estModele(mm)) this.choisir(mm, false); }
       // « Vous avez déjà un site ? » (/mise-en-ligne/, /forfaits/) : ?existant=1, ou ?existant=<but> pour le préchoisir
       const ex = q.get("existant"); if (ex !== null && CAT.existant) { this.choisir("existant", false); if (EXB[ex]) { s.existant.but = ex; s.existant.voie = null; s.existant.vu = false; this.borner(); } k = "existant"; }
       const g = q.get("gamme"); if (g && GAM[g]) { this.gamme(g); k = s.depart ? "design" : "depart"; }
@@ -1247,7 +1277,38 @@
     if (pj) { const j = Math.ceil((new Date(CAT.solde.fin + "T23:59:59") - new Date()) / 864e5); pj.textContent = j > 0 ? `${j} jours` : ""; if (j <= 0) $(".promo").hidden = true; }
     const pi = $("#persoNom");
     if (pi) { let to; pi.addEventListener("input", () => { clearTimeout(to); to = setTimeout(() => personnaliser(pi.value), 280); }); }
-    const n0 = MEMO.lire("lms-nom"); if (n0) { if (pi) pi.value = n0; personnaliser(n0); }   // nom tapé sur une autre page
+    // lien de prospection : gardé dans l'onglet comme un nom tapé (et la ville, le modèle) pour la suite du parcours
+    if (PROSPECT.nom) MEMO.ecrire("lms-nom", PROSPECT.nom);
+    if (PROSPECT.ville) MEMO.ecrire("lms-ville", PROSPECT.ville);
+    if (PROSPECT.modele) MEMO.ecrire("lms-modele", PROSPECT.modele);
+    VILLE = texteLibre(MEMO.lire("lms-ville"));
+    const n0 = texteLibre(MEMO.lire("lms-nom"));                        // nom tapé sur une autre page
+    if (n0 || VILLE) { if (pi && n0) pi.value = n0; personnaliser(n0); }
+    bandeau();
+  }
+
+  /* ------------------------------------------------------------ /sites/ (ou /boutique/ pour une boutique) ouvert par un lien de prospection */
+  // Bandeau en haut de la page : « Voici à quoi pourrait ressembler le site de <Nom> », « Obtenir mon prix pour <Nom> » (/soumission/
+  // avec ce modèle et ce nom) et, si le modèle est connu, l'aperçu en grand. Le nom n'entre que par des nœuds de texte : aucune balise possible.
+  function bandeau() {
+    const pg = document.documentElement.classList;
+    if (!PROSPECT.nom || !(pg.contains("pg-sites") || pg.contains("pg-boutique"))) return;
+    const main = $("#main"); if (!main) return;
+    const el = (tag, cls, txt) => { const x = document.createElement(tag); if (cls) x.className = cls; if (txt) x.textContent = txt; return x; };
+    const q = new URLSearchParams();
+    if (PROSPECT.modele) q.set("modele", PROSPECT.modele);
+    q.set("nom", PROSPECT.nom);
+    if (PROSPECT.ville) q.set("ville", PROSPECT.ville);
+    const b = el("aside", "pr-band"); b.id = "apercuPour"; b.setAttribute("aria-label", "Aperçu personnalisé");
+    const w = el("div", "wrap pr-in"), t = el("p", "pr-t");
+    t.append(el("span", "pr-eb", "Aperçu préparé pour vous"), "Voici à quoi pourrait ressembler le site de ", el("b", "pr-nom", PROSPECT.nom));
+    const ctas = el("div", "pr-ctas"), a = el("a", "btn pr-cta");
+    a.href = `${RACINE}soumission/?${q}`;
+    a.append(el("span", "", `Obtenir mon prix pour ${PROSPECT.nom}`));
+    a.insertAdjacentHTML("beforeend", AR);                               // flèche : balisage fixe, sans le nom
+    ctas.append(a);
+    if (PROSPECT.modele) { const v = el("button", "btn btn-o pr-voir", "Voir le site en grand"); v.type = "button"; v.dataset.voir = PROSPECT.modele; ctas.append(v); }
+    w.append(t, ctas); b.append(w); main.prepend(b);
   }
 
   /* ------------------------------------------------------------ mise en page */
