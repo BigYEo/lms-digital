@@ -38,7 +38,7 @@ import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSol
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
-import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, CONSIGNE_PARTIES, validerDepart, manquants, cheminClient, nomFichier, typeReel, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
+import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
@@ -534,7 +534,7 @@ async function departClient(req, env, ctx, jeton, action) {
   }
   if (!b) return json({ ok: false, erreur: "Questionnaire invalide." }, 400);
   if (JSON.stringify(b).length > 60000) return json({ ok: false, erreur: "Questionnaire trop long." }, 413);
-  const { donnees, erreur: er } = validerDepart(b.donnees);
+  const { donnees, erreur: er } = validerDepart(b.donnees, d);     // la commande dit si « Écrivez-les pour moi » est permis, et les questions du modèle
   if (er) return json({ ok: false, erreur: er }, 400);
   const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
   if (b.final) { const m = manquants(donnees, photos.length, d); if (m.length) return json({ ok: false, erreur: "Il manque : " + m.join(", ") + ".", manquants: m }, 400); }
@@ -542,7 +542,10 @@ async function departClient(req, env, ctx, jeton, action) {
   await env.DB.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(demande) DO UPDATE SET donnees = excluded.donnees, maj = excluded.maj, soumis = COALESCE(excluded.soumis, departs.soumis)")
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
   if (b.final) {
-    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille,
+    const leg = donnees.legendes || {}, qm = questionsModeleFiche(d.donnees, donnees.modele);
+    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, ...(qm ? { questions_modele: qm } : {}), consigne: CONSIGNE_QUESTIONNAIRE,
+      fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille,
+      ...(f.role === "photo" && leg[f.id] ? { legende: leg[f.id] } : {}),
       ...(Number(f.parties) > 1 ? { parties: cheminsParties(f.chemin, Number(f.parties)) } : {}) })) };
     if (fiche.fichiers.some(f => f.parties)) fiche.consigne_fichiers = CONSIGNE_PARTIES;
     // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).

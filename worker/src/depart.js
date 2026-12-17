@@ -11,6 +11,7 @@
  * partagés avec modif.js) ; la liste « parties » de questionnaire.json dit à la production quoi recoller (CONSIGNE_PARTIES).
  */
 import { accLegalValider, accLegalManquants, accLegalBesoin, accLegalSection, accBlocAcces } from "./acces.js";
+import { enSolde } from "./stripe.js";
 
 export const SQL_DEPART = [
   "CREATE TABLE IF NOT EXISTS departs (demande TEXT PRIMARY KEY, donnees TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL, soumis TEXT)",
@@ -34,23 +35,134 @@ export const LOT_SORTIE = 8;              // fichiers poussés par passage (limi
 export const PARTIE_OCTETS = 900_000;
 
 const tD = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
+
+/* ------------------------------------------------------------------ rédaction, durée de conservation, questions du modèle */
+/** La rédaction des textes est payée (option) ou comprise (Haut de gamme) : seulement alors « Écrivez-les pour moi » est offert. */
+export const redactionComprise = p => !!(p && ((Array.isArray(p.options) && p.options.includes("redaction")) || p.gamme === "haut"));
+/** Combien de temps le client garde les demandes reçues par son site : pour sa politique de confidentialité (lms-sites, annexe A.1, {{DUREE}}). */
+export const DUREES_CONSERVATION = [6, 12, 24];
+export const DUREE_CONSERVATION_DEFAUT = 12;
+/**
+ * Questions courtes et facultatives propres au modèle : ce que la production devinerait sinon (lms-sites, PROCEDURES.md, annexe D.2).
+ * type : « texte » (une ligne), « long » (plusieurs lignes), « choix » (boutons), « lignes » (tableau : colonnes, max lignes ; exemple =
+ * textes d'aide des premières lignes, jamais des valeurs). Réponses : donnees.modele = { <id>: réponse } ; questionnaire.json › questions_modele.
+ * Prix, délais, places limitées : seulement ce que le client écrit (D.1). Tout modèle du catalogue a sa liste (test.mjs le vérifie).
+ */
+const LEGENDE = "Ajoutez les photos à la section 4 et écrivez sous chacune ";
+export const QUESTIONS_MODELE = {
+  "charpente-portfolio": [
+    { id: "types_travaux", q: "Vos types de travaux, pour classer vos réalisations", aide: "Ex. : agrandissements, garages, terrasses, toitures.", type: "texte" },
+    { id: "projets", q: "Vos plus beaux projets (3 à 6)", aide: LEGENDE + "le nom du projet (et « avant » ou « après » si vous en avez).", type: "lignes", colonnes: ["Projet", "Type de travaux", "Secteur"], exemple: [["Agrandissement Dubé", "Agrandissement", "Aylmer"]], max: 6 }
+  ],
+  "toiture-soumission": [
+    { id: "types_toit", q: "Les types de toits que vous faites", aide: "Ex. : bardeau d'asphalte, membrane élastomère, tôle.", type: "texte" },
+    { id: "prix", q: "Vos prix de départ, si vous voulez les afficher", aide: "Laissez vide : le site dira « Demandez votre soumission ».", type: "lignes", colonnes: ["Travaux", "Prix à partir de"], exemple: [["Bardeau d'asphalte", "Ex. : 6 $ le pi²"]], max: 6 },
+    { id: "delai", q: "Délai de réponse à une demande de soumission", aide: "Seulement si vous le tenez. Ex. : 48 heures ouvrables.", type: "texte" },
+    { id: "garanties", q: "Vos garanties", aide: "Ex. : main-d'œuvre 10 ans, matériaux selon le fabricant.", type: "texte" }
+  ],
+  "electricite-local": [
+    { id: "secteurs", q: "Les villes ou quartiers où vous voulez être trouvé", aide: "Un par ligne, le plus important en premier : une page par secteur selon votre gamme, les autres dans une liste.", type: "long" },
+    { id: "urgence", q: "Offrez-vous un service d'urgence 24/7 ?", type: "choix", choix: ["Oui", "Non"] }
+  ],
+  "plomberie-urgence": [
+    { id: "urgence", q: "Répondez-vous aux urgences le soir et la fin de semaine ?", type: "choix", choix: ["Oui, 24/7", "Le soir seulement", "Non"] },
+    { id: "delai", q: "Délai d'arrivée à afficher", aide: "Seulement si vous le tenez. Ex. : moins de 60 minutes à Gatineau.", type: "texte" },
+    { id: "deplacement", q: "Prix du déplacement à afficher", aide: "Laissez vide pour ne pas l'afficher.", type: "texte" }
+  ],
+  "finition-vente": [
+    { id: "depot", q: "Le dépôt demandé et comment il se paie", aide: "Ex. : 25 % à la signature, par virement Interac. Vos forfaits et leurs prix : section 2.", type: "texte" },
+    { id: "garantie", q: "Votre garantie écrite", aide: "Ex. : 2 ans sur la main-d'œuvre.", type: "texte" }
+  ],
+  "design-luxe": [
+    { id: "projets", q: "Les projets à montrer", aide: LEGENDE + "le nom du projet.", type: "lignes", colonnes: ["Projet", "Pièce ou style", "Ville"], exemple: [["Condo Laurier", "Cuisine et salon", "Ottawa"]], max: 8 },
+    { id: "presse", q: "Presse et distinctions", aide: "Seulement celles que vous avez reçues : nom, année, lien.", type: "long" },
+    { id: "consultation", q: "Comment se passe une consultation", aide: "Durée, prix, à domicile ou au studio.", type: "texte" }
+  ],
+  "paysagement-reservation": [
+    { id: "realisations", q: "Vos réalisations par saison ou par type", aide: "Ex. : printemps, plates-bandes ; été, pavé uni et murets. " + LEGENDE + "la saison et le type.", type: "long" },
+    { id: "visites", q: "Quand faites-vous les visites d'estimation ?", aide: "Ex. : du lundi au vendredi, de 8 h à 17 h.", type: "texte" },
+    { id: "depot", q: "Dépôt demandé à la réservation, s'il y en a un", aide: "Montant et mode de paiement. Vos services et leurs prix : section 2.", type: "texte" }
+  ],
+  "immobilier-propriete": [
+    { id: "inscriptions", q: "Vos inscriptions en vigueur", aide: LEGENDE + "l'adresse de la propriété.", type: "lignes", colonnes: ["Adresse ou quartier", "Prix", "Lien (Centris, visite virtuelle)"], exemple: [["Rue Principale, Aylmer", "489 000 $", "https://…"]], max: 10 },
+    { id: "permis", q: "Votre agence et votre numéro de permis OACIQ", type: "texte" }
+  ],
+  "deneigement-saison": [
+    { id: "prix_entrees", q: "Vos prix de la saison, selon la taille de l'entrée", aide: "Ils s'affichent dans un tableau. Laissez vide : le site dira « Prix selon la taille de l'entrée : demandez le vôtre ».", type: "lignes", colonnes: ["Taille de l'entrée", "Prix de la saison"], exemple: [["Simple (1 auto)", "Ex. : 350 $"], ["Double (2 autos)", "Ex. : 450 $"], ["Triple (3 autos)", "Ex. : 550 $"]], max: 8 },
+    { id: "zones", q: "Vos secteurs desservis", aide: "Villes, quartiers ou rues.", type: "long" },
+    { id: "paiement", q: "Comment vos clients paient", aide: "Ex. : virement Interac en 2 versements (novembre et janvier).", type: "texte" },
+    { id: "places", q: "Places limitées par secteur ?", aide: "Seulement si c'est vrai. Ex. : 40 places à Cantley.", type: "texte" }
+  ],
+  "resto-reservation": [
+    { id: "menu", q: "Votre menu", aide: "Collez-le ici avec les prix, ou ajoutez des photos du menu à la section 4 avec la légende « menu ». Vos heures : section 3.", type: "long", max: 4000 },
+    { id: "reservations", q: "Comment réserver", aide: "Ex. : par téléphone ; groupes de 8 et plus, 48 h d'avance.", type: "texte" },
+    { id: "emporter", q: "Commandes pour emporter et cartes-cadeaux", aide: "Ex. : par téléphone, cueillette au comptoir ; cartes-cadeaux en vente au restaurant.", type: "texte" }
+  ],
+  "services-portail": [
+    { id: "paiement", q: "Comment vos clients paient", aide: "Ex. : carte ou virement, après le service. Vos services et leurs prix : section 2.", type: "texte" },
+    { id: "disponibilites", q: "Vos disponibilités pour les rendez-vous", aide: "Ex. : du lundi au samedi, de 8 h à 18 h.", type: "texte" }
+  ],
+  "boutique-dropshipping": [
+    { id: "produits", q: "Vos produits (10 au plus)", aide: LEGENDE + "le nom du produit.", type: "lignes", colonnes: ["Produit", "Prix", "Lien du fournisseur ou description"], exemple: [["Casque sans fil", "Ex. : 79 $", ""]], max: 10 },
+    { id: "fournisseur", q: "Votre fournisseur et vos délais de livraison", aide: "Ex. : livraison en 7 à 12 jours ouvrables.", type: "texte" },
+    { id: "retours", q: "Votre politique de retours", aide: "Délai, frais de retour, remboursement.", type: "texte" }
+  ],
+  "boutique-locale": [
+    { id: "produits", q: "Vos 10 meilleurs produits", aide: LEGENDE + "le nom du produit.", type: "lignes", colonnes: ["Produit", "Catégorie", "Prix"], exemple: [["Tasse en grès", "Tasses", "Ex. : 32 $"]], max: 10 },
+    { id: "categories", q: "Vos catégories de produits", aide: "Ex. : tasses, assiettes, vases, cartes-cadeaux.", type: "texte" },
+    { id: "cueillette", q: "Cueillette et livraison locale", aide: "Seulement ce que vous offrez. Ex. : cueillette en boutique ; livraison à Gatineau, 10 $.", type: "texte" }
+  ]
+};
+const questionsDe = p => (p && typeof p.depart === "string" && Object.prototype.hasOwnProperty.call(QUESTIONS_MODELE, p.depart) ? QUESTIONS_MODELE[p.depart] : []);
+/** Réponses aux questions du modèle, nettoyées et bornées ; null si aucune. */
+function validerModele(o, qs) {
+  if (!o || typeof o !== "object" || Array.isArray(o) || !qs.length) return null;
+  const r = {};
+  for (const q of qs) {
+    const v = Object.prototype.hasOwnProperty.call(o, q.id) ? o[q.id] : null;
+    if (q.type === "lignes") {
+      const L = (Array.isArray(v) ? v : []).slice(0, q.max || 10).map(l => q.colonnes.map((c, i) => tD(Array.isArray(l) ? l[i] : "", 200))).filter(l => l.some(Boolean));
+      if (L.length) r[q.id] = L;
+    } else if (q.type === "choix") { if (q.choix.includes(v)) r[q.id] = v; }
+    else { const t = tD(v, q.type === "long" ? q.max || 2000 : 300); if (t) r[q.id] = t; }
+  }
+  return Object.keys(r).length ? r : null;
+}
+/** Pour questionnaire.json : chaque question du modèle avec sa réponse (null : le client n'a rien donné, appliquer l'annexe D.2). */
+export function questionsModeleFiche(p, reponses) {
+  const qs = questionsDe(p);
+  if (!qs.length) return null;
+  const R = reponses || {};
+  return { modele: p.depart, reponses: qs.map(q => ({ id: q.id, question: q.q, reponse: R[q.id] == null ? null
+    : q.type === "lignes" ? R[q.id].map(l => Object.fromEntries(q.colonnes.map((c, i) => [c, l[i] || ""]))) : R[q.id] })) };
+}
 const COURRIEL_D = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const lienD = v => { const s = tD(v, 300); if (!s) return ""; try { const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s); return /\./.test(u.hostname) && /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; } };
 
-/** Champs du questionnaire, nettoyés et bornés. Les champs légaux (acces.js) suivent la commande : format vérifié ici, manquants à l'envoi final. */
-export function validerDepart(o) {
+/** Champs du questionnaire, nettoyés et bornés. Les champs légaux (acces.js) suivent la commande : format vérifié ici, manquants à l'envoi final.
+ *  dem = la demande (facultatif) : sans rédaction payée ou comprise, les textes sont ceux du client (« moi ») ; questions de son modèle. */
+export function validerDepart(o, dem = null) {
   if (!o || typeof o !== "object") return { erreur: "Questionnaire invalide." };
+  const p = dem && dem.donnees;
   const services = (Array.isArray(o.services) ? o.services : []).slice(0, 15)
-    .map(s => ({ nom: tD(s && s.nom, 100), texte: tD(s && s.texte, 600) })).filter(s => s.nom);
+    .map(s => ({ nom: tD(s && s.nom, 100), texte: tD(s && s.texte, 600), prix: tD(s && s.prix, 80) })).filter(s => s.nom)
+    .map(s => (s.prix ? s : { nom: s.nom, texte: s.texte }));
   const d = {
     nom_affiche: tD(o.nom_affiche, 120), slogan: tD(o.slogan, 160), description: tD(o.description, 1500), distingue: tD(o.distingue, 1500),
     fondee: tD(o.fondee, 20), territoire: tD(o.territoire, 400), licences: tD(o.licences, 300),
     telephone: tD(o.telephone, 40), courriel_public: tD(o.courriel_public, 160), adresse: tD(o.adresse, 300), afficher_adresse: o.afficher_adresse === true,
     heures: tD(o.heures, 600), reseaux: (Array.isArray(o.reseaux) ? o.reseaux : String(o.reseaux || "").split(/\s+/)).map(lienD).filter(Boolean).slice(0, 8),
     services, domaine_choisi: tD(o.domaine_choisi, 80).toLowerCase(), domaine_existant: tD(o.domaine_existant, 120).toLowerCase(),
-    courriel_formulaire: tD(o.courriel_formulaire, 160), redaction: o.redaction === "nous" ? "nous" : "moi",
+    courriel_formulaire: tD(o.courriel_formulaire, 160), redaction: o.redaction === "nous" && (!p || redactionComprise(p)) ? "nous" : "moi",
+    conservation_mois: DUREES_CONSERVATION.includes(Number(o.conservation_mois)) ? Number(o.conservation_mois) : DUREE_CONSERVATION_DEFAUT,
     couleurs_logo: tD(o.couleurs_logo, 300), aime: tD(o.aime, 1000), remarques: tD(o.remarques, 2000)
   };
+  // légendes des photos (« Tasse en grès », « Été · pavé uni », « menu ») : clé = id du fichier
+  const leg = o.legendes && typeof o.legendes === "object" && !Array.isArray(o.legendes) ? Object.entries(o.legendes).slice(0, MAX_PHOTOS + 10)
+    .filter(([k]) => /^[A-Za-z0-9_-]{8,40}$/.test(k)).map(([k, v]) => [k, tD(v, 120)]).filter(([, v]) => v) : [];
+  if (leg.length) d.legendes = Object.fromEntries(leg);
+  const mo = validerModele(o.modele, questionsDe(p));
+  if (mo) d.modele = mo;
   if (d.courriel_public && !COURRIEL_D.test(d.courriel_public)) return { erreur: "Le courriel public n'est pas valide." };
   if (d.courriel_formulaire && !COURRIEL_D.test(d.courriel_formulaire)) return { erreur: "Le courriel qui recevra les messages du site n'est pas valide." };
   const lg = accLegalValider(o.legal);
@@ -67,7 +179,8 @@ export function manquants(d, nbPhotos, dem) {
   if (!d.telephone && !d.courriel_public) m.push("un téléphone ou un courriel public");
   if (!d.services.length) m.push("au moins un service");
   if (!d.courriel_formulaire) m.push("le courriel qui recevra les messages du site");
-  if (d.redaction === "moi" && !d.description && !mig) m.push("une courte description de l'entreprise (ou choisissez « Écrivez-les pour moi »)");
+  const redac = !dem || redactionComprise(dem.donnees);
+  if (d.redaction !== "nous" && !d.description && !mig) m.push("une courte description de l'entreprise" + (redac ? " (ou choisissez « Écrivez-les pour moi »)" : ""));
   if (!nbPhotos && !mig) m.push("au moins une photo (ou écrivez dans les remarques que vous voulez des photos sous licence)");
   m.push(...accLegalManquants(d, accLegalBesoin(dem)));
   return nbPhotos === 0 && /photo/i.test(d.remarques) ? m.filter(x => !x.startsWith("au moins une photo")) : m;
@@ -119,12 +232,18 @@ export const cheminsParties = (chemin, n) => n > 1 ? Array.from({ length: n }, (
 /** Requêtes (pour un lot D1) qui retirent de la file un fichier pas encore poussé, avec toutes ses parties. */
 export const retraitsSortie = (env, f) => cheminsParties(f.chemin, Number(f.parties) || 1)
   .map(c => env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(c));
+/** Consigne pour la production, en tête de questionnaire.json : où trouver ce qui n'est pas dans les champs habituels. */
+export const CONSIGNE_QUESTIONNAIRE = "Textes : questionnaire.redaction « nous » = rédaction payée ou comprise (Haut de gamme), tout réécrire ; « moi » = garder les textes du client, corrigés. " +
+  "Services : prix facultatif (services[].prix), à afficher tel quel. questions_modele : réponses facultatives propres au modèle ; reponse null = rien donné : " +
+  "appliquer l'annexe D.2 de lms-sites (aucun prix, délai ou place inventé). fichiers[].legende : ce que montre la photo (produit, type de travaux, saison, « menu »). " +
+  "questionnaire.conservation_mois : durée de conservation des demandes reçues par le site ({{DUREE}} de la politique, annexe A.1).";
 /** Consigne pour la production (questionnaire.json, demande.json des modifications) quand un fichier arrive en parties. */
 export const CONSIGNE_PARTIES = "Fichiers en parties : un fichier qui a une liste « parties » est arrivé en morceaux (une ligne de la base du serveur ne dépasse pas 2 Mo). " +
   "Recolle exactement ces parties, dans l'ordre de la liste (ex. cat photo.jpg.partie-1 photo.jpg.partie-2 photo.jpg.partie-3 > photo.jpg), " +
   "vérifie que le résultat fait « taille » octets, puis supprime ces .partie-*. N'utilise jamais un .partie-* absent de la liste (reste d'un fichier remplacé). " +
   "Si une partie manque encore, attends la prochaine production.";
 
+const NB_D = "\u00a0";
 const escD = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const jsonPage = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
@@ -135,14 +254,31 @@ export function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const { legal: leg, vente } = accLegalBesoin(d), secLegal = accLegalSection(d, x, 7), secAcces = accBlocAcces(acc, jeton, secLegal ? 8 : 7);
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
-  const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
+  const redac = redactionComprise(p);
+  // sans rédaction payée : « Écrivez-les pour moi » n'est pas offert ; l'option et son prix du jour (catalogue) sont dits
+  const oR = cat.options.flatMap(g => g.items).find(o => o.id === "redaction");
+  const prixR = oR ? (enSolde(cat) || typeof oR.regulier !== "number" ? oR.prix : oR.regulier) : null;
+  const qs = questionsDe(p), rep = x.modele && typeof x.modele === "object" ? x.modele : {};
+  const dureeC = DUREES_CONSERVATION.includes(Number(x.conservation_mois)) ? Number(x.conservation_mois) : DUREE_CONSERVATION_DEFAUT;
   // rédaction commandée (option ou Haut de gamme) : « Écrivez-les pour moi » est coché d'avance, comme la commande ; la réponse gardée l'emporte
   const redacChoix = x.redaction === "nous" || x.redaction === "moi" ? x.redaction : redac ? "nous" : "moi";
   // Site actuel (« J'ai déjà un site ») : son adresse, et la migration de ses textes et photos.
   let actuel = ""; try { const u = p.depart === "existant" && p.existant && typeof p.existant.url === "string" ? p.existant.url.trim() : ""; actuel = u ? new URL(/^https?:\/\//i.test(u) ? u : "https://" + u).hostname.replace(/^www\./, "") : ""; } catch { actuel = ""; }
   if (!/^[a-z0-9.-]+\.[a-z]{2,24}$/.test(actuel)) actuel = "";
   const mig = migrationDe(p);
-  const init = { donnees: { ...x, services: x.services && x.services.length ? x.services : [{ nom: "", texte: "" }] }, fichiers: fs.map(f => ({ id: f.id, nom: f.nom, role: f.role, taille: f.taille })), soumis: dep && dep.soumis || null, max: MAX_PHOTOS, cible: PARTIE_OCTETS, limite: MAX_OCTETS_FICHIER };
+  const init = { donnees: { ...x, services: x.services && x.services.length ? x.services : [{ nom: "", texte: "" }] }, fichiers: fs.map(f => ({ id: f.id, nom: f.nom, role: f.role, taille: f.taille })), soumis: dep && dep.soumis || null, max: MAX_PHOTOS, cible: PARTIE_OCTETS, limite: MAX_OCTETS_FICHIER,
+    questions: qs.map(q => ({ id: q.id, type: q.type, colonnes: q.colonnes || null, exemple: q.exemple || null, max: q.max || null })) };
+  // section « Pour votre site » : questions courtes et facultatives du modèle (QUESTIONS_MODELE), juste après les services
+  const champQ = q => {
+    const n = "q_" + q.id, aide = q.aide ? `<span>${escD(q.aide)}</span>` : "";
+    if (q.type === "choix") return `<p class="qm-q">${escD(q.q)}</p><div class="choix">${q.choix.map(c => `<label><input type="radio" name="${n}" data-q="${q.id}" value="${escD(c)}"${rep[q.id] === c ? " checked" : ""}> ${escD(c)}</label>`).join("")}</div>`;
+    if (q.type === "lignes") return `<p class="qm-q">${escD(q.q)}</p>${aide ? `<p class="mut small" style="margin:2px 0 0">${escD(q.aide)}</p>` : ""}<div class="qm-l" data-ql="${q.id}" style="--n:${q.colonnes.length}"></div><button type="button" class="btn sec mini" data-qadd="${q.id}" style="margin-top:8px">+ Ajouter une ligne</button>`;
+    if (q.type === "long") return `<label>${escD(q.q)}${aide}<textarea data-q="${q.id}" maxlength="${q.max || 2000}" style="min-height:${q.max ? 120 : 80}px">${escD(rep[q.id] || "")}</textarea></label>`;
+    return `<label>${escD(q.q)}${aide}<input type="text" data-q="${q.id}" maxlength="300" value="${escD(rep[q.id] || "")}"></label>`;
+  };
+  const secModele = qs.length ? `<h2 class="qm">Pour votre site${tpl ? " : " + escD(tpl.metier.toLowerCase()) : ""} <span class="mut small" style="font-weight:400">(facultatif)</span></h2>
+<p class="mut small">Quelques réponses courtes, pour que votre site dise exactement ce que vous offrez. Ce que vous laissez vide, on ne l'invente pas : le site l'omet ou invite à vous écrire.</p>
+${qs.map(champQ).join("\n")}` : "";
   return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Questionnaire de démarrage · LMS Digital</title>
 <style>
 :root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--er:#A11A1F;--ers:#FDECEC}
@@ -164,6 +300,9 @@ input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px soli
 .barre{position:sticky;bottom:0;background:rgba(247,247,245,.95);backdrop-filter:blur(6px);border-top:1px solid var(--line);margin:28px -16px -80px;padding:14px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .etat{border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600}.etat.ok{background:var(--oks);color:var(--ok)}.etat.err{background:var(--ers);color:var(--er)}
 #msg{font-size:14px;color:var(--mut)}a{color:var(--acd)}
+.qm-q{margin:16px 0 0;font-weight:600;font-size:14.5px}.qm-l{display:grid;gap:8px;margin-top:8px}.qm-r{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr)) 36px;gap:6px;align-items:center}.qm-r input{margin-top:0!important;padding:10px 11px!important}
+@media(max-width:600px){.qm-r{grid-template-columns:1fr 36px;border:1px solid var(--line);border-radius:12px;padding:8px}.qm-r input{grid-column:1}.qm-r .x{grid-column:2;grid-row:1}}
+.ph input{display:block;width:100%;border:0;border-top:1px solid var(--line);padding:7px 8px;font:inherit;font-size:12.5px;background:#fff;color:inherit;border-radius:0}
 </style></head><body><main><div class="doc">
 <div class="logo"><i></i>LMS Digital</div>
 <h1>Questionnaire de démarrage</h1>
@@ -181,8 +320,9 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <label>Licences, permis, assurances<span>Ex. : RBQ 1234-5678-90</span><input type="text" name="licences" maxlength="300" value="${val("licences")}"></label></div>
 <label>Territoire desservi${leg ? " *" : ""}<span>Villes ou régions${leg ? " : obligatoire si vous n'affichez pas d'adresse" : ""}</span><input type="text" name="territoire" maxlength="400" value="${val("territoire")}"></label>
 
-<h2>2. Vos services</h2><p class="mut small">Un bloc par service. ${redac ? "Quelques mots suffisent." : "Une ou deux phrases par service."}</p>
+<h2>2. Vos services</h2><p class="mut small">Un bloc par service. ${redac ? "Quelques mots suffisent." : "Une ou deux phrases par service."} Le prix est facultatif : seulement si vous voulez l'afficher.</p>
 <div id="svcs"></div><button type="button" class="btn sec mini" id="addSvc" style="margin-top:10px">+ Ajouter un service</button>
+${secModele}
 
 <h2>3. Pour vous joindre</h2>
 <div class="row2"><label>Téléphone public<input type="tel" name="telephone" maxlength="40" value="${val("telephone")}"></label>
@@ -192,9 +332,12 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <label>Heures d'ouverture${leg ? " *" : ""}<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
 <label>Vos pages Facebook, Instagram, LinkedIn…<span>Une adresse par ligne</span><textarea name="reseaux" maxlength="2400" style="min-height:70px">${escD((x.reseaux || []).join("\n"))}</textarea></label>
 <label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
+<p class="qm-q">Combien de temps garder les demandes reçues par votre site ?</p>
+<p class="mut small" style="margin:2px 0 0">Le temps de répondre, puis au plus cette durée : c'est écrit dans votre politique de confidentialité (Loi 25). Vous pourrez la changer plus tard.</p>
+<div class="choix">${DUREES_CONSERVATION.map(m => `<label><input type="radio" name="conservation_mois" value="${m}"${m === dureeC ? " checked" : ""}> ${m} mois${m === DUREE_CONSERVATION_DEFAUT ? " (recommandé)" : ""}</label>`).join("")}</div>
 
 <h2>4. Photos et logo</h2>
-<p class="mut small">Vos réalisations, votre équipe, vos camions, votre local. Jusqu'à ${MAX_PHOTOS} photos ; elles sont réduites automatiquement. Envoyez seulement des photos qui vous appartiennent ou que vous avez le droit d'utiliser.</p>
+<p class="mut small">Vos réalisations, votre équipe, vos camions, votre local. Jusqu'à ${MAX_PHOTOS} photos ; elles sont réduites automatiquement. Envoyez seulement des photos qui vous appartiennent ou que vous avez le droit d'utiliser. Sous chaque photo, une légende facultative dit ce qu'elle montre (ex. : le nom d'un produit, le type de travaux, « menu »).</p>
 <div class="drop" id="drop" role="button" tabindex="0">Glissez vos photos ici ou <b>touchez pour choisir</b><input type="file" id="fic" accept="image/*" multiple hidden></div>
 <div class="photos" id="photos"></div>
 <label style="margin-top:18px">Votre logo<span>Facultatif : SVG, PNG ou JPG. Si vous avez pris le Kit de marque, on l'a déjà.</span></label>
@@ -206,7 +349,8 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <label>Vous avez déjà un domaine ?<span>Indiquez-le : on vous guidera pour le brancher.</span><input type="text" name="domaine_existant" maxlength="120" value="${val("domaine_existant", actuel)}"></label></div>
 
 <h2>6. Les textes</h2>
-<div class="choix"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>
+${redac ? `<div class="choix"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi (inclus)</label></div>`
+  : `<p class="mut small" id="redacOpt">Vos textes sont ceux que vous écrivez ci-dessus : nous les corrigeons et les mettons en forme pour le Web. Vous préférez qu'on les écrive pour vous ? ${oR ? `La ${escD(oR.nom.toLowerCase())} est offerte en option : ${escD(String(prixR))}${NB_D}$ par page, avant taxes (prix du catalogue). ` : ""}Demandez-la dans les remarques ci-dessous ou à info@lmsdigital.ca : on l'ajoute à votre projet sur une facture à part.</p>`}
 <label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>
 <label>Autre chose à nous dire ?<textarea name="remarques" maxlength="2000">${val("remarques")}</textarea></label>
 ${secLegal}
@@ -222,15 +366,38 @@ ${secAcces}
   var I = JSON.parse(document.getElementById("init").textContent), F = document.getElementById("f"), base = location.pathname.replace(/\\/$/, "");
   var fichiers = I.fichiers, sale = false, msg = document.getElementById("msg");
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function svc(s) { var d = document.createElement("div"); d.className = "svc"; d.innerHTML = '<button type="button" class="btn sec mini x" aria-label="Retirer ce service">×</button><label>Service<input type="text" data-s="nom" maxlength="100" value="' + esc(s.nom) + '"></label><label>Description<textarea data-s="texte" maxlength="600" style="min-height:64px">' + esc(s.texte) + '</textarea></label>'; d.querySelector(".x").onclick = function () { d.remove(); sale = true; }; document.getElementById("svcs").appendChild(d); }
+  function svc(s) { var d = document.createElement("div"); d.className = "svc"; d.innerHTML = '<button type="button" class="btn sec mini x" aria-label="Retirer ce service">×</button><label>Service<input type="text" data-s="nom" maxlength="100" value="' + esc(s.nom) + '"></label><label>Description<textarea data-s="texte" maxlength="600" style="min-height:64px">' + esc(s.texte) + '</textarea></label><label>Prix <span>Facultatif. Ex. : à partir de 450 $</span><input type="text" data-s="prix" maxlength="80" value="' + esc(s.prix) + '"></label>'; d.querySelector(".x").onclick = function () { d.remove(); sale = true; }; document.getElementById("svcs").appendChild(d); }
+  /* questions du modèle : tableaux (une ligne = un produit, un prix, un projet…) ; les exemples ne sont que des textes d'aide */
+  var Q = {}; (I.questions || []).forEach(function (q) { Q[q.id] = q; });
+  var R0 = I.donnees.modele || {};
+  function ligneQ(q, v, k) {
+    var box = F.querySelector('[data-ql="' + q.id + '"]'); if (!box || box.querySelectorAll(".qm-r").length >= (q.max || 10)) return;
+    var d = document.createElement("div"), ex = (q.exemple || [])[k] || [];
+    d.className = "qm-r"; d.innerHTML = q.colonnes.map(function (c, i) { return '<input type="text" maxlength="200" aria-label="' + esc(c) + '" placeholder="' + esc(ex[i] || c) + '" value="' + esc((v || [])[i]) + '">'; }).join("") + '<button type="button" class="btn sec mini x" aria-label="Retirer cette ligne">×</button>';
+    d.querySelector(".x").onclick = function () { d.remove(); sale = true; }; box.appendChild(d);
+  }
+  Object.keys(Q).forEach(function (id) {
+    var q = Q[id]; if (q.type !== "lignes") return;
+    var v = Array.isArray(R0[id]) && R0[id].length ? R0[id] : [], n = Math.max(v.length, (q.exemple || []).length || 1);
+    for (var k = 0; k < n; k++) ligneQ(q, v[k], k);
+    var b = F.querySelector('[data-qadd="' + id + '"]'); if (b) b.onclick = function () { ligneQ(q, null, 99); };
+  });
   (I.donnees.services || []).forEach(svc);
   document.getElementById("addSvc").onclick = function () { svc({ nom: "", texte: "" }); };
   function lire() {
     var o = {}; ["nom_affiche", "slogan", "description", "distingue", "fondee", "licences", "territoire", "telephone", "courriel_public", "adresse", "heures", "courriel_formulaire", "couleurs_logo", "domaine_choisi", "domaine_existant", "aime", "remarques"].forEach(function (k) { o[k] = F.elements[k].value; });
     o.afficher_adresse = F.elements.afficher_adresse.checked; o.redaction = (F.querySelector("input[name=redaction]:checked") || {}).value || "moi";
+    o.conservation_mois = Number((F.querySelector("input[name=conservation_mois]:checked") || {}).value) || 12;
+    o.legendes = leg;
+    o.modele = {}; Object.keys(Q).forEach(function (id) {
+      var q = Q[id];
+      if (q.type === "lignes") o.modele[id] = Array.prototype.map.call(F.querySelectorAll('[data-ql="' + id + '"] .qm-r'), function (r) { return Array.prototype.map.call(r.querySelectorAll("input"), function (i) { return i.value; }); });
+      else if (q.type === "choix") o.modele[id] = (F.querySelector('input[data-q="' + id + '"]:checked') || {}).value || "";
+      else { var e = F.querySelector('[data-q="' + id + '"]'); o.modele[id] = e ? e.value : ""; }
+    });
     o.reseaux = F.elements.reseaux.value.split(/\\s+/).filter(Boolean);
     var lg = F.querySelectorAll("[data-legal]"); if (lg.length) { o.legal = {}; Array.prototype.forEach.call(lg, function (e) { var k = e.getAttribute("data-legal"); if (e.type === "checkbox") o.legal[k] = e.checked; else if (e.type === "radio") { if (e.checked) o.legal[k] = e.value; } else o.legal[k] = e.value; }); }
-    o.services = Array.prototype.map.call(document.querySelectorAll(".svc"), function (d) { return { nom: d.querySelector("[data-s=nom]").value, texte: d.querySelector("[data-s=texte]").value }; });
+    o.services = Array.prototype.map.call(document.querySelectorAll(".svc"), function (d) { return { nom: d.querySelector("[data-s=nom]").value, texte: d.querySelector("[data-s=texte]").value, prix: d.querySelector("[data-s=prix]").value }; });
     return o;
   }
   function etat(t, ok) { document.getElementById("etat").innerHTML = t ? '<div class="etat ' + (ok ? "ok" : "err") + '">' + t + "</div>" : ""; }
@@ -252,9 +419,10 @@ ${secAcces}
 
   /* photos : réduites dans le navigateur (2000 px, JPEG, qualité baissée au besoin) jusqu'à I.cible octets, envoyées une à une ;
      logo : jamais converti en JPEG (transparence), réduit seulement s'il dépasse la limite du serveur (I.limite) */
-  var grille = document.getElementById("photos");
+  var grille = document.getElementById("photos"), leg = I.donnees.legendes && typeof I.donnees.legendes === "object" ? I.donnees.legendes : {};
+  grille.addEventListener("input", function (ev) { var id = ev.target.getAttribute("data-leg"); if (id) { leg[id] = ev.target.value; sale = true; } });
   function dessiner() {
-    grille.innerHTML = fichiers.filter(function (f) { return f.role === "photo"; }).map(function (f) { return '<div class="ph">' + (f.url ? '<img src="' + f.url + '" alt="">' : '<img alt="">') + '<div>' + esc(f.nom) + '</div>' + (f.id ? '<button type="button" data-r="' + esc(f.id) + '" aria-label="Retirer la photo">×</button>' : "") + "</div>"; }).join("");
+    grille.innerHTML = fichiers.filter(function (f) { return f.role === "photo"; }).map(function (f) { return '<div class="ph">' + (f.url ? '<img src="' + f.url + '" alt="">' : '<img alt="">') + '<div>' + esc(f.nom) + '</div>' + (f.id ? '<input type="text" maxlength="120" data-leg="' + esc(f.id) + '" aria-label="Légende de ' + esc(f.nom) + '" placeholder="Légende (facultatif)" value="' + esc(leg[f.id]) + '"><button type="button" data-r="' + esc(f.id) + '" aria-label="Retirer la photo">×</button>' : "") + "</div>"; }).join("");
     var l = fichiers.find(function (f) { return f.role === "logo"; }); document.getElementById("logoNom").textContent = l ? "Reçu : " + l.nom : "";
   }
   grille.addEventListener("click", function (ev) { var id = ev.target.getAttribute("data-r"); if (!id) return; fetch(base + "/retirer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id }) }).then(function (r) { return r.json(); }).then(function (j) { if (j.ok) { fichiers = fichiers.filter(function (f) { return f.id !== id; }); dessiner(); } else msg.textContent = j.erreur; }); });

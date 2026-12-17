@@ -227,8 +227,15 @@ clients/<demande>/
   photos/01-toiture.jpg                  photos (numéro jamais réutilisé, nom simplifié, extension du vrai type)
   photos/04-chantier.jpg.partie-1 … -3   fichier de plus de 900 Ko : en parties (voir « Gros fichiers »)
   logo.svg | logo.png | logo.jpg         logo (un seul : le nouveau remplace l'ancien)
-  questionnaire.json                     réponses, liste des fichiers (avec « parties »), consigne_fichiers ; réécrit à chaque envoi final
+  questionnaire.json                     réponses, questions_modele, liste des fichiers (avec « parties » et « legende »), consigne, consigne_fichiers ; réécrit à chaque envoi final
 ```
+
+**Ce que le questionnaire demande en plus** (`depart.js`) :
+- **Textes** : « Écrivez-les pour moi » n'est offert que si la Rédaction est payée (option `redaction`) ou comprise (Haut de gamme) (`redactionComprise`). Sinon la page dit que la rédaction est une option, avec son prix du catalogue du jour (par page), à demander dans les remarques ou à info@ ; le serveur ramène `redaction: "nous"` à `"moi"` et demande alors la description.
+- **Questions du modèle** (`QUESTIONS_MODELE`, une liste par modèle du catalogue, courtes et facultatives : prix par taille d'entrée et secteurs du déneigement, 10 meilleurs produits des boutiques, menu du restaurant, inscriptions du courtier, projets par type…) : `donnees.modele`, puis `questionnaire.json › questions_modele` (`{ modele, reponses: [{ id, question, reponse }] }`, `reponse: null` = rien donné : annexe D.2 de lms-sites, rien d'inventé).
+- **Prix d'un service** (facultatif, `services[].prix`) et **légende de chaque photo** (`donnees.legendes`, puis `fichiers[].legende` : nom du produit, type de travaux, saison, « menu »).
+- **Durée de conservation des demandes** reçues par le site du client : `conservation_mois` 6, 12 (par défaut) ou 24, pour sa politique de confidentialité (annexe A.1, `{{DUREE}}`).
+- `questionnaire.json › consigne` : ces règles en une phrase, pour la production.
 
 **Gros fichiers.** Dans le navigateur, une photo de plus de 400 Ko est réduite à 2000 px en JPEG (qualité 0,85, puis 0,75, puis 1600 px…) jusqu'à tenir dans 900 Ko : une photo = un seul fichier, dans le cas normal. Le logo n'est jamais converti en JPEG (transparence) : il part tel quel, ou réduit en PNG s'il dépasse 2,5 Mo. Côté serveur, en filet de sécurité, un fichier de plus de `PARTIE_OCTETS` (900 000 octets) est mis en file en parties `nom.partie-1`, `nom.partie-2`… ; la ligne `fichiers` (colonne `parties`) et toutes les parties sont écrites en un seul lot D1 (tout ou rien). Même règle pour les pièces jointes des modifications (`modif.js`).
 - D1 : une ligne (texte ou BLOB) ne dépasse pas 2 000 000 octets ([limites D1](https://developers.cloudflare.com/d1/platform/limits/)). 2,5 Mo font 3,3 Mo en base64 : une seule ligne échouerait. Une partie de 900 Ko fait 1,2 Mo en base64.

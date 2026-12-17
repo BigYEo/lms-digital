@@ -2948,7 +2948,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   html = await (await depA(null, { ...envA, ACCES_META_ID: "abc" })).text();
   assert.ok(!/ID d'entreprise de LMS Digital : <b>/.test(html) && /Nous vous envoyons les instructions par courriel/.test(html), "ID Meta invalide : instructions par courriel"); assert.match(html, /lms\.gestion@exemple\.ca/);
   // questionnaire : champs légaux exigés à l'envoi final, NEQ vérifié, puis envoyé en production
-  const repA = { nom_affiche: "Maison Grès", telephone: "819 555-0101", services: [{ nom: "Céramique", texte: "Pièces faites à la main" }], courriel_formulaire: "acces@exemple.ca", redaction: "nous", remarques: "Photos sous licence, svp." };
+  const repA = { nom_affiche: "Maison Grès", telephone: "819 555-0101", services: [{ nom: "Céramique", texte: "Pièces faites à la main" }], courriel_formulaire: "acces@exemple.ca", redaction: "nous", description: "Céramique faite à la main, à Gatineau.", remarques: "Photos sous licence, svp." };   // rédaction pas commandée : « nous » devient « moi », la description est demandée
   r = await depA({ donnees: repA, final: true }); j = await r.json(); assert.equal(r.status, 400);
   for (const x of [/nom légal/, /NEQ/, /Loi 25/, /heures d'ouverture/, /adresse d'affaires/, /TPS et de la TVQ/]) assert.match(j.erreur, x);
   r = await depA({ donnees: { ...repA, legal: { neq: "123 456" } } }); j = await r.json(); assert.equal(r.status, 400); assert.match(j.erreur, /10 chiffres/, "NEQ vérifié même pour un brouillon");
@@ -5173,8 +5173,77 @@ function csRequete(sql) {
   // 4. Questionnaire de démarrage : la rédaction commandée (option ou Haut de gamme) est cochée d'avance ; une réponse gardée l'emporte
   const dQ = o => ({ id: "LMS-261217-OPQ1", entreprise: "Déneigement Bélair", region: "QC", donnees: projO([], o) });
   const radio = (d, dep = null) => (DPO.pageDepart(CAT, d, "a1".repeat(20), dep, []).match(/name="redaction" value="(moi|nous)" checked/) || [])[1];
-  assert.deepEqual([radio(dQ({})), radio(dQ({ options: ["redaction"] })), radio(dQ({ gamme: "haut" })), radio(dQ({ options: ["redaction"] }), { donnees: { redaction: "moi" } })], ["moi", "nous", "nous", "moi"]);
+  assert.deepEqual([radio(dQ({})), radio(dQ({ options: ["redaction"] })), radio(dQ({ gamme: "haut" })), radio(dQ({ options: ["redaction"] }), { donnees: { redaction: "moi" } })], [undefined, "nous", "nous", "moi"], "sans rédaction commandée : pas de choix « Écrivez-les pour moi »");
   console.log("Options d'un modèle : recommandées et décochables (lignes, prix « dès », avis à LMS, fiche de production), Migration et options de gamme jamais facturées deux fois, rédaction commandée cochée au questionnaire");
+}
+
+/* ------------------------------------------------------------------ questionnaire de démarrage : rédaction, questions du modèle, légendes, conservation */
+{
+  const DPQ = await import(new URL("./src/depart.js", import.meta.url).href);
+  const OPTQ = id => CAT.options.flatMap(g => g.items).find(o => o.id === id);
+  const demQ = o => ({ id: "LMS-261217-QQ01", entreprise: "Polaire Test", contact: "a@b.ca", region: "QC", donnees: { depart: "deneigement-saison", gamme: "essentiel", options: [], mise_en_ligne: "legale", ...o } });
+  const pageQ = (d, dep = null) => DPQ.pageDepart(CAT, d, "c3".repeat(20), dep, []);
+  // a) « Écrivez-les pour moi » : seulement avec la Rédaction payée ou comprise (Haut de gamme) ; sinon l'option et son prix du catalogue
+  let html = pageQ(demQ({}));
+  assert.ok(!/name="redaction"/.test(html) && !html.includes("Écrivez-les pour moi"), "rédaction pas commandée : pas offerte gratuitement");
+  const prixR = S.enSolde(CAT) ? OPTQ("redaction").prix : OPTQ("redaction").regulier;
+  assert.ok(html.includes(`La rédaction des textes est offerte en option : ${prixR}\u00a0$ par page, avant taxes (prix du catalogue)`) && /on l'ajoute à votre projet sur une facture à part/.test(html), "option et prix du catalogue dits");
+  assert.ok(/Écrivez-les pour moi \(inclus\)/.test(pageQ(demQ({ options: ["redaction"] }))) && /Écrivez-les pour moi \(inclus\)/.test(pageQ(demQ({ gamme: "haut" }))), "payée ou comprise : offerte");
+  const base = { nom_affiche: "Polaire", telephone: "819 555-0100", services: [{ nom: "Déneigement", texte: "Entrées" }], courriel_formulaire: "a@b.ca", redaction: "nous" };
+  assert.equal(DPQ.validerDepart(base, demQ({})).donnees.redaction, "moi", "« nous » envoyé sans rédaction payée : textes du client");
+  assert.equal(DPQ.validerDepart(base, demQ({ options: ["redaction"] })).donnees.redaction, "nous");
+  assert.equal(DPQ.validerDepart(base).donnees.redaction, "nous", "sans la demande : comme avant");
+  assert.deepEqual(DPQ.manquants(DPQ.validerDepart(base, demQ({})).donnees, 1, demQ({ mise_en_ligne: "express" })), ["une courte description de l'entreprise"], "description demandée, sans renvoyer à un choix absent");
+  assert.deepEqual(DPQ.manquants(DPQ.validerDepart(base, demQ({ gamme: "haut" })).donnees, 1, demQ({ gamme: "haut", mise_en_ligne: "express" })), [], "Haut de gamme : on écrit les textes");
+  // b) questions propres au modèle : chaque modèle du catalogue en a, facultatives, validées et bornées
+  for (const t of CAT.templates) assert.ok((DPQ.QUESTIONS_MODELE[t.id] || []).length >= 2, t.id + " : questions du modèle");
+  assert.deepEqual(Object.keys(DPQ.QUESTIONS_MODELE).filter(id => !CAT.templates.some(t => t.id === id)), [], "aucune question pour un modèle disparu");
+  html = pageQ(demQ({}));
+  assert.ok(/Pour votre site : déneigement/.test(html) && html.includes('data-ql="prix_entrees"') && html.includes('data-q="zones"') && html.includes("Laissez vide : le site dira « Prix selon la taille de l&#39;entrée : demandez le vôtre »"), "section du modèle Déneigement");
+  assert.ok(!/Pour votre site/.test(pageQ({ ...demQ({}), donnees: { depart: "sur-mesure", gamme: "minimaliste", options: [] } })), "sur mesure : pas de questions de modèle");
+  const repM = { ...base, description: "x", modele: { prix_entrees: [["Simple", "350 $"], ["", ""], ["Double", "450 $", "en trop"], "pas une ligne", ...Array(20).fill(["Triple", "550 $"])], zones: "  Cantley\r\nChelsea  ", places: "", inconnue: "x", paiement: "a".repeat(500) } };
+  let v = DPQ.validerDepart(repM, demQ({})).donnees.modele;
+  assert.deepEqual(v.prix_entrees.slice(0, 2), [["Simple", "350 $"], ["Double", "450 $"]], "lignes vides retirées, colonnes en trop ignorées");
+  assert.equal(v.prix_entrees.length, 6, "8 lignes lues au plus, puis les vides retirées"); assert.equal(v.zones, "Cantley\nChelsea"); assert.equal(v.paiement.length, 300);
+  assert.ok(!("places" in v) && !("inconnue" in v), "réponse vide ou question inconnue : rien");
+  assert.equal(DPQ.validerDepart({ ...base, modele: { urgence: "Peut-être" } }, { donnees: { depart: "electricite-local" } }).donnees.modele, undefined, "choix hors liste refusé");
+  assert.deepEqual(DPQ.validerDepart({ ...base, modele: { urgence: "Oui" } }, { donnees: { depart: "electricite-local" } }).donnees.modele, { urgence: "Oui" });
+  assert.equal(DPQ.validerDepart({ ...base, modele: { zones: "x" } }).donnees.modele, undefined, "sans la demande : pas de questions de modèle");
+  const fq = DPQ.questionsModeleFiche(demQ({}).donnees, v);
+  assert.deepEqual(fq.reponses.find(r => r.id === "prix_entrees").reponse[0], { "Taille de l'entrée": "Simple", "Prix de la saison": "350 $" }, "questionnaire.json : tableau lisible");
+  assert.equal(fq.reponses.find(r => r.id === "places").reponse, null, "sans réponse : null (annexe D.2)");
+  // services : prix facultatif ; légendes des photos ; durée de conservation (6, 12 ou 24 mois, 12 par défaut)
+  v = DPQ.validerDepart({ ...base, services: [{ nom: "Entrée simple", texte: "", prix: " 350 $ " }, { nom: "Toit", texte: "" }], legendes: { "0123456789abcdef": " Été · pavé uni ", "x": "trop court", "fedcba9876543210": "" } }).donnees;
+  assert.deepEqual(v.services, [{ nom: "Entrée simple", texte: "", prix: "350 $" }, { nom: "Toit", texte: "" }]);
+  assert.deepEqual(v.legendes, { "0123456789abcdef": "Été · pavé uni" });
+  assert.deepEqual([6, 12, 24, 18, "24", undefined].map(m => DPQ.validerDepart({ ...base, conservation_mois: m }).donnees.conservation_mois), [6, 12, 24, 12, 24, 12]);
+  html = pageQ(demQ({}));
+  assert.ok(html.includes("Combien de temps garder les demandes reçues par votre site ?") && /name="conservation_mois" value="12" checked> 12 mois \(recommandé\)/.test(html), "12 mois coché par défaut");
+  assert.match(pageQ(demQ({}), { donnees: { conservation_mois: 24 } }), /name="conservation_mois" value="24" checked/);
+  for (const s of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));   // le script de la page se lit
+
+  // bout en bout : brouillon et envoi final par la route, questionnaire.json avec questions_modele, légendes et consigne
+  const API = "https://api.lmsdigital.ca";
+  const pQ = { ref: "LMS-261217-QQ02", depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "gresdemo.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
+  let r = await W.fetch(req({ ...bonne, entreprise: "Grès Démo", nom: "Ana Grès", contact: "ana@exemple.ca", projet: { ...pQ, totaux: { avant_taxes: S.lignesProjet(CAT, pQ).total } } }, { h: { "CF-Connecting-IP": "4.8.1.1" } }), envSZ, ctx);
+  let j = await r.json(); await Promise.all(waits); const jQ = j.soumission.split("/s/")[1];
+  await pub("POST", "accepte=1", envSZ, jQ); const fQ = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_qq2", type: "invoice.paid", data: { object: { id: fQ.id, total: fQ.total, metadata: { demande: "LMS-261217-QQ02", type: "depot" } } } }); await Promise.all(waits);
+  const depQ = (m, corps, suf = "", h = {}) => W.fetch(new Request(API + "/s/" + jQ + "/depart" + suf, m ? { method: m, headers: h, body: corps } : {}), envSZ, ctx);
+  html = await (await depQ()).text();
+  assert.ok(/Pour votre site : commerce local/.test(html) && html.includes('data-ql="produits"') && !/name="redaction"/.test(html), "page servie : questions de la boutique locale, rédaction non offerte");
+  j = await (await depQ("POST", new Uint8Array([0xFF, 0xD8, 0xFF, 1, 2, 3]), "/fichier?role=photo&nom=tasse.jpg", { "Content-Type": "image/jpeg" })).json(); assert.ok(j.ok); const idPhoto = j.id;
+  const legal = { nom_legal: "Grès Démo inc.", neq: "1171234567", rp_nom: "Ana Grès", rp_titre: "Présidente", rp_courriel: "ana@exemple.ca", taxes: "non_inscrit" };
+  const repQ = { ...base, nom_affiche: "Grès Démo", description: "Céramique.", heures: "Mardi au samedi", adresse: "1 rue du Grès, Gatineau", afficher_adresse: true, legal, conservation_mois: 6,
+    services: [{ nom: "Atelier", texte: "Cours", prix: "45 $" }], legendes: { [idPhoto]: "Tasse en grès" }, modele: { produits: [["Tasse en grès", "Tasses", "32 $"]], cueillette: "Cueillette en boutique" } };
+  j = await (await depQ("POST", JSON.stringify({ donnees: repQ, final: true }), "", { "Content-Type": "application/json" })).json(); assert.ok(j.ok && j.final, JSON.stringify(j));
+  const qq = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/LMS-261217-QQ02/questionnaire.json").contenu, "base64").toString());
+  assert.equal(qq.questionnaire.redaction, "moi"); assert.equal(qq.questionnaire.conservation_mois, 6); assert.equal(qq.questionnaire.services[0].prix, "45 $");
+  assert.deepEqual(qq.questions_modele.reponses.map(x => [x.id, x.reponse]), [["produits", [{ Produit: "Tasse en grès", "Catégorie": "Tasses", Prix: "32 $" }]], ["categories", null], ["cueillette", "Cueillette en boutique"]]);
+  assert.equal(qq.fichiers.find(f => f.role === "photo").legende, "Tasse en grès", "légende de la photo du produit");
+  assert.match(qq.consigne, /questions_modele/); assert.match(qq.consigne, /conservation_mois/); assert.match(qq.consigne, /annexe D\.2/);
+  html = await (await depQ()).text(); assert.ok(html.includes('"Tasse en grès"') && /name="conservation_mois" value="6" checked/.test(html), "réponses réaffichées");
+  console.log("Questionnaire de démarrage : « Écrivez-les pour moi » seulement avec la rédaction payée (sinon option et prix du catalogue), questions propres à chaque modèle, prix des services, légendes des photos, durée de conservation des demandes");
 }
 
 /* ------------------------------------------------------------------ cohérence d'une commande : option requise, mise en ligne qui suit la vente, alertes */
