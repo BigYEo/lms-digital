@@ -206,7 +206,7 @@ const svWeb = new Map(), svVus = [];
     svVus.push({ host, methode: o.method });
     if (b.erreur) throw new TypeError(b.erreur);
     if (b.headRefuse && o.method === "HEAD") return new Response(null, { status: 405 });
-    return new Response(o.method === "HEAD" ? null : "<!doctype html><title>ok</title>", { status: b.statut || 200 });
+    return new Response(o.method === "HEAD" ? null : "<!doctype html><title>ok</title>", { status: b.statut || 200, headers: b.ancien ? {} : { "X-LMS-Site": "site" } });
   }; }
 const env = { DB, ALLOWED_ORIGINS: "https://lmsdigital.ca,https://bigyeo.github.io", ADMIN_KEY: "cle-test-123456", SEL_IP: "sel", NOTIFIER: "info@lmsdigital.ca" };
 const waits = []; const ctx = { waitUntil: p => waits.push(p) };
@@ -719,6 +719,14 @@ j = await (await admin("/admin/demandes", null, envV)).json(); assert.equal(j.co
   j = await (await admin("/admin/surveillance", { id: id10, surveiller: false })).json(); assert.ok(j.ok); assert.equal(sv(id10).etat, "attente"); assert.equal(sv(id10).surveiller, 0);
   for (let k = 5; k < 8; k++) { svVus.length = 0; await cinq(R + k * 300e3); assert.ok(!svVus.some(v => v.host === "rotation10.ca"), "site coupé : plus vérifié"); }
   svWeb.delete("rotation10.ca");
+  // Domaine qui répond encore avec l'ancien site du client (sans l'en-tête de l'hébergeur LMS) : pas « en ligne », aucune alerte
+  await creer("ancien-site", "Ancien Site", "anciensite.ca"); svWeb.set("anciensite.ca", { ancien: true }); sent.length = 0;
+  await cinq(R + 8 * 300e3);
+  assert.equal(sv("ancien-site").etat, "attente"); assert.ok(!sv("ancien-site").en_ligne, "ancien site : pas compté en ligne");
+  assert.match(sv("ancien-site").detail, /pas avec le site hébergé par LMS/); assert.ok(!sent.some(m => /Ancien Site/.test(m.subject)), "aucune alerte");
+  svWeb.delete("anciensite.ca");                                    // bascule faite : l'hébergeur LMS répond
+  for (let k = 0; k < 4 && sv("ancien-site").etat !== "ok"; k++) await cinq(R + 8 * 300e3 + 3700e3 + k * 300e3);   // rotation : 8 sites par passage
+  assert.equal(sv("ancien-site").etat, "ok"); assert.ok(sv("ancien-site").en_ligne, "servi par LMS : en ligne");
   // Purge quotidienne : compteurs de plus de 400 jours, états des sites supprimés
   svJours.set("plomberie-roy|2020-01-01", { site_id: "plomberie-roy", jour: "2020-01-01", verifs: 1, reussites: 1 });
   sitesT.delete("rotation-09"); assert.ok(svT.has("rotation-09"));

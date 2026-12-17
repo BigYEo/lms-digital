@@ -4,6 +4,7 @@
  * Aux 5 minutes (cron « *\/5 ») : au plus SV_LOT sites par passage, en rotation (le plus ancien d'abord ; un site qui
  *   vient d'échouer passe en premier). Requête HEAD vers https://<domaine>/ (GET si HEAD est refusé), délai court,
  *   sans suivre les redirections (une redirection prouve que le serveur répond).
+ *   - Seule une réponse de l'hébergeur LMS (en-tête X-LMS-Site) compte comme « en ligne ».
  *   - Un site ne compte qu'une fois vu en ligne (état « attente » avant) : un domaine pas encore branché n'alerte pas.
  *   - SV_ECHECS_ALERTE échecs de suite : un seul courriel « Site en panne » à NOTIFIER ; au retour, « Site rétabli »
  *     avec la durée. Le client n'est jamais avisé d'une panne : LMS Digital s'en occupe.
@@ -113,8 +114,12 @@ async function svSonder(url, methode) {
     let r = await essai(m);
     if (m === "HEAD" && (r.status === 405 || r.status === 501)) { m = "GET"; r = await essai(m); }
     if (r.body) try { await r.body.cancel(); } catch { /* déjà lu */ }
-    const ok = r.status < 400 || r.status === 429;            // 429 : le serveur répond, il nous demande seulement d'attendre
-    return { ok, code: r.status, ms: Date.now() - t0, methode: m, detail: ok ? "" : "HTTP " + r.status };
+    const repond = r.status < 400 || r.status === 429;        // 429 : le serveur répond, il nous demande seulement d'attendre
+    // Le site doit être servi par l'hébergeur LMS (en-tête X-LMS-Site) : un ancien site encore branché sur le domaine,
+    // une page de stationnement ou un domaine expiré ne comptent pas comme « en ligne ».
+    const lms = !!(r.headers && r.headers.get("X-LMS-Site"));
+    const ok = repond && lms;
+    return { ok, code: r.status, ms: Date.now() - t0, methode: m, detail: ok ? "" : repond ? "le domaine répond, mais pas avec le site hébergé par LMS (ancien site, domaine redirigé ou expiré ?)" : "HTTP " + r.status };
   } catch (e) {
     const msg = String((e && e.message) || e);
     if (/subrequest/i.test(msg)) return { inconnu: true };
