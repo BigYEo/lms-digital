@@ -3760,6 +3760,19 @@ function rtExec(sql, a) {
   j = await (await W.fetch(req({ ...mes, projet: { ...mes.projet, ref: "LMS-261221-RTE2", marque: { forfait: "logo" } } }, { h: { "CF-Connecting-IP": "9.2.1.2" } }), envR, ctx)).json(); assert.ok(j.etude); await Promise.all(waits);
   deposer("2026-12-23-etude_soumission-LMS-261221-RTE2.json", { ...etudeOk, demande: "LMS-261221-RTE2", lignes: [{ article: "gamme_essentiel" }, { article: "opt_logo" }] }); b = await traiter();
   assert.match(fichier("2026-12-23-etude_soumission-LMS-261221-RTE2.json").detail, /ligne en double dans la soumission : opt_logo/); assert.equal(JSON.parse(rows.find(x => x.id === "LMS-261221-RTE2").donnees).panier_client, undefined, "rejeté : rien d'appliqué");
+  // site actuel (« J'ai déjà un site ») à l'étude : la production peut répondre sans gamme (déménagé tel quel, payé comptant) ; ailleurs, la gamme reste obligatoire
+  const exR = { ...bonne, entreprise: "Plomberie Retour", nom: "Luc Retour", contact: "luc@retour.ca", projet: { ref: "LMS-261221-RTX1", depart: "existant", existant: { url: "https://plomberieretour.ca/", but: "heberger", plateforme: "wordpress", voie: null }, gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } } };
+  j = await (await W.fetch(req(exR, { h: { "CF-Connecting-IP": "9.2.1.9" } }), envR, ctx)).json(); assert.ok(j.etude && !j.soumission, "WordPress : à l'étude"); await Promise.all(waits);
+  assert.ok(RT.rtValider({ type: "etude_soumission", demande: "LMS-261221-RTX1", lignes: [{ article: "mel_express" }, { article: "forfait_hebergement" }] }, CAT, "2026-12-23-etude_soumission-LMS-261221-RTX1.json").v, "sans gamme, avec une mise en ligne : permis par le schéma");
+  const nX = "2026-12-23-etude_soumission-LMS-261221-RTX1.json";
+  deposer(nX, { type: "etude_soumission", demande: "LMS-261221-RTX1", lignes: [{ article: "mel_express" }, { article: "forfait_hebergement" }, { description: "WordPress exporté en fichiers statiques", montant: 200 }], message: "Votre WordPress peut être exporté en fichiers statiques : on le déménage tel quel." }); sent.length = 0;
+  b = await traiter(); assert.equal(b.traites, 1, (fichier(nX) || {}).detail);
+  const dXr = rows.find(x => x.id === "LMS-261221-RTX1"), pXr = JSON.parse(dXr.donnees); assert.equal(dXr.statut, "soumission");
+  const cXr = SO.chiffrer(CAT, { ...dXr, donnees: pXr, ajustements: JSON.parse(ajusts.get("LMS-261221-RTX1")) });
+  assert.deepEqual([cXr.type, cXr.lignes.map(x => x.cle), cXr.mensuels.map(m => m.cle)], ["complet", ["mel_express", "ajustement_1"], ["lms_forfait_hebergement_lancement"]], "déménagé après l'étude : payé comptant, hébergement par mois");
+  assert.ok(pour("luc@retour.ca")[0].textbody.includes(fmtC(cXr.total)) && /4\. Démarrage : nous vous écrivons pour l'accès à votre domaine/.test(pour("luc@retour.ca")[0].textbody), "courriel de la soumission après l'étude");
+  deposer("2026-12-23-etude_soumission-LMS-261221-RTE3.json", { type: "etude_soumission", demande: "LMS-261221-RTE3", lignes: [{ article: "mel_express" }, { article: "forfait_hebergement" }] }); b = await traiter();
+  assert.match(fichier("2026-12-23-etude_soumission-LMS-261221-RTE3.json").detail, /sans gamme, seulement pour un site actuel/, "un autre projet sans gamme : rejeté");
 
   // 7. site_pret → page de suivi → approbation → facture du solde (Stripe) → solde payé → feu vert de la mise en ligne (une fois)
   const std = { ...bonne, entreprise: "Paysagement Retour", nom: "Julie Retour", contact: "julie@retour.ca",
@@ -4675,6 +4688,134 @@ function csRequete(sql) {
   console.log("Conservation : durées, exception des factures (6 ans après l'exercice), fermeture automatique, dépôt GitHub (un commit), simulation, idempotence et budget vérifiés sur une vraie base SQLite");
 }
 
+/* ------------------------------------------------------------------ « J'ai déjà un site » (point de départ « existant ») : chiffrage, soumission instantanée ou étude, prix figés */
+{
+  const PX = await import(new URL("./src/parcours.js", import.meta.url).href), DPX = await import(new URL("./src/depart.js", import.meta.url).href);
+  const API = "https://api.lmsdigital.ca", envX = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const px = (o, reg = false) => (reg ? o.regulier : o.prix), MELX = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id), PLX = id => CAT.forfaits.find(f => f.id === id);
+  const OPTX = id => CAT.options.flatMap(g => g.items).find(o => o.id === id), GAMX = id => CAT.gammes.find(g => g.id === id);
+  const ex = (but, plateforme, o = {}) => ({ depart: "existant", existant: { url: "plomberieroy.ca", but, plateforme, voie: null, ...(o.existant || {}) }, gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [], region: "QC", ...o, ...(o.existant ? { existant: { url: "plomberieroy.ca", but, plateforme, voie: null, ...o.existant } } : {}) });
+  const demX = ex("heberger", "html", { mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] });
+
+  // 1. Fonctions pures : adresse, mode, lignes (articles existants du catalogue, jamais un prix du navigateur)
+  assert.equal(S.urlExistant("plomberieroy.ca"), "https://plomberieroy.ca/"); assert.equal(S.urlExistant(" http://www.plomberie-roy.ca/accueil?x=1 "), "http://www.plomberie-roy.ca/accueil?x=1");
+  for (const u of ["plomberieroy", "javascript:alert(1)", "https://moi:secret@plomberieroy.ca", "plomberie roy.ca", "ftp://plomberieroy.ca", "x".repeat(300) + ".ca", "", null, 42]) assert.equal(S.urlExistant(u), null, "adresse refusée : " + u);
+  assert.equal(S.modeExistant(ex("refaire", null, { gamme: "essentiel" })), "refaire");
+  assert.equal(S.modeExistant(demX), "demenager", "fichiers HTML : déménagé tel quel");
+  assert.equal(S.modeExistant(ex("heberger", "html", { mise_en_ligne: "express", existant: { voie: "etude" } })), "etude", "étude demandée");
+  for (const pf of ["wordpress", "constructeur", "inconnu"]) assert.equal(S.modeExistant(ex("heberger", pf, { mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] })), "etude", pf + " : jamais déménagé tel quel sans étude");
+  assert.equal(S.modeExistant(ex("heberger", "html")), "etude", "sans mise en ligne : étude");
+  assert.equal(S.modeExistant(ex("heberger", "wordpress", { mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], panier_client: {} })), "demenager", "après l'étude : les lignes de la production font foi");
+  assert.equal(S.modeExistant({ depart: "toiture-soumission", gamme: "essentiel" }), null);
+  // refaire : gamme + Migration (ajoutée une seule fois) + mise en ligne ; dépôt de 50 %
+  let l = S.lignesProjet(CAT, ex("refaire", null, { gamme: "minimaliste", mise_en_ligne: "legale", forfaits_mensuels: ["seo"] }));
+  assert.deepEqual(l.lignes.map(x => x.cle), ["gamme_minimaliste", "opt_migration", "mel_legale"]); assert.equal(l.site, true);
+  assert.equal(l.total, px(GAMX("minimaliste")) + px(OPTX("migration")) + px(MELX("legale"))); assert.deepEqual(l.mensuels.map(m => m.cle), ["lms_forfait_seo_lancement"]);
+  assert.deepEqual(S.lignesProjet(CAT, ex("refaire", null, { gamme: "essentiel", options: ["migration", "page"] })).lignes.map(x => x.cle), ["gamme_essentiel", "opt_migration", "opt_page"], "Migration jamais facturée deux fois");
+  assert.equal(S.lignesProjet(CAT, ex("refaire", null, { gamme: "minimaliste", mise_en_ligne: "legale" }), { prixRegulier: true }).total, px(GAMX("minimaliste"), 1) + px(OPTX("migration"), 1) + px(MELX("legale"), 1), "prix réguliers");
+  // déménagé : mise en ligne Express payée comptant, forfait d'hébergement par mois
+  l = S.lignesProjet(CAT, demX);
+  assert.deepEqual([l.lignes.map(x => [x.cle, x.montant]), l.mensuels.map(m => [m.cle, m.montant]), l.site, l.total], [[["mel_express", px(MELX("express"))]], [["lms_forfait_hebergement_lancement", px(PLX("hebergement"))]], false, px(MELX("express"))]);
+  let dX = { id: "LMS-000000-EXP1", recu: "2027-01-10T15:00:00Z", region: "QC", donnees: demX, ajustements: [] }, cX = SO.chiffrer(CAT, dX);
+  assert.deepEqual([cX.type, cX.premier, cX.reste], ["complet", cX.total, 0], "déménagement : payé comptant, aucun solde");
+  assert.deepEqual(SO.soEtapes(cX, dX), ["Vérifier", "Accepter", "Payer", "Démarrage"]);
+  assert.deepEqual(S.lignesProjet(CAT, ex("google", "html", { mise_en_ligne: "express", forfaits_mensuels: ["hebergement", "seo"] })).mensuels.map(m => m.montant), [px(PLX("hebergement")), px(PLX("seo"))], "Google : hébergement + SEO local");
+  assert.deepEqual(S.lignesProjet(CAT, ex("entretenir", "html", { mise_en_ligne: "express", forfaits_mensuels: ["tranquillite"] })).mensuels.map(m => m.cle), ["lms_forfait_tranquillite_lancement"], "Tranquillité héberge le site");
+  assert.throws(() => S.lignesProjet(CAT, ex("google", "html", { mise_en_ligne: "express", forfaits_mensuels: ["seo"] })), /forfait qui l'héberge/, "déménagé sans hébergement : impossible");
+  assert.throws(() => S.lignesProjet(CAT, { ...demX, existant: { ...demX.existant, url: "pas une adresse" } }), /Site actuel : adresse invalide/);
+  assert.throws(() => S.lignesProjet(CAT, { ...demX, existant: { ...demX.existant, but: "pirater" } }), /but inconnu/);
+  assert.throws(() => S.lignesProjet(CAT, { ...demX, existant: { ...demX.existant, plateforme: "joomla" } }), /plateforme inconnue/);
+  // étude : aucune ligne, aucune soumission immédiate ; l'étude du site actuel est la seule chose « sur étude »
+  const etX = ex("heberger", "wordpress");
+  assert.deepEqual([S.lignesProjet(CAT, etX).lignes, S.lignesProjet(CAT, etX).total, S.lignesProjet(CAT, etX).site], [[], 0, false]);
+  assert.deepEqual(PX.paEtude(CAT, etX).map(o => [o.id, o.nom, o.prix]), [["existant", "Étude de votre site actuel", null]]);
+  assert.equal(PX.paCommandeValide(CAT, { id: "LMS-000000-EXE1", recu: "2027-01-10T15:00:00Z", region: "QC", donnees: etX, ajustements: [] }), null, "étude : pas de soumission tout de suite");
+  assert.deepEqual(PX.paEtude(CAT, demX), [], "fichiers HTML : pas d'étude");
+  assert.deepEqual(PX.paEtude(CAT, ex("refaire", null, { gamme: "essentiel" })), []);
+  // après une étude terminée sans gamme (déménagement), une ligne sur mesure s'ajoute par-dessus
+  const apres = { ...etX, gamme: undefined, options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], panier_client: { gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [] } };
+  assert.equal(S.lignesProjet(CAT, apres, { ajustements: [{ nom: "WordPress exporté en fichiers statiques", montant: 200 }] }).total, px(MELX("express")) + 200);
+  // questionnaire : avec la Migration, ni la description ni les photos ne sont exigées
+  const qBase = { nom_affiche: "Plomberie Roy", telephone: "819 555-0100", courriel_public: "", services: [{ nom: "Débouchage", texte: "" }], courriel_formulaire: "a@b.ca", redaction: "moi", description: "", remarques: "" };
+  const qDem = p => ({ id: "LMS-000000-Q", region: "QC", donnees: p });
+  assert.ok(DPX.manquants(qBase, 0, qDem({ depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express" })).some(x => /photo/.test(x)), "sans Migration : photos demandées");
+  assert.deepEqual(DPX.manquants(qBase, 0, qDem(ex("refaire", null, { gamme: "essentiel", mise_en_ligne: "express" }))), [], "site actuel refait : textes et photos repris de l'ancien site");
+
+  // 2. Déménagement chiffré tout de suite : soumission, courriel, page en 4 étapes, paiement comptant, fiche de production
+  const corpsX = (ref, projet, o = {}) => ({ ...bonne, entreprise: "Plomberie Roy", nom: "Luc Roy", contact: "luc@exemple.ca", metier: "Site actuel (plomberieroy.ca) : Le déménager chez nous", message: "Site actuel : https://plomberieroy.ca/", options: "", ...o, projet: { ref, ...projet, totaux: { avant_taxes: 0 } } });
+  const deX = id => { const x = { ...rows.find(r => r.id === id) }; x.donnees = JSON.parse(x.donnees); x.ajustements = []; return x; };
+  const pageX = async (jt, Wx = W) => (await Wx.fetch(new Request(API + "/s/" + jt), envX, ctx)).text();
+  sent.length = 0; waits.length = 0;
+  let r = await W.fetch(req(corpsX("LMS-261217-EX01", demX), { h: { "CF-Connecting-IP": "4.4.1.1" } }), envX, ctx), j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/, "déménagement : soumission tout de suite"); assert.ok(!j.etude);
+  const jX = j.soumission.split("/s/")[1], cX1 = SO.chiffrer(CAT, deX("LMS-261217-EX01"));
+  assert.equal(cX1.total, Math.round(px(MELX("express")) * 100 * (1 + 0.05 + 0.09975)), "Express et ses taxes");
+  const mX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(mX.length, 1);
+  for (const t of ["3. Payer la commande (" + fmtC(cX1.premier) + ")", "4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (plomberieroy.ca)", "Les mensualités commencent à la mise en ligne"]) assert.ok(mX[0].textbody.includes(t), "courriel : " + t);
+  assert.ok(!/solde|questionnaire/.test(mX[0].textbody), "ni solde ni questionnaire");
+  assert.ok(sent.some(m => m.to[0].email_address.address === "info@lmsdigital.ca" && m.textbody.includes("Site actuel : https://plomberieroy.ca/ · Des fichiers HTML · but : Le déménager chez nous")), "LMS voit le site actuel");
+  let html = await pageX(jX);
+  assert.match(html, /<span class="n" aria-hidden="true">3<\/span>Payer<\/li><li class=""><span class="n" aria-hidden="true">4<\/span>Démarrage<\/li>/);
+  for (const t of ["Mise en ligne Express", "Forfait Hébergement", "Mensualités, à part", "site actuel https://plomberieroy.ca/", "Après le paiement", "votre site actuel reste en ligne jusque-là", "remboursé en entier", "En ligne en 24 h après la réception de vos accès", 'Accepter et payer<span class="m"><span class="pt"> · </span>' + fmtC(cX1.premier), fmtC(cX1.totalM)]) assert.ok(html.includes(t), "page : " + t);
+  assert.ok(!/dépôt de 50/.test(html), "payé comptant : pas de dépôt");
+  // prix figés : le catalogue change (+20 $ par article, +5 $ par mois) ; la soumission émise garde ses prix
+  const fgX = fgT.get("LMS-261217-EX01|" + soums.find(x => x.jeton === jX).cree), fX = JSON.parse(fgX.prix);
+  assert.deepEqual([fX.type, fX.lignes.map(x => x.cle), fX.mensuels.map(m => m.cle), fX.base.total, fX.base.premier], ["complet", ["mel_express"], ["lms_forfait_hebergement_lancement"], cX1.total, cX1.total], "figés à l'émission");
+  const CATX = structuredClone(CAT); CATX.version = "test-existant-2";
+  const hausse = o => { for (const k of ["prix", "regulier"]) if (typeof o[k] === "number") o[k] += 20; for (const k of ["mensuel", "mensuel_regulier"]) if (typeof o[k] === "number") o[k] += 5; };
+  [...CATX.gammes, ...CATX.mise_en_ligne.forfaits, ...CATX.createur_marque.forfaits, ...CATX.forfaits].forEach(hausse); CATX.options.forEach(g => g.items.forEach(hausse));
+  const WX = (await import("data:text/javascript;base64," + Buffer.from(assembler().replace(JSON.stringify(CAT), () => JSON.stringify(CATX))).toString("base64"))).default;
+  html = await pageX(jX, WX); assert.ok(html.includes(fmtC(cX1.total)) && html.includes(fmtC(cX1.totalM)), "catalogue changé : la soumission garde ses prix et ses mensualités");
+  j = await (await WX.fetch(req(corpsX("LMS-261217-EX02", demX), { h: { "CF-Connecting-IP": "4.4.1.2" } }), envX, ctx)).json(); await Promise.all(waits);
+  assert.ok((await pageX(j.soumission.split("/s/")[1], WX)).includes(fmtC(Math.round((px(MELX("express")) + 20) * 100 * (1 + 0.05 + 0.09975)))), "une nouvelle demande suit le nouveau catalogue");
+  // accepter → facture « complet » (Stripe) ; payée → fiche de production, courriel « prochaine étape », pas de questionnaire
+  r = await pub("POST", "accepte=1", envX, jX); assert.equal(r.status, 303); const fX1 = [...st.invoices.values()].at(-1);
+  assert.equal(fX1.metadata.type, "complet"); assert.equal(fX1.total, cX1.total, "facture = soumission, au cent près");
+  sent.length = 0; waits.length = 0; const nSortie = sortieT.length;
+  await hook({ id: "evt_ex1", type: "invoice.paid", data: { object: { id: fX1.id, total: fX1.total, metadata: { demande: "LMS-261217-EX01", type: "complet" } } } }); await Promise.all(waits);
+  const cmdX = sortieT.slice(nSortie).find(x => x.chemin === "clients/LMS-261217-EX01/commande.json"); assert.ok(cmdX, "fiche de production en file");
+  const cmd = JSON.parse(Buffer.from(cmdX.contenu, "base64").toString());
+  assert.deepEqual([cmd.site_actuel.url, cmd.site_actuel.domaine, cmd.site_actuel.plateforme, cmd.site_actuel.mode, cmd.questionnaire], ["https://plomberieroy.ca/", "plomberieroy.ca", "html", "demenager", null]);
+  assert.ok(cmd.a_faire.some(x => /remboursé|rembourser/.test(x)) && cmd.a_faire.some(x => /Démarrer les forfaits mensuels/.test(x)), "la production sait quoi faire");
+  const pX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(pX.length, 1); assert.match(pX[0].subject, /^Merci ! Prochaine étape pour le site de Plomberie Roy$/);
+  assert.ok(pX[0].textbody.includes("l'accès à votre domaine (plomberieroy.ca)") && !/\/depart/.test(pX[0].textbody), "pas de questionnaire à remplir");
+  assert.equal((await W.fetch(new Request(API + "/s/" + jX + "/depart"), envX, ctx)).status, 404, "déménagement : pas de questionnaire de démarrage");
+  html = await pageX(jX); assert.match(html, /Paiement reçu\. Merci/);
+
+  // 3. WordPress (ou Wix, ou « je ne sais pas ») : jamais de prix inventé ; étude, soumission en 24 h
+  sent.length = 0; waits.length = 0;
+  r = await W.fetch(req(corpsX("LMS-261217-EX03", etX, { metier: "Site actuel (plomberieroy.ca) : Le déménager chez nous · étude" }), { h: { "CF-Connecting-IP": "4.4.1.3" } }), envX, ctx); j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.deepEqual([j.etude, j.soumission], [true, undefined], "étude : pas de lien de paiement");
+  assert.equal(rows.find(x => x.id === "LMS-261217-EX03").statut, "etude"); assert.ok(!soums.some(x => x.demande === "LMS-261217-EX03"));
+  const ficheE = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261217-EX03/etude.json").contenu, "base64").toString());
+  assert.deepEqual([ficheE.site_actuel.url, ficheE.site_actuel.plateforme_nom, ficheE.site_actuel.mode, ficheE.options_etude[0].id, ficheE.options_etude[0].prix_depart], ["https://plomberieroy.ca/", "WordPress", "etude", "existant", null]);
+  assert.ok(ficheE.a_faire[0].startsWith("Examiner le site actuel (https://plomberieroy.ca/)") && /mel_express/.test(ficheE.a_faire[0]) && /opt_migration/.test(ficheE.a_faire[0]), "la production sait quoi proposer");
+  const eX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(eX.length, 1); assert.equal(eX[0].subject, "Demande LMS-261217-EX03 reçue : votre soumission d'ici 24 h");
+  assert.ok(eX[0].textbody.includes("Votre demande : Le déménager chez nous (https://plomberieroy.ca/)") && /Rien à payer d'ici là/.test(eX[0].textbody), "accusé honnête");
+  assert.ok(!/sur mesure|questionnaire/.test(eX[0].textbody), "ni « sur mesure » ni questionnaire pour un site actuel");
+  const aX = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca"); assert.ok(aX && /À étudier : Étude de votre site actuel/.test(aX.textbody) && !/null/.test(aX.textbody) && /Site actuel : https:\/\/plomberieroy\.ca\/ · WordPress/.test(aX.textbody), "avis à LMS lisible");
+  j = await (await admin("/admin/demandes", null, envX)).json(); const dE = j.demandes.find(d => d.id === "LMS-261217-EX03");
+  assert.deepEqual([dE.etude, dE.calcul.total, dE.calcul.site], [["Étude de votre site actuel"], 0, false]);
+  // une option « sur étude » dans un site actuel refait : toujours l'étude (règle du sur mesure inchangée)
+  j = await (await W.fetch(req(corpsX("LMS-261217-EX04", ex("refaire", null, { gamme: "essentiel", options: ["gestion"], mise_en_ligne: "legale" })), { h: { "CF-Connecting-IP": "4.4.1.4" } }), envX, ctx)).json(); await Promise.all(waits);
+  assert.ok(j.etude && !j.soumission);
+  // adresse invalide (requête bricolée) : demande gardée, ni soumission ni étude (LMS rappelle)
+  j = await (await W.fetch(req(corpsX("LMS-261217-EX05", { ...demX, existant: { ...demX.existant, url: "javascript:alert(1)" } }), { h: { "CF-Connecting-IP": "4.4.1.5" } }), envX, ctx)).json(); await Promise.all(waits);
+  assert.ok(j.ok && !j.soumission && !j.etude, "adresse invalide : rien d'automatique");
+
+  // 4. Refaire sur un modèle : site comme les autres (dépôt), Migration comprise, questionnaire qui reprend le site actuel
+  waits.length = 0;
+  j = await (await W.fetch(req(corpsX("LMS-261217-EX06", ex("refaire", null, { gamme: "minimaliste", mise_en_ligne: "legale", domaine: "plomberieroy.ca", forfaits_mensuels: ["hebergement"] })), { h: { "CF-Connecting-IP": "4.4.1.6" } }), envX, ctx)).json(); await Promise.all(waits);
+  const jR = j.soumission.split("/s/")[1], cR = SO.chiffrer(CAT, deX("LMS-261217-EX06"));
+  assert.equal(cR.type, "depot"); assert.equal(cR.sous, (px(GAMX("minimaliste")) + px(OPTX("migration")) + px(MELX("legale"))) * 100);
+  html = await pageX(jR); assert.ok(html.includes("Migration d&#39;un ancien site") && html.includes("Payer le dépôt") && /Questionnaire<\/li>/.test(html), "site refait : dépôt et questionnaire");
+  r = await pub("POST", "accepte=1", envX, jR); const fR = [...st.invoices.values()].at(-1); assert.equal(fR.metadata.type, "depot");
+  await hook({ id: "evt_ex6", type: "invoice.paid", data: { object: { id: fR.id, total: fR.total, metadata: { demande: "LMS-261217-EX06", type: "depot" } } } }); await Promise.all(waits);
+  const q = await W.fetch(new Request(API + "/s/" + jR + "/depart"), envX, ctx); assert.equal(q.status, 200); html = await q.text();
+  assert.ok(html.includes("<b>Migration de plomberieroy.ca :</b>") && html.includes('name="domaine_existant" maxlength="120" value="plomberieroy.ca"'), "questionnaire : site actuel repris");
+  console.log("J'ai déjà un site : refaire (Migration), déménagement comptant (prix figés, fiche de production), étude honnête (WordPress) et adresse validée vérifiés");
+}
+
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0;
 if (process.env.E2E_DIR) {
@@ -4684,7 +4825,7 @@ if (process.env.E2E_DIR) {
     const r = await W.fetch(req(d, { h: { "CF-Connecting-IP": ip } }), envS, ctx); const jj = await r.json();
     assert.equal(r.status, 201, f + " : demande refusée par le serveur : " + JSON.stringify(jj));
     const kitSeulE = d.projet.depart === "marque" && d.projet.marque && d.projet.marque.forfait === "kit";
-    const etudeE = d.projet.depart !== "marque" && (d.projet.options || []).some(id => CAT.options.some(g => g.items.some(o => o.id === id && o.etude)));
+    const etudeE = d.projet.depart !== "marque" && ((d.projet.options || []).some(id => CAT.options.some(g => g.items.some(o => o.id === id && o.etude))) || S.modeExistant(d.projet) === "etude");
     assert.equal(!!jj.soumission, !etudeE, f + " : soumission tout de suite, sauf le sur mesure");     // adapté : paiement immédiat sauf le sur mesure
     assert.equal(!!jj.etude, etudeE, f + " : sur mesure : à l'étude");
     const dd = (await (await admin("/admin/demandes", null, envS)).json()).demandes.find(x => x.id === d.projet.ref);
@@ -4693,6 +4834,7 @@ if (process.env.E2E_DIR) {
     if (jj.soumission) {
       const page = await (await W.fetch(new Request(jj.soumission), envS, ctx)).text();
       if (kitSeulE) assert.match(page, /Kit autonome/, f + " : la soumission ne montre pas le kit");
+      if (d.projet.depart === "existant") assert.ok(page.includes("site actuel " + S.urlExistant(d.projet.existant.url)), f + " : la soumission ne montre pas le site actuel");
       assert.match(page, /aria-current="step"/, f + " : la page de soumission n'est pas en étapes");
     }
   }

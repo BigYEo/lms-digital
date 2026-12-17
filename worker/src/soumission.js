@@ -10,7 +10,7 @@
  *                   Soumission déjà acceptée : renvoie vers la page de paiement (la facture est créée au besoin).
  * Les montants affichés suivent le même calcul que la facture (taxes arrondies ligne par ligne, comme Stripe).
  */
-import { lignesProjet, part, enSolde } from "./stripe.js";
+import { lignesProjet, part, enSolde, modeExistant, urlExistant } from "./stripe.js";
 
 export const VALIDITE_JOURS = 30;
 const escS = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -149,6 +149,9 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   const remplace = fg && fg.remplace && fg.remplace.emise && fg.remplace.expiree && !expiree && !acceptee
     ? `<p class="projet">Cette soumission remplace celle du ${escS(dateLongue(fg.remplace.emise))}, expirée le ${escS(dateLongue(fg.remplace.expiree))} sans avoir été acceptée : elle est calculée aux prix en vigueur le ${escS(dateLongue(fg.emise || s.cree))}.</p>` : "";
   paye = paye || !!(f && f.statut === "paid");
+  // « J'ai déjà un site » : l'adresse du site actuel ; déménagé tel quel (payé comptant), la mise en ligne et ses étapes.
+  const exU = p.depart === "existant" && p.existant ? urlExistant(p.existant.url) : null, exH = exU ? new URL(exU).hostname.replace(/^www\./, "") : "";
+  const dem = !site && modeExistant(p) === "demenager", melD = dem ? cat.mise_en_ligne.forfaits.find(x => x.id === p.mise_en_ligne) : null;
   const rondes = g ? `${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}` : "";
 
   // Où en est le client : 0 vérifier et accepter, 2 payer, 3 étape 4 (questionnaire, kit), 4 tout est fait ; -1 expirée.
@@ -172,6 +175,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     ${g ? `<li>${ICO.horloge}<span>Production en ${escS(g.delai)} après votre questionnaire de démarrage, ${rondes}.</span></li>` : ""}
     ${!site && soAvecKit(d) ? `<li>${ICO.horloge}<span>Kit de marque téléchargeable ici tout de suite après le paiement.</span></li>` : ""}
     ${fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
+    ${melD ? `<li>${ICO.horloge}<span>${escS(melD.delai)} après la réception de vos accès (domaine et fichiers du site). Les mensualités commencent à la mise en ligne.</span></li>` : ""}
     <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
   </ul>`;
   const valide = `<p class="valide">${engage ? "Prix garantis jusqu'à la livraison." : `Prix garantis jusqu'au ${escS(dateLongue(garanti))}.`}</p>`;
@@ -217,6 +221,11 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
       <li>Production${g ? ` en ${escS(g.delai)}` : ""}, puis l'aperçu de votre site.</li>
       <li>Vos corrections${g ? ` : ${escS(rondes)}` : ""}.</li>
       <li>Vous approuvez le site, payez le solde, et nous le mettons en ligne.</li></ol>`
+    : dem ? `<h2>Après le paiement</h2><ol class="suite small">
+      <li>Nous vous écrivons pour l'accès à votre domaine${exH ? ` (${escS(exH)})` : ""} et aux fichiers de votre site.</li>
+      <li>Nous vérifions que votre site est fait de fichiers HTML, puis l'installons chez nous, avec le cadenas HTTPS.</li>
+      <li>Nous branchons votre domaine : votre site actuel reste en ligne jusque-là.</li>
+      <li>Les mensualités commencent à la mise en ligne, sans engagement.</li></ol>`
     : "") : "";
 
   return page(`Soumission ${no}`, `<div class="doc">
@@ -226,7 +235,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   ${remplace}
   ${etapes}
   ${enHaut ? bloc : ""}
-  ${p.metier || g || fm ? `<p class="projet">${[p.metier ? `<b>Projet :</b> ${escS(p.metier)}` : "", g ? `gamme ${escS(g.nom)}` : fm ? escS(fm.nom) : "", p.domaine ? `domaine ${escS(p.domaine)}` : ""].filter(Boolean).join(" · ")}</p>` : ""}
+  ${p.metier || g || fm || exU ? `<p class="projet">${[p.metier ? `<b>Projet :</b> ${escS(p.metier)}` : "", g ? `gamme ${escS(g.nom)}` : fm ? escS(fm.nom) : "", exU ? `site actuel ${escS(exU)}` : p.domaine ? `domaine ${escS(p.domaine)}` : ""].filter(Boolean).join(" · ")}</p>` : ""}
   <h2>${enHaut ? "Détail de la soumission" : "1. Vérifier"}</h2>
   <table>${lignes}<tr class="st st1"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
   ${paie}
@@ -238,6 +247,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
       : expiree ? `garantis jusqu'au ${escS(dateLongue(garanti))}, échéance de cette soumission.`
       : `garantis jusqu'au ${escS(dateLongue(garanti))}. Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison${lancement ? `, même si le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`}</li>
     ${des}
+    ${dem && cat.existant && cat.existant.verification ? `<li>${escS(cat.existant.verification)}</li>` : ""}
     ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
     <li>Annulation et remboursement : voir les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions</a>. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
   </ul>

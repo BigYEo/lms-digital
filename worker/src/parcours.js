@@ -12,7 +12,7 @@
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 import { chiffrer, soEtapes, enDollars, dateLongue } from "./soumission.js";
-import { lignesProjet, enSolde } from "./stripe.js";
+import { lignesProjet, enSolde, modeExistant, urlExistant } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
 
@@ -31,11 +31,22 @@ const paRemplir = (modele, vars) => String(modele || "").replace(/\{([a-z_]+)\}/
 /** Pied obligatoire (identification et désabonnement, Loi canadienne anti-pourriel). */
 export const paPied = (courriels, code) => "\n\n" + paRemplir(courriels.pied, { code });
 
-/** Options « sur étude » du panier (sites seulement : les options d'une marque seule ne sont pas facturées). */
+/** Options « sur étude » du panier (sites seulement : les options d'une marque seule ne sont pas facturées).
+ *  « J'ai déjà un site » qu'on ne peut pas chiffrer tout de suite (WordPress, Wix, plateforme inconnue) : l'étude du site actuel. */
+export const PA_EXISTANT = "existant";
 export function paEtude(cat, p) {
   if (!p || !p.depart || p.depart === "marque") return [];
   const opt = {}; for (const g of cat.options) for (const o of g.items) opt[o.id] = o;
-  return [...new Set(Array.isArray(p.options) ? p.options : [])].map(id => opt[id]).filter(o => o && o.etude);
+  const L = [...new Set(Array.isArray(p.options) ? p.options : [])].map(id => opt[id]).filter(o => o && o.etude);
+  if (modeExistant(p) === "etude") L.unshift({ id: PA_EXISTANT, nom: "Étude de votre site actuel", prix: null, mensuel: null, desc: (cat.existant || {}).etude || "" });
+  return L;
+}
+/** Le site actuel d'une demande « J'ai déjà un site » (adresse, but, plateforme, en clair), ou null. */
+export function paSiteActuel(cat, p) {
+  if (!p || p.depart !== "existant" || !p.existant) return null;
+  const e = p.existant, ex = cat.existant || {}, nom = (L, id) => ((L || []).find(x => x.id === id) || {}).nom || null;
+  const url = urlExistant(e.url);
+  return { url, domaine: url ? new URL(url).hostname.replace(/^www\./, "") : null, but: e.but || null, but_nom: nom(ex.buts, e.but), plateforme: e.plateforme || null, plateforme_nom: nom(ex.plateformes, e.plateforme), mode: modeExistant(p) };
 }
 /** Commande valide pour une soumission immédiate : des lignes connues du catalogue et un total positif. */
 export function paCommandeValide(cat, d) {
@@ -57,9 +68,11 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
       : `Petit rappel : la soumission de ${d.entreprise} vous attend toujours (${total} taxes incluses).`)
     : quand === "etude" ? `Merci de votre patience : nous avons étudié votre projet. La soumission de ${d.entreprise} est prête : ${total} taxes incluses.`
       : `Merci pour votre demande ! La soumission de ${d.entreprise} est prête : ${total} taxes incluses.`;
+  const sa = site ? null : paSiteActuel(cat, d.donnees);
   const quatre = site ? "4. Remplir le questionnaire de démarrage : textes, services, photos et domaine (environ 15 minutes)."
     : et[3] === "Télécharger" ? "4. Télécharger votre Kit de marque, sur la même page, tout de suite après le paiement."
-      : "4. Démarrage : nous commençons votre projet et vous écrivons pour la suite.";
+      : sa ? `4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (${sa.domaine || "site actuel"}), puis nous le mettons en ligne chez nous. Les mensualités commencent à la mise en ligne.`
+        : "4. Démarrage : nous commençons votre projet et vous écrivons pour la suite.";
   const corps = [
     `Bonjour ${paPrenom(d)},`, "",
     intro, "",
@@ -86,18 +99,21 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
 
 /** Accusé de réception d'un panier sur mesure : délai de 24 h, ce qui se passe ensuite. */
 export function paCourrielEtude(cat, d, etude) {
-  const noms = etude.map(o => o.nom);
+  const sa = etude.some(o => o.id === PA_EXISTANT) ? paSiteActuel(cat, d.donnees) : null;
+  const noms = etude.filter(o => o.id !== PA_EXISTANT).map(o => o.nom);
+  const pourquoi = sa ? [`Votre demande : ${sa.but_nom || "votre site actuel"} (${sa.url || "adresse à confirmer"}). Avant de vous donner un prix ferme, nous examinons votre site : comment il est fait, ce qu'on peut reprendre et la meilleure façon d'avancer. Rien à payer d'ici là.`] : [];
   return {
     objet: `Demande ${d.id} reçue : votre soumission d'ici ${PA_ETUDE_H} h`,
     corps: [
       `Bonjour ${paPrenom(d)},`, "",
       `Merci ! Nous avons bien reçu le projet de ${d.entreprise} (code ${d.id}).`, "",
-      `Votre panier comprend du sur mesure : ${noms.join(", ")}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, "",
+      ...(sa ? [...pourquoi, ""] : []),
+      ...(noms.length ? [`Votre panier comprend du sur mesure : ${noms.join(", ")}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, ""] : []),
       "La suite :",
       `1. D'ici ${PA_ETUDE_H} h, vous recevez votre soumission par courriel, avec le prix exact et un seul lien.`,
       "2. Vous la vérifiez et l'acceptez en ligne.",
-      "3. Vous payez le dépôt de 50 % par carte, sur la page sécurisée de Stripe.",
-      "4. Vous remplissez le questionnaire de démarrage (textes, photos, domaine), et la production commence.", "",
+      sa ? "3. Vous payez en ligne par carte, sur la page sécurisée de Stripe (le dépôt de 50 % si on refait votre site)." : "3. Vous payez le dépôt de 50 % par carte, sur la page sécurisée de Stripe.",
+      sa ? "4. On s'occupe du reste et on vous écrit à chaque étape." : "4. Vous remplissez le questionnaire de démarrage (textes, photos, domaine), et la production commence.", "",
       "Un détail utile pour l'étude (logiciels que vous utilisez, nombre d'utilisateurs, exemples que vous aimez) ? Répondez simplement à ce courriel.", "",
       "L'équipe LMS Digital"
     ].join("\n")
@@ -114,7 +130,9 @@ export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     message: message || "",
     options_etude: etude.map(o => ({ id: o.id, nom: o.nom, prix_depart: o.prix, mensuel_depart: o.mensuel ?? null, description: o.desc })),
     panier, calcul,
+    ...(paSiteActuel(cat, d.donnees) ? { site_actuel: paSiteActuel(cat, d.donnees) } : {}),
     a_faire: [
+      ...(etude.some(o => o.id === PA_EXISTANT) ? [`Examiner le site actuel (${(paSiteActuel(cat, d.donnees) || {}).url || "adresse dans panier.existant"}) : plateforme, hébergeur, nombre de pages. Fichiers statiques (HTML) : le déménager tel quel, lignes mel_express et forfait_hebergement (ou forfait_tranquillite ; forfait_seo pour le but « google »), sans gamme. Sinon : le refaire, lignes gamme_…, opt_migration, mel_… et les forfaits voulus. Une conversion sur mesure (ex. WordPress exporté en fichiers statiques) : une ligne sur mesure, avec la mise en ligne et un forfait qui l'héberge.`] : []),
       `Rédiger le cadrage dans clients/${d.id}/cadrage.md : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.`,
       `Envoyer la soumission par un fichier retours/<AAAA-MM-JJ>-etude_soumission-${d.id}.json dans le dépôt lms-production (README de lms-production, section Retours ; jamais de route /admin) : { "demande": "${d.id}", "lignes": [articles du catalogue SANS prix, et lignes sur mesure { "description", "montant" } avant taxes], "message" }. Le serveur crée la soumission et envoie le lien au client.`,
       `Échéance promise au client : ${PA_ETUDE_H} h après la demande.`
@@ -139,7 +157,8 @@ export async function paMettreAlEtude(env, d, etude, o, ctx) {
   const echeance = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeStyle: "short", timeZone: "America/Toronto" }).format(new Date(fiche.echeance));
   taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", priorite: "normal", objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
     `Demande sur mesure ${d.id} : à l'étude. Soumission promise au client d'ici ${PA_ETUDE_H} h, soit avant le ${echeance}.`, "",
-    `À étudier : ${etude.map(x => `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
+    `À étudier : ${etude.map(x => x.prix == null ? x.nom : `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
+    ...(paSiteActuel(o.catalogue, p) ? (sa => [`Site actuel : ${sa.url || "—"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`, ""])(paSiteActuel(o.catalogue, p)) : []),
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${p.metier || "—"}`, `Total estimé (prix de départ) : ${fiche.calcul ? fiche.calcul.total + " $ avant taxes" : "—"}`, "",
     `Message : ${p.message || "—"}`, "",

@@ -551,8 +551,20 @@
   const DELAI_ENVOI = 45000, ATTENTE = [3000, 15000];   // délai d'envoi (serveur qui démarre, réseau cellulaire) ; messages d'attente
   // Empreinte courte du contenu d'une demande (FNV-1a) : même contenu, même référence ; contenu modifié, nouvelle référence.
   const empreinte = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36); };
-  const ORDRE = ["depart", "refs", "design", "mel", "coords"];
-  const NOMS = { depart: "Point de départ", refs: "Vos références", design: "Design et options", mel: "Mise en ligne", coords: "Coordonnées" };
+  const ORDRE = ["depart", "existant", "reco", "refs", "design", "mel", "coords"];
+  const NOMS = { depart: "Point de départ", existant: "Votre site actuel", reco: "Notre recommandation", refs: "Vos références", design: "Design et options", mel: "Mise en ligne", coords: "Coordonnées" };
+  // « J'ai déjà un site » : buts et plateformes du catalogue ; les prix viennent des articles existants (Migration, mise en ligne, forfaits).
+  const EXI = CAT.existant || { buts: [], plateformes: [] };
+  const EXB = Object.fromEntries(EXI.buts.map(b => [b.id, b])), EXP = Object.fromEntries(EXI.plateformes.map(x => [x.id, x]));
+  const EX0 = { url: "", but: null, plateforme: null, voie: null, plansFaits: false, vu: false };   // vu : recommandation affichée
+  // Adresse du site actuel : même règle que le serveur (stripe.js › urlExistant). Rend l'adresse normalisée, ou null.
+  const exUrl = v => {
+    v = String(v || "").trim(); if (!v || v.length > 300 || /\s/.test(v)) return null;
+    let u; try { u = new URL(/^https?:\/\//i.test(v) ? v : "https://" + v); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
+    return /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(u.hostname) ? u.href : null;
+  };
+  const exHote = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
   const INCL_GAMME = { haut: ["redaction", "anglais"] };   // déjà compris dans la gamme Haut de gamme : jamais facturés deux fois
   const RE_SOUM = /^https:\/\/api\.lmsdigital\.ca\/s\/[a-f0-9]{40}$/;
   const RE_REF = /^LMS-\d{6}-[A-Z0-9]{4}$/;
@@ -566,10 +578,11 @@
     nom: v => v ? "" : "Entrez votre nom.",
     courriel: v => !v ? "Entrez votre courriel : on y envoie votre soumission et vos reçus." : RE_COURRIEL.test(v) ? "" : "Ce courriel semble incomplet. Exemple : julie@entreprise.ca",
     entreprise: v => v ? "" : "Entrez le nom de votre entreprise (ou votre nom, si vous êtes travailleur autonome).",
-    telephone: v => { if (!v) return ""; const d = v.replace(/\D/g, ""); return d.length === 10 || (d.length === 11 && d[0] === "1") ? "" : "Ce numéro semble incomplet. Exemple : 819 555-0123"; }
+    telephone: v => { if (!v) return ""; const d = v.replace(/\D/g, ""); return d.length === 10 || (d.length === 11 && d[0] === "1") ? "" : "Ce numéro semble incomplet. Exemple : 819 555-0123"; },
+    ex_url: v => !v ? "Entrez l'adresse de votre site actuel. Exemple : monentreprise.ca" : exUrl(v) ? "" : "Cette adresse semble incomplète. Exemple : monentreprise.ca"
   };
   const CF = {
-    st: { step: "depart", depart: null, gamme: "essentiel", opts: [], plans: [], likes: [], marque: null, mel: "legale", domaine: "", region: "QC", fil: "tous" },
+    st: { step: "depart", depart: null, gamme: "essentiel", opts: [], plans: [], likes: [], marque: null, mel: "legale", domaine: "", region: "QC", fil: "tous", existant: { ...EX0 } },
     plus: null,             // « Voir toutes les options » : ouvert ou fermé par le visiteur (null = selon les choix)
     init() {
       this.form = $("#cfgForm"); if (!this.form) return;
@@ -581,11 +594,17 @@
         + `<button type="button" class="tc" data-id="sur-mesure" data-cat="tous" aria-pressed="false"><span class="tc-v">Sur mesure</span><span class="tc-i"><b>Sur mesure</b><span>À partir de vos références</span><small>Collez jusqu'à 3 sites que vous aimez, on dessine le vôtre.</small>${tag(GAM.minimaliste.prix, GAM.minimaliste.regulier)}</span></button>`
         + `<button type="button" class="tc" data-id="marque" data-cat="tous" aria-pressed="false"><span class="tc-v acc">Ma marque</span><span class="tc-i"><b>Seulement ma marque</b><span>Logo et image de marque</span><small>Le logo créé dans le créateur de marque, en fichiers prêts à utiliser.</small>${tag(FM.kit.prix, FM.kit.regulier)}</span></button>`;
       $("#cfgLikes").innerHTML = LIKES.map(l => `<button type="button" data-l="${l}" aria-pressed="false">${l}</button>`).join("");
+      if (CAT.existant) $("#cfgExBloc").innerHTML = `<button type="button" class="cfg-ex" id="cfgEx" aria-pressed="false"><span class="cfg-ex-i" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M3 8.5h18M8 21h8"/></svg></span><span class="cfg-ex-t"><b>${esc(EXI.titre)}</b><small>${esc(EXI.texte)}</small></span>${AR}</button>`;
+      const exu = this.form.ex_url; if (exu) exu.value = this.st.existant.url;
       $("#cfgFilters").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; this.st.fil = b.dataset.f; $$("#cfgFilters button").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); }); $$("#cfgTpls .tc").forEach(c => c.hidden = !(b.dataset.f === "tous" || c.dataset.cat === b.dataset.f || c.dataset.cat === "tous")); });
       $("#cfgTpls").addEventListener("click", e => { const b = e.target.closest(".tc"); if (b) this.choisir(b.dataset.id); });
       $("#cfgLikes").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const l = b.dataset.l, L = this.st.likes; const i = L.indexOf(l); i < 0 ? L.push(l) : L.splice(i, 1); b.setAttribute("aria-pressed", String(i < 0)); this.sauver(); });
       this.form.addEventListener("click", e => {
         const x = e.target;
+        if (x.closest("#cfgEx")) { this.choisir("existant", true); return; }
+        const xb = x.closest(".gc[data-exb]"); if (xb) { const e = this.st.existant; e.but = xb.dataset.exb; e.voie = null; e.vu = false; this.err.textContent = ""; this.borner(); this.maj(); return; }
+        const xp = x.closest("[data-exp]"); if (xp) { const e = this.st.existant; e.plateforme = xp.dataset.exp; e.voie = null; e.vu = false; this.err.textContent = ""; this.borner(); this.maj(); return; }
+        const xv = x.closest(".gc[data-voie]"); if (xv) { this.st.existant.voie = xv.dataset.voie; this.borner(); this.maj(); return; }
         const g = x.closest(".gc[data-g]"); if (g) { this.st.gamme = g.dataset.g; this.borner(); this.maj(); return; }
         const mg = x.closest(".gc[data-m]"); if (mg) { this.st.mel = mg.dataset.m; this.maj(); return; }
         const fmq = x.closest(".gc[data-fm]"); if (fmq) { this.marque(fmq.dataset.fm, false); return; }
@@ -607,12 +626,13 @@
       this.form.addEventListener("input", e => {
         const el = e.target;
         if (el.name === "entreprise") el.dataset.auto = "0";
+        if (el.name === "ex_url") this.exAdresse(el.value);
         if (CHAMPS[el.name]) { if (el.dataset.vu) this.verifier(el, true); } else el.classList.remove("bad");
         this.err.textContent = "";
       });
       this.form.addEventListener("focusout", e => { const el = e.target; if (CHAMPS[el.name] && el.value.trim()) { el.dataset.vu = "1"; this.verifier(el, true); } });
       this.form.addEventListener("change", e => { if (e.target.name === "region") { this.st.region = e.target.value === "ON" ? "ON" : "QC"; this.resume(); this.sauver(); } });
-      this.form.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches('.cfg-pane[data-k="coords"] input')) { e.preventDefault(); this.suivant(); } });
+      this.form.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches('.cfg-pane[data-k="coords"] input, .cfg-pane[data-k="existant"] input')) { e.preventDefault(); this.suivant(); } });
       document.addEventListener("lms:marque", e => { if (this.st.marque) { this.st.marque.design = e.detail; this.marqueBoite(); this.resume(); this.sauver(); } });
       DOMS.brancher(null, $("#cfgDomIn"), $("#cfgDomBtn"), $("#cfgDomR"), d => this.domaine(d));
       if (this.st.domaine) $("#cfgDomIn").value = this.st.domaine;
@@ -622,18 +642,20 @@
       this.pret = true;
       this.reprendre();
     },
-    // Arrivée depuis une autre page : ?modele=, ?gamme=, ?marque=, ?mel=, ?forfait=, ?domaine= (l'adresse est ensuite nettoyée),
+    // Arrivée depuis une autre page : ?modele=, ?existant=, ?gamme=, ?marque=, ?mel=, ?forfait=, ?domaine= (l'adresse est ensuite nettoyée),
     // plus ce que l'onglet a gardé (domaine vérifié sur /mise-en-ligne/, logo du créateur de marque). Aucun défilement : la page s'ouvre en haut.
     entree() {
       const s = this.st; let k = null, q;
       try { q = new URLSearchParams(location.search); } catch (e) { q = new URLSearchParams(""); }
       const md = q.get("modele"); if (md && (T[md] || md === "sur-mesure" || md === "marque")) { this.choisir(md, false); k = this.chemin()[1]; }
+      // « Vous avez déjà un site ? » (/mise-en-ligne/, /forfaits/) : ?existant=1, ou ?existant=<but> pour le préchoisir
+      const ex = q.get("existant"); if (ex !== null && CAT.existant) { this.choisir("existant", false); if (EXB[ex]) { s.existant.but = ex; s.existant.voie = null; s.existant.vu = false; this.borner(); } k = "existant"; }
       const g = q.get("gamme"); if (g && GAM[g]) { this.gamme(g); k = s.depart ? "design" : "depart"; }
       const f = q.get("marque"); if (f && FM[f]) { this.marque(f, false); k = "design"; }
       const ml = q.get("mel"); if (ml && MEL[ml]) { s.mel = ml; k = this.site() ? "mel" : (k || s.step); }
       const pl = q.get("forfait"); if (pl && PL[pl]) { if (!s.plans.includes(pl)) s.plans.push(pl); if (this.site() && !k) k = "mel"; }
       const dm = DOMS.candidats(q.get("domaine") || MEMO.lire("lms-domaine") || "")[0] || "";
-      if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(dm) && dm !== s.domaine) { s.domaine = dm; const i = $("#cfgDomIn"); if (i) i.value = dm; }
+      if (s.depart !== "existant" && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(dm) && dm !== s.domaine) { s.domaine = dm; const i = $("#cfgDomIn"); if (i) i.value = dm; }
       const mq = MEMO.lire("lms-marque");
       if (mq && s.marque && window.LMSMarque) { try { const d = LMSMarque.valider(JSON.parse(mq)); if (d) s.marque.design = d; } catch (e) { /* illisible : on garde l'ancien */ } }
       if (location.search) { try { history.replaceState(history.state, "", location.pathname + location.hash); } catch (e) { /* adresse gardée */ } }
@@ -646,7 +668,10 @@
       }
     },
     valider(st) {
-      if (st.depart && !(T[st.depart] || st.depart === "sur-mesure" || st.depart === "marque")) st.depart = null;
+      if (st.depart && !(T[st.depart] || st.depart === "sur-mesure" || st.depart === "marque" || (st.depart === "existant" && CAT.existant))) st.depart = null;
+      const e = st.existant && typeof st.existant === "object" ? st.existant : {};
+      st.existant = { url: typeof e.url === "string" ? e.url.slice(0, 300) : "", but: EXB[e.but] ? e.but : null, plateforme: EXP[e.plateforme] ? e.plateforme : null,
+        voie: ["refaire", "etude", "demenager"].includes(e.voie) ? e.voie : null, plansFaits: !!e.plansFaits, vu: !!e.vu };
       if (!GAM[st.gamme]) st.gamme = "essentiel";
       if (!MEL[st.mel]) st.mel = "legale";
       st.opts = Array.isArray(st.opts) ? [...new Set(st.opts.filter(o => OPT[o]))] : [];
@@ -660,16 +685,45 @@
       if (!st.depart || !this.chemin(st).includes(st.step)) st.step = "depart";
       return st;
     },
-    site(st = this.st) { return !!st.depart && st.depart !== "marque"; },
+    site(st = this.st) { return !!st.depart && st.depart !== "marque" && (st.depart !== "existant" || this.exMode(st) === "refaire"); },
+    // « J'ai déjà un site » : refaire (gamme + Migration, un site comme les autres), demenager (fichiers HTML : mise en ligne + forfait),
+    // etude (WordPress, Wix…, plateforme inconnue : soumission en 24 h). Même règle que le serveur (stripe.js › modeExistant).
+    exBut(st = this.st) { return EXB[st.existant.but] || null; },
+    exRec(st = this.st) { const e = st.existant; return e.plateforme === "html" ? "demenager" : e.plateforme === "inconnu" || e.but === "google" ? "etude" : "refaire"; },
+    exVoie(st = this.st) { const e = st.existant, ok = e.plateforme === "html" ? ["demenager", "refaire"] : ["refaire", "etude"]; return ok.includes(e.voie) ? e.voie : this.exRec(st); },
+    exMode(st = this.st) {
+      if (st.depart !== "existant") return null;
+      const e = st.existant;
+      if (e.but === "refaire") return "refaire";
+      if (!e.but || !e.plateforme || !e.vu) return null;     // pas de prix avant d'avoir vu la recommandation (et ce qu'on ne peut pas faire)
+      return this.exVoie(st);
+    },
+    exAdresse(v) {
+      const e = this.st.existant; e.url = String(v || "").slice(0, 300);
+      const u = exUrl(e.url), h = u ? exHote(u) : "";
+      this.st.domaine = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(h) ? h : "";
+      this.resume(); this.sauver();
+    },
     chemin(st = this.st) {
       if (st.depart === "marque") return ["depart", "design", "coords"];
+      if (st.depart === "existant") {
+        const m = this.exMode(st);
+        if (m === "refaire") return st.existant.but === "refaire" ? ["depart", "existant", "design", "mel", "coords"] : ["depart", "existant", "reco", "design", "mel", "coords"];
+        return ["depart", "existant", "reco", "coords"];
+      }
       if (st.depart === "sur-mesure") return ["depart", "refs", "design", "mel", "coords"];
       return ["depart", "design", "mel", "coords"];
     },
     etudeOpts() { return this.site() ? this.st.opts.filter(o => OPT[o] && OPT[o].etude) : []; },
     // gamme minimale : celle du template (son prix « dès » en dépend), Minimaliste pour le sur mesure
     gMin(st = this.st) { const t = T[st.depart]; return t ? t.gamme : st.depart === "sur-mesure" ? "minimaliste" : "essentiel"; },
+    // gamme recommandée : la minimale, sauf pour un site actuel refait (Minimaliste : jusqu'à 5 pages, comme la plupart des sites à reprendre)
+    gRec(st = this.st) { return st.depart === "existant" ? "minimaliste" : this.gMin(st); },
     borner(st = this.st) {
+      if (st.depart === "existant") {             // site actuel refait : la Migration est comprise ; sinon, aucune option de design
+        const mig = (EXB.refaire && EXB.refaire.option) || "migration";
+        if (this.exMode(st) === "refaire") { if (OPT[mig] && !st.opts.includes(mig)) st.opts = [mig, ...st.opts]; } else st.opts = [];
+      }
       const m = this.gMin(st); if (RANG[st.gamme] < RANG[m]) st.gamme = m;
       const inc = INCL_GAMME[st.gamme] || []; st.opts = st.opts.filter(o => !inc.includes(o));
       return st;
@@ -679,6 +733,7 @@
       if (T[id]) { const t = T[id]; if (RANG[t.gamme] > RANG[s.gamme] || !s.gammeFixe) s.gamme = t.gamme; s.opts = [...t.inclus]; s.mel = t.inclus.includes("boutique") ? "boutique" : (s.mel === "boutique" ? "legale" : s.mel); }
       else if (id === "sur-mesure") { if (RANG[s.gamme] < 1) s.gamme = "minimaliste"; s.opts = []; }
       else if (id === "marque") { s.opts = []; if (!s.marque) s.marque = { forfait: "kit", design: window.LMSMarque ? LMSMarque.etat() : null }; }
+      else if (id === "existant") { s.opts = []; if (!s.gammeFixe && RANG[s.gamme] < 1) s.gamme = "minimaliste"; if (s.mel === "boutique") s.mel = "legale"; const u = exUrl(s.existant.url), h = u ? exHote(u) : ""; s.domaine = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(ca|com|net)$/.test(h) ? h : ""; }
       this.borner(); this.maj();
       if (aller) this.aller(this.chemin()[1], { defil: true }); else this.aller(s.step);
     },
@@ -702,11 +757,13 @@
       if (!ch.includes(k)) k = ch.find(c => ORDRE.indexOf(c) >= ORDRE.indexOf(k)) || ch[ch.length - 1];
       if (!this.st.depart) k = "depart";
       this.st.step = k;
+      if (k === "reco" && this.st.depart === "existant" && !this.st.existant.vu) { this.st.existant.vu = true; this.borner(); this.maj(); }
       // références : une étape à part pour le sur mesure, sinon dans « Ajouter un message » (facultatif)
       const dansEtape = ch.includes("refs"), bloc = $("#cfgRefsBloc"), cible = dansEtape ? $('.cfg-pane[data-k="refs"]') : $("#cfgRefsSlot");
       if (bloc.parentElement !== cible) cible.appendChild(bloc);
-      $("#cfgRefsSlot").hidden = this.st.depart === "marque";
-      $("#cfgPlusRefs").hidden = dansEtape || this.st.depart === "marque";
+      const sansRefs = this.st.depart === "marque" || (this.st.depart === "existant" && this.exMode() !== "refaire");
+      $("#cfgRefsSlot").hidden = sansRefs;
+      $("#cfgPlusRefs").hidden = dansEtape || sansRefs;
       $$(".cfg-pane").forEach(p => p.classList.toggle("on", p.dataset.k === k));
       this.etapes();
       this.err.textContent = "";
@@ -726,11 +783,12 @@
     libelle() {
       const ch = this.chemin(), suiv = ch[ch.indexOf(this.st.step) + 1];
       if (!suiv) {
+        if (this.exMode() === "etude") return ["Demander l'étude de mon site", "Demander l'étude"];
         if (this.etudeOpts().length) return ["Envoyer mon projet pour étude", "Envoyer pour étude"];
         if (this.st.depart === "marque") return ["Envoyer et voir ma commande", "Voir ma commande"];
         return ["Envoyer et voir ma soumission", "Voir ma soumission"];
       }
-      const vers = { refs: "vos références", design: this.st.depart === "marque" ? "le forfait de marque" : "le design", mel: "la mise en ligne", coords: "vos coordonnées" }[suiv];
+      const vers = { existant: "votre site actuel", reco: "notre recommandation", refs: "vos références", design: this.st.depart === "marque" ? "le forfait de marque" : "le design", mel: "la mise en ligne", coords: "vos coordonnées" }[suiv];
       return [`Continuer vers ${vers}`, "Continuer"];
     },
     // ramène le haut du formulaire à l'écran (le bouton Continuer est souvent loin en bas) et y place le focus
@@ -756,7 +814,19 @@
       if (this.envoi) return;
       const s = this.st, k = s.step, ch = this.chemin();
       const err = (m, el) => { this.err.textContent = m; if (el) el.focus(); return false; };
-      if (k === "depart" && !s.depart) return err("Choisissez d'abord un point de départ : un modèle, le sur mesure ou seulement votre marque.");
+      if (k === "depart" && !s.depart) return err("Choisissez d'abord un point de départ : un modèle, le sur mesure, votre site actuel ou seulement votre marque.");
+      if (k === "existant") {
+        const el = this.form.ex_url; el.dataset.vu = "1";
+        if (!this.verifier(el, true)) return err(CHAMPS.ex_url(el.value.trim()), el);
+        if (!s.existant.but) return err("Choisissez ce que vous voulez faire avec votre site.");
+        if (s.existant.but !== "refaire" && !s.existant.plateforme) return err("Dites-nous avec quoi votre site est fait, ou choisissez « Je ne sais pas ».");
+      }
+      // site actuel à refaire alors qu'on voulait l'héberger, l'entretenir ou le référencer : le forfait voulu est coché une fois (on peut le retirer)
+      if (k === "reco" && this.exMode() === "refaire" && !s.existant.plansFaits) {
+        const b = this.exBut(); s.existant.plansFaits = true;
+        ((b && b.forfaits) || []).forEach(f => { if (PL[f] && !s.plans.includes(f)) s.plans.push(f); });
+        this.maj();
+      }
       if (k === "design" && s.depart === "marque") {
         if (!s.marque) return err("Choisissez un forfait de marque.");
         if (this.exemple()) return err("Votre logo porte encore le nom d'exemple. Personnalisez-le dans le créateur de marque (c'est gratuit), puis revenez ici.");
@@ -764,6 +834,7 @@
       if (k === "mel" && !s.domaine) { const v = DOMS.norm($("#cfgDomIn").value); if (v) { s.domaine = DOMS.candidats(v)[0] || ""; this.resume(); } }
       if (k === "refs" && !this.refsOk(true)) return false;
       if (k === "coords") {
+        if (s.depart === "existant" && !this.exMode()) { this.aller("existant", { defil: true }); return err("Complétez d'abord votre site actuel : son adresse, ce que vous voulez en faire et avec quoi il est fait."); }
         if (!ch.includes("refs") && s.depart !== "marque" && !this.refsOk(false)) return false;
         const bads = ["nom", "courriel", "entreprise", "telephone"].map(n => this.form[n]).filter(el => { el.dataset.vu = "1"; return !this.verifier(el, true); });
         if (bads.length) return err(bads.length > 1 ? `Vérifiez les ${bads.length} champs en rouge.` : CHAMPS[bads[0].name](bads[0].value.trim()), bads[0]);
@@ -774,29 +845,32 @@
     // Montants en cents, comme la soumission du serveur : taxes arrondies ligne par ligne, dépôt = moitié de chaque ligne.
     totaux() {
       const s = this.st, site = this.site(), g = site ? GAM[s.gamme] : null, lignes = [];
+      const dem = this.exMode() === "demenager" ? this.exBut() : null;     // site actuel déménagé tel quel : payé comptant
       if (g) {
         lignes.push([`Design : gamme ${g.nom}`, g.prix, g.regulier]);
         s.opts.forEach(o => lignes.push([OPT[o].nom + (OPT[o].des ? " (dès)" : ""), OPT[o].prix, OPT[o].regulier]));
         const m = MEL[s.mel]; if (m) lignes.push([m.nom, m.prix, m.regulier]);
-      }
-      if (s.marque) { const f = FM[s.marque.forfait]; lignes.push([`Marque : ${f.nom}`, f.prix, f.regulier]); }
+      } else if (dem && MEL[dem.mise_en_ligne]) { const m = MEL[dem.mise_en_ligne]; lignes.push([m.nom, m.prix, m.regulier]); }
+      if (s.marque && !(s.depart === "existant" && this.exMode() !== "refaire")) { const f = FM[s.marque.forfait]; lignes.push([`Marque : ${f.nom}`, f.prix, f.regulier]); }
       const base = lignes.reduce((a, l) => a + l[1], 0), reg = lignes.reduce((a, l) => a + (typeof l[2] === "number" ? l[2] : l[1]), 0);
       const taux = (CAT.taxes && CAT.taxes[s.region]) || CAT.taxes.QC;
       const taxer = cs => taux.reduce((t, [, p]) => t + cs.reduce((a, c) => a + Math.round(c * p / 100), 0), 0);
       const cs = lignes.map(l => Math.round(l[1] * 100)), sous = cs.reduce((a, b) => a + b, 0), txC = taxer(cs);
       const parts = site ? cs.map(c => Math.round(c / 2)) : cs;
       const premierC = parts.reduce((a, b) => a + b, 0) + taxer(parts);
-      const mens = site ? s.plans.reduce((a, p) => a + PL[p].prix, 0) + s.opts.reduce((a, o) => a + (OPT[o].mensuel || 0), 0) : 0;
+      const mens = site ? s.plans.reduce((a, p) => a + PL[p].prix, 0) + s.opts.reduce((a, o) => a + (OPT[o].mensuel || 0), 0)
+        : dem ? (dem.forfaits || []).filter(p => PL[p]).reduce((a, p) => a + PL[p].prix, 0) : 0;
       return { lignes, base, reg, eco: CAT.solde.termine ? 0 : reg - base, txC, totalC: sous + txC, premierC, resteC: sous + txC - premierC, mens, site, des: site && s.opts.some(o => OPT[o].des) };
     },
     cleFocus() {
       const a = document.activeElement; if (!a || !this.form.contains(a)) return null;
-      for (const k of ["data-o", "data-g", "data-m", "data-p", "data-fm"]) if (a.hasAttribute(k)) return `[${k}="${a.getAttribute(k)}"]`;
+      for (const k of ["data-o", "data-g", "data-m", "data-p", "data-fm", "data-exb", "data-exp", "data-voie"]) if (a.hasAttribute(k)) return `[${k}="${a.getAttribute(k)}"]`;
       return null;
     },
     maj() {
       const s = this.st, t = T[s.depart], foc = this.cleFocus();
       $$("#cfgTpls .tc").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.id === s.depart)));
+      const bx = $("#cfgEx"); if (bx) bx.setAttribute("aria-pressed", String(s.depart === "existant"));
       const CK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
       const carte = (attr, id, on, o, rec) => `<button type="button" class="gc gc-r${rec ? " is-rec" : ""}" ${attr}="${id}" aria-pressed="${on}">
         ${rec ? '<span class="gc-rec">Recommandé</span>' : ""}
@@ -816,17 +890,19 @@
         $("#cfgGammes").innerHTML = CAT.createur_marque.forfaits.map(f => carte("data-fm", f.id, aMarque(f.id), f, f.id === "logo")).join("");
         zone.hidden = true; $("#cfgOpts").innerHTML = "";
       } else {
-        const gm = this.gMin(), gr = GAM[gm];
-        $("#cfgGamH").textContent = "Choisissez la gamme de votre site";
+        const gm = this.gMin(), gr = GAM[gm], grec = this.gRec(), ex = s.depart === "existant";
+        const mig = ex && this.exMode() === "refaire" ? ((EXB.refaire && EXB.refaire.option) || "migration") : null;
+        $("#cfgGamH").textContent = ex ? "Votre site refait : choisissez la gamme" : "Choisissez la gamme de votre site";
         $("#cfgGamReco").innerHTML = t ? `<b>Recommandé pour ${esc(t.metier)} : ${esc(gr.nom)}.</b> Ce modèle est conçu pour cette gamme. ${esc(gr.pour)}`
-          : s.depart === "sur-mesure" ? `<b>Recommandé : ${esc(gr.nom)}.</b> Le sur mesure commence à cette gamme : ${esc(gr.inclus[0].toLowerCase())}, ${esc(gr.inclus[1].toLowerCase())}.` : "";
-        $("#cfgGammes").innerHTML = CAT.gammes.filter(g => RANG[g.id] >= RANG[gm]).map(g => carte("data-g", g.id, s.gamme === g.id, g, g.id === gm)).join("");
+          : s.depart === "sur-mesure" ? `<b>Recommandé : ${esc(gr.nom)}.</b> Le sur mesure commence à cette gamme : ${esc(gr.inclus[0].toLowerCase())}, ${esc(gr.inclus[1].toLowerCase())}.`
+          : ex ? `<b>Recommandé : ${esc(GAM[grec].nom)}.</b> ${esc(GAM[grec].inclus[0])} : de quoi reprendre les pages de votre site actuel sur un modèle pensé pour votre métier. Une seule page vous suffit ? ${esc(gr.nom)}.${mig && OPT[mig] ? ` La ${esc(OPT[mig].nom.toLowerCase())} (${fmt(OPT[mig].prix)}) fait partie du projet : on récupère vos textes et vos photos.` : ""}` : "";
+        $("#cfgGammes").innerHTML = CAT.gammes.filter(g => RANG[g.id] >= RANG[gm]).map(g => carte("data-g", g.id, s.gamme === g.id, g, g.id === grec)).join("");
         zone.hidden = false;
-        const inc = t ? t.inclus : [], incG = INCL_GAMME[s.gamme] || [];
+        const inc = t ? t.inclus : mig && OPT[mig] ? [mig] : [], incG = INCL_GAMME[s.gamme] || [];
         const rec = t ? t.recommandees.filter(o => OPT[o] && !inc.includes(o) && !incG.includes(o)) : [];
         const rangee = o => {
           const lockT = inc.includes(o.id), lockG = incG.includes(o.id), lock = lockT || lockG;
-          const px = lockT ? `avec ce modèle · ${fmt(o.prix)}` : lockG ? `inclus · ${esc(GAM[s.gamme].nom)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
+          const px = lockT ? `${t ? "avec ce modèle" : "votre site actuel"} · ${fmt(o.prix)}` : lockG ? `inclus · ${esc(GAM[s.gamme].nom)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
           const tag = o.etude && !lock ? '<span class="rec rec-e">sur étude</span>' : "";
           return ligne("data-o", o.id, lock || s.opts.includes(o.id), o.nom, o.desc + (o.etude && !lock ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : "");
         };
@@ -835,7 +911,7 @@
         const cache = autres.some(g => g.items.some(o => s.opts.includes(o.id))) || !!s.marque;
         const ouvert = this.plus === null ? cache : this.plus;
         $("#cfgOptHint").textContent = "Facultatif : votre site fonctionne très bien sans. Vous pourrez aussi en ajouter plus tard, au prix du catalogue.";
-        $("#cfgOpts").innerHTML = (inc.length || rec.length ? `<div class="og og-rec"><h4>Recommandé pour ${esc(t.metier)}</h4><div class="orows">${[...inc, ...rec].map(id => rangee(OPT[id])).join("")}</div></div>` : "")
+        $("#cfgOpts").innerHTML = (inc.length || rec.length ? `<div class="og og-rec"><h4>${t ? `Recommandé pour ${esc(t.metier)}` : "Compris pour votre site actuel"}</h4><div class="orows">${[...inc, ...rec].map(id => rangee(OPT[id])).join("")}</div></div>` : "")
           + `<details class="cfg-more"${ouvert ? " open" : ""}><summary>${inc.length || rec.length ? "Voir toutes les autres options" : "Voir toutes les options"} <span>(${n})</span></summary>`
           + autres.map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="orows">${g.items.map(rangee).join("")}</div></div>`).join("")
           + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix), prom(f) ? fmt(f.regulier) : "")).join("")}</div></div></details>`;
@@ -845,6 +921,13 @@
       $("#cfgMelReco").innerHTML = mrec === "boutique"
         ? `<b>Recommandé pour vendre en ligne : ${esc(MEL.boutique.nom)}.</b> En plus de la Loi 25, elle met en règle ce que la vente en ligne demande au Québec : conditions de vente, retours, TPS et TVQ sur les reçus.`
         : `<b>Recommandé : ${esc(MEL[mrec].nom)}.</b> Au Québec, la Loi 25 demande à tout site qui recueille des renseignements personnels, même par un simple formulaire de contact, d'afficher une politique de confidentialité et de nommer un responsable. Ce forfait s'en occupe, avec les autres règles du Québec.`;
+      // site actuel refait : on garde son domaine (rien à vérifier), et le forfait voulu au départ est coché une fois
+      const exD = s.depart === "existant", hote = exD ? exHote(exUrl(s.existant.url) || "") : "";
+      $("#cfgDomZone").hidden = exD; $("#cfgDomEx").hidden = !exD;
+      if (exD) $("#cfgDomExT").textContent = hote ? `On garde votre domaine actuel, ${hote} : on le branche sur votre nouveau site et il reste à votre nom.` : "On garde votre domaine actuel : il reste à votre nom.";
+      const ph = $("#cfgPlansHint"); if (ph) { ph.dataset.def = ph.dataset.def || ph.textContent; const b = exD && s.existant.plansFaits ? this.exBut() : null;
+        ph.textContent = b && (b.forfaits || []).length ? `On a coché ${(b.forfaits || []).filter(f => PL[f]).map(f => PL[f].nom).join(" et ")} : c'est ce que vous vouliez pour votre site. Vous pouvez le retirer. Tous les forfaits sont sans engagement : annulables en tout temps, sans frais.` : ph.dataset.def; }
+      if (exD) this.exPanes(carte, CK);
       $("#cfgPlans").innerHTML = `<div class="orows">${CAT.forfaits.map(p => ligne("data-p", p.id, s.plans.includes(p.id), p.nom, p.texte, `${p.prix}${NB}$<em>/mois</em>`, prom(p) ? `${p.regulier}${NB}$` : "", p.id === "hebergement" ? '<span class="rec">recommandé</span>' : "")).join("")}</div>`;
       $$("#cfgLikes button").forEach(b => b.setAttribute("aria-pressed", String(s.likes.includes(b.dataset.l))));
       this.marqueBoite();
@@ -852,6 +935,45 @@
       this.etapes();
       this.sauver();
       if (foc) { const el = this.form.querySelector(foc); el && el.focus({ preventScroll: true }); }
+    },
+    // Écrans « Votre site actuel » (adresse, but, plateforme) et « Notre recommandation » (chiffrée avec les articles du catalogue, ou étude).
+    exPanes(carte, CK) {
+      const s = this.st, e = s.existant, b = this.exBut(), P = EXP[e.plateforme];
+      const mig = OPT[(EXB.refaire && EXB.refaire.option) || "migration"], exDes = GAM.essentiel.prix + (mig ? mig.prix : 0), exReg = GAM.essentiel.regulier + (mig ? mig.regulier : 0);
+      const principal = x => PL[(x.forfaits || []).slice(-1)[0]];
+      const btn = (attr, id, on, rec, titre, prix, sous, texte, L = []) => `<button type="button" class="gc gc-r gc-ex${rec ? " is-rec" : ""}" ${attr}="${id}" aria-pressed="${on}">
+        ${rec ? '<span class="gc-rec">Recommandé</span>' : ""}<span class="gc-h"><b>${esc(titre)}</b></span>${prix ? `<strong>${prix}</strong>` : ""}
+        ${sous ? `<small class="gc-d">${esc(sous)}</small>` : ""}${texte ? `<span class="gc-t">${esc(texte)}</span>` : ""}
+        ${L.length ? `<span class="gc-l">${L.map(x => `<span>${CK}${x}</span>`).join("")}</span>` : ""}<span class="gc-sel">${on ? "Choisi" : "Choisir"}</span></button>`;
+      const barre = (p, r) => (prom({ prix: p, regulier: r }) ? ` <s>${fmt(r)}</s>` : "");
+      $("#cfgExButs").innerHTML = EXI.buts.map(x => {
+        const f = principal(x);
+        return btn("data-exb", x.id, e.but === x.id, false, x.nom,
+          x.id === "refaire" ? `<small>dès</small> ${fmt(exDes)}${barre(exDes, exReg)}` : f ? `${fmt(f.prix)}<small>/mois</small>` : "",
+          x.id === "refaire" ? "Design et migration · mise en ligne en sus" : f ? `Forfait ${f.nom} · sans engagement` : "", x.texte);
+      }).join("");
+      const zp = $("#cfgExPlatZone"); zp.hidden = !b || b.id === "refaire";
+      $("#cfgExPlats").innerHTML = EXI.plateformes.map(x => `<button type="button" class="gc gc-p" data-exp="${x.id}" aria-pressed="${e.plateforme === x.id}"><b>${esc(x.nom)}</b>${x.texte ? `<small>${esc(x.texte)}</small>` : ""}</button>`).join("");
+      // recommandation
+      const R = $("#cfgReco");
+      if (!b || b.id === "refaire" || !P) { R.innerHTML = ""; return; }
+      const v = this.exVoie(), rec = this.exRec(), html = e.plateforme === "html";
+      const m = MEL[b.mise_en_ligne], fs = (b.forfaits || []).filter(f => PL[f]).map(f => PL[f]), mens = fs.reduce((a, f) => a + f.prix, 0), f0 = principal(b);
+      const cartes = {
+        demenager: () => btn("data-voie", "demenager", v === "demenager", rec === "demenager", b.id === "heberger" ? "Le déménager tel quel" : `${f0.nom}, votre site chez nous`,
+          `${fmt(m.prix)}${barre(m.prix, m.regulier)} <small>+ ${fmt(mens)}/mois</small>`, `Une fois, puis par mois dès la mise en ligne`, b.note || "Votre site copié tel quel, à votre nom, avec le cadenas HTTPS.",
+          [`${esc(m.nom)} : ${fmt(m.prix)}, une fois`, ...fs.map(f => `Forfait ${esc(f.nom)} : ${fmt(f.prix)}/mois`)]),
+        refaire: () => btn("data-voie", "refaire", v === "refaire", rec === "refaire", "Le refaire sur un modèle", `<small>dès</small> ${fmt(exDes)}${barre(exDes, exReg)}`, "Design et migration · mise en ligne en sus",
+          `Un modèle pensé pour votre métier, hébergé chez nous. On récupère vos textes et vos photos.${fs.length ? ` Ensuite, ${fs.length > 1 ? "les forfaits" : "le forfait"} ${fs.map(f => f.nom).join(" et ")} : ${fmt(mens)}/mois.` : ""}`),
+        etude: () => btn("data-voie", "etude", v === "etude", rec === "etude", "Une étude de votre site", "Soumission en 24 h", "Rien à payer d'ici là", EXI.etude)
+      };
+      const choix = (html ? ["demenager", "refaire"] : ["refaire", "etude"]).sort((a, c) => (c === rec) - (a === rec));   // la recommandée d'abord (cellulaire)
+      const honnete = html ? "" : b.id === "google" ? b.ailleurs : P.pourquoi;
+      R.innerHTML = (honnete ? `<p class="ex-hon"><b>À savoir.</b> ${esc(honnete)}</p>` : `<p class="cfg-reco"><b>Bonne nouvelle : un site en fichiers HTML se déménage tel quel.</b> On le copie chez nous, à votre nom, sans rien changer.</p>`)
+        + `<h3>${html ? "Votre choix" : "Deux façons d'avancer"}</h3><div class="cfg-gammes cfg-ex-voies">${choix.map(c => cartes[c]()).join("")}</div>`
+        + (v === "demenager" ? `<div class="ex-incl"><h4>Compris dans le déménagement</h4><ul>${EXI.demenagement.map(x => `<li>${CK}${esc(x)}</li>`).join("")}</ul><p>${esc(EXI.verification)}</p></div>` : "")
+        + (v === "refaire" ? `<p class="hint ex-suite">Prochaine étape : la gamme de votre nouveau site, puis la mise en ligne.</p>` : "")
+        + (v === "etude" ? `<p class="hint ex-suite">Prochaine étape : vos coordonnées. On vous écrit d'ici 24 h, avec le prix exact.</p>` : "");
     },
     marqueBoite() {
       const s = this.st, el = $("#cfgBrand");
@@ -867,23 +989,32 @@
     resume() {
       const s = this.st, k = this.totaux(), t = T[s.depart], etu = this.etudeOpts();
       this.rass(k);
-      if (!s.depart) {
-        this.sum.innerHTML = `<span class="kicker">Votre projet</span><p class="sum-vide">Choisissez un modèle, le sur mesure ou seulement votre marque : ${CAT.solde.termine ? "le prix" : "le prix de lancement"} s'affiche ici, en direct.</p>`;
+      const exm = this.exMode(), exH = s.depart === "existant" ? exHote(exUrl(s.existant.url) || "") : "";
+      if (!s.depart || (s.depart === "existant" && !exm)) {
+        this.sum.innerHTML = `<span class="kicker">Votre projet</span><p class="sum-vide">${s.depart === "existant" ? `Votre site actuel${exH ? ` (${esc(exH)})` : ""} : dites-nous ce que vous voulez en faire, ${CAT.solde.termine ? "le prix" : "le prix de lancement"} s'affiche ici, en direct.` : `Choisissez un modèle, le sur mesure, votre site actuel ou seulement votre marque : ${CAT.solde.termine ? "le prix" : "le prix de lancement"} s'affiche ici, en direct.`}</p>`;
         this.mini.innerHTML = `<small>Votre total s'affiche ici</small>`; this.mini.removeAttribute("aria-label"); return;
+      }
+      if (exm === "etude") {
+        this.sum.innerHTML = `<span class="kicker">Votre projet</span><div class="sum-t"><span class="ph0"></span><div><b>Étude de votre site</b><span>${esc(exH || "Site actuel")}</span></div></div>
+          <div class="sum-pay is-etude"><span>Soumission en 24 h</span><small>${esc(EXI.etude)}</small></div>
+          <p class="sum-n">On vous propose la meilleure option pour votre site, avec le prix exact. Rien à payer avant d'avoir lu votre soumission.</p>`;
+        this.mini.innerHTML = `<b>Sur étude</b><small>soumission en 24 h</small>`; this.mini.setAttribute("aria-label", "Sur étude : soumission en 24 h. Voir le détail.");
+        if (this.pret) { clearTimeout(this.tl); this.tl = setTimeout(() => { this.live.textContent = "Sur étude : soumission en 24 h, rien à payer d'ici là."; }, 700); }
+        return;
       }
       const d0 = s.marque && s.marque.design && window.LMSMarque;
       const vig = t ? `<img src="${U(t.apercu.photos[0], 200)}" alt="">` : d0 ? `<span class="ph0 ph-logo">${LMSMarque.logo(s.marque.design, "fonce", { slogan: false })}</span>` : `<span class="ph0"></span>`;
-      const titre = t ? t.metier : s.depart === "sur-mesure" ? "Site sur mesure" : "Image de marque";
-      const sous = t ? t.type : s.depart === "sur-mesure" ? "À partir de vos références" : "Créateur de marque";
+      const titre = t ? t.metier : s.depart === "sur-mesure" ? "Site sur mesure" : exm === "refaire" ? "Votre site, refait" : exm ? "Votre site chez nous" : "Image de marque";
+      const sous = t ? t.type : s.depart === "sur-mesure" ? "À partir de vos références" : exm ? (exH || "Site actuel") : "Créateur de marque";
       const barre = (p, r) => !CAT.solde.termine && r > p ? `<s>${fmt(r)}</s> ` : "";
       const pay = !k.site
-        ? `<div class="sum-pay"><span>À payer à la commande</span><b>${fmtC(k.premierC)}</b><small>taxes incluses${s.marque && s.marque.forfait === "kit" ? " · fichiers à télécharger tout de suite" : ""}</small></div>`
+        ? `<div class="sum-pay"><span>À payer à la commande</span><b>${fmtC(k.premierC)}</b><small>taxes incluses${s.marque && s.marque.forfait === "kit" ? " · fichiers à télécharger tout de suite" : exm ? " · remboursé si votre site ne peut pas déménager tel quel" : ""}</small></div>`
         : etu.length
           ? `<div class="sum-pay is-etude"><span>Option sur étude</span><small>${esc(etu.map(o => OPT[o].nom).join(", "))} : on confirme le prix et on vous envoie la soumission en 24 h, avant tout paiement.</small></div>`
           : `<div class="sum-pay"><span>Aujourd'hui : dépôt de 50 %</span><b>${fmtC(k.premierC)}</b><small>taxes incluses · le solde (${fmtC(k.resteC)}) seulement quand vous approuvez votre site</small></div>`;
       this.sum.innerHTML = `<span class="kicker">Votre projet</span>
         <div class="sum-t">${vig}<div><b>${esc(titre)}</b><span>${esc(sous)}</span></div></div>
-        <ul class="sum-l">${k.lignes.map(([n, p, r]) => `<li><span>${esc(n)}</span><span>${barre(p, r)}${fmt(p)}</span></li>`).join("")}${s.domaine && k.site ? `<li><span>Domaine : ${esc(s.domaine)}</span><span>inclus</span></li>` : ""}</ul>
+        <ul class="sum-l">${k.lignes.map(([n, p, r]) => `<li><span>${esc(n)}</span><span>${barre(p, r)}${fmt(p)}</span></li>`).join("")}${exm && exH ? `<li><span>Domaine actuel : ${esc(exH)}</span><span>gardé</span></li>` : s.domaine && k.site ? `<li><span>Domaine : ${esc(s.domaine)}</span><span>inclus</span></li>` : ""}</ul>
         <div class="sum-sep"></div>
         ${k.eco > 0 ? `<div class="sum-eco"><span>Vous économisez</span><b>${fmt(k.eco)}</b><em>−${pct(k.base, k.reg)} %</em></div>` : ""}
         <div class="sum-tot"><span>Total avant taxes${!CAT.solde.termine && k.reg > k.base ? `<s>${fmt(k.reg)}</s>` : ""}</span><b id="sumTot">${fmt(this.affiche ?? k.base)}</b></div>
@@ -903,12 +1034,21 @@
     // réassurance près du bouton final : seulement ce qui est vrai pour ce panier
     rass(k = this.totaux()) {
       const s = this.st, el = $("#cfgRass"); if (!el) return;
-      if (!s.depart) { el.innerHTML = ""; return; }
+      const exm = this.exMode();
+      if (!s.depart || (s.depart === "existant" && !exm)) { el.innerHTML = ""; return; }
       const etu = this.etudeOpts(), g = GAM[s.gamme], f = s.marque && FM[s.marque.forfait], L = [];
-      if (k.site && etu.length) L.push(["Aucun paiement aujourd'hui", `Votre projet comprend une option sur étude (${etu.map(o => OPT[o].nom).join(", ")}) : vous recevez votre soumission en 24 h, avec le prix confirmé.`]);
+      if (exm === "etude") {
+        L.push(["Aucun paiement aujourd'hui", EXI.etude], ["Votre site actuel ne bouge pas", "Rien ne change tant que vous n'avez pas accepté la soumission."]);
+        el.innerHTML = `<h4>Avant d'envoyer</h4><ul>${L.map(([b, x]) => `<li><b>${esc(b)}</b><span>${esc(x)}</span></li>`).join("")}</ul>`; return;
+      }
+      if (exm === "demenager") {
+        const m = MEL[(this.exBut() || {}).mise_en_ligne];
+        L.push([`Paiement à la commande : ${fmtC(k.premierC)}`, "Taxes incluses, payé sur votre soumission. Remboursé en entier si votre site ne peut pas déménager tel quel."]);
+        if (m) L.push([m.delai, "Après la réception de vos accès (domaine et fichiers). Votre site actuel reste en ligne jusque-là."]);
+      } else if (k.site && etu.length) L.push(["Aucun paiement aujourd'hui", `Votre projet comprend une option sur étude (${etu.map(o => OPT[o].nom).join(", ")}) : vous recevez votre soumission en 24 h, avec le prix confirmé.`]);
       else if (k.site) L.push([`Dépôt de 50 % : ${fmtC(k.premierC)}`, "Taxes incluses, payé sur votre soumission. Le solde, seulement quand vous approuvez votre site, avant sa mise en ligne."]);
       else L.push([`Paiement à la commande : ${fmtC(k.premierC)}`, "Taxes incluses, payé sur votre soumission." + (f && f.id === "kit" ? " Vos fichiers se téléchargent tout de suite après." : "")]);
-      if (k.site) L.push([`Prêt en ${g.delai}`, `Après le dépôt et la réception de vos textes et photos, avec ${pluriel(g.corrections, "ronde")} de corrections incluse${g.corrections > 1 ? "s" : ""}.`]);
+      if (exm === "demenager") { /* délai déjà dit */ } else if (k.site) L.push([`Prêt en ${g.delai}`, `Après le dépôt et la réception de vos textes et photos, avec ${pluriel(g.corrections, "ronde")} de corrections incluse${g.corrections > 1 ? "s" : ""}.`]);
       else if (f && f.id !== "kit") L.push([f.delai, f.inclus.join(" · ") + "."]);
       L.push(["Paiement sécurisé par Stripe", "Carte de crédit, Apple Pay ou Google Pay. Nous ne voyons jamais votre numéro de carte."]);
       L.push(["Taxes affichées", `${s.region === "ON" ? "TVH" : "TPS et TVQ"} : ${fmtC(k.txC)}, pour un total de ${fmtC(k.totalC)}.`]);
@@ -944,13 +1084,21 @@
       const s = this.st, f = this.form, k = this.totaux(), t = T[s.depart], site = k.site, etu = this.etudeOpts();
       const v = n => (f[n] ? f[n].value.trim() : "");
       const refs = [1, 2, 3].map(i => this.url(v("ref" + i))).filter(Boolean);
-      const depart = t ? `${t.metier} : ${t.type}` : s.depart === "sur-mesure" ? "Sur mesure" : "Seulement ma marque";
+      // « J'ai déjà un site » : adresse, but, plateforme et voie ; le serveur chiffre avec les mêmes règles (stripe.js › modeExistant)
+      const exm = this.exMode(), exb = this.exBut(), exu = s.depart === "existant" ? exUrl(s.existant.url) : null, exh = exu ? exHote(exu) : "";
+      const dem = exm === "demenager" ? exb : null;
+      const depart = t ? `${t.metier} : ${t.type}` : s.depart === "sur-mesure" ? "Sur mesure"
+        : s.depart === "existant" ? `${EXI.titre} : ${exb ? exb.nom : "?"}${exm === "etude" ? " · étude" : exm === "refaire" && s.existant.but !== "refaire" ? " · refait sur un modèle" : ""}` : "Seulement ma marque";
       const d = s.marque && s.marque.design, tel = v("telephone");
       const marqueTxt = s.marque ? `${FM[s.marque.forfait].nom} (${fmt(FM[s.marque.forfait].prix)})` + (d ? ` · logo « ${d.nom} », style ${d.perso}, symbole ${d.sym}${d.sym === "icone" ? " " + d.ico : ""}, disposition ${d.lay}, couleurs ${d.couleurs.ink} / ${d.couleurs.ac} / ${d.couleurs.paper}` : "") : "Aucune";
-      const message = [v("message"), tel ? `Téléphone : ${tel}` : ""].filter(Boolean).join("\n\n");
+      const message = [v("message"), exu ? `Site actuel : ${exu}` : "", tel ? `Téléphone : ${tel}` : ""].filter(Boolean).join("\n\n");
       const donnees = {
         entreprise: v("entreprise"), nom: v("nom"), contact: v("courriel"), telephone: tel, site_web: v("site_web"), metier: depart, message, options: site ? s.opts.map(o => OPT[o].nom).join(", ") : "",
-        projet: { ref: "", version: CAT.version, date: "", depart: s.depart, gamme: site ? s.gamme : null, options: site ? s.opts : [], mise_en_ligne: site ? s.mel : null, domaine: site ? s.domaine : null, forfaits_mensuels: site ? s.plans : [], marque: s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, telephone: tel || null, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: k.txC / 100, total: k.totalC / 100, mensuel: k.mens } }
+        projet: { ref: "", version: CAT.version, date: "", depart: s.depart,
+          ...(s.depart === "existant" ? { existant: { url: exu, but: s.existant.but, plateforme: s.existant.plateforme,
+            voie: s.existant.but !== "refaire" && ["refaire", "etude"].includes(exm) ? exm : null } } : {}),
+          gamme: site ? s.gamme : null, options: site ? s.opts : [], mise_en_ligne: site ? s.mel : dem ? dem.mise_en_ligne : null, domaine: site || dem ? s.domaine || null : null,
+          forfaits_mensuels: site ? s.plans : dem ? (dem.forfaits || []) : [], marque: exm && exm !== "refaire" ? null : s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, telephone: tel || null, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: k.txC / 100, total: k.totalC / 100, mensuel: k.mens } }
       };
       const re = this.refEnvoi(donnees), code = re.ref;
       donnees.projet.ref = code; donnees.projet.date = re.date;
@@ -958,11 +1106,12 @@
         `Demande ${code}`, "",
         `Entreprise : ${v("entreprise")}`, `Nom : ${v("nom")}`, `Courriel : ${v("courriel")}`, tel ? `Téléphone : ${tel}` : "", `Région : ${s.region === "ON" ? "Ontario" : "Québec"}`, "",
         `Point de départ : ${depart}`,
+        exu ? `Site actuel : ${exu} (${EXP[s.existant.plateforme] ? EXP[s.existant.plateforme].nom : "plateforme non précisée"})` : "",
         site ? `Design : gamme ${GAM[s.gamme].nom} (${fmt(GAM[s.gamme].prix)})` : "",
         site ? `Options : ${s.opts.map(o => OPT[o].nom).join(", ") || "aucune"}` : "",
-        site ? `Mise en ligne : ${MEL[s.mel].nom} (${fmt(MEL[s.mel].prix)})` : "",
-        site ? `Domaine souhaité : ${s.domaine || "à choisir"}` : "",
-        site ? `Forfaits mensuels : ${s.plans.map(p => PL[p].nom).join(", ") || "aucun"}` : "",
+        site ? `Mise en ligne : ${MEL[s.mel].nom} (${fmt(MEL[s.mel].prix)})` : dem && MEL[dem.mise_en_ligne] ? `Mise en ligne : ${MEL[dem.mise_en_ligne].nom} (${fmt(MEL[dem.mise_en_ligne].prix)})` : "",
+        site && !exu ? `Domaine souhaité : ${s.domaine || "à choisir"}` : "",
+        site ? `Forfaits mensuels : ${s.plans.map(p => PL[p].nom).join(", ") || "aucun"}` : dem ? `Forfaits mensuels : ${(dem.forfaits || []).map(p => PL[p].nom).join(", ")}` : "",
         `Marque : ${marqueTxt}`,
         `Références : ${refs.join("  ") || "aucune"}`,
         `Ce que j'aime : ${[...s.likes, v("aime")].filter(Boolean).join(" · ") || "-"}`,
@@ -973,8 +1122,8 @@
       const texte = lignes.join("\n");
       const g = site ? GAM[s.gamme] : null, fm = s.marque ? FM[s.marque.forfait] : null;
       const kitSeul = s.depart === "marque" && !!s.marque && s.marque.forfait === "kit";
-      const r = { envoye: false, lien: "", etude: false, erreur: "", ref: code, kind: site ? "site" : kitSeul ? "kit" : "marque",
-        premierC: k.premierC, resteC: k.resteC, delai: g ? g.delai : fm ? fm.delai : "", corr: g ? g.corrections : 0, etu: etu.map(o => OPT[o].nom) };
+      const r = { envoye: false, lien: "", etude: false, erreur: "", ref: code, kind: site ? "site" : s.depart === "existant" ? "existant" : kitSeul ? "kit" : "marque",
+        premierC: k.premierC, resteC: k.resteC, delai: g ? g.delai : fm ? fm.delai : dem && MEL[dem.mise_en_ligne] ? MEL[dem.mise_en_ligne].delai : "", corr: g ? g.corrections : 0, etu: etu.map(o => OPT[o].nom), hote: exh };
       if (CONFIG.endpoint) {
         this.envoi = true; this.next.disabled = true; this.next.setAttribute("aria-busy", "true");
         this.next.innerHTML = '<span class="l-l">Envoi en cours…</span><span class="l-c">Envoi…</span>';
@@ -1005,7 +1154,7 @@
     reprendre() {
       try {
         const r = JSON.parse(sessionStorage.getItem(CLE_ENVOI) || "null");
-        if (r && r.envoye && Date.now() - r.t < 864e5 && RE_REF.test(r.ref || "") && (!r.lien || RE_SOUM.test(r.lien)) && ["site", "kit", "marque"].includes(r.kind)) this.fin(r, {}, true);
+        if (r && r.envoye && Date.now() - r.t < 864e5 && RE_REF.test(r.ref || "") && (!r.lien || RE_SOUM.test(r.lien)) && ["site", "kit", "marque", "existant"].includes(r.kind)) this.fin(r, {}, true);
       } catch (e) { /* stockage indisponible ou illisible */ }
     },
     fin(r, c = {}, repris = false) {
@@ -1020,6 +1169,10 @@
         kicker = `Envoi à terminer · <span class="nw">${esc(r.ref)}</span>`; titre = `Presque fini${c.prenom ? ", " + esc(c.prenom) : ""}.`;
         intro = `L'envoi n'a pas pu se terminer${r.erreur ? ` : ${esc(r.erreur)}` : " (connexion lente ou interrompue)"}. Vos choix sont gardés : réessayez l'envoi. Votre demande garde le même numéro, elle ne sera pas reçue en double. Vous pouvez aussi nous l'envoyer par courriel ; on vous répond en moins de 24 h.`;
         cta = `<button type="button" class="btn btn-big" id="cfgRetry">Réessayer l'envoi${AR}</button>${c.mailto ? `<a class="btn btn-o" href="${esc(c.mailto)}">Envoyer par courriel</a>` : ""}`;
+      } else if (r.etude && r.kind === "existant") {
+        kicker = `Demande reçue · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} On regarde votre site.`;
+        intro = `On examine ${r.hote ? `<b>${esc(r.hote)}</b>` : "votre site actuel"} : comment il est fait, ce qu'on peut reprendre et la meilleure façon d'avancer. Votre soumission arrive d'ici 24 h${a}, avec le prix exact. Aucun paiement avant que vous l'ayez acceptée.`;
+        suite = etapes([["On regarde votre site", "D'ici 24 h, on vous dit ce qui est possible et à quel prix."], ["Vous recevez votre soumission", "Par courriel, avec un seul lien. Si elle vous convient, vous payez en ligne."], ["On s'occupe du reste", "Votre site actuel reste en ligne jusqu'au changement."]]);
       } else if (r.etude) {
         kicker = `Projet reçu · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} On étudie votre projet.`;
         intro = `${r.etu && r.etu.length ? `Votre projet comprend ${esc(r.etu.join(", "))}, qui demande une étude.` : "Votre projet demande une courte étude."} On vous envoie votre soumission d'ici 24 h${a}, avec le prix confirmé. Aucun paiement avant que vous l'ayez acceptée.`;
@@ -1029,6 +1182,12 @@
         intro = `Acceptez la soumission, payez en ligne (${P(r.premierC)} taxes incluses) et téléchargez vos fichiers tout de suite.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Payer et télécharger mon kit${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel.`;
         suite = etapes([["Vérifier", "Relisez votre soumission : le kit, les taxes et le total."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["Télécharger", esc(FM.kit.inclus.join(" · ")) + "."]]);
+      } else if (r.lien && r.kind === "existant") {
+        kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
+        intro = `Elle reprend exactement votre commande : <b>${P(r.premierC)}</b> taxes incluses, payable en ligne. Les mensualités commencent seulement à la mise en ligne.`;
+        cta = `<a class="btn btn-big" href="${esc(r.lien)}">Voir ma soumission et payer${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel ; elle reste valide 30 jours.`;
+        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et les mensualités."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`],
+          ["On déménage votre site", `On vous écrit pour l'accès à votre domaine${r.hote ? ` (${esc(r.hote)})` : ""}. ${r.delai ? esc(r.delai) + " après vos accès" : "En ligne rapidement"} ; votre site actuel reste en ligne jusque-là.`]]);
       } else if (r.lien && r.kind === "marque") {
         kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
         intro = `Elle reprend exactement votre commande : ${P(r.premierC)} taxes incluses, payable en ligne.`;
@@ -1043,7 +1202,9 @@
       } else {
         kicker = `Demande reçue · <span class="nw">${esc(r.ref)}</span>`; titre = merci;
         intro = `Votre demande est bien reçue. On vous envoie votre soumission${a}, en général en moins de 48 h. Vous pourrez alors la payer en ligne.`;
-        suite = r.kind === "site"
+        suite = r.kind === "existant"
+          ? etapes([["Recevez votre soumission", "Par courriel, avec le prix exact."], ["Payez en ligne", STRIPE], ["On s'occupe de votre site", "Votre site actuel reste en ligne jusqu'au changement."]])
+          : r.kind === "site"
           ? etapes([["Recevez votre soumission", "Par courriel, avec le prix exact."], ["Payez le dépôt de 50 %", STRIPE], ["Envoyez vos textes et photos", `Puis recevez l'aperçu de votre site${r.delai ? `, prêt en ${esc(r.delai)}` : ""}.`], ["Approuvez et mettez en ligne", "Vous payez le solde seulement quand le site vous plaît."]])
           : etapes([["Recevez votre soumission", "Par courriel, avec le prix exact."], ["Payez votre commande", STRIPE], ["Recevez vos fichiers", r.kind === "kit" ? "À télécharger tout de suite après le paiement." : `${esc(r.delai)}, à partir de votre création.`]]);
       }

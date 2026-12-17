@@ -191,7 +191,8 @@ export function rtValider(o, cat, nom = "", maintenant = new Date()) {
       else if (desc) r.sur_mesure.push({ nom: desc, montant: Math.round(mt * 100) / 100 });
     });
     if (Array.isArray(o.lignes) && o.lignes.length) {
-      if (r.gamme.length !== 1) erreurs.push("il faut exactement une gamme (article gamme_…)");
+      // Sans gamme : seulement un site actuel déménagé tel quel (« J'ai déjà un site ») : une mise en ligne, vérifiée avec la demande.
+      if (r.gamme.length > 1 || (!r.gamme.length && !r.mise_en_ligne.length)) erreurs.push("il faut exactement une gamme (article gamme_…) ; sans gamme, seulement pour un site actuel déménagé tel quel : une mise en ligne (mel_…) et un forfait qui l'héberge");
       if (r.mise_en_ligne.length > 1) erreurs.push("une seule mise en ligne (article mel_…)");
       if (r.sur_mesure.length > 10) erreurs.push("10 lignes sur mesure au plus");
     }
@@ -310,6 +311,7 @@ async function rtEtude(env, o, v, f) {
   let d = await o.lireDemande(env, v.demande);
   if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
   if (!rtProjetSite(d)) return { rejet: ["cette demande n'est pas un projet de site : pas de soumission sur étude"] };
+  if (!v.gamme && d.donnees.depart !== "existant") return { rejet: ["il faut exactement une gamme (article gamme_…) : sans gamme, seulement pour un site actuel (« J'ai déjà un site ») déménagé tel quel"] };
   if (!f.etapes.maj) {
     if (d.statut === "client" || d.statut === "fermee") return { rejet: [`la demande est « ${d.statut} » : sa soumission ne peut plus changer`] };
     const fs = await o.facturesDe(env, d.id);
