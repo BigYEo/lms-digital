@@ -409,6 +409,11 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:min(560px,92vw);box-shadow:var(--sh);visibility:hidden}#toast.on{visibility:visible}
 </style>
 <div id="l"></div>
+<!-- Rendez-vous en ligne (rdv.js) -->
+<section id="rv" hidden style="margin-top:34px">
+<style>#rv h2{font-size:22px;margin:0 0 4px}#rv textarea{width:100%;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px;margin-top:8px}#rv .li li{align-items:center}#rv .a select{max-width:100%}</style>
+<h2>Rendez-vous</h2><p class="sub" id="rv-maj">Chargement…</p><div id="rv-l"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -510,6 +515,34 @@ el("svl").addEventListener("click",async ev=>{const b=ev.target.closest("[data-s
 /* ---- fin de la surveillance ---- */
 setInterval(()=>{if(K&&!SALE&&!el("app").hidden&&document.visibilityState==="visible"&&!(document.activeElement&&el("l").contains(document.activeElement)&&document.activeElement.tagName==="INPUT"))charger()},60000);
 if(K)charger();else montrer(false);
+}
+</script>
+<!-- Rendez-vous en ligne (rdv.js) : section chargée par /admin/rdv avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const MODELE={services:[{id:"rendez-vous",nom:"Rendez-vous",duree_min:60}],horaires:{lun:["09:00-17:00"],mar:["09:00-17:00"],mer:["09:00-17:00"],jeu:["09:00-17:00"],ven:["09:00-17:00"]},conges:[],pas_min:30,delai_h:12,horizon_j:60,fuseau:"America/Toronto",adresse:""};
+let R=null,occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("rv").hidden=true;$("rv-l").innerHTML="";R=null;return}if(occupe)return;
+const j=await api("/admin/rdv");$("rv").hidden=false;if(!j.ok){$("rv-maj").textContent=j.erreur||"Rendez-vous indisponibles.";return}R=j;rendre()}
+function rendre(){const ouverts=[...document.querySelectorAll("#rv-l details[open]")].map(d=>d.closest("[data-rv-site]").dataset.rvSite);
+const avec=R.sites.filter(s=>s.reglages),sans=R.sites.filter(s=>!s.reglages),n=avec.reduce((t,s)=>t+s.rdv.length,0),c=R.courriels||{};
+$("rv-maj").textContent=n+" rendez-vous à venir · "+avec.length+" site"+(avec.length>1?"s":"")+" avec la prise de rendez-vous"+(c.actifs?" · courriels des rendez-vous aujourd'hui : "+c.n+" / "+c.plafond:" · courriels pas encore branchés");
+$("rv-l").innerHTML=avec.map(s=>'<article class="c" data-rv-site="'+e(s.id)+'"><div class="top"><div><b>'+e(s.nom)+'</b><span class="st'+(s.reglages.actif?' client">Actif':'">En pause')+'</span></div><a href="'+e(s.lien)+'" target="_blank" rel="noopener">Page de réservation</a></div>'+
+(s.rdv.length?'<ul class="li">'+s.rdv.map(r=>'<li><span><b>'+e(r.quand)+'</b> · '+e(r.service)+'<br>'+e(r.nom)+' · <a href="mailto:'+e(r.courriel)+'">'+e(r.courriel)+'</a>'+(r.telephone?' · <a href="tel:'+e(String(r.telephone).replace(/[^\d+]/g,""))+'">'+e(r.telephone)+'</a>':'')+(r.note?'<br><span class="mut">'+e(r.note)+'</span>':'')+'</span><span><button class="btn" data-rv-annuler="'+e(r.id)+'">Annuler</button></span></li>').join("")+'</ul>':'<p class="m">Aucun rendez-vous à venir.</p>')+
+'<details'+(ouverts.includes(s.id)?' open':'')+'><summary>Réglages (services, horaires, congés)</summary><textarea data-rv-json rows="14" spellcheck="false" aria-label="Réglages de '+e(s.nom)+' en JSON">'+e(JSON.stringify(s.reglages,null,2))+'</textarea><div class="a"><button class="btn pri" data-rv-sauver>Enregistrer</button></div><p class="small mut">Jours : dim, lun, mar, mer, jeu, ven, sam. Plages « 09:00-12:00 ». Pas : 15, 30 ou 60 min. Délai en heures, horizon en jours. Congés : dates AAAA-MM-JJ. « actif » à 0 : prise de rendez-vous en pause.</p></details></article>').join("")+
+(sans.length?'<div class="a"><select id="rv-nouveau" aria-label="Site sans prise de rendez-vous">'+sans.map(s=>'<option value="'+e(s.id)+'">'+e(s.nom)+' ('+e(s.id)+')</option>').join("")+'</select><button class="btn" data-rv-activer>Activer la prise de rendez-vous</button></div>':"")}
+$("rv-l").addEventListener("click",async ev=>{
+const a=ev.target.closest("[data-rv-annuler]");if(a){if(!confirm("Annuler ce rendez-vous ? Le client et le commerce recevront un avis par courriel."))return;a.disabled=true;const j=await api("/admin/rdv/annuler",{id:a.dataset.rvAnnuler});if(!j.ok){msg(j.erreur||"Erreur.");a.disabled=false;return}msg("Rendez-vous annulé : le client et le commerce sont avisés.");charger();return}
+const sv=ev.target.closest("[data-rv-sauver]");if(sv){const art=sv.closest("[data-rv-site]");let b;try{b=JSON.parse(art.querySelector("[data-rv-json]").value)}catch(x){msg("JSON invalide : "+x.message);return}b.site_id=art.dataset.rvSite;sv.disabled=true;const j=await api("/admin/rdv-reglages",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;msg("Réglages enregistrés.");charger();return}
+const ac=ev.target.closest("[data-rv-activer]");if(ac){ac.disabled=true;const j=await api("/admin/rdv-reglages",Object.assign({site_id:$("rv-nouveau").value},MODELE));ac.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}msg("Prise de rendez-vous activée : ajuste les services et les horaires dans « Réglages ».");charger()}});
+$("rv-l").addEventListener("focusin",ev=>{if(ev.target.matches("textarea"))occupe=true});$("rv-l").addEventListener("focusout",ev=>{if(ev.target.matches("textarea"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }
 </script></body></html>`;
 
@@ -1439,6 +1472,629 @@ function pageMerci(site, erreur = "") {
 }
 
 /* ---- fin de sites.js ---- */
+/* ---- rdv.js (intégré) ---- */
+/**
+ * LMS Digital — Rendez-vous en ligne avec rappels (option des sites clients, incluse dans le Haut de gamme).
+ * Construit une seule fois sur le serveur : chaque site client a ses réglages (services, horaires, congés), rien à refaire par site.
+ *
+ * GET  /r/<site>                          page de réservation, fonctionne sans JavaScript (lien direct ou intégrée dans un iframe).
+ * POST /r/<site>                          réservation (formulaire HTML ou JSON) : confirmation au client, avis au commerce.
+ * GET  /r/<site>/creneaux?service=&date=  heures libres en JSON (CORS : domaines du site seulement).
+ * GET  /r/<site>/annuler/<jeton>          page d'annulation ; POST à la même adresse : annule et avise le commerce.
+ * GET  /r/rdv.js                          amélioration facultative de la page (heures mises à jour sans recharger).
+ * GET/POST /admin/rdv-reglages            réglages des sites (clé ADMIN_KEY).
+ * GET  /admin/rdv                         prochains rendez-vous par site ; POST /admin/rdv/annuler : annulation par LMS.
+ * Tâches planifiées : rappel environ 24 h avant (aux 5 minutes, quelques-uns à la fois) ; purge 90 jours après la date.
+ *
+ * Heures : calculées dans le fuseau du site (America/Toronto) avec Intl, heure avancée comprise ; enregistrées en UTC (ISO).
+ * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
+ */
+
+const RV_JOURS = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
+/** Fuseaux permis et leur nom dans les courriels. */
+const RV_FUSEAUX = {
+  "America/Toronto": "heure de l'Est", "America/Halifax": "heure de l'Atlantique", "America/St_Johns": "heure de Terre-Neuve",
+  "America/Winnipeg": "heure du Centre", "America/Regina": "heure du Centre", "America/Edmonton": "heure des Rocheuses", "America/Vancouver": "heure du Pacifique"
+};
+const RV_PAS = [15, 30, 60];
+const RV_RETENTION_JOURS = 90;          // rendez-vous effacés 90 jours après leur date
+const RV_MAX_PAR_COURRIEL = 3;          // rendez-vous à venir par courriel et par site
+const RV_MAX_PAR_IP_HEURE = 5;          // réservations par adresse IP (empreinte) et par heure, tous sites
+const RV_RAPPELS_LOT = 5;               // rappels envoyés au plus par passage (aux 5 minutes)
+const RV_COURRIELS_JOUR = 60;           // part des 100 courriels par jour de ZeptoMail (variable RDV_COURRIELS_JOUR pour changer)
+const RV_RESERVE_CONFIRMATIONS = 10;           // les rappels s'arrêtent avant le plafond pour garder la place des confirmations
+const RV_RAPPEL_MIN_H = 30;                    // pris moins de 30 h d'avance : pas de rappel (la confirmation suffit)
+const RV_MAX_OCTETS = 8000;
+const RV_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
+const RV_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Démo vivante : https://api.lmsdigital.ca/r/demo-toiture (créée au démarrage, jamais écrasée). */
+const RV_DEMO = {
+  site_id: "demo-toiture",
+  services: [{ id: "inspection", nom: "Inspection de toiture gratuite", duree_min: 60 }],
+  horaires: { lun: ["08:00-16:00"], mar: ["08:00-16:00"], mer: ["08:00-16:00"], jeu: ["08:00-16:00"], ven: ["08:00-16:00"] },
+  pas_min: 60, delai_h: 24, horizon_j: 60
+};
+
+const RV_SQL_TABLES = [
+  "CREATE TABLE IF NOT EXISTS rdv_reglages (site_id TEXT PRIMARY KEY, actif INTEGER NOT NULL DEFAULT 1, services TEXT NOT NULL, horaires TEXT NOT NULL, conges TEXT NOT NULL DEFAULT '[]', pas_min INTEGER NOT NULL DEFAULT 30, delai_h INTEGER NOT NULL DEFAULT 12, horizon_j INTEGER NOT NULL DEFAULT 60, fuseau TEXT NOT NULL DEFAULT 'America/Toronto', adresse TEXT, maj TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS rdv (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, service TEXT NOT NULL, debut TEXT NOT NULL, fin TEXT NOT NULL, nom TEXT NOT NULL, courriel TEXT NOT NULL, telephone TEXT, note TEXT, statut TEXT NOT NULL DEFAULT 'confirme', jeton_hash TEXT NOT NULL, rappel_envoye INTEGER NOT NULL DEFAULT 0, ip_hash TEXT, cree TEXT NOT NULL)",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_rdv_creneau ON rdv (site_id, debut) WHERE statut = 'confirme'",
+  "CREATE INDEX IF NOT EXISTS idx_rdv_debut ON rdv (debut)",
+  "CREATE TABLE IF NOT EXISTS rdv_envois (jour TEXT PRIMARY KEY, n INTEGER NOT NULL)"
+];
+const RV_SQL_DEMO = "INSERT OR IGNORE INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj) VALUES (?1, 1, ?2, ?3, '[]', ?4, ?5, ?6, 'America/Toronto', NULL, ?7)";
+const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) " +
+  "ON CONFLICT(site_id) DO UPDATE SET actif = excluded.actif, services = excluded.services, horaires = excluded.horaires, conges = excluded.conges, pas_min = excluded.pas_min, delai_h = excluded.delai_h, horizon_j = excluded.horizon_j, fuseau = excluded.fuseau, adresse = excluded.adresse, maj = excluded.maj";
+const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj FROM rdv_reglages ORDER BY site_id";
+const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
+const RV_SQL_OCCUPES = "SELECT debut, fin FROM rdv WHERE site_id = ?1 AND statut = 'confirme' AND fin > ?2 AND debut < ?3";
+const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip";
+// Vérifie le chevauchement dans la même instruction que l'insertion (atomique) ; l'index unique (site_id, debut) est le filet de sécurité.
+const RV_SQL_INSERER = "INSERT INTO rdv (id, site_id, service, debut, fin, nom, courriel, telephone, note, statut, jeton_hash, rappel_envoye, ip_hash, cree) " +
+  "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'confirme', ?10, ?11, ?12, ?13 WHERE NOT EXISTS (SELECT 1 FROM rdv WHERE site_id = ?2 AND statut = 'confirme' AND debut < ?5 AND fin > ?4)";
+const RV_COLS = "r.id, r.site_id, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree, s.nom AS site_nom, s.courriel AS site_courriel, s.domaines AS site_domaines, g.adresse, g.fuseau " +
+  "FROM rdv r JOIN sites s ON s.id = r.site_id LEFT JOIN rdv_reglages g ON g.site_id = r.site_id";
+const RV_SQL_PAR_JETON = "SELECT " + RV_COLS + " WHERE r.site_id = ?1 AND r.jeton_hash = ?2";
+const RV_SQL_PAR_ID = "SELECT " + RV_COLS + " WHERE r.id = ?1";
+const RV_SQL_RAPPELS = "SELECT " + RV_COLS + " WHERE r.statut = 'confirme' AND r.rappel_envoye = 0 AND r.debut > ?1 AND r.debut <= ?2 ORDER BY r.debut LIMIT ?3";
+const RV_SQL_A_VENIR = "SELECT id, site_id, service, debut, fin, nom, courriel, telephone, note, rappel_envoye, cree FROM rdv WHERE statut = 'confirme' AND fin > ?1 ORDER BY debut LIMIT 500";
+const RV_SQL_ANNULER = "UPDATE rdv SET statut = 'annule' WHERE id = ?1 AND statut = 'confirme'";
+const RV_SQL_RAPPEL_PRIS = "UPDATE rdv SET rappel_envoye = 1 WHERE id = ?1 AND rappel_envoye = 0";
+const RV_SQL_QUOTA = "INSERT INTO rdv_envois (jour, n) VALUES (?1, 1) ON CONFLICT(jour) DO UPDATE SET n = rdv_envois.n + 1 WHERE rdv_envois.n < ?2";
+const RV_SQL_QUOTA_LIRE = "SELECT n FROM rdv_envois WHERE jour = ?1";
+
+/** Tables et réglages de la démo : appelé une fois par assurerTables (un seul aller-retour avec batch). */
+async function rvTables(env) {
+  const q = [...RV_SQL_TABLES.map(s => env.DB.prepare(s)),
+    env.DB.prepare(RV_SQL_DEMO).bind(RV_DEMO.site_id, JSON.stringify(RV_DEMO.services), JSON.stringify(RV_DEMO.horaires), RV_DEMO.pas_min, RV_DEMO.delai_h, RV_DEMO.horizon_j, "2026-12-16T00:00:00.000Z")];
+  if (typeof env.DB.batch === "function") await env.DB.batch(q);
+  else for (const s of q) await s.run();
+}
+
+/* ------------------------------------------------------------------ heures locales (Intl, heure avancée comprise) */
+const rvFormats = new Map();
+function rvFormat(cle, cree) { let f = rvFormats.get(cle); if (!f) { f = cree(); rvFormats.set(cle, f); } return f; }
+/** Date (AAAA-MM-JJ) et minutes depuis minuit, à l'heure locale du fuseau, pour un instant (ms). */
+function rvLocal(ms, fuseau) {
+  const f = rvFormat("p|" + fuseau, () => new Intl.DateTimeFormat("en-CA", { timeZone: fuseau, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }));
+  const p = {};
+  for (const x of f.formatToParts(ms)) p[x.type] = x.value;
+  return { date: p.year + "-" + p.month + "-" + p.day, minutes: (Number(p.hour) % 24) * 60 + Number(p.minute) };
+}
+const rvNaif = (date, minutes) => { const [y, m, d] = date.split("-").map(Number); return Date.UTC(y, m - 1, d, 0, minutes); };
+/** Écart (ms) entre l'heure locale et l'UTC à un instant donné (ex. −4 h en heure avancée de l'Est, −5 h en hiver). */
+function rvDecalage(ms, fuseau) {
+  const t = ms - (((ms % 60000) + 60000) % 60000);
+  const l = rvLocal(t, fuseau);
+  return rvNaif(l.date, l.minutes) - t;
+}
+/** Instant UTC (ms) d'une heure locale ; null si elle n'existe pas (heure sautée au printemps). Heure en double à l'automne : la première. */
+function rvVersUtc(date, minutes, fuseau) {
+  const naif = rvNaif(date, minutes), o1 = rvDecalage(naif, fuseau);
+  let t = naif - o1;
+  const o2 = rvDecalage(t, fuseau);
+  if (o2 !== o1) t = naif - o2;
+  const l = rvLocal(t, fuseau);
+  return l.date === date && l.minutes === minutes ? t : null;
+}
+/** Écart unique d'une journée, ou null si l'heure change ce jour-là (on calcule alors chaque heure séparément). */
+const rvJoursConnus = new Map();
+function rvDecalageJour(date, fuseau) {
+  const k = fuseau + "|" + date;
+  if (rvJoursConnus.has(k)) return rvJoursConnus.get(k);
+  const o = rvDecalage(rvNaif(date, 720), fuseau);
+  const stable = rvDecalage(rvNaif(date, 0) - o, fuseau) === o && rvDecalage(rvNaif(date, 1439) - o, fuseau) === o ? o : null;
+  if (rvJoursConnus.size > 2000) rvJoursConnus.clear();
+  rvJoursConnus.set(k, stable);
+  return stable;
+}
+const rvVersUtcJour = (date, minutes, fuseau) => { const o = rvDecalageJour(date, fuseau); return o === null ? rvVersUtc(date, minutes, fuseau) : rvNaif(date, minutes) - o; };
+
+const rvDateValide = d => typeof d === "string" && RV_DATE.test(d) && !isNaN(Date.parse(d + "T00:00:00Z")) && new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
+const rvPlusJours = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+const rvMinutes = hhmm => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+/** « 8 h », « 13 h 30 » (usage québécois). */
+const rvHeure = m => Math.floor(m / 60) + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "");
+const rvHeureDe = (ms, f) => rvHeure(rvLocal(ms, f).minutes);
+const rvDateLongue = (ms, f) => rvFormat("l|" + f, () => new Intl.DateTimeFormat("fr-CA", { timeZone: f, weekday: "long", day: "numeric", month: "long", year: "numeric" })).format(ms);
+const rvDateCourte = (ms, f) => rvFormat("c|" + f, () => new Intl.DateTimeFormat("fr-CA", { timeZone: f, weekday: "short", day: "numeric", month: "short" })).format(ms);
+const rvJourLong = d => rvDateLongue(Date.parse(d + "T12:00:00Z"), "UTC");
+const rvJourCourt = d => rvDateCourte(Date.parse(d + "T12:00:00Z"), "UTC");
+const rvDuree = m => (m >= 60 ? Math.floor(m / 60) + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "") : m + " min");
+const rvFuseau = f => (RV_FUSEAUX[f] ? f : "America/Toronto");
+
+/**
+ * Heures libres d'une journée locale pour un service : [{ debut, fin, heure, minutes }] (debut et fin en UTC ISO).
+ * Respecte les plages du jour de semaine, les congés, le pas, le délai minimum, l'horizon et les rendez-vous occupés [{ debut, fin }].
+ */
+function rvCreneaux(reg, service, date, maintenant = Date.now(), occupes = [], limite = Infinity) {
+  if (!service || !rvDateValide(date)) return [];
+  const f = rvFuseau(reg.fuseau), auj = rvAujourdhui(maintenant, f);
+  if (date < auj || date > rvPlusJours(auj, reg.horizon_j) || (reg.conges || []).includes(date)) return [];
+  const plages = (reg.horaires || {})[RV_JOURS[new Date(date + "T00:00:00Z").getUTCDay()]] || [];
+  if (!plages.length) return [];
+  const duree = service.duree_min, min = maintenant + reg.delai_h * 3600e3, lo = rvNaif(date, 0) - 864e5, hi = lo + 3 * 864e5;
+  const occ = rvOccupesMs(occupes).filter(([d, e]) => e > lo && d < hi);
+  const vus = new Set(), out = [];
+  for (const p of plages) {
+    const [a, b] = p.split("-").map(rvMinutes);
+    for (let m = a; m + duree <= b && out.length < limite; m += reg.pas_min) {
+      if (vus.has(m)) continue;
+      vus.add(m);
+      const t = rvVersUtcJour(date, m, f);
+      if (t === null || t < min) continue;
+      const fin = t + duree * 60000;
+      if (occ.some(([d, e]) => t < e && fin > d)) continue;
+      out.push({ debut: new Date(t).toISOString(), fin: new Date(fin).toISOString(), heure: rvHeure(m), minutes: m });
+    }
+  }
+  return out.sort((x, y) => (x.debut < y.debut ? -1 : 1));
+}
+/* Petits caches pour rester sous ~10 ms de calcul par requête (plan gratuit) : rendez-vous lus une fois, « aujourd'hui » calculé une fois. */
+const rvOccLus = new WeakMap();
+function rvOccupesMs(occupes) { let o = rvOccLus.get(occupes); if (!o) { o = occupes.map(x => [Date.parse(x.debut), Date.parse(x.fin)]); rvOccLus.set(occupes, o); } return o; }
+let rvAuj = { ms: NaN, f: "", date: "" };
+function rvAujourdhui(ms, f) { if (rvAuj.ms !== ms || rvAuj.f !== f) rvAuj = { ms, f, date: rvLocal(ms, f).date }; return rvAuj.date; }
+
+/* ------------------------------------------------------------------ réglages */
+const rvT = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
+const rvSlug = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+const rvEntier = (v, defaut, min, max) => { const n = v == null || v === "" ? defaut : Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : null; };
+
+/** Valide les réglages d'un site (route d'administration). Les valeurs absentes prennent les défauts. */
+function rvValiderReglages(b) {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return { erreur: "Réglages invalides." };
+  const site_id = rvT(b.site_id, 41).toLowerCase();
+  if (!ID_SITE.test(site_id)) return { erreur: "Identifiant de site invalide (ex. toitures-gagnon)." };
+  const sv = Array.isArray(b.services) ? b.services : [];
+  if (!sv.length || sv.length > 12) return { erreur: "Ajoutez de 1 à 12 services." };
+  const services = [], ids = new Set();
+  for (const s of sv) {
+    const nom = rvT(s && s.nom, 80), id = (rvT(s && s.id, 30) || rvSlug(nom)).toLowerCase(), duree = Number(s && s.duree_min);
+    if (!nom) return { erreur: "Chaque service a besoin d'un nom." };
+    if (!/^[a-z0-9][a-z0-9-]{0,29}$/.test(id) || ids.has(id)) return { erreur: `Identifiant de service invalide ou en double : « ${id || nom} ».` };
+    if (!Number.isInteger(duree) || duree < 5 || duree > 480 || duree % 5) return { erreur: `Durée invalide pour « ${nom} » : de 5 à 480 minutes, par tranches de 5.` };
+    ids.add(id); services.push({ id, nom, duree_min: duree });
+  }
+  const h = b.horaires && typeof b.horaires === "object" && !Array.isArray(b.horaires) ? b.horaires : null;
+  if (!h) return { erreur: "Horaires manquants (ex. { \"lun\": [\"09:00-12:00\", \"13:00-17:00\"] })." };
+  const inconnu = Object.keys(h).find(k => !RV_JOURS.includes(k));
+  if (inconnu) return { erreur: `Jour inconnu : « ${inconnu} » (dim, lun, mar, mer, jeu, ven, sam).` };
+  const horaires = {};
+  for (const j of RV_JOURS) {
+    const l = h[j] == null ? [] : Array.isArray(h[j]) ? h[j] : [h[j]];
+    if (l.length > 6) return { erreur: `Six plages au plus le ${j}.` };
+    const ps = [];
+    for (const p of l) {
+      const m = typeof p === "string" && p.replace(/\s+/g, "").match(/^((?:[01]\d|2[0-3]):[0-5]\d)-((?:[01]\d|2[0-3]):[0-5]\d|24:00)$/);
+      if (!m || rvMinutes(m[1]) % 5 || rvMinutes(m[2]) % 5 || rvMinutes(m[1]) >= rvMinutes(m[2])) return { erreur: `Plage invalide le ${j} : « ${String(p)} » (ex. 09:00-12:00).` };
+      ps.push(m[1] + "-" + m[2]);
+    }
+    if (ps.length) horaires[j] = [...new Set(ps)].sort();
+  }
+  if (!Object.keys(horaires).length) return { erreur: "Ajoutez au moins une plage horaire." };
+  const cg = b.conges == null ? [] : Array.isArray(b.conges) ? b.conges : null;
+  if (!cg || cg.length > 200 || !cg.every(rvDateValide)) return { erreur: "Congés invalides : une liste de dates AAAA-MM-JJ (200 au plus)." };
+  const pas_min = rvEntier(b.pas_min, 30, 15, 60);
+  if (!RV_PAS.includes(pas_min)) return { erreur: "Pas des créneaux : 15, 30 ou 60 minutes." };
+  const delai_h = rvEntier(b.delai_h, 12, 0, 336);
+  if (delai_h === null) return { erreur: "Délai minimum : un nombre d'heures entier, de 0 à 336." };
+  const horizon_j = rvEntier(b.horizon_j, 60, 1, 365);
+  if (horizon_j === null) return { erreur: "Horizon : un nombre de jours entier, de 1 à 365." };
+  const fuseau = b.fuseau == null || b.fuseau === "" ? "America/Toronto" : String(b.fuseau);
+  if (!RV_FUSEAUX[fuseau]) return { erreur: "Fuseau non pris en charge (ex. America/Toronto)." };
+  return { reglages: { site_id, actif: b.actif === false || b.actif === 0 ? 0 : 1, services, horaires, conges: [...new Set(cg)].sort(), pas_min, delai_h, horizon_j, fuseau, adresse: rvT(b.adresse, 200) || null } };
+}
+/** Ligne de la base → réglages utilisables (null si illisibles). */
+function rvDepuisLigne(r) {
+  try {
+    return { site_id: r.site_id || r.id, actif: Number(r.actif) ? 1 : 0, services: JSON.parse(r.services), horaires: JSON.parse(r.horaires), conges: JSON.parse(r.conges || "[]"),
+      pas_min: Number(r.pas_min), delai_h: Number(r.delai_h), horizon_j: Number(r.horizon_j), fuseau: rvFuseau(r.fuseau), adresse: r.adresse || null };
+  } catch { return null; }
+}
+const rvService = (reg, id) => reg.services.find(s => s.id === id) || null;
+
+/** Champs d'une réservation. */
+function rvChamps(o) {
+  if (!o || typeof o !== "object") return { erreur: "Formulaire invalide." };
+  const d = { service: rvT(o.service, 30), debut: rvT(o.debut, 40), nom: rvT(o.nom, 120), courriel: rvT(o.courriel || o.email, 160).toLowerCase(),
+    telephone: rvT(o.telephone || o.tel, 40), note: rvT(o.note || o.message, 1000) };
+  if (rvT(o.site_web, 200) || rvT(o._piege, 200)) return { d, piege: true };
+  if (!d.service) return { d, erreur: "Choisissez un service." };
+  if (!d.debut) return { d, erreur: "Choisissez une heure." };
+  if (!d.nom) return { d, erreur: "Indiquez votre nom." };
+  if (!RV_COURRIEL.test(d.courriel)) return { d, erreur: "Le courriel n'est pas valide : la confirmation y sera envoyée." };
+  if (d.telephone.replace(/\D/g, "").length < 10) return { d, erreur: "Indiquez un numéro de téléphone à 10 chiffres." };
+  return { d };
+}
+
+/** Adresse de retour d'un formulaire hébergé sur le site du client (champ _retour) : seulement sur ses domaines. */
+function rvRetourSur(site, retour) {
+  try {
+    const u = new URL(retour);
+    if (!originesSite(site).has(u.origin)) return "";
+    u.searchParams.set("rdv", "confirme"); u.hash = "rendez-vous";
+    return u.href;
+  } catch { return ""; }
+}
+
+/* ------------------------------------------------------------------ pages */
+const rvEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const RV_STYLE = `<style>
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--bord:#CBC8C1;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}body.integre{background:transparent}
+main{max-width:640px;margin:0 auto;padding:24px 16px 40px}.integre main{padding:8px 4px 16px}
+.carte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,32px)}
+h1{font-size:26px;line-height:1.15;margin:2px 0 6px}h2{font-size:18px;margin:22px 0 4px}.mut{color:var(--mut)}.small{font-size:14px}p{margin:8px 0}
+label{display:block;font-weight:600;margin:14px 0 6px}
+input[type=text],input[type=email],input[type=tel],input[type=date],select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--bord);border-radius:10px;background:#fff;font:inherit;color:inherit}
+textarea{min-height:92px;resize:vertical}
+fieldset{border:0;padding:0;margin:24px 0 0}legend{font-weight:700;font-size:18px;padding:0;margin-bottom:8px}
+.heures{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}.heures label{margin:0;position:relative}
+.heures input{position:absolute;opacity:0;width:1px;height:1px}
+.heures span{display:flex;align-items:center;justify-content:center;min-height:46px;border:1px solid var(--bord);border-radius:10px;background:#fff;cursor:pointer;font-weight:600}
+.heures input:checked+span{background:var(--ink);color:#fff;border-color:var(--ink)}.heures input:focus-visible+span{outline:3px solid var(--ac);outline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;min-height:48px;padding:8px 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:18px;text-decoration:none}
+.btn.sec{background:#fff;color:var(--ink);border:1px solid var(--bord)}:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.jours{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;list-style:none}.jours a{display:inline-block;padding:6px 12px;border:1px solid var(--bord);border-radius:99px;color:var(--ink);text-decoration:none;font-size:14px}.jours a[aria-current]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.err{background:var(--errs);color:var(--err);border-radius:12px;padding:12px 14px;margin:14px 0;font-weight:600}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:12px 14px;margin:0 0 14px;font-weight:700}
+.piege{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:16px 0}dt{color:var(--mut)}dd{margin:0;font-weight:600}
+a{color:var(--acd)}footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}footer a{color:inherit}
+</style>`;
+function rvPage(titre, corps, { integre = false, script = false } = {}) {
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${rvEsc(titre)}</title>${RV_STYLE}</head>` +
+    `<body${integre ? ' class="integre"' : ""}><main>${corps}<footer>Rendez-vous en ligne par <a href="https://lmsdigital.ca" target="_blank" rel="noopener">LMS Digital</a></footer></main>${script ? '<script src="/r/rdv.js" defer></script>' : ""}</body></html>`;
+}
+function rvPageMessage(titre, texte, site = null, lien = "") {
+  return rvPage(titre + (site ? " · " + site.nom : ""), `<div class="carte">${site ? `<p class="mut small">${rvEsc(site.nom)}</p>` : ""}<h1>${rvEsc(titre)}</h1><p>${rvEsc(texte)}</p>${lien}</div>`);
+}
+const rvDomaine = site => { try { return (Array.isArray(site.domaines) ? site.domaines : JSON.parse(site.domaines || "[]"))[0] || ""; } catch { return ""; } };
+
+/** Page de réservation. v = { service, date, creneaux, jours, maintenant, erreur, valeurs, integre } */
+function rvPageReservation(site, reg, v) {
+  const base = "/r/" + site.id, f = reg.fuseau, val = v.valeurs || {}, auj = rvLocal(v.maintenant, f).date;
+  const cache = v.integre ? '<input type="hidden" name="integre" value="1">' : "";
+  const lien = d => base + "?service=" + encodeURIComponent(v.service.id) + "&amp;date=" + d + (v.integre ? "&amp;integre=1" : "");
+  const jours = v.jours.length
+    ? `<p class="small mut" id="rv-jours-t">Prochaines journées avec des heures libres :</p><ul class="jours" aria-labelledby="rv-jours-t">${v.jours.map(d => `<li><a href="${lien(d)}"${d === v.date ? ' aria-current="date"' : ""}>${rvEsc(rvJourCourt(d))}</a></li>`).join("")}</ul>`
+    : `<p class="small mut">Aucune heure libre dans les prochaines semaines en ligne. Communiquez directement avec ${rvEsc(site.nom)}.</p>`;
+  const choix = `<form id="rv-choix" method="get" action="${base}">${cache}<h2>1. Service et date</h2>
+<label for="rv-service">Service</label><select id="rv-service" name="service">${reg.services.map(s => `<option value="${rvEsc(s.id)}"${s.id === v.service.id ? " selected" : ""}>${rvEsc(s.nom)} (${rvDuree(s.duree_min)})</option>`).join("")}</select>
+<label for="rv-date">Date</label><input id="rv-date" type="date" name="date" value="${rvEsc(v.date)}" min="${auj}" max="${rvPlusJours(auj, reg.horizon_j)}" required>
+<button class="btn sec">Voir les heures libres</button>${jours}</form>`;
+  const heures = v.creneaux.length
+    ? v.creneaux.map((c, i) => `<label><input type="radio" name="debut" value="${c.debut}"${i ? "" : " required"}${c.debut === val.debut ? " checked" : ""}><span>${c.heure}</span></label>`).join("")
+    : '<p class="mut">Aucune heure libre ce jour-là. Choisissez une autre date.</p>';
+  const resa = v.date ? `<form id="rv-reserver" method="post" action="${base}">${cache}<input type="hidden" name="service" value="${rvEsc(v.service.id)}">
+<fieldset><legend id="rv-legende">2. Heure · ${rvEsc(rvJourLong(v.date))}</legend><div class="heures" id="rv-heures">${heures}</div><p class="small mut">Heures en ${RV_FUSEAUX[f]}.</p></fieldset>
+<div id="rv-coord"${v.creneaux.length ? "" : " hidden"}><fieldset><legend>3. Vos coordonnées</legend>
+<label for="rv-nom">Nom</label><input id="rv-nom" type="text" name="nom" autocomplete="name" required maxlength="120" value="${rvEsc(val.nom)}">
+<label for="rv-courriel">Courriel</label><input id="rv-courriel" type="email" name="courriel" autocomplete="email" required maxlength="160" value="${rvEsc(val.courriel)}">
+<label for="rv-tel">Téléphone</label><input id="rv-tel" type="tel" name="telephone" autocomplete="tel" required maxlength="40" value="${rvEsc(val.telephone)}">
+<label for="rv-note">Note <span class="mut">(facultatif)</span></label><textarea id="rv-note" name="note" maxlength="1000" placeholder="Adresse, précisions utiles…">${rvEsc(val.note)}</textarea>
+<div class="piege" aria-hidden="true"><label for="rv-site-web">Ne pas remplir ce champ</label><input id="rv-site-web" type="text" name="site_web" tabindex="-1" autocomplete="off"></div></fieldset>
+<button class="btn">Réserver</button>
+<p class="small mut">Vous recevrez une confirmation par courriel, avec un lien pour annuler. Vos coordonnées servent seulement à ce rendez-vous : elles sont transmises à ${rvEsc(site.nom)} et effacées 90 jours après la date du rendez-vous.</p></div></form>` : "";
+  const tete = `<p class="mut small">Prendre rendez-vous</p><h1>${rvEsc(site.nom)}</h1>${reg.adresse ? `<p class="mut">${rvEsc(reg.adresse)}</p>` : ""}`;
+  return rvPage("Prendre rendez-vous · " + site.nom, `<div class="carte">${tete}${v.erreur ? `<p class="err" role="alert">${rvEsc(v.erreur)}</p>` : ""}${choix}${resa}</div>`, { integre: v.integre, script: true });
+}
+function rvRecap(rdv, f, adresse) {
+  const d = Date.parse(rdv.debut);
+  return `<dl><dt>Service</dt><dd>${rvEsc(rdv.service)}</dd><dt>Date</dt><dd>${rvEsc(rvDateLongue(d, f))}</dd><dt>Heure</dt><dd>${rvHeureDe(d, f)} à ${rvHeureDe(Date.parse(rdv.fin), f)} (${RV_FUSEAUX[f]})</dd>${adresse ? `<dt>Adresse</dt><dd>${rvEsc(adresse)}</dd>` : ""}</dl>`;
+}
+function rvPageConfirmee(site, reg, rdv, lienAnnuler, integre = false) {
+  const dom = rvDomaine(site);
+  return rvPage("Rendez-vous confirmé · " + site.nom, `<div class="carte"><p class="etat" role="status">Rendez-vous confirmé</p><h1>${rvEsc(site.nom)}</h1>${rvRecap(rdv, reg.fuseau, reg.adresse)}
+<p>Une confirmation part à <b>${rvEsc(rdv.courriel)}</b>. Rien reçu d'ici quelques minutes ? Regardez dans les courriels indésirables.</p>
+<p>Un empêchement ? <a href="${rvEsc(lienAnnuler)}">Annuler ce rendez-vous</a></p>${!integre && dom ? `<a class="btn sec" href="https://${rvEsc(dom)}">Retour au site</a>` : ""}</div>`, { integre });
+}
+/** etat : confirmer (GET), annule (après POST), deja, passe. */
+function rvPageAnnulation(site, f, rdv, etat, action = "") {
+  const autre = `<a class="btn sec" href="/r/${rvEsc(site.id)}">Prendre un autre rendez-vous</a>`;
+  const t = {
+    confirmer: ["Annuler votre rendez-vous ?", `<p>Le créneau sera libéré et ${rvEsc(site.nom)} sera avisé.</p><form method="post" action="${rvEsc(action)}"><button class="btn">Oui, annuler mon rendez-vous</button></form>`],
+    annule: ["Votre rendez-vous est annulé", `<p>${rvEsc(site.nom)} est avisé. Merci de nous avoir prévenus.</p>${autre}`],
+    deja: ["Ce rendez-vous est déjà annulé", `<p>Rien d'autre à faire.</p>${autre}`],
+    passe: ["Ce rendez-vous est passé", `<p>Il ne peut plus être annulé en ligne. Pour toute question, communiquez avec ${rvEsc(site.nom)}.</p>`]
+  }[etat];
+  return rvPage(t[0] + " · " + site.nom, `<div class="carte">${etat === "annule" ? '<p class="etat" role="status">Annulation faite</p>' : ""}<p class="mut small">${rvEsc(site.nom)}</p><h1>${t[0]}</h1>${rvRecap(rdv, f, rdv.adresse)}${t[1]}</div>`);
+}
+
+/** Amélioration légère (facultative) : heures libres rafraîchies sans recharger quand le service ou la date change. */
+const RV_SCRIPT = `(function(){"use strict";
+var g=document.getElementById("rv-choix"),f=document.getElementById("rv-reserver");if(!g||!f||!window.fetch)return;
+var z=document.getElementById("rv-heures"),l=document.getElementById("rv-legende"),k=document.getElementById("rv-coord"),n=0;
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+g.addEventListener("change",function(){var s=g.elements.service.value,d=g.elements.date.value,m=++n;if(!s||!/^\\d{4}-\\d{2}-\\d{2}$/.test(d))return;z.setAttribute("aria-busy","true");
+fetch(g.getAttribute("action")+"/creneaux?service="+encodeURIComponent(s)+"&date="+d,{headers:{Accept:"application/json"}}).then(function(r){return r.json()}).then(function(j){if(m!==n)return;if(!j.ok){g.submit();return}
+f.elements.service.value=s;l.textContent="2. Heure · "+j.date_longue;
+z.innerHTML=j.creneaux.length?j.creneaux.map(function(c,i){return'<label><input type="radio" name="debut" value="'+esc(c.debut)+'"'+(i?"":" required")+"><span>"+esc(c.heure)+"</span></label>"}).join(""):'<p class="mut">Aucune heure libre ce jour-là. Choisissez une autre date.</p>';
+if(k)k.hidden=!j.creneaux.length;z.removeAttribute("aria-busy");try{var u=new URL(location.href);u.searchParams.set("service",s);u.searchParams.set("date",d);history.replaceState(null,"",u)}catch(e){}}).catch(function(){g.submit()})})})();`;
+
+/* ------------------------------------------------------------------ courriels */
+function rvQuand(rdv, f) {
+  const d = Date.parse(rdv.debut);
+  return { date: rvDateLongue(d, f), court: rvDateCourte(d, f), heure: rvHeureDe(d, f), fin: rvHeureDe(Date.parse(rdv.fin), f), fuseau: RV_FUSEAUX[f] };
+}
+const RV_PIED = "Rendez-vous en ligne par LMS Digital (lmsdigital.ca). Vos coordonnées servent seulement à ce rendez-vous et sont effacées 90 jours après sa date.";
+const rvPrenom = nom => String(nom || "").split(/\s+/)[0];
+const rvLignes = l => l.filter(x => x !== null && x !== undefined).join("\n");
+function rvCourrielClient(site, reg, rdv, lienAnnuler) {
+  const q = rvQuand(rdv, reg.fuseau);
+  return { objet: `Rendez-vous confirmé · ${site.nom} · ${q.court} à ${q.heure}`, corps: rvLignes([
+    `Bonjour ${rvPrenom(rdv.nom)},`, "", `Votre rendez-vous avec ${site.nom} est confirmé.`, "",
+    `Service : ${rdv.service}`, `Date : ${q.date}`, `Heure : ${q.heure} à ${q.fin} (${q.fuseau})`, reg.adresse ? `Adresse : ${reg.adresse}` : null, "",
+    `Un empêchement ? Annulez en un clic : ${lienAnnuler}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", rdv.rappel ? "Vous recevrez un rappel la veille." : null, rdv.rappel ? "" : null, "—", RV_PIED]) };
+}
+function rvCourrielCommerce(site, reg, rdv) {
+  const q = rvQuand(rdv, reg.fuseau);
+  return { objet: `Nouveau rendez-vous · ${q.court} à ${q.heure} · ${rdv.nom}`, corps: rvLignes([
+    "Nouveau rendez-vous pris en ligne.", "", `Service : ${rdv.service}`, `Date : ${q.date}`, `Heure : ${q.heure} à ${q.fin} (${q.fuseau})`, "",
+    `Nom : ${rdv.nom}`, `Courriel : ${rdv.courriel}`, `Téléphone : ${rdv.telephone || "—"}`, rdv.note ? `Note : ${rdv.note}` : null, "",
+    `Répondez directement à ce courriel pour écrire à ${rdv.nom}.`, "Pour annuler à sa place, écrivez à info@lmsdigital.ca : le client sera avisé.", "", "—", "Rendez-vous en ligne par LMS Digital · lmsdigital.ca"]) };
+}
+function rvCourrielRappel(site, f, rdv, adresse, maintenant) {
+  const q = rvQuand(rdv, f), quand = rvLocal(Date.parse(rdv.debut), f).date === rvLocal(maintenant, f).date ? "aujourd'hui" : "demain";
+  return { objet: `Rappel : rendez-vous ${quand} à ${q.heure} · ${site.nom}`, corps: rvLignes([
+    `Bonjour ${rvPrenom(rdv.nom)},`, "", `Petit rappel : votre rendez-vous avec ${site.nom} est ${quand}.`, "",
+    `Service : ${rdv.service}`, `Date : ${q.date}`, `Heure : ${q.heure} à ${q.fin} (${q.fuseau})`, adresse ? `Adresse : ${adresse}` : null, "",
+    "Un empêchement ? Utilisez le lien d'annulation de votre courriel de confirmation, ou répondez à ce courriel pour prévenir " + site.nom + ".", "", "—", RV_PIED]) };
+}
+function rvCourrielAnnulation(site, f, rdv, parLms) {
+  const q = rvQuand(rdv, f);
+  return { objet: `Rendez-vous annulé · ${q.court} à ${q.heure} · ${rdv.nom}`, corps: rvLignes([
+    parLms ? `LMS Digital a annulé ce rendez-vous à votre demande. ${rdv.nom} est avisé par courriel.` : `${rdv.nom} a annulé son rendez-vous.`, "",
+    `Service : ${rdv.service}`, `Date : ${q.date}`, `Heure : ${q.heure} à ${q.fin} (${q.fuseau})`, `Téléphone : ${rdv.telephone || "—"}`, "",
+    "Le créneau est de nouveau offert en ligne.", "", "—", "Rendez-vous en ligne par LMS Digital · lmsdigital.ca"]) };
+}
+function rvCourrielAnnulationClient(site, f, rdv, origine) {
+  const q = rvQuand(rdv, f);
+  return { objet: `Rendez-vous annulé · ${site.nom} · ${q.court} à ${q.heure}`, corps: rvLignes([
+    `Bonjour ${rvPrenom(rdv.nom)},`, "", `Votre rendez-vous avec ${site.nom} du ${q.date} à ${q.heure} est annulé.`, "",
+    `Pour en prendre un autre : ${origine}/r/${site.id}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", "—", RV_PIED]) };
+}
+
+/** Réserve une place dans le plafond quotidien de courriels (compteur atomique). reserve : places gardées pour les confirmations. */
+async function rvQuota(env, reserve = 0) {
+  const plafond = Math.max(1, (Number(env.RDV_COURRIELS_JOUR) || RV_COURRIELS_JOUR) - reserve);
+  const r = await env.DB.prepare(RV_SQL_QUOTA).bind(new Date().toISOString().slice(0, 10), plafond).run();
+  return !!(r && r.meta && r.meta.changes);
+}
+async function rvEnvoyer(env, o, msg, reserve = 0) {
+  if (!env.ZEPTO_TOKEN) return { saute: true };
+  if (!(await rvQuota(env, reserve))) { console.log("Rendez-vous : plafond quotidien de courriels atteint, envoi sauté :", msg.objet); return { plafond: true }; }
+  return o.envoyerCourriel(env, msg);
+}
+
+/* ------------------------------------------------------------------ réponses */
+const rvJson = (data, status = 200, extra = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+function rvHtml(html, status = 200, site = null) {
+  const o = site ? " " + [...originesSite(site)].join(" ") : "";
+  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
+    // Intégrable seulement dans les pages du site du client (et l'aperçu) ; aucune ressource externe.
+    "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'${o}; frame-ancestors 'self'${o}` } });
+}
+const rvIntrouvable = () => rvHtml(rvPageMessage("Prise de rendez-vous introuvable", "Ce lien n'est pas valide."), 404);
+function rvCors(site, origine) {
+  return site && originesSite(site).has(origine)
+    ? { "Access-Control-Allow-Origin": origine, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Accept", "Access-Control-Max-Age": "86400", "Vary": "Origin" }
+    : { "Vary": "Origin" };
+}
+
+/* ------------------------------------------------------------------ routes publiques */
+/** Rendez-vous confirmés autour d'une période (pour retirer les heures prises). */
+async function rvOccupes(env, siteId, de, a) {
+  const { results } = await env.DB.prepare(RV_SQL_OCCUPES).bind(siteId, new Date(de).toISOString(), new Date(a).toISOString()).all();
+  return results || [];
+}
+/** Prochaines journées avec au moins une heure libre (6 au plus, sur 31 jours) et rendez-vous occupés de la période. */
+async function rvPeriode(env, site, reg, service, maintenant, dateVoulue) {
+  const auj = rvLocal(maintenant, reg.fuseau).date, dernier = rvPlusJours(auj, Math.min(reg.horizon_j, 31));
+  const fin = Math.max(Date.parse(dernier + "T00:00:00Z"), dateVoulue ? Date.parse(dateVoulue + "T00:00:00Z") : 0) + 2 * 864e5;
+  const occupes = await rvOccupes(env, site.id, maintenant, fin);
+  const jours = [];
+  for (let d = auj; d <= dernier && jours.length < 6; d = rvPlusJours(d, 1)) if (rvCreneaux(reg, service, d, maintenant, occupes, 1).length) jours.push(d);
+  return { jours, occupes };
+}
+async function rvRendre(env, site, reg, { service, date, erreur = "", valeurs = null, integre = false }, status = 200) {
+  const maintenant = Date.now(), svc = service || reg.services[0];
+  const { jours, occupes } = await rvPeriode(env, site, reg, svc, maintenant, date);
+  const d = date || jours[0] || "";
+  const creneaux = d ? rvCreneaux(reg, svc, d, maintenant, occupes) : [];
+  return rvHtml(rvPageReservation(site, reg, { service: svc, date: d, creneaux, jours, maintenant, erreur, valeurs, integre }), status, site);
+}
+
+async function rvCreneauxJson(req, env, site, reg, h) {
+  const u = new URL(req.url), svc = rvService(reg, u.searchParams.get("service") || (reg.services.length === 1 ? reg.services[0].id : ""));
+  const services = reg.services;
+  if (!svc) return rvJson({ ok: false, erreur: "Service inconnu.", services }, 400, h);
+  const date = u.searchParams.get("date") || "";
+  if (!rvDateValide(date)) return rvJson({ ok: false, erreur: "Date invalide (AAAA-MM-JJ).", services }, 400, h);
+  const maintenant = Date.now(), jour0 = Date.parse(date + "T00:00:00Z");
+  const creneaux = rvCreneaux(reg, svc, date, maintenant, await rvOccupes(env, site.id, Math.max(maintenant, jour0 - 864e5), jour0 + 2 * 864e5));
+  return rvJson({ ok: true, site: site.id, service: svc, date, date_longue: rvJourLong(date), fuseau: reg.fuseau,
+    creneaux: creneaux.map(c => ({ debut: c.debut, fin: c.fin, heure: c.heure })), services }, 200, h);
+}
+
+async function rvReserver(req, env, ctx, o, site, reg, h) {
+  const enJson = (req.headers.get("Accept") || "").includes("application/json") || (req.headers.get("Content-Type") || "").includes("application/json");
+  const origine = req.headers.get("Origin") || "", soi = new URL(req.url).origin;
+  // Les navigateurs envoient Origin pour tout formulaire POST : notre page, ou un domaine du site du client.
+  if (origine !== soi && !originesSite(site).has(origine)) return enJson ? rvJson({ ok: false, erreur: "Origine non autorisée." }, 403, h) : rvHtml(rvPageMessage("Réservation refusée", "Cette page n'est pas autorisée à réserver pour ce commerce.", site), 403, site);
+  const brut = await req.text();
+  if (brut.length > RV_MAX_OCTETS) return enJson ? rvJson({ ok: false, erreur: "Formulaire trop long." }, 413, h) : rvHtml(rvPageMessage("Réservation refusée", "Formulaire trop long.", site), 413, site);
+  let b;
+  try { b = (req.headers.get("Content-Type") || "").includes("application/json") ? JSON.parse(brut) : Object.fromEntries(new URLSearchParams(brut)); }
+  catch { b = null; }
+  const { d, piege, erreur } = rvChamps(b);
+  const integre = !!(b && (b.integre === "1" || b.integre === true)), retour = rvRetourSur(site, b && b._retour);
+  const echec = (status, message, date) => enJson ? rvJson({ ok: false, erreur: message }, status, h)
+    : rvRendre(env, site, reg, { service: rvService(reg, d && d.service), date, erreur: message, valeurs: d, integre }, status);
+  if (piege) return enJson ? rvJson({ ok: true }, 200, h) : retour ? Response.redirect(retour, 303)      // robot : on fait semblant
+    : rvHtml(rvPageMessage("Merci", "Votre demande est reçue.", site), 200, site);
+  if (erreur) return echec(400, erreur, "");
+  const svc = rvService(reg, d.service);
+  if (!svc) return echec(400, "Service inconnu : choisissez-en un dans la liste.", "");
+  const maintenant = Date.now(), t = Date.parse(d.debut);
+  if (!isFinite(t)) return echec(400, "Heure invalide : choisissez-en une dans la liste.", "");
+  const date = rvLocal(t, reg.fuseau).date, debut = new Date(t).toISOString();
+  const c = rvCreneaux(reg, svc, date, maintenant).find(x => x.debut === debut);
+  if (!c) return echec(409, "Cette heure n'est pas offerte. Choisissez-en une autre.", date);
+  const ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
+  const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString()).first();
+  if (lim && lim.par_courriel >= RV_MAX_PAR_COURRIEL) return echec(429, `Vous avez déjà ${RV_MAX_PAR_COURRIEL} rendez-vous à venir avec ${site.nom}. Annulez-en un ou communiquez directement avec le commerce.`, date);
+  if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, "Trop de réservations depuis cet appareil. Réessayez dans une heure.", date);
+  const jeton = [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, "0")).join("");
+  const id = "rv_" + [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, "0")).join("");
+  const rappel = t - maintenant >= RV_RAPPEL_MIN_H * 3600e3;          // pris moins de 30 h d'avance : la confirmation suffit
+  const rdv = { id, service: svc.nom, debut, fin: c.fin, nom: d.nom, courriel: d.courriel, telephone: d.telephone, note: d.note, rappel };
+  let res;
+  try {
+    res = await env.DB.prepare(RV_SQL_INSERER).bind(id, site.id, svc.nom, debut, c.fin, d.nom, d.courriel, d.telephone || null, d.note || null,
+      await o.hacher(jeton, "rdv"), rappel ? 0 : 2, ipHash, new Date(maintenant).toISOString()).run();
+  } catch (e) {
+    if (!/UNIQUE/i.test(String(e && e.message))) throw e;
+    res = { meta: { changes: 0 } };
+  }
+  if (!res.meta || !res.meta.changes) return echec(409, "Cette heure vient d'être réservée par quelqu'un d'autre. Choisissez-en une autre.", date);
+  const lienAnnuler = new URL(req.url).origin + "/r/" + site.id + "/annuler/" + jeton;
+  const cc = rvCourrielClient(site, reg, rdv, lienAnnuler), cm = rvCourrielCommerce(site, reg, rdv);
+  ctx.waitUntil((async () => {
+    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom });
+    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom });
+  })().catch(e => console.log("Rendez-vous " + site.id + " : courriels :", e && e.message)));
+  if (enJson) return rvJson({ ok: true, rdv: { id, service: svc.nom, debut, fin: c.fin, date: rvDateLongue(t, reg.fuseau), heure: c.heure }, annuler: lienAnnuler }, 201, h);
+  if (retour) return Response.redirect(retour, 303);
+  return rvHtml(rvPageConfirmee(site, reg, rdv, lienAnnuler, integre), 200, site);
+}
+
+async function rvAnnulation(req, env, ctx, o, id, jeton) {
+  const invalide = () => rvHtml(rvPageMessage("Lien d'annulation invalide", "Ce lien n'est pas valide. Pour annuler, répondez au courriel de confirmation."), 404);
+  if (!/^[0-9a-f]{40}$/.test(jeton)) return invalide();
+  await o.assurerTables(env);
+  const r = await env.DB.prepare(RV_SQL_PAR_JETON).bind(id, await o.hacher(jeton, "rdv")).first();
+  if (!r) return invalide();
+  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines }, f = rvFuseau(r.fuseau);
+  const page = (etat, status = 200) => rvHtml(rvPageAnnulation(site, f, r, etat, "/r/" + id + "/annuler/" + jeton), status, site);
+  if (r.statut !== "confirme") return page("deja");
+  if (Date.parse(r.debut) <= Date.now()) return page("passe");
+  if (req.method !== "POST") return page("confirmer");
+  const u = await env.DB.prepare(RV_SQL_ANNULER).bind(r.id).run();
+  if (!u.meta || !u.meta.changes) return page("deja");
+  const c = rvCourrielAnnulation(site, f, r, false);
+  ctx.waitUntil(rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: r.courriel, repondreNom: r.nom })
+    .catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
+  return page("annule");
+}
+
+/* ------------------------------------------------------------------ administration */
+async function rvAdminReglages(req, env, o) {
+  if (!(await o.autorise(req, env))) return rvJson({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  if (req.method === "POST") {
+    let b; try { b = await req.json(); } catch { b = null; }
+    const { reglages: g, erreur } = rvValiderReglages(b);
+    if (erreur) return rvJson({ ok: false, erreur }, 400);
+    const s = await env.DB.prepare("SELECT id, nom FROM sites WHERE id = ?1").bind(g.site_id).first();
+    if (!s) return rvJson({ ok: false, erreur: "Site introuvable : créez d'abord sa fiche (POST /admin/sites)." }, 404);
+    await env.DB.prepare(RV_SQL_REGLER).bind(g.site_id, g.actif, JSON.stringify(g.services), JSON.stringify(g.horaires), JSON.stringify(g.conges),
+      g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, new Date().toISOString()).run();
+    return rvJson({ ok: true, reglages: g, lien: new URL(req.url).origin + "/r/" + g.site_id });
+  }
+  const voulu = new URL(req.url).searchParams.get("site");
+  const { results } = await env.DB.prepare(RV_SQL_REGLAGES).all();
+  const liste = (results || []).filter(x => !voulu || x.site_id === voulu).map(x => ({ ...rvDepuisLigne(x), maj: x.maj }));
+  return rvJson({ ok: true, reglages: liste });
+}
+async function rvAdminListe(req, env, o) {
+  if (!(await o.autorise(req, env))) return rvJson({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  const maintenant = new Date(), origine = new URL(req.url).origin;
+  const { results: ss } = await env.DB.prepare("SELECT id, nom, domaines, actif FROM sites ORDER BY nom").all();
+  const { results: gs } = await env.DB.prepare(RV_SQL_REGLAGES).all();
+  const { results: rs } = await env.DB.prepare(RV_SQL_A_VENIR).bind(maintenant.toISOString()).all();
+  const q = await env.DB.prepare(RV_SQL_QUOTA_LIRE).bind(maintenant.toISOString().slice(0, 10)).first();
+  const regDe = Object.fromEntries((gs || []).map(x => [x.site_id, rvDepuisLigne(x)]));
+  const sites = (ss || []).map(s => {
+    const reg = regDe[s.id] || null, f = reg ? reg.fuseau : "America/Toronto";
+    const rdv = (rs || []).filter(r => r.site_id === s.id).map(r => ({ ...r, quand: rvDateCourte(Date.parse(r.debut), f) + ", " + rvHeureDe(Date.parse(r.debut), f) + " à " + rvHeureDe(Date.parse(r.fin), f) }));
+    return { id: s.id, nom: s.nom, actif: s.actif, lien: origine + "/r/" + s.id, reglages: reg, rdv };
+  });
+  return rvJson({ ok: true, courriels: { jour: maintenant.toISOString().slice(0, 10), n: q ? q.n : 0, plafond: Number(env.RDV_COURRIELS_JOUR) || RV_COURRIELS_JOUR, actifs: !!env.ZEPTO_TOKEN }, sites });
+}
+async function rvAdminAnnuler(req, env, ctx, o) {
+  if (!(await o.autorise(req, env))) return rvJson({ ok: false, erreur: "Clé invalide." }, 401);
+  let b; try { b = await req.json(); } catch { b = null; }
+  if (!b || typeof b.id !== "string" || b.id.length > 40) return rvJson({ ok: false, erreur: "Rendez-vous invalide." }, 400);
+  await o.assurerTables(env);
+  const r = await env.DB.prepare(RV_SQL_PAR_ID).bind(b.id).first();
+  if (!r) return rvJson({ ok: false, erreur: "Rendez-vous introuvable." }, 404);
+  const u = r.statut === "confirme" ? await env.DB.prepare(RV_SQL_ANNULER).bind(r.id).run() : null;
+  if (!u || !u.meta || !u.meta.changes) return rvJson({ ok: false, erreur: "Ce rendez-vous est déjà annulé." }, 409);
+  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, f = rvFuseau(r.fuseau);
+  const cc = rvCourrielAnnulationClient(site, f, r, new URL(req.url).origin), cm = rvCourrielAnnulation(site, f, r, true);
+  ctx.waitUntil((async () => {
+    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom });
+    await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: r.courriel, repondreNom: r.nom });
+  })().catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
+  return rvJson({ ok: true });
+}
+
+/** Routeur du module : null si la route n'est pas à lui. */
+async function rvRouter(req, env, ctx, o) {
+  const url = new URL(req.url), p = url.pathname, m = req.method;
+  if (p === "/admin/rdv" && m === "GET") return rvAdminListe(req, env, o);
+  if (p === "/admin/rdv/annuler" && m === "POST") return rvAdminAnnuler(req, env, ctx, o);
+  if (p === "/admin/rdv-reglages" && (m === "GET" || m === "POST")) return rvAdminReglages(req, env, o);
+  if (p === "/r/rdv.js" && m === "GET") return new Response(RV_SCRIPT, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+  const r = p.match(/^\/r\/([^/]+)(?:\/(creneaux)|\/annuler\/([^/]+))?\/?$/);
+  if (!r || !["GET", "POST", "OPTIONS"].includes(m)) return null;
+  const id = r[1];
+  if (!ID_SITE.test(id)) return rvIntrouvable();
+  if (r[3] !== undefined) return m === "OPTIONS" ? new Response(null, { status: 403 }) : rvAnnulation(req, env, ctx, o, id, r[3]);
+  await o.assurerTables(env);
+  const row = await env.DB.prepare(RV_SQL_SITE).bind(id).first();
+  const site = row && Number(row.site_actif) ? { id: row.id, nom: row.nom, domaines: row.domaines, courriel: row.courriel } : null;
+  const reg = site ? rvDepuisLigne({ ...row, actif: row.rv_actif }) : null;
+  const h = rvCors(site, req.headers.get("Origin") || "");
+  if (m === "OPTIONS") return reg && h["Access-Control-Allow-Origin"] ? new Response(null, { status: 204, headers: h }) : new Response(null, { status: 403 });
+  const enJson = r[2] || (req.headers.get("Accept") || "").includes("application/json");
+  if (!reg) return enJson ? rvJson({ ok: false, erreur: "Prise de rendez-vous introuvable." }, 404, h) : rvIntrouvable();
+  if (!reg.actif) return enJson ? rvJson({ ok: false, erreur: "La prise de rendez-vous en ligne est en pause." }, 403, h)
+    : rvHtml(rvPageMessage("Prise de rendez-vous en pause", `La prise de rendez-vous en ligne est en pause. Communiquez directement avec ${site.nom}.`, site), 200, site);
+  if (r[2]) return m === "GET" ? rvCreneauxJson(req, env, site, reg, h) : rvJson({ ok: false, erreur: "Méthode non permise." }, 405, h);
+  if (m === "POST") return rvReserver(req, env, ctx, o, site, reg, h);
+  const u = url.searchParams, date = u.get("date") || "";
+  return rvRendre(env, site, reg, { service: rvService(reg, u.get("service")), date: rvDateValide(date) ? date : "", integre: u.get("integre") === "1" });
+}
+
+/* ------------------------------------------------------------------ tâches planifiées */
+/** Rappels environ 24 h avant (aux 5 minutes) : quelques-uns par passage, une seule fois chacun. */
+async function rvRappels(env, o, maintenant = Date.now()) {
+  if (!env.ZEPTO_TOKEN) return { saute: "sans_courriel" };
+  await o.assurerTables(env);
+  const { results } = await env.DB.prepare(RV_SQL_RAPPELS).bind(new Date(maintenant + 2 * 3600e3).toISOString(), new Date(maintenant + 24 * 3600e3).toISOString(), RV_RAPPELS_LOT).all();
+  let envoyes = 0;
+  for (const r of results || []) {
+    if (!(await rvQuota(env, RV_RESERVE_CONFIRMATIONS))) { console.log("Rappels de rendez-vous : plafond quotidien atteint, reprise demain."); break; }
+    const pris = await env.DB.prepare(RV_SQL_RAPPEL_PRIS).bind(r.id).run();
+    if (!pris.meta || !pris.meta.changes) continue;                 // déjà pris par un autre passage
+    const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
+    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom });
+    if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));
+  }
+  return { envoyes };
+}
+/** Purge quotidienne : rendez-vous 90 jours après leur date, annulations dès que la date est passée, compteurs de plus de 7 jours. */
+async function rvPurger(env, maintenant = Date.now()) {
+  await env.DB.prepare("DELETE FROM rdv WHERE debut < ?1 OR (statut = 'annule' AND debut < ?2)").bind(new Date(maintenant - RV_RETENTION_JOURS * 864e5).toISOString(), new Date(maintenant).toISOString()).run();
+  await env.DB.prepare("DELETE FROM rdv_envois WHERE jour < ?1").bind(new Date(maintenant - 7 * 864e5).toISOString().slice(0, 10)).run();
+}
+
+/* ---- fin de rdv.js ---- */
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -1606,6 +2262,7 @@ async function assurerTables(env) {
   for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
     .bind(id, nom, JSON.stringify(["lmsdigital.ca"]), env.NOTIFIER || courriels.expediteur.adresse, "2026-12-16T00:00:00.000Z").run();
+  await rvTables(env);                                   // rendez-vous en ligne (rdv.js) : tables et réglages de la démo
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -2058,6 +2715,9 @@ async function adminSites(req, env) {
   return json({ ok: true, sites: (results || []).map(x => ({ ...x, domaines: JSON.parse(x.domaines || "[]"), messages_30j: (par[x.id] || {}).n || 0, envoyes_30j: (par[x.id] || {}).envoyes || 0 })) });
 }
 
+/** Ce dont le module des rendez-vous (rdv.js) a besoin. */
+const OUTILS_RDV = { envoyerCourriel, hacher, autorise, assurerTables };
+
 async function router(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS" && url.pathname === "/demande") {
@@ -2091,6 +2751,7 @@ async function router(req, env, ctx) {
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
+    if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     return json({ ok: false, erreur: "Introuvable." }, 404);
 }
@@ -2108,9 +2769,11 @@ export default {
       await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
       await assurerTables(env);
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
+      await rvPurger(env);                               // rendez-vous : 90 jours après leur date
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
     }
+    try { await rvRappels(env, OUTILS_RDV); } catch (e) { console.log("Rappels de rendez-vous :", e && e.message); }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }

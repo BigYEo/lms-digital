@@ -10,8 +10,45 @@ const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.met
 
 /* ------------------------------------------------------------------ D1 simulée */
 const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [], departsT = new Map(), fichiersT = [], sortieT = [], gh = new Map();
+/* D1 simulée : rendez-vous en ligne (rdv.js) — tables rdv_reglages, rdv, rdv_envois */
+const rvReg = new Map(), rvRows = [], rvEnvois = new Map();
+const rvJoint = r => { const s = sitesT.get(r.site_id) || {}, g = rvReg.get(r.site_id) || {}; return { ...r, site_nom: s.nom, site_courriel: s.courriel, site_domaines: s.domaines, adresse: g.adresse ?? null, fuseau: g.fuseau ?? null }; };
+const rvParDebut = (a, b) => a.debut.localeCompare(b.debut);
+function rvSim(sql, a, mode) {
+  if (!/\brdv/.test(sql) || sql.startsWith("CREATE")) return undefined;
+  if (mode === "run") {
+    if (sql.startsWith("INSERT OR IGNORE INTO rdv_reglages")) { if (!rvReg.has(a[0])) rvReg.set(a[0], { site_id: a[0], actif: 1, services: a[1], horaires: a[2], conges: "[]", pas_min: a[3], delai_h: a[4], horizon_j: a[5], fuseau: "America/Toronto", adresse: null, maj: a[6] }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO rdv_reglages")) { const [site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj] = a; rvReg.set(site_id, { site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO rdv (")) {
+      assert.match(sql, /WHERE NOT EXISTS \(SELECT 1 FROM rdv WHERE site_id = \?2 AND statut = 'confirme' AND debut < \?5 AND fin > \?4\)/, "chevauchement vérifié dans l'insertion");
+      const [id, site_id, service, debut, fin, nom, courriel, telephone, note, jeton_hash, rappel_envoye, ip_hash, cree] = a;
+      if (rvRows.some(r => r.site_id === site_id && r.statut === "confirme" && r.debut < fin && r.fin > debut)) return { meta: { changes: 0 } };
+      rvRows.push({ id, site_id, service, debut, fin, nom, courriel, telephone, note, statut: "confirme", jeton_hash, rappel_envoye, ip_hash, cree }); return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith("UPDATE rdv SET statut = 'annule'")) { const r = rvRows.find(x => x.id === a[0] && x.statut === "confirme"); if (r) r.statut = "annule"; return { meta: { changes: r ? 1 : 0 } }; }
+    if (sql.startsWith("UPDATE rdv SET rappel_envoye = 1")) { const r = rvRows.find(x => x.id === a[0] && x.rappel_envoye === 0); if (r) r.rappel_envoye = 1; return { meta: { changes: r ? 1 : 0 } }; }
+    if (sql.startsWith("INSERT INTO rdv_envois")) { const n = rvEnvois.get(a[0]); if (n !== undefined && n >= a[1]) return { meta: { changes: 0 } }; rvEnvois.set(a[0], (n || 0) + 1); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("DELETE FROM rdv WHERE")) { for (let i = rvRows.length - 1; i >= 0; i--) if (rvRows[i].debut < a[0] || (rvRows[i].statut === "annule" && rvRows[i].debut < a[1])) rvRows.splice(i, 1); return { meta: {} }; }
+    if (sql.startsWith("DELETE FROM rdv_envois")) { for (const k of [...rvEnvois.keys()]) if (k < a[0]) rvEnvois.delete(k); return { meta: {} }; }
+  }
+  if (mode === "first") {
+    if (/FROM sites s JOIN rdv_reglages g/.test(sql)) { const s = sitesT.get(a[0]), g = rvReg.get(a[0]); return s && g ? { ...g, id: s.id, nom: s.nom, domaines: s.domaines, courriel: s.courriel, site_actif: s.actif, rv_actif: g.actif } : null; }
+    if (/^SELECT \(SELECT COUNT\(\*\) FROM rdv/.test(sql)) return { par_courriel: rvRows.filter(r => r.site_id === a[0] && r.courriel === a[1] && r.statut === "confirme" && r.debut > a[2]).length, par_ip: rvRows.filter(r => r.ip_hash === a[3] && r.cree > a[4]).length };
+    if (/WHERE r\.site_id = \?1 AND r\.jeton_hash = \?2$/.test(sql)) { const r = rvRows.find(x => x.site_id === a[0] && x.jeton_hash === a[1]); return r ? rvJoint(r) : null; }
+    if (/WHERE r\.id = \?1$/.test(sql)) { const r = rvRows.find(x => x.id === a[0]); return r ? rvJoint(r) : null; }
+    if (/FROM rdv_envois WHERE jour = \?1/.test(sql)) return rvEnvois.has(a[0]) ? { n: rvEnvois.get(a[0]) } : null;
+  }
+  if (mode === "all") {
+    if (/FROM rdv_reglages ORDER BY site_id/.test(sql)) return { results: [...rvReg.values()] };
+    if (/^SELECT debut, fin FROM rdv WHERE site_id = \?1/.test(sql)) return { results: rvRows.filter(r => r.site_id === a[0] && r.statut === "confirme" && r.fin > a[1] && r.debut < a[2]).map(r => ({ debut: r.debut, fin: r.fin })) };
+    if (/r\.rappel_envoye = 0 AND r\.debut > \?1 AND r\.debut <= \?2 ORDER BY r\.debut LIMIT \?3/.test(sql)) return { results: rvRows.filter(r => r.statut === "confirme" && r.rappel_envoye === 0 && r.debut > a[0] && r.debut <= a[1]).sort(rvParDebut).slice(0, a[2]).map(rvJoint) };
+    if (/FROM rdv WHERE statut = 'confirme' AND fin > \?1 ORDER BY debut/.test(sql)) return { results: rvRows.filter(r => r.statut === "confirme" && r.fin > a[0]).sort(rvParDebut) };
+  }
+  throw new Error("SQL des rendez-vous non simulé (" + mode + ") : " + sql);
+}
 const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() {
+    { const x = rvSim(sql, this._a, "first"); if (x !== undefined) return x; }
     if (/FROM departs WHERE demande/.test(sql)) return departsT.get(this._a[0]) || null;
     if (/COUNT\(\*\) AS n FROM messages/.test(sql)) return { n: msgs.filter(m => m.site === this._a[0] && m.ip_hash === this._a[1] && m.recu > this._a[2]).length };
     if (/FROM sites WHERE id = \?1 AND actif = 1/.test(sql)) { const x = sitesT.get(this._a[0]); return x && x.actif ? x : null; }
@@ -26,6 +63,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     throw new Error("SQL non simulé (first) : " + sql);
   },
   async run() {
+    { const x = rvSim(sql, this._a, "run"); if (x !== undefined) return x; }
     if (sql.startsWith("CREATE")) return { meta: {} };
     if (sql.startsWith("INSERT OR IGNORE INTO demandes")) { if (rows.some(r => r.id === this._a[0])) return { meta: { changes: 0 } }; rows.push({ id: this._a[0], recu: this._a[1], statut: "nouvelle", entreprise: this._a[2], nom: this._a[3], contact: this._a[4], region: this._a[5], total: this._a[6], mensuel: this._a[7], donnees: this._a[8], ip_hash: this._a[9] }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO factures")) {
@@ -57,6 +95,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     throw new Error("SQL non simulé (run) : " + sql);
   },
   async all() {
+    { const x = rvSim(sql, this._a, "all"); if (x !== undefined) return x; }
     if (/FROM fichiers WHERE demande = \?1/.test(sql)) return { results: fichiersT.filter(f => f.demande === this._a[0]) };
     if (/FROM fichiers WHERE role = 'photo' GROUP BY/.test(sql)) { const g = {}; for (const f of fichiersT) if (f.role === "photo") g[f.demande] = (g[f.demande] || 0) + 1; return { results: Object.entries(g).map(([demande, n]) => ({ demande, n })) }; }
     if (/FROM departs$/.test(sql)) return { results: [...departsT.values()] };
@@ -475,7 +514,7 @@ const purges = [];
 const DBp = { prepare(sql) { const q = DB.prepare(sql); if (sql.startsWith("DELETE")) purges.push(sql); return q; } };
 await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBp });
 assert.equal(etat.size, 0, "sans STRIPE_KEY : rien"); assert.equal(purges.length, 0, "pas de purge aux 5 minutes");
-await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBp }); assert.equal(purges.filter(q => !/surveillance/.test(q)).length, 2, "purge quotidienne : demandes et messages des formulaires"); assert.ok(purges.some(q => q.includes("FROM messages")));
+await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBp }); assert.ok(purges.some(q => q.includes("FROM demandes")) && purges.some(q => q.includes("FROM messages")), "purge quotidienne : demandes et messages des formulaires"); assert.ok(purges.some(q => q.includes("FROM rdv ")), "purge quotidienne : rendez-vous");
 assert.equal(purges.filter(q => /surveillance/.test(q)).length, 4, "purge quotidienne : données de la surveillance (compteurs, pannes, envois, états)");
 st.products.clear(); st.prices.length = 0;                                       // Stripe vide : premier passage complet
 let passages = 0;
@@ -736,6 +775,182 @@ j = await (await admin("/admin/demandes", null, envV)).json(); assert.equal(j.co
   assert.ok(svT.has("plomberie-roy") && svPannes.length >= 1, "le reste est gardé");
   // La page /admin montre la section
   html = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx)).text(); assert.match(html, /Sites surveillés/); assert.match(html, /\/admin\/surveillance/);
+}
+/* ------------------------------------------------------------------ rendez-vous en ligne (rdv.js) */
+const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
+{ // créneaux (fonction pure) : heure avancée par Intl, délai, horizon, congés, chevauchements
+  const insp = { id: "insp", nom: "Inspection", duree_min: 60 }, court = { id: "court", nom: "Court", duree_min: 30 };
+  const ouvre = { lun: ["08:00-16:00"], mar: ["08:00-16:00"], mer: ["08:00-16:00"], jeu: ["08:00-16:00"], ven: ["08:00-16:00"] };
+  const reg = { services: [insp], horaires: ouvre, conges: [], pas_min: 60, delai_h: 0, horizon_j: 400, fuseau: "America/Toronto" };
+  const t0 = Date.parse("2026-03-01T05:00:00Z");                          // 1er mars 2026, minuit à Gatineau
+  const cr = (d, r = reg, s = insp, m = t0, occ = []) => RV.rvCreneaux(r, s, d, m, occ);
+  let c = cr("2026-03-06");                                                // vendredi, heure normale (UTC−5)
+  assert.equal(c.length, 8); assert.equal(c[0].debut, "2026-03-06T13:00:00.000Z"); assert.equal(c[0].heure, "8 h");
+  assert.equal(c.at(-1).debut, "2026-03-06T20:00:00.000Z"); assert.equal(c.at(-1).fin, "2026-03-06T21:00:00.000Z", "dernier créneau : 15 h à 16 h");
+  c = cr("2026-03-09"); assert.equal(c.length, 8); assert.equal(c[0].debut, "2026-03-09T12:00:00.000Z", "lundi 9 mars : heure avancée (UTC−4)");
+  assert.equal(cr("2026-10-30")[0].debut, "2026-10-30T12:00:00.000Z", "vendredi 30 octobre : encore l'heure avancée");
+  assert.equal(cr("2026-11-02")[0].debut, "2026-11-02T13:00:00.000Z", "lundi 2 novembre : retour à l'heure normale");
+  const nuit = { ...reg, horaires: { dim: ["01:00-04:00"] }, pas_min: 30 };
+  c = cr("2026-03-08", nuit, court);
+  assert.deepEqual(c.map(x => x.heure), ["1 h", "1 h 30", "3 h", "3 h 30"], "8 mars : 2 h n'existe pas");
+  assert.deepEqual(c.map(x => x.debut), ["2026-03-08T06:00:00.000Z", "2026-03-08T06:30:00.000Z", "2026-03-08T07:00:00.000Z", "2026-03-08T07:30:00.000Z"]);
+  assert.equal(RV.rvVersUtc("2026-03-08", 150, "America/Toronto"), null, "2 h 30 le 8 mars : heure sautée");
+  c = cr("2026-11-01", nuit, court);
+  assert.deepEqual(c.map(x => x.debut), ["2026-11-01T05:00:00.000Z", "2026-11-01T05:30:00.000Z", "2026-11-01T07:00:00.000Z", "2026-11-01T07:30:00.000Z", "2026-11-01T08:00:00.000Z", "2026-11-01T08:30:00.000Z"], "1er novembre : 1 h en double, la première est gardée");
+  assert.equal(RV.rvVersUtc("2027-03-15", 480, "America/Toronto"), Date.parse("2027-03-15T12:00:00Z"), "2027 : heure avancée dès le 14 mars");
+  assert.equal(RV.rvVersUtc("2027-03-12", 480, "America/Toronto"), Date.parse("2027-03-12T13:00:00Z"));
+  assert.equal(cr("2026-03-07").length, 0, "samedi : fermé");
+  assert.equal(cr("2026-03-09", { ...reg, conges: ["2026-03-09"] }).length, 0, "congé");
+  assert.equal(cr("2026-02-27").length, 0, "date passée");
+  c = cr("2026-03-09", { ...reg, delai_h: 2 }, insp, Date.parse("2026-03-09T13:30:00Z"));
+  assert.equal(c[0].debut, "2026-03-09T16:00:00.000Z", "il est 9 h 30, délai de 2 h : premier créneau à midi");
+  assert.equal(cr("2026-03-11", { ...reg, horizon_j: 10 }).length, 8); assert.equal(cr("2026-03-12", { ...reg, horizon_j: 10 }).length, 0, "au-delà de l'horizon");
+  c = cr("2026-03-09", { ...reg, pas_min: 30 }, insp, t0, [{ debut: "2026-03-09T13:00:00.000Z", fin: "2026-03-09T14:00:00.000Z" }]);
+  assert.deepEqual(c.slice(0, 3).map(x => x.heure), ["8 h", "10 h", "10 h 30"], "aucun créneau ne chevauche un rendez-vous pris");
+  assert.deepEqual(cr("2026-03-09", { ...reg, horaires: { lun: ["08:00-10:00", "09:00-11:00"] } }).map(x => x.heure), ["8 h", "9 h", "10 h"], "plages qui se recoupent : pas de doublon");
+  // réglages
+  const base = { site_id: "salon-x", services: [{ nom: "Coupe homme", duree_min: 30 }], horaires: { lun: ["13:00-17:00", "09:00-12:00"] } };
+  assert.deepEqual(RV.rvValiderReglages(base).reglages, { site_id: "salon-x", actif: 1, services: [{ id: "coupe-homme", nom: "Coupe homme", duree_min: 30 }], horaires: { lun: ["09:00-12:00", "13:00-17:00"] }, conges: [], pas_min: 30, delai_h: 12, horizon_j: 60, fuseau: "America/Toronto", adresse: null });
+  assert.match(RV.rvValiderReglages({ ...base, pas_min: 20 }).erreur, /15, 30 ou 60/);
+  assert.match(RV.rvValiderReglages({ ...base, horaires: { lun: ["9h-12h"] } }).erreur, /Plage invalide/);
+  assert.match(RV.rvValiderReglages({ ...base, horaires: { lundi: ["09:00-12:00"] } }).erreur, /Jour inconnu/);
+  assert.match(RV.rvValiderReglages({ ...base, conges: ["2026-02-30"] }).erreur, /Congés invalides/);
+  assert.match(RV.rvValiderReglages({ ...base, fuseau: "Europe/Paris" }).erreur, /Fuseau/);
+  assert.match(RV.rvValiderReglages({ ...base, services: [{ nom: "A", duree_min: 7 }] }).erreur, /Durée invalide/);
+  // tables : un seul aller-retour quand D1 offre batch
+  const lots = []; await RV.rvTables({ DB: { prepare: q => ({ q, bind() { return this; } }), batch: async l => lots.push(l) } });
+  assert.equal(lots.length, 1); assert.ok(lots[0].some(x => x.q.startsWith("INSERT OR IGNORE INTO rdv_reglages")), "démo créée sans écraser ses réglages");
+}
+{ // bout en bout : démo, réservation, courriels, anti-abus, annulation, administration, rappel, purge
+  const API = "https://api.lmsdigital.ca", envR = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const get = (chemin, o = {}) => W.fetch(new Request(API + chemin, { headers: o.origin ? { Origin: o.origin } : {} }), o.env || envR, ctx);
+  const post = (chemin, champs, o = {}) => W.fetch(new Request(API + chemin, { method: "POST",
+    headers: { Origin: o.origin ?? API, "CF-Connecting-IP": o.ip || "2.2.2.2", "Content-Type": o.json ? "application/json" : "application/x-www-form-urlencoded", ...(o.json ? { Accept: "application/json" } : {}) },
+    body: o.json ? JSON.stringify(champs) : new URLSearchParams(champs).toString() }), o.env || envR, ctx);
+  const jourOuvrable = d => { while ([0, 6].includes(new Date(d + "T00:00:00Z").getUTCDay())) d = RV.rvPlusJours(d, 1); return d; };
+  const D = jourOuvrable(RV.rvPlusJours(RV.rvLocal(Date.now(), "America/Toronto").date, 3)), D2 = jourOuvrable(RV.rvPlusJours(D, 1));
+  const libresDe = async d => (await (await get(`/r/demo-toiture/creneaux?service=inspection&date=${d}`)).json()).creneaux;
+
+  let r = await get("/r/demo-toiture"), html = await r.text(), j;
+  assert.equal(r.status, 200); assert.match(html, /Toitures Boréal \(démo\)/); assert.match(html, /Inspection de toiture gratuite \(1 h\)/);
+  assert.match(html, /name="debut"/, "le premier jour libre est déjà choisi"); assert.match(html, /name="site_web"/); assert.match(html, /heure de l'Est/);
+  assert.match(r.headers.get("Content-Security-Policy"), /frame-ancestors 'self' https:\/\/lmsdigital\.ca https:\/\/www\.lmsdigital\.ca https:\/\/apercu\.lmsdigital\.ca/, "intégrable seulement sur les domaines du site");
+  assert.equal(r.headers.get("X-Frame-Options"), null); assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow"); assert.ok(!/<script>/.test(html), "aucun script en ligne : la page marche sans JavaScript");
+  r = await get("/r/rdv.js"); assert.match(r.headers.get("Content-Type"), /javascript/); new Function(await r.text());
+  assert.equal((await get("/r/demo-resto")).status, 404, "site sans réglages : pas de page"); assert.equal((await get("/r/Pas_Valide")).status, 404);
+
+  // heures libres en JSON : CORS limité aux domaines du site
+  r = await get(`/r/demo-toiture/creneaux?service=inspection&date=${D}`, { origin: "https://apercu.lmsdigital.ca" }); j = await r.json();
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://apercu.lmsdigital.ca"); assert.equal(j.creneaux.length, 8); assert.equal(j.creneaux[0].heure, "8 h");
+  const libres = j.creneaux;
+  r = await get(`/r/demo-toiture/creneaux?service=inspection&date=${D}`, { origin: "https://pirate.ca" }); assert.equal(r.headers.get("Access-Control-Allow-Origin"), null, "autre origine : pas d'accès CORS");
+  assert.equal((await W.fetch(new Request(API + "/r/demo-toiture", { method: "OPTIONS", headers: { Origin: "https://www.lmsdigital.ca" } }), envR, ctx)).status, 204);
+  assert.equal((await W.fetch(new Request(API + "/r/demo-toiture/creneaux", { method: "OPTIONS", headers: { Origin: "https://pirate.ca" } }), envR, ctx)).status, 403);
+  assert.equal((await get(`/r/demo-toiture/creneaux?service=inconnu&date=${D}`)).status, 400);
+  html = await (await get(`/r/demo-toiture?service=inspection&date=${D}`)).text(); assert.equal((html.match(/name="debut"/g) || []).length, 8, "8 heures en boutons radio");
+
+  // réservation sans JavaScript : confirmation au client, avis au commerce
+  sent.length = 0; waits.length = 0;
+  const client = { service: "inspection", debut: libres[0].debut, nom: "Julie Tremblay", courriel: "Julie@Exemple.ca", telephone: "819 555-0101", note: "Bungalow, rue des Érables" };
+  r = await post("/r/demo-toiture", client); html = await r.text(); await Promise.all(waits);
+  assert.equal(r.status, 200, html.slice(0, 200)); assert.match(html, /Rendez-vous confirmé/); assert.match(html, /8 h à 9 h \(heure de l'Est\)/);
+  const jetonRv = html.match(/\/r\/demo-toiture\/annuler\/([0-9a-f]{40})/)[1], rv1 = rvRows[0];
+  assert.equal(rvRows.length, 1); assert.equal(rv1.courriel, "julie@exemple.ca"); assert.equal(rv1.rappel_envoye, 0);
+  assert.match(rv1.jeton_hash, /^[0-9a-f]{64}$/); assert.ok(!JSON.stringify(rvRows).includes(jetonRv), "jeton d'annulation gardé haché seulement");
+  assert.match(rv1.ip_hash, /^[0-9a-f]{64}$/); assert.ok(!JSON.stringify(rvRows).includes("2.2.2.2"), "jamais l'IP en clair");
+  const dateLongue = new Intl.DateTimeFormat("fr-CA", { timeZone: "America/Toronto", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(Date.parse(libres[0].debut));
+  assert.equal(sent.length, 2);
+  const conf = sent.find(m => m.to[0].email_address.address === "julie@exemple.ca"), avis = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca");
+  assert.match(conf.subject, /^Rendez-vous confirmé · Toitures Boréal \(démo\) · .+ à 8 h$/); assert.ok(conf.textbody.includes("Date : " + dateLongue));
+  assert.match(conf.textbody, /Heure : 8 h à 9 h \(heure de l'Est\)/); assert.ok(conf.textbody.includes(API + "/r/demo-toiture/annuler/" + jetonRv), "lien d'annulation");
+  assert.equal(conf.reply_to[0].address, "info@lmsdigital.ca", "le client répond au commerce"); assert.match(conf.textbody, /un rappel la veille/, "pris plus de 30 h d'avance : rappel annoncé");
+  assert.match(avis.subject, /^Nouveau rendez-vous · .+ à 8 h · Julie Tremblay$/); assert.match(avis.textbody, /819 555-0101/); assert.match(avis.textbody, /Bungalow/);
+  assert.equal(avis.reply_to[0].address, "julie@exemple.ca", "le commerce répond au client");
+
+  // jamais de double réservation
+  r = await post("/r/demo-toiture", { ...client, courriel: "autre@exemple.ca" }, { ip: "2.2.2.3" }); assert.equal(r.status, 409); assert.match(await r.text(), /vient d&#39;être réservée/);
+  assert.equal(rvRows.length, 1); assert.equal((await libresDe(D)).length, 7, "l'heure prise n'est plus offerte");
+  r = await post("/r/demo-toiture", { ...client, debut: new Date(Date.parse(libres[0].debut) + 30 * 60000).toISOString() }, { ip: "2.2.2.4" }); assert.equal(r.status, 409, "heure hors de la grille refusée");
+  // champ piège, origine, champs invalides
+  r = await post("/r/demo-toiture", { ...client, debut: libres[1].debut, site_web: "http://spam" }, { ip: "2.2.2.5" }); assert.equal(r.status, 200); assert.equal(rvRows.length, 1, "robot : faux succès, rien d'enregistré");
+  assert.equal((await post("/r/demo-toiture", { ...client, debut: libres[1].debut }, { origin: "https://pirate.ca" })).status, 403, "autre origine refusée");
+  assert.equal((await post("/r/demo-toiture", { ...client, debut: libres[1].debut }, { origin: "" })).status, 403, "sans origine : refusé");
+  r = await post("/r/demo-toiture", { ...client, debut: libres[1].debut, telephone: "123" }); assert.equal(r.status, 400); html = await r.text();
+  assert.match(html, /10 chiffres/); assert.match(html, /value="Julie Tremblay"/, "les champs restent remplis"); assert.equal(rvRows.length, 1);
+  // JSON depuis le site du client, et retour sur le site sans JavaScript (_retour)
+  r = await post("/r/demo-toiture", { ...client, debut: libres[1].debut }, { json: true, origin: "https://apercu.lmsdigital.ca", ip: "2.2.2.6" }); j = await r.json();
+  assert.equal(r.status, 201); assert.ok(j.ok); assert.match(j.annuler, /^https:\/\/api\.lmsdigital\.ca\/r\/demo-toiture\/annuler\/[0-9a-f]{40}$/); assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://apercu.lmsdigital.ca");
+  r = await post("/r/demo-toiture", { ...client, debut: libres[2].debut, _retour: "https://apercu.lmsdigital.ca/demo-toiture/" }, { origin: "https://apercu.lmsdigital.ca", ip: "2.2.2.7" });
+  assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "https://apercu.lmsdigital.ca/demo-toiture/?rdv=confirme#rendez-vous");
+  // anti-abus : 3 rendez-vous à venir par courriel et par site ; 5 réservations par heure et par IP
+  r = await post("/r/demo-toiture", { ...client, debut: libres[3].debut }, { ip: "2.2.2.8" }); assert.equal(r.status, 429); assert.match(await r.text(), /déjà 3 rendez-vous à venir/);
+  const libres2 = await libresDe(D2);
+  for (let i = 0; i < 5; i++) assert.equal((await post("/r/demo-toiture", { ...client, courriel: `ip${i}@exemple.ca`, debut: libres2[i].debut }, { ip: "2.2.9.9" })).status, 200, "réservation " + i);
+  r = await post("/r/demo-toiture", { ...client, courriel: "ip5@exemple.ca", debut: libres2[5].debut }, { ip: "2.2.9.9" }); assert.equal(r.status, 429); assert.match(await r.text(), /Trop de réservations/);
+  // plafond quotidien de courriels : la réservation passe, les courriels attendent
+  const jour = new Date().toISOString().slice(0, 10), deja = rvEnvois.get(jour);
+  rvEnvois.set(jour, 60); sent.length = 0; waits.length = 0;
+  r = await post("/r/demo-toiture", { ...client, courriel: "plafond@exemple.ca", debut: libres2[5].debut }, { ip: "2.2.3.1" }); await Promise.all(waits);
+  assert.equal(r.status, 200); assert.equal(sent.length, 0, "plafond atteint : aucun courriel");
+  r = await post("/r/demo-toiture", { ...client, courriel: "plafond2@exemple.ca", debut: libres2[6].debut }, { ip: "2.2.3.2", env: { ...envR, RDV_COURRIELS_JOUR: "70" } }); await Promise.all(waits);
+  assert.equal(sent.length, 2); assert.equal(rvEnvois.get(jour), 62, "chaque courriel compte"); rvEnvois.set(jour, deja);
+
+  // annulation par jeton : GET montre, POST annule ; mauvais jeton refusé
+  assert.equal((await get("/r/demo-toiture/annuler/" + "0".repeat(40))).status, 404, "mauvais jeton refusé");
+  assert.equal((await get("/r/demo-toiture/annuler/pas-un-jeton")).status, 404);
+  assert.equal((await get("/r/demo-resto/annuler/" + jetonRv)).status, 404, "jeton d'un autre site refusé");
+  r = await get("/r/demo-toiture/annuler/" + jetonRv); html = await r.text();
+  assert.equal(r.status, 200); assert.match(html, /Annuler votre rendez-vous/); assert.match(html, /method="post"/); assert.equal(rv1.statut, "confirme", "ouvrir le lien n'annule rien");
+  sent.length = 0; waits.length = 0;
+  html = await (await W.fetch(new Request(API + "/r/demo-toiture/annuler/" + jetonRv, { method: "POST", headers: { Origin: API } }), envR, ctx)).text(); await Promise.all(waits);
+  assert.match(html, /Votre rendez-vous est annulé/); assert.equal(rv1.statut, "annule");
+  assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca"); assert.match(sent[0].subject, /^Rendez-vous annulé/); assert.equal(sent[0].reply_to[0].address, "julie@exemple.ca");
+  html = await (await W.fetch(new Request(API + "/r/demo-toiture/annuler/" + jetonRv, { method: "POST" }), envR, ctx)).text(); await Promise.all(waits);
+  assert.match(html, /déjà annulé/); assert.equal(sent.length, 1, "pas de deuxième avis");
+  assert.ok((await libresDe(D)).some(x => x.debut === libres[0].debut), "créneau libéré");
+
+  // administration : clé obligatoire, liste, annulation par LMS, réglages
+  for (const [m, chemin] of [["GET", "/admin/rdv"], ["POST", "/admin/rdv/annuler"], ["GET", "/admin/rdv-reglages"], ["POST", "/admin/rdv-reglages"]])
+    assert.equal((await W.fetch(new Request(API + chemin, { method: m, headers: { "Content-Type": "application/json", Authorization: "Bearer mauvaise" }, body: m === "POST" ? "{}" : undefined }), envR, ctx)).status, 401, chemin + " sans la clé");
+  j = await (await admin("/admin/rdv", null, envR)).json();
+  const demo = j.sites.find(s => s.id === "demo-toiture");
+  assert.equal(demo.reglages.services[0].nom, "Inspection de toiture gratuite"); assert.equal(demo.lien, API + "/r/demo-toiture"); assert.equal(j.sites.find(s => s.id === "demo-resto").reglages, null);
+  assert.equal(demo.rdv.length, rvRows.filter(x => x.statut === "confirme").length); assert.match(demo.rdv[0].quand, /, 8 h à 9 h$|, \d+ h à \d+ h$/);
+  sent.length = 0; waits.length = 0;
+  const cible = rvRows.find(x => x.statut === "confirme");
+  j = await (await admin("/admin/rdv/annuler", { id: cible.id }, envR)).json(); await Promise.all(waits);
+  assert.ok(j.ok, j.erreur); assert.equal(cible.statut, "annule"); assert.equal(sent.length, 2);
+  assert.ok(sent.some(m => m.to[0].email_address.address === cible.courriel && /^Rendez-vous annulé/.test(m.subject) && m.textbody.includes(API + "/r/demo-toiture")), "le client est avisé");
+  assert.ok(sent.some(m => m.to[0].email_address.address === "info@lmsdigital.ca"), "le commerce est avisé");
+  assert.equal((await admin("/admin/rdv/annuler", { id: cible.id }, envR)).status, 409);
+  assert.equal((await admin("/admin/rdv-reglages", { site_id: "site-fantome", services: [{ nom: "A", duree_min: 30 }], horaires: { lun: ["09:00-12:00"] } }, envR)).status, 404, "le site doit exister");
+  assert.equal((await admin("/admin/rdv-reglages", { site_id: "toitures-gagnon", services: [], horaires: {} }, envR)).status, 400);
+  j = await (await admin("/admin/rdv-reglages", { site_id: "toitures-gagnon", services: [{ nom: "Estimation", duree_min: 45 }], horaires: { mar: ["09:00-12:00", "13:00-16:30"] }, pas_min: 15, adresse: "12, rue Principale, Gatineau" }, envR)).json();
+  assert.ok(j.ok, j.erreur); assert.equal(j.lien, API + "/r/toitures-gagnon");
+  j = await (await admin("/admin/rdv-reglages?site=toitures-gagnon", null, envR)).json(); assert.equal(j.reglages.length, 1); assert.deepEqual(j.reglages[0].horaires, { mar: ["09:00-12:00", "13:00-16:30"] });
+  html = await (await get("/r/toitures-gagnon")).text(); assert.match(html, /12, rue Principale/); assert.match(html, /Estimation \(45 min\)/);
+  html = await (await W.fetch(new Request(API + "/admin"), envR, ctx)).text(); assert.match(html, /id="rv-l"/);
+  for (const s of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
+
+  // rappel environ 24 h avant, une seule fois
+  const prochain = rvRows.find(x => x.statut === "confirme");
+  Object.assign(prochain, { debut: new Date(Date.now() + 20 * 3600e3).toISOString(), fin: new Date(Date.now() + 21 * 3600e3).toISOString(), cree: new Date(Date.now() - 3 * 864e5).toISOString() });
+  const rappels = () => sent.filter(m => /^Rappel : rendez-vous/.test(m.subject));
+  sent.length = 0;
+  await W.scheduled({ cron: "*/5 * * * *" }, env); assert.equal(rappels().length, 0, "sans ZeptoMail : rien");
+  await W.scheduled({ cron: "*/5 * * * *" }, envR);
+  assert.equal(rappels().length, 1); assert.equal(rappels()[0].to[0].email_address.address, prochain.courriel); assert.equal(prochain.rappel_envoye, 1);
+  assert.match(rappels()[0].textbody, /lien d'annulation de votre courriel de confirmation/);
+  await W.scheduled({ cron: "*/5 * * * *" }, envR); assert.equal(rappels().length, 1, "rappel envoyé une seule fois");
+
+  // purge : 90 jours après la date ; annulations dès que la date est passée
+  const vieux = rvRows.find(x => x.statut === "confirme" && x !== prochain);
+  vieux.debut = new Date(Date.now() - 91 * 864e5).toISOString(); vieux.fin = new Date(Date.now() - 91 * 864e5 + 3600e3).toISOString();
+  const recent = rvRows.find(x => x.statut === "confirme" && x !== prochain && x !== vieux); recent.debut = new Date(Date.now() - 30 * 864e5).toISOString();
+  rv1.debut = new Date(Date.now() - 864e5).toISOString(); rvEnvois.set("2020-01-01", 3);
+  await W.scheduled({ cron: "17 7 * * *" }, envR);
+  assert.ok(!rvRows.includes(vieux), "rendez-vous de plus de 90 jours effacé"); assert.ok(!rvRows.includes(rv1), "annulation passée effacée");
+  assert.ok(rvRows.includes(recent) && rvRows.includes(prochain) && rvRows.includes(cible), "les autres restent"); assert.ok(!rvEnvois.has("2020-01-01"), "vieux compteurs effacés");
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
