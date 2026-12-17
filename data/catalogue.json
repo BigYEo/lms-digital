@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-16f",
+  "version": "2026-12-16g",
   "devise": "CAD",
   "taxes": {
     "QC": [
@@ -186,7 +186,8 @@
           "nom": "Connexion fournisseur dropshipping",
           "prix": 79,
           "regulier": 159,
-          "desc": "Produits, stocks et commandes synchronisés avec votre fournisseur."
+          "desc": "Produits, stocks et commandes synchronisés avec votre fournisseur.",
+          "etude": true
         }
       ]
     },
@@ -214,7 +215,8 @@
           "prix": 499,
           "des": true,
           "regulier": 999,
-          "desc": "Le client choisit couleurs et matériaux et voit le résultat en 3D."
+          "desc": "Le client choisit couleurs et matériaux et voit le résultat en 3D.",
+          "etude": true
         }
       ]
     },
@@ -255,7 +257,8 @@
           "mensuel": 29,
           "regulier": 1599,
           "mensuel_regulier": 49,
-          "desc": "Une app faite pour vos opérations, comme LMStrack pour le déneigement."
+          "desc": "Une app faite pour vos opérations, comme LMStrack pour le déneigement.",
+          "etude": true
         }
       ]
     },
@@ -1100,8 +1103,11 @@
       }
     }
   ],
-  "indexable":false,
-  "statistiques": { "outil": "Cloudflare Web Analytics (sans témoins)", "jeton_public": "e3af6327ce574f17980ae48ea35b070e" },
+  "indexable": false,
+  "statistiques": {
+    "outil": "Cloudflare Web Analytics (sans témoins)",
+    "jeton_public": "e3af6327ce574f17980ae48ea35b070e"
+  },
   "solde": {
     "titre": "Prix de lancement",
     "fin": "2027-03-31",
