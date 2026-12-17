@@ -284,9 +284,46 @@ function paRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this
       return { results: soums.filter(x => { const d = dem(x.demande); return d && !paRappelsT.has(x.demande + "|" + x.cree) && x.cree <= a[0] && x.cree > a[1] && (x.statut === "acceptee" || x.expire > a[2]) && !["client", "fermee"].includes(d.statut)
           && !soums.some(y => y.demande === x.demande && y.cree > x.cree) && !factures.some(f => f.demande === x.demande && ["depot", "complet"].includes(f.type) && f.statut === "paid"); })
         .sort((x, y) => x.cree.localeCompare(y.cree)).slice(0, a[3])
-        .map(x => { const d = dem(x.demande); return { jeton: x.jeton, demande: x.demande, cree: x.cree, expire: x.expire, statut: x.statut, recu: d.recu, statut_demande: d.statut, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, donnees: d.donnees, ajustements: ajusts.get(x.demande) || null }; }) };
+        .map(x => { const d = dem(x.demande); return { jeton: x.jeton, demande: x.demande, cree: x.cree, expire: x.expire, statut: x.statut, recu: d.recu, statut_demande: d.statut, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, donnees: d.donnees, total: d.total, ajustements: ajusts.get(x.demande) || null }; }) };
     }
     throw new Error("SQL non simulé (parcours, all) : " + sql);
+  } }; }
+
+/* ------------------------------------------------------------------ D1 simulée : prix figés (figer.js) — table prix_figes, indices de migration (section « prix figés », à la fin) */
+const fgT = new Map(), fgSqlVus = [];
+{ const avantFg = DB.prepare; DB.prepare = sql => /\bprix_figes\b|AS fg_nf\b/.test(sql) ? fgRequete(sql) : avantFg.call(DB, sql); }
+function fgRequete(sql) { fgSqlVus.push(sql); return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() {
+    const a = this._a;
+    if (/AS fg_nf\b/.test(sql)) {
+      assert.match(sql, /FROM \(SELECT 1\) AS un LEFT JOIN soumissions s ON s\.demande = \?1 ORDER BY s\.cree DESC LIMIT 1$/, "une ligne, même sans soumission");
+      const s = soums.filter(x => x.demande === a[0]).sort((x, y) => y.cree.localeCompare(x.cree))[0] || {};
+      const fs = factures.filter(f => f.demande === a[0] && f.statut !== "void" && ["depot", "complet", "solde"].includes(f.type)).sort((x, y) => String(x.cree).localeCompare(String(y.cree)));
+      const p1 = fs.find(f => f.type === "depot" || f.type === "complet");
+      return { cree: s.cree ?? null, expire: s.expire ?? null, statut: s.statut ?? null, accepte_le: s.accepte_le ?? null,
+        fg_nf: fs.length, fg_premiere: fs.length ? fs[0].cree : null, fg_type: p1 ? p1.type : null, fg_montant: p1 ? p1.montant : null };
+    }
+    throw new Error("SQL non simulé (prix figés, first) : " + sql);
+  },
+  async run() {
+    const a = this._a;
+    if (sql.startsWith("CREATE")) return { meta: {} };
+    if (sql.startsWith("INSERT INTO prix_figes")) {
+      assert.match(sql, /ON CONFLICT\(cle\) DO NOTHING$/, "jamais d'écrasement d'une ligne figée");
+      if (fgT.has(a[0])) return { meta: { changes: 0 } };
+      const [cle, demande, emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix] = a;
+      assert.ok(!Object.values(a).some(v => /^[0-9a-f]{40}$/.test(String(v))), "aucun jeton de soumission dans prix_figes");
+      fgT.set(cle, { cle, demande, emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix }); return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith("UPDATE prix_figes SET engage_le = ?1 WHERE cle = ?2 AND engage_le IS NULL")) { const x = fgT.get(a[1]); if (x && !x.engage_le) x.engage_le = a[0]; return { meta: { changes: x ? 1 : 0 } }; }
+    if (sql.startsWith("DELETE FROM prix_figes WHERE demande NOT IN (SELECT id FROM demandes)")) { for (const [k, x] of fgT) if (!rows.some(r => r.id === x.demande)) fgT.delete(k); return { meta: {} }; }
+    throw new Error("SQL non simulé (prix figés, run) : " + sql);
+  },
+  async all() {
+    const a = this._a, parFige = (x, y) => String(y.fige_le).localeCompare(String(x.fige_le));
+    if (/FROM prix_figes WHERE demande = \?1 ORDER BY fige_le DESC LIMIT 20$/.test(sql)) return { results: [...fgT.values()].filter(x => x.demande === a[0]).sort(parFige).slice(0, 20).map(x => ({ ...x })) };
+    if (/FROM prix_figes ORDER BY fige_le DESC LIMIT 2000$/.test(sql)) return { results: [...fgT.values()].sort(parFige).map(x => ({ ...x })) };
+    throw new Error("SQL non simulé (prix figés, all) : " + sql);
   } }; }
 
 /* ------------------------------------------------------------------ Stripe simulé */
@@ -348,7 +385,10 @@ async function stripe(url, o) {
     return Response.json(f);
   }
   if (res === "subscriptions") {
-    const items = [0, 1, 2, 3].map(i => p.get(`items[${i}][price]`)).filter(Boolean).map(pid => ({ price: st.prices.find(x => x.id === pid), quantity: 1 }));
+    const items = [0, 1, 2, 3].map(i => p.get(`items[${i}][price]`) ? st.prices.find(x => x.id === p.get(`items[${i}][price]`))
+      : p.get(`items[${i}][price_data][product]`) ? { id: nid("price"), product: p.get(`items[${i}][price_data][product]`), currency: p.get(`items[${i}][price_data][currency]`), unit_amount: Number(p.get(`items[${i}][price_data][unit_amount]`)),
+        recurring: { interval: p.get(`items[${i}][price_data][recurring][interval]`) }, tax_behavior: p.get(`items[${i}][price_data][tax_behavior]`), lookup_key: null, active: true, en_ligne: true } : null)   // price_data : prix propre à l'abonnement (prix figés)
+      .filter(Boolean).map(price => ({ price, quantity: 1 }));
     const s = { id: nid("sub"), status: "active", customer: p.get("customer"), items: { data: items }, default_tax_rates: liste(p, "default_tax_rates"), metadata: { demande: p.get("metadata[demande]") } };
     st.subs.push(s); return Response.json(s);
   }
@@ -2766,6 +2806,216 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   const KP = await import(new URL("./src/kitpage.js", import.meta.url).href);
   assert.equal(KP.kitPrix(CAT, "2027-03-31T12:00:00Z"), 35); assert.equal(KP.kitPrix(CAT, "2027-04-01T12:00:00Z"), 79);
   if (S.enSolde(CAT)) { const h = await (await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx)).text(); assert.match(h, /le kit complet coûte 35 \$/); }
+}
+
+/* ------------------------------------------------------------------ prix figés à l'émission de la soumission (figer.js) */
+{
+  const FG = await import(new URL("./src/figer.js", import.meta.url).href);
+  const API = "https://api.lmsdigital.ca", VraiDate = Date;
+  // Horloge simulée : new Date() et Date.now() donnent l'instant voulu (les dates passées en argument restent exactes).
+  const horloge = iso => { const t = VraiDate.parse(iso); globalThis.Date = class extends VraiDate { constructor(...a) { if (a.length) super(...a); else super(t); } static now() { return t; } }; };
+  const liberer = () => { globalThis.Date = VraiDate; };
+  // Un deuxième Worker, même base D1, même Stripe : le catalogue a changé (nouvelle version, +20 $ par article, +5 $ par mensualité).
+  const CAT2 = structuredClone(CAT); CAT2.version = "test-figer-2";
+  const hausse = o => { for (const k of ["prix", "regulier"]) if (typeof o[k] === "number") o[k] += 20; for (const k of ["mensuel", "mensuel_regulier"]) if (typeof o[k] === "number") o[k] += 5; };
+  [...CAT2.gammes, ...CAT2.mise_en_ligne.forfaits, ...CAT2.createur_marque.forfaits, ...CAT2.forfaits].forEach(hausse); CAT2.options.forEach(g => g.items.forEach(hausse));
+  const src = assembler(); assert.equal(src.split(JSON.stringify(CAT)).length, 2, "catalogue intégré une seule fois dans le Worker");
+  const W2 = (await import("data:text/javascript;base64," + Buffer.from(src.replace(JSON.stringify(CAT), () => JSON.stringify(CAT2))).toString("base64"))).default;
+  // Le catalogue d'avant (2026-12-16g, en ligne avant la grille 2026-12-16h), rebâti depuis FG_HISTORIQUE
+  const G = FG.FG_HISTORIQUE[0].grille, CATG = structuredClone(CAT); CATG.version = FG.FG_HISTORIQUE[0].version;
+  const vieux = (o, k) => { const v = G[k]; o.prix = v[0]; o.regulier = v[1]; if (v.length > 2) { o.mensuel = v[2]; o.mensuel_regulier = v[3]; } };
+  CATG.gammes.forEach(x => vieux(x, "gamme_" + x.id)); CATG.options.forEach(g => g.items.forEach(o => vieux(o, "opt_" + o.id)));
+  CATG.mise_en_ligne.forfaits.forEach(m => vieux(m, "mel_" + m.id)); CATG.createur_marque.forfaits.forEach(f => vieux(f, "marque_" + f.id)); CATG.forfaits.forEach(f => vieux(f, "forfait_" + f.id));
+  assert.deepEqual(S.articles(CATG).map(a => a.cle), S.articles(CAT).map(a => a.cle), "même liste d'articles qu'aujourd'hui");
+
+  const projetF = { depart: "toiture-soumission", gamme: "essentiel", options: ["soumission", "page", "chat"], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"], region: "QC" };
+  const brut = (ref, recu, projet = projetF, extra = {}) => ({ id: ref, recu, statut: "soumission", entreprise: "Toitures Figées", nom: "Lise Figée", contact: "lise@exemple.ca", region: "QC", total: null, mensuel: null, donnees: projet, ajustements: [], ...extra });
+  const prevu = (cat, projet = projetF, ajustements = []) => SO.chiffrer(cat, brut("LMS-000000-PREV", "2027-01-10T15:00:00Z", projet, { ajustements }));
+  const cA = prevu(CAT), c2 = prevu(CAT2);
+  assert.equal(cA.sous, (129 + 149 + 59 + 149 + 199) * 100); assert.equal(c2.sous, cA.sous + 5 * 2000, "le catalogue 2 coûte bien plus cher");
+  let ip = 0;
+  const demander = async (Wx, ref, projet = projetF, e = envS) => {
+    const r = await Wx.fetch(req({ entreprise: "Toitures Figées", nom: "Lise Figée", contact: "lise@exemple.ca", metier: "Toiture", projet: { ref, ...projet, totaux: { avant_taxes: 0 } } }, { h: { "CF-Connecting-IP": "8.8.0." + (++ip) } }), e, ctx);
+    const j = await r.json(); assert.equal(r.status, 201, JSON.stringify(j)); return j.soumission ? j.soumission.split("/s/")[1] : null;
+  };
+  const page = async (Wx, jt, e = envS) => (await Wx.fetch(new Request(API + "/s/" + jt), e, ctx)).text();
+  const accepter = (Wx, jt, e = envS) => Wx.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "8.8.9.9" }, body: "accepte=1" }), e, ctx);
+  const adm = (Wx, chemin, corps, e = envS) => Wx.fetch(new Request(API + chemin, { method: corps ? "POST" : "GET", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
+  const payer = async (Wx, f) => { const corps = JSON.stringify({ id: "evt_" + f.id, type: "invoice.paid", data: { object: { id: f.id, total: f.total, metadata: f.metadata } } }); return Wx.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), envS, ctx); };
+  const fige = jt => { const so = soums.find(x => x.jeton === jt), x = fgT.get(so ? so.demande + "|" + so.cree : jt); return x ? { ...x, ...JSON.parse(x.prix) } : null; };
+  const derniere = () => [...st.invoices.values()].at(-1);
+  const montre = (html, c) => html.includes(fmtC(c.total)) && html.includes(fmtC(c.premier));
+  const journal = [], logAvant = console.log;
+  let r, j, html;
+
+  // 1. Fonctions pures : lignes figées = calcul de la soumission ; l'option fige ignore le catalogue ; quelles lignes comptent.
+  {
+    const d = brut("LMS-000000-PUR1", "2027-01-10T15:00:00Z"), f = FG.fgCalculer(CAT, d, "lancement");
+    assert.deepEqual([f.base.sous_total, f.base.total, f.base.premier, f.base.solde, f.base.mensuel_total], [cA.sous, cA.total, cA.premier, cA.reste, cA.totalM], "sous-total, taxes, dépôt, solde et mensuel figés = ceux de la soumission");
+    assert.deepEqual(f.base.taxes, cA.tx); assert.deepEqual(f.taux, CAT.taxes.QC);
+    assert.deepEqual(f.lignes[0], { cle: "gamme_essentiel", nom: "Design : gamme Essentiel", quantite: 1, unitaire: 129, montant: 129 });
+    assert.deepEqual(f.mensuels.map(m => [m.cle, m.produit, m.montant]), [["lms_opt_chat_mensuel_lancement", "lms_opt_chat", 19], ["lms_forfait_hebergement_lancement", "lms_forfait_hebergement", 19]]);
+    assert.equal(FG.fgCalculer(CAT, d, "regulier").base.sous_total, (259 + 299 + 119 + 299 + 399) * 100, "période régulière");
+    const l = S.lignesProjet(CAT2, projetF, { fige: f, ajustements: [{ nom: "Rabais", montant: -10 }] });
+    assert.equal(l.total, 685 - 10, "lignes figées + ajustement, peu importe le catalogue"); assert.ok(l.fige && l.lignes.at(-1).ajustement);
+    assert.equal(SO.chiffrer(CAT2, { ...d, fige: f }).total, cA.total, "chiffrer suit les lignes figées");
+    const T = (cle, o) => ({ cle, fige_le: "2027-01-01T00:00:00Z", garanti_jusqu: null, engage_le: null, ...o });
+    const maint = new VraiDate("2027-02-01T00:00:00Z");
+    assert.equal(FG.fgChoisir([T("a", { garanti_jusqu: "2027-01-31T00:00:00Z" })], maint), null, "échue sans acceptation : ne compte plus");
+    assert.equal(FG.fgChoisir([T("a", { garanti_jusqu: "2027-03-01T00:00:00Z" }), T("b", { fige_le: "2027-01-20T00:00:00Z", garanti_jusqu: "2027-02-20T00:00:00Z" })], maint).cle, "b", "la plus récente encore garantie");
+    assert.equal(FG.fgChoisir([T("a", { garanti_jusqu: "2027-03-01T00:00:00Z" }), T("b", { garanti_jusqu: "2027-01-02T00:00:00Z", engage_le: "2027-01-01T12:00:00Z" })], maint).cle, "b", "acceptée ou facturée : compte jusqu'à la livraison, même échue");
+    const ancienne = brut("LMS-000000-PUR2", "2026-12-01T15:00:00Z", { ...projetF, options: ["soumission", "page"], forfaits_mensuels: [] }, { total: 79 + 89 + 39 + 149 });
+    j = FG.fgEnVigueur(CAT, ancienne, "lancement", {}); assert.deepEqual([j.version, j.source, j.indice], ["2026-12-16g", "migration", "total du site"]);
+    j = FG.fgEnVigueur(CAT, { ...ancienne, total: 129 + 149 + 59 + 199 }, "lancement", {}); assert.deepEqual([j.version, j.source], [CAT.version, "migration"], "à montants du jour, le catalogue du jour");
+    j = FG.fgEnVigueur(CAT, { ...ancienne, total: 1 }, "lancement", {}); assert.deepEqual([j.version, j.source], [CAT.version, "migration_jour"]);
+  }
+
+  try {
+    // 2. Soumission émise, puis le catalogue change : mêmes montants partout (page, dépôt, solde, /admin, mensualités).
+    horloge("2027-01-10T15:00:00Z");
+    const jA = await demander(W, "LMS-270110-FGA1"), fA = fige(jA), soA = soums.find(x => x.jeton === jA);
+    assert.deepEqual([fA.version, fA.periode, fA.source, fA.garanti_jusqu, fA.emise, fA.engage_le], [CAT.version, "lancement", "emission", soA.expire, soA.cree, null], "figée à l'émission, garantie jusqu'à l'échéance");
+    assert.equal(new VraiDate(soA.expire) - new VraiDate(soA.cree), 30 * 864e5, "30 jours, comme les conditions (art. 2)");
+    assert.deepEqual([fA.base.total, fA.base.premier], [cA.total, cA.premier]);
+    html = await page(W, jA); assert.ok(montre(html, cA)); assert.ok(html.includes(`Prix garantis jusqu'au ${SO.dateLongue(soA.expire)}.`), "la vraie date de garantie");
+    assert.match(html, /Prix de lancement garantis jusqu'au .+ Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison/);
+    html = await page(W2, jA); assert.ok(montre(html, cA), "catalogue changé : la soumission ouverte garde ses prix"); assert.ok(!html.includes(fmtC(c2.total)));
+    const jB = await demander(W2, "LMS-270110-FGA2"); assert.ok(montre(await page(W2, jB), c2), "une nouvelle demande suit bien le nouveau catalogue"); assert.equal(fige(jB).version, "test-figer-2");
+    r = await accepter(W2, jA); assert.equal(r.status, 303); const fDepA = derniere();
+    assert.equal(fDepA.total, cA.premier, "dépôt facturé au prix figé"); assert.ok(fige(jA).engage_le, "acceptée : prix engagés");
+    j = await (await adm(W2, "/admin/demandes")).json(); const dA = j.demandes.find(x => x.id === "LMS-270110-FGA1");
+    assert.equal(dA.calcul.total, 685); assert.deepEqual([dA.prix_figes.version, dA.prix_figes.periode, dA.prix_figes.sous_total], [CAT.version, "lancement", 685]); assert.ok(dA.prix_figes.engage_le);
+    assert.equal(j.demandes.find(x => x.id === "LMS-270110-FGA2").calcul.total, 785);
+    j = await (await adm(W2, "/admin/facturer", { id: "LMS-270110-FGA1", type: "solde" })).json(); assert.equal(j.ok, true, j.erreur);
+    assert.equal(st.invoices.get(j.facture.id).sous_total + fDepA.sous_total, cA.sous, "dépôt + solde = total figé, au cent près");
+    // Mensualités de démarrage : Stripe passe au catalogue 2 ; l'abonnement garde 19 $ + 19 $ (prix propre à l'abonnement).
+    const sync = async cat => { let dd = 0; while (dd !== null) { const b = await S.synchroniser(envS, cat, { depart: dd }); dd = b.suivant; } };
+    await sync(CAT2); const subsAvant = st.subs.map(s => s.items.data.map(i => i.price.unit_amount));
+    j = await (await adm(W2, "/admin/abonner", { id: "LMS-270110-FGA1" })).json(); assert.equal(j.ok, true, j.erreur);
+    assert.equal(j.abonnement.mensuel_avant_taxes, 38, "mensualités au prix figé, pas aux 48 $ du jour");
+    assert.deepEqual(st.subs.at(-1).items.data.map(i => [i.price.product, i.price.unit_amount, i.price.recurring.interval, !!i.price.en_ligne]), [["lms_opt_chat", 1900, "month", true], ["lms_forfait_hebergement", 1900, "month", true]]);
+    assert.deepEqual(st.subs.slice(0, subsAvant.length).map(s => s.items.data.map(i => i.price.unit_amount)), subsAvant, "les abonnements déjà vendus gardent leur prix");
+    j = await (await adm(W2, "/admin/abonner", { id: "LMS-270110-FGA2" })).json(); assert.equal(j.ok, true, j.erreur);
+    assert.ok(st.subs.at(-1).items.data.every(i => !i.price.en_ligne && i.price.lookup_key), "montant figé = prix Stripe du jour : on reprend le prix du catalogue");
+    await sync(CAT);
+
+    // 3. Dépôt payé en mars, solde en avril après la bascule aux prix réguliers (et un catalogue changé) : solde au prix de lancement.
+    horloge("2027-03-20T14:00:00Z");
+    const jM = await demander(W, "LMS-270320-FGM1"); r = await accepter(W, jM); assert.equal(r.status, 303);
+    const fDepM = derniere(); assert.equal(fDepM.total, cA.premier); r = await payer(W, fDepM); assert.equal(r.status, 200);
+    assert.equal(factures.find(f => f.id === fDepM.id).statut, "paid");
+    const cmd = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-270320-FGM1/commande.json").at(-1).contenu, "base64").toString());
+    assert.equal(cmd.calcul.total, 685); assert.deepEqual([cmd.prix_figes.version, cmd.prix_figes.periode], [CAT.version, "lancement"], "fiche de production : prix figés");
+    horloge("2027-04-25T14:00:00Z");                                     // après le 31 mars, et après l'échéance de la soumission
+    assert.equal(S.enSolde(CAT), false, "bascule faite : prix réguliers pour les nouvelles demandes");
+    assert.notEqual(S.lignesProjet(CAT2, projetF, { prixRegulier: true }).total, 685, "sans prix figés, le solde changerait");
+    html = await page(W2, jM); assert.match(html, /Prix de lancement garantis jusqu'à la livraison/); assert.ok(!/a expiré/.test(html));
+    j = await (await adm(W2, "/admin/facturer", { id: "LMS-270320-FGM1", type: "solde" })).json(); assert.equal(j.ok, true, j.erreur);
+    const fSolM = st.invoices.get(j.facture.id); assert.equal(fSolM.sous_total, cA.sous - fDepM.sous_total, "solde au prix de lancement figé");
+    const partsS = fige(jM).lignes.map(l => S.part(l.montant, "solde")), txS = [5, 9.975].reduce((t, pct) => t + partsS.reduce((u, m) => u + Math.round(m * pct / 100), 0), 0);
+    assert.equal(fSolM.total, partsS.reduce((a, b) => a + b, 0) + txS, "solde, taxes comprises, calculé sur les lignes figées de mars");
+    const jAvr = await demander(W, "LMS-270425-FGR1"); assert.deepEqual([fige(jAvr).periode, fige(jAvr).base.sous_total], ["regulier", (259 + 299 + 119 + 299 + 399) * 100], "une demande d'avril : prix réguliers");
+
+    // 4. Soumission échue sans acceptation : ses prix ne valent plus ; la nouvelle est chiffrée au catalogue du jour, et le dit.
+    horloge("2027-01-10T15:00:00Z");
+    const jE = await demander(W, "LMS-270110-FGE1"), soE = soums.find(x => x.jeton === jE);
+    horloge("2027-02-15T15:00:00Z");
+    html = await page(W2, jE); assert.match(html, /a expiré le/); assert.match(html, /Ses prix étaient garantis jusqu'à cette date/); assert.ok(montre(html, cA), "échue : elle montre ce qu'elle disait");
+    r = await accepter(W2, jE); assert.equal(r.status, 200); assert.equal(soE.statut, "envoyee", "échue : pas d'acceptation");
+    j = await (await adm(W2, "/admin/demandes")).json(); assert.equal(j.demandes.find(x => x.id === "LMS-270110-FGE1").calcul.total, 785, "/admin : le prix du jour");
+    waits.length = 0; sent.length = 0;
+    j = await (await adm(W2, "/admin/soumission", { id: "LMS-270110-FGE1", envoyer: true }, { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" })).json(); assert.equal(j.ok, true, j.erreur);
+    const jE2 = j.url.split("/s/")[1], fE2 = fige(jE2); assert.notEqual(jE2, jE);
+    assert.deepEqual([fE2.version, fE2.source, fE2.remplace.emise, fE2.remplace.expiree, fE2.remplace.version], ["test-figer-2", "emission", soE.cree, soE.expire, CAT.version]);
+    html = await page(W2, jE2); assert.ok(montre(html, c2), "nouvelle soumission au catalogue du jour");
+    assert.ok(html.includes(`Cette soumission remplace celle du ${SO.dateLongue(soE.cree)}, expirée le ${SO.dateLongue(soE.expire)} sans avoir été acceptée : elle est calculée aux prix en vigueur le ${SO.dateLongue(fE2.emise)}.`), "le client le voit clairement");
+    assert.match(sent.at(-1).textbody, /Elle remplace la soumission du .+ : elle est calculée aux prix en vigueur aujourd'hui\./, "et le courriel le dit");
+    assert.match(sent.at(-1).textbody, new RegExp(fmtC(c2.total).replace(/[$.]/g, "\\$&")));
+    html = await page(W2, jE); assert.ok(montre(html, cA), "l'ancien lien garde l'ancienne soumission");
+
+    // 5. Ajustements de /admin : toujours par-dessus les lignes figées.
+    horloge("2027-01-10T15:00:00Z");
+    const jJ = await demander(W, "LMS-270110-FGJ1");
+    const ajs = [{ nom: "Page de plus : secteur Aylmer", montant: 75 }, { nom: "Rabais de bienvenue", montant: -25 }], cJ = prevu(CAT, projetF, ajs);
+    j = await (await adm(W2, "/admin/ajustements", { id: "LMS-270110-FGJ1", lignes: ajs })).json(); assert.equal(j.ok, true, j.erreur);
+    assert.equal(j.total, 685 + 50, "lignes figées + ajustements (pas le catalogue du jour)");
+    html = await page(W2, jJ); assert.ok(montre(html, cJ)); assert.match(html, /Page de plus : secteur Aylmer/); assert.match(html, /Rabais de bienvenue/);
+    r = await accepter(W2, jJ); assert.equal(r.status, 303); const fJ = derniere();
+    assert.equal(fJ.total, cJ.premier, "dépôt : lignes figées + ajustements");
+    assert.ok(st.items.some(i => i.invoice === fJ.id && i.description === "Rabais de bienvenue · dépôt 50 %" && i.amount === -1250));
+    r = await adm(W2, "/admin/ajustements", { id: "LMS-270110-FGJ1", lignes: [{ nom: "Trop tard", montant: 10 }] }); assert.equal(r.status, 409, "acceptée : le prix ne change plus");
+
+    // 6. Migration douce : demandes d'avant, sans lignes figées, figées au prochain accès.
+    console.log = (...a) => { journal.push(a.join(" ")); };
+    horloge("2026-12-20T12:00:00Z");
+    const ancien = { ...projetF, options: ["soumission", "page"], forfaits_mensuels: [] }, cG = prevu(CATG, ancien);
+    const legacy = (id, total, projet = ancien) => rows.push({ id, recu: "2026-12-15T15:00:00.000Z", statut: "soumission", entreprise: "Toitures d'avant", nom: "Paul Avant", contact: "paul@exemple.ca", region: "QC", total, mensuel: 0, donnees: JSON.stringify(projet), ip_hash: "0".repeat(64) });
+    const vieilleSo = (jeton, demande, o = {}) => soums.push({ jeton, demande, cree: "2026-12-15T15:00:01.000Z", expire: "2027-01-14T15:00:01.000Z", statut: "envoyee", accepte_le: null, ...o });
+    // a) soumission ouverte : le total affiché par le site redonne la grille 2026-12-16g
+    legacy("LMS-261215-OLD1", 79 + 89 + 39 + 149); const jO1 = "a1".repeat(20); vieilleSo(jO1, "LMS-261215-OLD1");
+    html = await page(W, jO1); assert.ok(montre(html, cG), "prix de la grille en vigueur à la soumission"); assert.ok(!montre(html, prevu(CAT, ancien)));
+    let fO = fige(jO1); assert.deepEqual([fO.version, fO.source, fO.periode, fO.garanti_jusqu, fO.engage_le, fO.base.total], ["2026-12-16g", "migration", "lancement", "2027-01-14T15:00:01.000Z", null, cG.total]);
+    assert.ok(journal.some(l => /LMS-261215-OLD1 figée au catalogue 2026-12-16g en vigueur \(indice : total du site\)/.test(l)), "migration journalisée");
+    html = await page(W2, jO1); assert.ok(montre(html, cG), "une fois figée, le catalogue ne compte plus"); const nLignes = fgT.size;
+    await page(W, jO1); assert.equal(fgT.size, nLignes, "figée une seule fois");
+    r = await accepter(W, jO1); assert.equal(r.status, 303); assert.equal(derniere().total, cG.premier, "dépôt au prix d'origine");
+    // b) total introuvable : catalogue du jour, journalisé
+    legacy("LMS-261215-OLD2", 999); const jO2 = "b2".repeat(20); vieilleSo(jO2, "LMS-261215-OLD2");
+    html = await page(W, jO2); assert.ok(montre(html, prevu(CAT, ancien)));
+    assert.deepEqual([fige(jO2).version, fige(jO2).source], [CAT.version, "migration_jour"]);
+    assert.ok(journal.some(l => /LMS-261215-OLD2 figée au catalogue du jour 2026-12-16h \(total du site sans correspondance\)/.test(l)), "catalogue du jour : journalisé");
+    // c) déjà acceptée avant la mise à jour : engagée à sa date d'acceptation
+    legacy("LMS-261215-OLD3", 79 + 89 + 39 + 149); const jO3 = "c3".repeat(20); vieilleSo(jO3, "LMS-261215-OLD3", { statut: "acceptee", accepte_le: "2026-12-15T16:00:00.000Z" });
+    html = await page(W, jO3); assert.ok(html.includes(fmtC(cG.premier))); assert.equal(fige(jO3).engage_le, "2026-12-15T16:00:00.000Z");
+    // d) facture de dépôt sans soumission (facturation directe) : la facture désigne la grille ; solde et mensualités suivent
+    const avecMens = { ...ancien, options: ["chat"], forfaits_mensuels: ["hebergement"] }, cG4 = prevu(CATG, avecMens);
+    legacy("LMS-261215-OLD4", null, avecMens); rows.at(-1).statut = "client";
+    factures.push({ id: "in_old4", demande: "LMS-261215-OLD4", type: "depot", statut: "paid", montant: cG4.premier / 100, url: null, numero: "LMS-0042", client: st.customers[0].id, cree: "2026-12-15T17:00:00.000Z" });
+    j = await (await adm(W, "/admin/facturer", { id: "LMS-261215-OLD4", type: "solde" })).json(); assert.equal(j.ok, true, j.erreur);
+    assert.equal(st.invoices.get(j.facture.id).sous_total, S.lignesProjet(CATG, avecMens).lignes.reduce((t, l) => t + S.part(l.montant, "solde"), 0), "solde à la grille de la facture de dépôt");
+    const f4 = fige("d:LMS-261215-OLD4"); assert.deepEqual([f4.version, f4.source, f4.emise, f4.engage_le], ["2026-12-16g", "migration", null, "2026-12-15T17:00:00.000Z"]);
+    assert.ok(journal.some(l => /LMS-261215-OLD4 .+ \(indice : facture\)/.test(l)));
+    j = await (await adm(W, "/admin/abonner", { id: "LMS-261215-OLD4" })).json(); assert.equal(j.ok, true, j.erreur);
+    assert.equal(j.abonnement.mensuel_avant_taxes, 15 + 15, "mensualités de démarrage à la grille d'origine");
+    // e) sans soumission ni facture : rien à figer (aucun prix promis), le catalogue du jour sert
+    legacy("LMS-261215-OLD5", 1); const nAvant = fgT.size;
+    j = await (await adm(W, "/admin/demandes")).json(); assert.equal(j.demandes.find(x => x.id === "LMS-261215-OLD5").prix_figes, null);
+    j = await (await adm(W, "/admin/ajustements", { id: "LMS-261215-OLD5", lignes: [{ nom: "Option à l'étude", montant: 5 }] })).json(); assert.equal(j.ok, true, j.erreur);
+    assert.equal(fgT.size, nAvant, "lue, mais rien de figé");
+    // f) purge : les lignes figées partent avec leur demande
+    const cleO2 = fige(jO2).cle; rows.splice(rows.findIndex(x => x.id === "LMS-261215-OLD2"), 1); await FG.fgPurger({ DB }); assert.ok(!fgT.has(cleO2) && fige(jO1));
+    console.log = logAvant;
+
+    // 7. Budget de sous-requêtes (plan gratuit : 50 par invocation) : base D1 et appels externes, comptés ensemble.
+    horloge("2027-01-12T15:00:00Z");
+    const compter = async fn => {
+      const c = { n: 0, fg: 0 }, fetchAvant = globalThis.fetch;
+      globalThis.fetch = (u, o) => { c.n++; return fetchAvant(u, o); };
+      const DBc = { prepare(sql) { const q = DB.prepare(sql), w = { _q: q, bind(...a) { q.bind(...a); return w; } }; for (const m of ["first", "run", "all"]) w[m] = () => { c.n++; if (/prix_figes|fg_nf/.test(sql)) c.fg++; return q[m](); }; return w; },
+        batch: async qs => { c.n++; return DB.batch(qs.map(w => w._q)); } };
+      try { await fn({ ...envS, DB: DBc }); } finally { globalThis.fetch = fetchAvant; }
+      return c;
+    };
+    let jBud; const budget = {};
+    let c = await compter(async e => { r = await W.fetch(req({ entreprise: "Budget", nom: "Bob Budget", contact: "bob@exemple.ca", projet: { ref: "LMS-270112-BUD1", ...projetF, totaux: { avant_taxes: 685 } } }, { h: { "CF-Connecting-IP": "8.8.8.1" } }), e, ctx); jBud = (await r.json()).soumission.split("/s/")[1]; });
+    budget.demande = [c.n, c.fg]; assert.ok(c.n <= 50 && c.fg <= 3, `demande et soumission : ${c.n} sous-requêtes, ${c.fg} pour les prix figés`);
+    c = await compter(async e => { html = await (await W.fetch(new Request(API + "/s/" + jBud), e, ctx)).text(); });
+    budget.page = [c.n, c.fg]; assert.equal(c.fg, 1, "page : une seule lecture de plus"); assert.ok(c.n <= 50, "page : " + c.n);
+    c = await compter(async e => { r = await accepter(W, jBud, e); });
+    budget.acceptation = [c.n, c.fg]; assert.equal(r.status, 303); assert.ok(c.n <= 50 && c.fg === 2, `acceptation et facture du dépôt : ${c.n} sous-requêtes, ${c.fg} pour les prix figés`);
+    c = await compter(async e => { j = await (await adm(W, "/admin/facturer", { id: "LMS-270112-BUD1", type: "solde" }, e)).json(); });
+    budget.solde = [c.n, c.fg]; assert.equal(j.ok, true, j.erreur); assert.ok(c.n <= 50 && c.fg === 1, `solde : ${c.n} sous-requêtes, ${c.fg} pour les prix figés`);
+    c = await compter(async e => { j = await (await adm(W, "/admin/abonner", { id: "LMS-270112-BUD1" }, e)).json(); });
+    budget.mensualites = [c.n, c.fg]; assert.equal(j.ok, true, j.erreur); assert.ok(c.n <= 50 && c.fg === 1, `mensualités : ${c.n} sous-requêtes`);
+    legacy("LMS-261215-BUD2", 79 + 89 + 39 + 149); const jBud2 = "d4".repeat(20); vieilleSo(jBud2, "LMS-261215-BUD2");
+    console.log = () => {};
+    c = await compter(async e => { html = await (await W.fetch(new Request(API + "/s/" + jBud2), e, ctx)).text(); });
+    console.log = logAvant;
+    budget.migration = [c.n, c.fg]; assert.ok(c.n <= 50 && c.fg === 3, `migration au premier accès : ${c.n} sous-requêtes, ${c.fg} pour les prix figés`);
+    c = await compter(async e => { j = await (await adm(W, "/admin/demandes", null, e)).json(); });
+    budget.admin = [c.n, c.fg]; assert.equal(c.fg, 1, "/admin : une seule lecture pour toutes les demandes");
+    console.log("Prix figés : sous-requêtes [total, dont prix figés] " + JSON.stringify(budget));
+  } finally { liberer(); console.log = logAvant; }
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

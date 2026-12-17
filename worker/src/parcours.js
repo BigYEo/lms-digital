@@ -14,6 +14,7 @@
 import { chiffrer, soEtapes, enDollars, dateLongue } from "./soumission.js";
 import { lignesProjet, enSolde } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
+import { fgAttacher, fgSoumission } from "./figer.js";
 
 export const PA_SQL = [
   "CREATE TABLE IF NOT EXISTS soumission_rappels (cle TEXT PRIMARY KEY, demande TEXT NOT NULL, envoye TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0)"
@@ -70,7 +71,9 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
     "Votre soumission :", url, "",
     [site ? `Le solde (${enDollars(c.reste)}) est payable seulement quand vous approuvez le site, avant la mise en ligne.` : "",
       g ? `Production : ${g.delai} après le questionnaire, ${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}.` : "",
-      acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)}.`].filter(Boolean).join("\n"), "",
+      acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)} : ses prix sont garantis jusqu'à cette date.`,
+      // prix figés (figer.js) : une soumission qui en remplace une échue le dit
+      quand !== "rappel" && d.fige && d.fige.remplace && d.fige.remplace.emise && d.fige.remplace.expiree ? `Elle remplace la soumission du ${dateLongue(d.fige.remplace.emise)}, expirée le ${dateLongue(d.fige.remplace.expiree)} : elle est calculée aux prix en vigueur aujourd'hui.` : ""].filter(Boolean).join("\n"), "",
     quand === "rappel" ? "Si le projet n'est plus d'actualité, aucun problème : c'est le seul rappel que vous recevrez.\n" : "",
     "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
     "L'équipe LMS Digital"
@@ -160,7 +163,7 @@ export async function paEnvoyerSoumission(env, d, url, so, o) {
 }
 
 /* ------------------------------------------------------------------ rappel doux, 48 h après la soumission */
-const PA_SQL_RAPPELS = "SELECT s.jeton, s.demande, s.cree, s.expire, s.statut, d.recu, d.statut AS statut_demande, d.entreprise, d.nom, d.contact, d.region, d.donnees, a.lignes AS ajustements " +
+const PA_SQL_RAPPELS = "SELECT s.jeton, s.demande, s.cree, s.expire, s.statut, d.recu, d.statut AS statut_demande, d.entreprise, d.nom, d.contact, d.region, d.donnees, d.total, a.lignes AS ajustements " +
   "FROM soumissions s JOIN demandes d ON d.id = s.demande LEFT JOIN ajustements a ON a.demande = s.demande " +
   "LEFT JOIN soumission_rappels r ON r.cle = s.demande || '|' || s.cree " +
   "WHERE r.cle IS NULL AND s.cree <= ?1 AND s.cree > ?2 AND (s.statut = 'acceptee' OR s.expire > ?3) AND d.statut NOT IN ('client', 'fermee') " +
@@ -181,7 +184,11 @@ export async function paRappels(env, o, maintenant = new Date()) {
   for (const x of results || []) {
     const noter = ok => env.DB.prepare("INSERT OR IGNORE INTO soumission_rappels (cle, demande, envoye, ok) VALUES (?1, ?2, ?3, ?4)").bind(x.demande + "|" + x.cree, x.demande, maintenant.toISOString(), ok).run();
     let d, c;
-    try { d = { id: x.demande, recu: x.recu, statut: x.statut_demande, entreprise: x.entreprise, nom: x.nom, contact: x.contact, region: x.region, donnees: JSON.parse(x.donnees || "{}"), ajustements: JSON.parse(x.ajustements || "[]") }; c = paCommandeValide(o.catalogue, d); } catch { c = null; }
+    try {
+      d = { id: x.demande, recu: x.recu, statut: x.statut_demande, entreprise: x.entreprise, nom: x.nom, contact: x.contact, region: x.region, total: x.total ?? null, donnees: JSON.parse(x.donnees || "{}"), ajustements: JSON.parse(x.ajustements || "[]") };
+      await fgAttacher(env, o.catalogue, d); fgSoumission(d, x);                // les prix figés de cette soumission (figer.js)
+      c = paCommandeValide(o.catalogue, d);
+    } catch { c = null; }
     if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
     const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
     const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal" });
