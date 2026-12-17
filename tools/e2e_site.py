@@ -218,12 +218,12 @@ def liens(b):
     with pg.expect_navigation(): pg.click('a[data-mel="legale"]')
     pg.wait_for_timeout(700)
     ok(pg.input_value("#cfgDomIn") == "toituresverif.ca", "domaine pas repris : " + pg.input_value("#cfgDomIn"))
-    ok("Domaine : toituresverif.ca" in pg.locator("#cfgSum").inner_text(), "domaine absent du résumé")
+    ok("Domaine : toituresverif.ca" in pg.locator("#cfgSum").inner_text().replace("\u00a0", " "), "domaine absent du résumé")     # texte visible : espaces insécables normalisées
     # domaine effacé par le visiteur : retiré du résumé, et il ne revient pas tout seul au rechargement
     pg.fill("#cfgDomIn", ""); pg.wait_for_timeout(300)
-    ok("Domaine :" not in pg.locator("#cfgSum").inner_text(), "domaine effacé mais encore dans le résumé")
+    ok("Domaine :" not in pg.locator("#cfgSum").inner_text().replace("\u00a0", " "), "domaine effacé mais encore dans le résumé")
     pg.reload(); pg.wait_for_timeout(800)
-    ok("Domaine :" not in pg.locator("#cfgSum").inner_text() and pg.input_value("#cfgDomIn") == "", "domaine effacé revenu au rechargement : " + pg.input_value("#cfgDomIn"))
+    ok("Domaine :" not in pg.locator("#cfgSum").inner_text().replace("\u00a0", " ") and pg.input_value("#cfgDomIn") == "", "domaine effacé revenu au rechargement : " + pg.input_value("#cfgDomIn"))
     # 4. anciens liens à ancre de la page unique
     for ancre, attendu in (("#demarrer", "/soumission/"), ("#templates", "/sites/"), ("#prix", "/soumission/#prix"), ("#faq", "/faq/"), ("#t-deneigement-saison", "/sites/#t-deneigement-saison")):
         pg.goto(BASE + ancre); pg.wait_for_timeout(700)

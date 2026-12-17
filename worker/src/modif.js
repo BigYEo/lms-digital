@@ -212,10 +212,10 @@ export function modifPage(site, jeton, v) {
 export const MODIF_SCRIPT = String.raw`(function(){"use strict";
 var f=document.getElementById("mo-form"),inp=document.getElementById("mo-fic"),z=document.getElementById("mo-liste");if(!f||!inp||!z)return;
 var b=f.querySelector("button[type=submit]"),MAX=${MODIF_MAX_FICHIERS},LIM=${MODIF_MAX_OCTETS_FICHIER},RED=/^image\/(jpeg|png|webp)$/;
-function mo(n){return(n/1e6).toFixed(1).replace(".",",")+" Mo"}
+function mo(n){return(n/1e6).toFixed(1).replace(".",",")+"\u00a0Mo"}
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
-function lister(){var l=[].slice.call(inp.files||[]),t=l.length>MAX?'<div class="rouge"><b>'+MAX+" fichiers au plus : retirez-en "+(l.length-MAX)+".</b></div>":"";
-t+=l.map(function(x){return"<div>"+esc(x.name)+" · "+mo(x.size)+(x.size>LIM&&!RED.test(x.type)?' <b class="rouge">trop lourd (2,5 Mo au plus)</b>':x.size>1500000&&RED.test(x.type)?" (sera réduite)":"")+"</div>"}).join("");z.innerHTML=t}
+function lister(){var l=[].slice.call(inp.files||[]),t=l.length>MAX?'<div class="rouge"><b>'+MAX+" fichiers au plus\u00a0: retirez-en "+(l.length-MAX)+".</b></div>":"";
+t+=l.map(function(x){return"<div>"+esc(x.name)+" · "+mo(x.size)+(x.size>LIM&&!RED.test(x.type)?' <b class="rouge">trop lourd (2,5\u00a0Mo au plus)</b>':x.size>1500000&&RED.test(x.type)?" (sera réduite)":"")+"</div>"}).join("");z.innerHTML=t}
 function reduire(x){if(!RED.test(x.type)||x.size<=1500000||!window.URL||!URL.createObjectURL)return Promise.resolve(x);
 return new Promise(function(ok){var u=URL.createObjectURL(x),i=new Image();
 i.onload=function(){try{var k=Math.min(1,2000/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement("canvas");c.width=Math.round(i.naturalWidth*k);c.height=Math.round(i.naturalHeight*k);c.getContext("2d").drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);

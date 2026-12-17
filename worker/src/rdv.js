@@ -173,8 +173,8 @@ const rvVersUtcJour = (date, minutes, fuseau) => { const o = rvDecalageJour(date
 export const rvDateValide = d => typeof d === "string" && RV_DATE.test(d) && !isNaN(Date.parse(d + "T00:00:00Z")) && new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
 export const rvPlusJours = (d, n) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 const rvMinutes = hhmm => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
-/** « 8 h », « 13 h 30 » (usage québécois). */
-export const rvHeure = m => Math.floor(m / 60) + " h" + (m % 60 ? " " + String(m % 60).padStart(2, "0") : "");
+/** « 8 h », « 13 h 30 » (usage québécois), avec des espaces insécables (typographie, data/typo.json) : aussi dans le JSON des créneaux. */
+export const rvHeure = m => Math.floor(m / 60) + "\u00a0h" + (m % 60 ? "\u00a0" + String(m % 60).padStart(2, "0") : "");
 const rvHeureDe = (ms, f) => rvHeure(rvLocal(ms, f).minutes);
 const rvDateLongue = (ms, f) => rvFormat("l|" + f, () => new Intl.DateTimeFormat("fr-CA", { timeZone: f, weekday: "long", day: "numeric", month: "long", year: "numeric" })).format(ms);
 const rvDateCourte = (ms, f) => rvFormat("c|" + f, () => new Intl.DateTimeFormat("fr-CA", { timeZone: f, weekday: "short", day: "numeric", month: "short" })).format(ms);
@@ -394,7 +394,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp
 g.addEventListener("change",function(){var s=g.elements.service.value,d=g.elements.date.value,m=++n;if(!s||!/^\\d{4}-\\d{2}-\\d{2}$/.test(d))return;z.setAttribute("aria-busy","true");
 fetch(g.getAttribute("action")+"/creneaux?service="+encodeURIComponent(s)+"&date="+d,{headers:{Accept:"application/json"}}).then(function(r){return r.json()}).then(function(j){if(m!==n)return;if(!j.ok){g.submit();return}
 f.elements.service.value=s;l.textContent="2. Heure · "+j.date_longue;
-z.innerHTML=j.creneaux.length?j.creneaux.map(function(c,i){return'<label><input type="radio" name="debut" value="'+esc(c.debut)+'"'+(i?"":" required")+"><span>"+esc(c.heure)+"</span></label>"}).join(""):'<p class="mut">'+(j.ferie?"Jour férié ("+esc(j.ferie)+") : aucune heure ce jour-là.":"Aucune heure libre ce jour-là.")+' Choisissez une autre date.</p>';
+z.innerHTML=j.creneaux.length?j.creneaux.map(function(c,i){return'<label><input type="radio" name="debut" value="'+esc(c.debut)+'"'+(i?"":" required")+"><span>"+esc(c.heure)+"</span></label>"}).join(""):'<p class="mut">'+(j.ferie?"Jour férié ("+esc(j.ferie)+")\\u00a0: aucune heure ce jour-là.":"Aucune heure libre ce jour-là.")+' Choisissez une autre date.</p>';
 if(k)k.hidden=!j.creneaux.length;z.removeAttribute("aria-busy");try{var u=new URL(location.href);u.searchParams.set("service",s);u.searchParams.set("date",d);history.replaceState(null,"",u)}catch(e){}}).catch(function(){g.submit()})})})();`;
 
 /* ------------------------------------------------------------------ courriels */

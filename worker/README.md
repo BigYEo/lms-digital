@@ -10,6 +10,7 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 - **Page privée** `https://api.lmsdigital.ca/admin` (clé `ADMIN_KEY`) pour voir les demandes et changer leur statut ;
 - **Détruit** chaque jour ce qui est arrivé à l'échéance de la politique de confidentialité : demandes non retenues de 12 mois, dossiers clients fermés (fermeture automatique), tables liées, factures après 6 ans, dossiers du dépôt de production (voir « Conservation et destruction des renseignements (Loi 25) » ; simulation au premier déploiement) ; avertit le client 14 jours avant la destruction d'un dossier fermé automatiquement ; exporte (JSON) ou détruit sur demande le dossier d'une personne (voir « Accès, portabilité et destruction sur demande »).
 - **Surveille les sites clients** en ligne (aux 5 minutes), avise LMS d'une panne et envoie chaque mois un rapport au client (voir plus bas).
+- **Typographie québécoise** (`src/typo.js`, mêmes règles que le site : `data/typo.json`) : espace insécable avant « : ; ? ! » et « » », après « « », entre un nombre et « $ », « % », « h » ou « min », dans les milliers (1 299 $) et dans « 9 h 30 ». Appliquée à la sortie : toute page `text/html` (texte entre les balises seulement, dans `fetch`) et chaque courriel (objet et corps, dans `envoyerZepto`, en vrais caractères, jamais d'entité HTML). Le texte que les scripts des pages écrivent dans le navigateur (widget de clavardage, panier, questionnaire, accès, Trousse) passe par `lmsFr()` (`TYPO_CLIENT`). Quelques dizaines de microsecondes par page.
 - **Stripe** (dès que le secret `STRIPE_KEY` existe) :
   - bouton « Synchroniser le catalogue Stripe » : crée les produits et les prix depuis `data/catalogue.json` (prix de lancement et prix régulier, clés `lms_<article>_lancement` / `_regulier`) ;
   - changement de prix (nouvelle `version` du catalogue) : la synchronisation automatique (aux 5 minutes) crée un nouveau prix Stripe pour chaque montant changé, lui transfère la clé et retire l'ancien prix ; les abonnements déjà vendus gardent leur prix. Le 1er avril 2027, le prix par défaut de chaque produit passe au prix régulier sans créer de prix ;
@@ -208,7 +209,7 @@ donne la ligne exacte à recopier.
 Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur `main` : dossier `/worker`, commande `npx wrangler deploy`. Base D1 `lms-demandes` reliée.
 
 ## Tester
-`node worker/test.mjs` (D1 et Stripe simulés, aucun appel réel).
+`node worker/test.mjs` (D1 et Stripe simulés, aucun appel réel). Les assertions comparent le texte visible avec des espaces ordinaires (`r.text()` des pages et courriels capturés : espaces insécables du texte normalisées ; l'original dans `r.brut` et `m.brut`) ; la section « Typographie » vérifie les espaces elles-mêmes, et que `tools/build.py`, le navigateur et le serveur donnent le même résultat. `PAGES_DIR=<dossier>` : une page de chaque sorte, telle qu'envoyée, dans `<dossier>/typo/` (pour la regarder à 390 px).
 
 ## Brancher Stripe
 1. Stripe › Développeurs › Clés API › **Créer une clé restreinte** « lms-demandes » : écriture sur Products, Prices, Customers, Invoices, Subscriptions ; lecture sur Tax rates. Copier la clé `rk_live_…` dans le secret `STRIPE_KEY` du Worker.

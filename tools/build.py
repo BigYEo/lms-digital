@@ -8,9 +8,11 @@ Usage : python3 tools/build.py
 - src/pages/_faq.html : toutes les questions, chacune liée aux pages où elle s'affiche ; la page /faq/ les reprend toutes.
 - src/legal/<page>.html : pages légales, dans le même gabarit, sans script.
 Chaque prix du catalogue a un prix de lancement (« prix ») et un prix régulier (« regulier »)."""
-import json, html, re, time, pathlib, hashlib, base64
+import json, html, re, time, pathlib, hashlib, base64, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools")); sys.dont_write_bytecode = True        # pas de tools/__pycache__ dans le dépôt
+import typo as TYPO                                                             # typographie québécoise : data/typo.json
 cat = json.loads((ROOT / "data/catalogue.json").read_text(encoding="utf-8"))
 
 # ---------------------------------------------------------------- fin des prix de lancement
@@ -570,9 +572,7 @@ MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août
 def date_fr(d):
     a, m, j = (int(x) for x in d.split("-"))
     return f"{'1er' if j == 1 else j}{NB}{MOIS[m - 1]} {a}"
-def fr(t):
-    """Espaces insécables avant : ? ! ; et dans les guillemets (le deux-points ne commence jamais une ligne)."""
-    return re.sub(r"« ", "«\u00a0", re.sub(r" ([:?!;»])", "\u00a0\\1", t))
+fr = TYPO.fr          # espaces insécables (data/typo.json) : le deux-points ne commence jamais une ligne
 def mots(h):
     return len([w for w in _txt(re.sub(r"\{\{[A-Z_0-9]+\}\}", "", h)).split() if re.search(r"\w", w)])
 
@@ -704,8 +704,6 @@ def pied():
 # ---------------------------------------------------------------- images de partage (aperçus de liens : iMessage, Facebook, WhatsApp…)
 # tools/partage.py : une image 1200 × 630 par page, par guide et par modèle (liens de prospection du serveur), faite en code.
 # Refaite seulement si son empreinte (textes, couleurs, script) a changé et si Playwright est là ; sinon l'image en place reste.
-import sys
-sys.path.insert(0, str(ROOT / "tools")); sys.dont_write_bytecode = True        # pas de tools/__pycache__ dans le dépôt
 import partage
 CARTES_PARTAGE = partage.cartes_site(PAGES, GUIDES, cat, EMB)
 IMGS_PARTAGE = partage.preparer(CARTES_PARTAGE, tout=os.environ.get("LMS_PARTAGE_TOUT") == "1")
@@ -724,12 +722,15 @@ ANCRES = {"demarrer": "soumission/", "templates": "sites/", "marque": "marque/",
 REDIRECTION = ('<script>(function(){var h=location.hash.slice(1),r=' + json.dumps(ANCRES, separators=(",", ":"))
                + ',d=r[h]||(/^t-[a-z0-9-]+$/.test(h)?"sites/#"+h:"");if(d)location.replace(d)})()</script>')
 
-# Typographie québécoise : espace insécable avant « : ; ? ! » et à l'intérieur des guillemets, pour qu'un signe ne commence
-# jamais une ligne. Seulement dans le texte : balises, attributs, <script> et <style> restent tels quels.
-TYPO = re.compile(r" (?=[:;?!»])|(?<=«) ")
-def typo(page):
-    return "".join(b if b.startswith("<") else TYPO.sub(NB, b)
-                   for b in re.split(r"(<script\b.*?</script>|<style\b.*?</style>|<!--.*?-->|<[^>]*>)", page, flags=re.S))
+# Typographie québécoise (data/typo.json, tools/typo.py) : espace insécable avant « : ; ? ! » et à l'intérieur des guillemets,
+# entre un nombre et « $ », « % », « h » ou « min », dans les milliers, pour qu'un signe ou une unité ne commence jamais une
+# ligne. Seulement dans le texte : balises, attributs, <script>, <style>, <textarea> et commentaires restent tels quels.
+# Les mêmes règles servent au texte écrit par les scripts (assets/js/typo.js) et au serveur (worker/src/typo.js) : la liste y
+# est recopiée ici, à chaque génération.
+typo = TYPO.fr_html
+_n, _err = TYPO.verifier()
+assert not _err, "data/typo.json : exemples faux " + repr(_err)
+for _f in TYPO.synchroniser(): print(f"{_f} : règles typographiques recopiées de data/typo.json")
 
 def rendre(p, contenu, legal=False):
     cle = p["cle"]
@@ -739,7 +740,9 @@ def rendre(p, contenu, legal=False):
     css += [c for c in (p.get("css") or "").split() if c not in css]
     css.append("pages")
     feuilles = "\n".join(f'<link rel="stylesheet" href="{RR}assets/css/{c}.css?v={{{{BUILD}}}}">' for c in css)
-    js = "" if legal else "\n".join(f'<script defer src="{RR}assets/js/{s}.js?v={{{{BUILD}}}}"></script>' for s in ["nav"] + scripts)
+    # typo.js (espaces insécables du texte écrit par les scripts) : avant apercus.js, marque.js et site.js, là où ils servent
+    avant = ["typo"] if {"apercus", "marque", "site"} & set(scripts) else []
+    js = "" if legal else "\n".join(f'<script defer src="{RR}assets/js/{s}.js?v={{{{BUILD}}}}"></script>' for s in ["nav"] + avant + scripts)
     titre = phase(p["titre"])
     img, alt = img_partage(cle)
     og_img = (f'<meta property="og:image" content="{E(img)}">\n<meta property="og:image:secure_url" content="{E(img)}">\n<meta property="og:image:type" content="image/jpeg">\n'

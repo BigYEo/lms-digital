@@ -14,6 +14,7 @@
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
 import { ID_SITE, originesSite } from "./sites.js";
+import { TYPO_CLIENT } from "./typo.js";
 
 export const IA_API = "https://api.anthropic.com/v1/messages";
 export const IA_VERSION_API = "2023-06-01";
@@ -390,6 +391,7 @@ async function iaRepondre(req, env, ctx, o, site, reg, h) {
 const IA_WIDGET = `/* Assistant IA · LMS Digital · lmsdigital.ca */
 (function () {
 "use strict";
+${TYPO_CLIENT}
 var C = __CONFIG__;
 if (window.lmsAssistantIA || !document.documentElement) return;
 window.lmsAssistantIA = true;
@@ -409,6 +411,9 @@ var T = EN ? {
   bientot: "Assistant bientôt disponible : écrivez-nous par le formulaire.", reseau: "Connexion impossible. Réessayez ou écrivez-nous par le formulaire.",
   long: "Votre message est trop long (1000 caractères au plus).", accueil: C.accueil
 };
+// typographie québécoise (espace insécable avant « : ? ! », etc.) : libellés, réponses et messages en français seulement
+var fr = function (t) { return EN || t == null ? t : lmsFr(t); };
+if (!EN) for (var k in T) if (typeof T[k] === "string") T[k] = fr(T[k]);
 var couleur = /^#[0-9a-fA-F]{6}$/.test(C.couleur) ? C.couleur : "#18181B", texte = C.texte === "#FFFFFF" ? "#FFFFFF" : "#18181B";
 var CSS = ":host{all:initial;--ac:" + couleur + ";--act:" + texte + "}" +
   "*,*::before,*::after{box-sizing:border-box}" +
@@ -495,7 +500,7 @@ try {
 } catch (e) {}
 if (!/^[a-z0-9]{8,40}$/.test(conv)) conv = nouvelId();
 function garder() { try { sessionStorage.setItem(CLE, JSON.stringify({ h: histo.slice(-20), c: conv })); } catch (e) {} }
-function bulle(classe, t) { var p = el("p", { "class": "msg " + classe }, t); fil.appendChild(p); fil.scrollTop = fil.scrollHeight; return p; }
+function bulle(classe, t) { var p = el("p", { "class": "msg " + classe }, fr(t)); fil.appendChild(p); fil.scrollTop = fil.scrollHeight; return p; }
 function bloquer() { q.disabled = true; envoyer.disabled = true; }
 function dessiner() {
   fil.setAttribute("aria-live", "off"); fil.textContent = "";

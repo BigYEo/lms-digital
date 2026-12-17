@@ -35,8 +35,11 @@
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const E = { out: t => 1 - Math.pow(1 - t, 3), inout: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, smooth: t => t * t * (3 - 2 * t), expo: t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t) };
+  // Typographie québécoise (assets/js/typo.js, data/typo.json) : le texte que ce script ajoute à la page y est mis en forme à son
+  // arrivée (espace insécable avant « : », dans « 1 299 $ », « 24 h »…). Prix : espaces insécables écrites ici (U+00A0, comme build.py).
+  const TY = window.LMSTypo || { fr: String, NB: "\u00a0" };
   const NB = "\u00a0";
-  const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, NB) + "\u00a0$";
+  const fmt = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, NB) + NB + "$";
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const mqDesk = matchMedia("(min-width:980px)");
   const desk = () => mqDesk.matches;
@@ -152,7 +155,8 @@
     [...el.childNodes].forEach(n => {
       if (n.nodeType === 3) {
         const f = document.createDocumentFragment();
-        n.textContent.split(/(\s+)/).forEach(p => { if (!p) return; f.appendChild(/^\s+$/.test(p) ? document.createTextNode(" ") : mot(document.createTextNode(p))); });
+        // coupé aux espaces ordinaires seulement : une espace insécable (« Prix : 129 $ ») reste dans son mot, rien ne commence une ligne
+        n.textContent.split(/([ \t\r\n]+)/).forEach(p => { if (!p) return; f.appendChild(/^[ \t\r\n]+$/.test(p) ? document.createTextNode(" ") : mot(document.createTextNode(p))); });
         n.replaceWith(f);
       } else if (n.nodeType === 1) { const ph = document.createComment(""); n.replaceWith(ph); ph.replaceWith(mot(n)); }
     });
@@ -296,7 +300,7 @@
   function mfInit() {
     MF.el = $(".manif-t"); if (!MF.el) return;
     const cles = new Set(["appels", "soumissions", "réservations", "ventes"]);
-    MF.el.innerHTML = MF.el.textContent.trim().split(/\s+/).map(w => `<span class="w${cles.has(w.replace(/[^\p{L}]/gu, "").toLowerCase()) ? " k" : ""}">${esc(w)}</span>`).join(" ");
+    MF.el.innerHTML = MF.el.textContent.trim().split(/[ \t\r\n]+/).map(w => `<span class="w${cles.has(w.replace(/[^\p{L}]/gu, "").toLowerCase()) ? " k" : ""}">${esc(w)}</span>`).join(" ");
     MF.w = $$(".w", MF.el); MF.n = -1;
   }
   function mfUpdate(S) {
@@ -1153,7 +1157,7 @@
       this.mini.innerHTML = `<b>${fmt(k.base)}</b><small>avant taxes<span class="mini-d">${depot}</span></small>`;
       this.mini.setAttribute("aria-label", `Total ${fmt(k.base)} avant taxes${depot}. Voir le détail.`);
       if (this.pret) {
-        const msg = `Total avant taxes : ${fmt(k.base)}.` + (k.site && !etu.length ? ` Dépôt aujourd'hui : ${fmtC(k.premierC)}, taxes incluses.` : "");
+        const msg = TY.fr(`Total avant taxes : ${fmt(k.base)}.` + (k.site && !etu.length ? ` Dépôt aujourd'hui : ${fmtC(k.premierC)}, taxes incluses.` : ""));   // tel qu'affiché : même texte, pas d'annonce en double
         clearTimeout(this.tl); this.tl = setTimeout(() => { if (this.live.textContent !== msg) this.live.textContent = msg; }, 700);
       }
     },

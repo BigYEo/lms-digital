@@ -12,6 +12,7 @@
  */
 import { accLegalValider, accLegalManquants, accLegalBesoin, accLegalSection, accBlocAcces } from "./acces.js";
 import { enSolde } from "./stripe.js";
+import { TYPO_CLIENT } from "./typo.js";
 
 export const SQL_DEPART = [
   "CREATE TABLE IF NOT EXISTS departs (demande TEXT PRIMARY KEY, donnees TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL, soumis TEXT)",
@@ -363,10 +364,11 @@ ${secAcces}
 <script type="application/json" id="init">${jsonPage(init)}</script>
 <script>
 (function () {
+  ${TYPO_CLIENT}
   var I = JSON.parse(document.getElementById("init").textContent), F = document.getElementById("f"), base = location.pathname.replace(/\\/$/, "");
   var fichiers = I.fichiers, sale = false, msg = document.getElementById("msg");
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function svc(s) { var d = document.createElement("div"); d.className = "svc"; d.innerHTML = '<button type="button" class="btn sec mini x" aria-label="Retirer ce service">×</button><label>Service<input type="text" data-s="nom" maxlength="100" value="' + esc(s.nom) + '"></label><label>Description<textarea data-s="texte" maxlength="600" style="min-height:64px">' + esc(s.texte) + '</textarea></label><label>Prix <span>Facultatif. Ex. : à partir de 450 $</span><input type="text" data-s="prix" maxlength="80" value="' + esc(s.prix) + '"></label>'; d.querySelector(".x").onclick = function () { d.remove(); sale = true; }; document.getElementById("svcs").appendChild(d); }
+  function svc(s) { var d = document.createElement("div"); d.className = "svc"; d.innerHTML = '<button type="button" class="btn sec mini x" aria-label="Retirer ce service">×</button><label>Service<input type="text" data-s="nom" maxlength="100" value="' + esc(s.nom) + '"></label><label>Description<textarea data-s="texte" maxlength="600" style="min-height:64px">' + esc(s.texte) + '</textarea></label><label>Prix <span>Facultatif. Ex.\\u00a0: à partir de 450\\u00a0$</span><input type="text" data-s="prix" maxlength="80" value="' + esc(s.prix) + '"></label>'; d.querySelector(".x").onclick = function () { d.remove(); sale = true; }; document.getElementById("svcs").appendChild(d); }
   /* questions du modèle : tableaux (une ligne = un produit, un prix, un projet…) ; les exemples ne sont que des textes d'aide */
   var Q = {}; (I.questions || []).forEach(function (q) { Q[q.id] = q; });
   var R0 = I.donnees.modele || {};
@@ -400,7 +402,7 @@ ${secAcces}
     o.services = Array.prototype.map.call(document.querySelectorAll(".svc"), function (d) { return { nom: d.querySelector("[data-s=nom]").value, texte: d.querySelector("[data-s=texte]").value, prix: d.querySelector("[data-s=prix]").value }; });
     return o;
   }
-  function etat(t, ok) { document.getElementById("etat").innerHTML = t ? '<div class="etat ' + (ok ? "ok" : "err") + '">' + t + "</div>" : ""; }
+  function etat(t, ok) { document.getElementById("etat").innerHTML = t ? '<div class="etat ' + (ok ? "ok" : "err") + '">' + lmsFr(t) + "</div>" : ""; }
   async function sauver(final) {
     var r = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ donnees: lire(), final: !!final }) });
     var j = await r.json().catch(function () { return {}; });
@@ -408,8 +410,8 @@ ${secAcces}
     sale = false; return j;
   }
   F.addEventListener("input", function () { sale = true; });
-  setInterval(function () { if (sale) sauver(false).then(function () { msg.textContent = "Brouillon enregistré à " + new Date().toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" }); }).catch(function () {}); }, 20000);
-  document.getElementById("garder").onclick = function () { msg.textContent = "Enregistrement…"; sauver(false).then(function () { msg.textContent = "Enregistré. Revenez avec le même lien pour finir."; }).catch(function (e) { msg.textContent = e.message; }); };
+  setInterval(function () { if (sale) sauver(false).then(function () { msg.textContent = lmsFr("Brouillon enregistré à " + new Date().toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" })); }).catch(function () {}); }, 20000);
+  document.getElementById("garder").onclick = function () { msg.textContent = "Enregistrement…"; sauver(false).then(function () { msg.textContent = "Enregistré. Revenez avec le même lien pour finir."; }).catch(function (e) { msg.textContent = lmsFr(e.message); }); };
   F.addEventListener("submit", function (ev) {
     ev.preventDefault(); var b = document.getElementById("envoyer"); b.disabled = true; msg.textContent = "Envoi…";
     sauver(true).then(function () { etat("Merci ! Votre questionnaire est reçu. Nous commençons la production de votre site et vous écrivons dès que l'aperçu est prêt.", true); msg.textContent = ""; scrollTo(0, document.body.scrollHeight); })
@@ -423,7 +425,7 @@ ${secAcces}
   grille.addEventListener("input", function (ev) { var id = ev.target.getAttribute("data-leg"); if (id) { leg[id] = ev.target.value; sale = true; } });
   function dessiner() {
     grille.innerHTML = fichiers.filter(function (f) { return f.role === "photo"; }).map(function (f) { return '<div class="ph">' + (f.url ? '<img src="' + f.url + '" alt="">' : '<img alt="">') + '<div>' + esc(f.nom) + '</div>' + (f.id ? '<input type="text" maxlength="120" data-leg="' + esc(f.id) + '" aria-label="Légende de ' + esc(f.nom) + '" placeholder="Légende (facultatif)" value="' + esc(leg[f.id]) + '"><button type="button" data-r="' + esc(f.id) + '" aria-label="Retirer la photo">×</button>' : "") + "</div>"; }).join("");
-    var l = fichiers.find(function (f) { return f.role === "logo"; }); document.getElementById("logoNom").textContent = l ? "Reçu : " + l.nom : "";
+    var l = fichiers.find(function (f) { return f.role === "logo"; }); document.getElementById("logoNom").textContent = l ? lmsFr("Reçu : ") + l.nom : "";
   }
   grille.addEventListener("click", function (ev) { var id = ev.target.getAttribute("data-r"); if (!id) return; fetch(base + "/retirer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id }) }).then(function (r) { return r.json(); }).then(function (j) { if (j.ok) { fichiers = fichiers.filter(function (f) { return f.id !== id; }); dessiner(); } else msg.textContent = j.erreur; }); });
   function charger(file) { return new Promise(function (ok) { var img = new Image(), u = URL.createObjectURL(file); img.onload = function () { URL.revokeObjectURL(u); ok(img); }; img.onerror = function () { URL.revokeObjectURL(u); ok(null); }; img.src = u; }); }
@@ -452,7 +454,7 @@ ${secAcces}
   }
   async function plusieurs(liste) {
     var a = Array.prototype.slice.call(liste).filter(function (f) { return /^image\\//.test(f.type); });
-    for (var i = 0; i < a.length; i++) { msg.textContent = "Photo " + (i + 1) + " sur " + a.length + "…"; try { await envoyerFichier(a[i], "photo"); } catch (e) { msg.textContent = a[i].name + " : " + e.message; return; } }
+    for (var i = 0; i < a.length; i++) { msg.textContent = "Photo " + (i + 1) + " sur " + a.length + "…"; try { await envoyerFichier(a[i], "photo"); } catch (e) { msg.textContent = a[i].name + lmsFr(" : " + e.message); return; } }
     msg.textContent = a.length ? a.length + " photo" + (a.length > 1 ? "s" : "") + " reçue" + (a.length > 1 ? "s" : "") + "." : "";
   }
   var drop = document.getElementById("drop"), fic = document.getElementById("fic");
@@ -462,7 +464,7 @@ ${secAcces}
   ["dragleave", "drop"].forEach(function (n) { drop.addEventListener(n, function (e) { e.preventDefault(); drop.classList.remove("on"); }); });
   drop.addEventListener("drop", function (e) { plusieurs(e.dataTransfer.files); });
   var fl = document.getElementById("ficLogo"); document.getElementById("btnLogo").onclick = function () { fl.click(); };
-  fl.onchange = function () { if (fl.files[0]) envoyerFichier(fl.files[0], "logo").then(function () { msg.textContent = "Logo reçu."; }).catch(function (e) { msg.textContent = e.message; }); fl.value = ""; };
+  fl.onchange = function () { if (fl.files[0]) envoyerFichier(fl.files[0], "logo").then(function () { msg.textContent = "Logo reçu."; }).catch(function (e) { msg.textContent = lmsFr(e.message); }); fl.value = ""; };
   dessiner();
 })();
 </script></body></html>`;

@@ -6,6 +6,7 @@
  * GET /kit/exemple     exemple public avec une marque fictive.
  */
 import { enSolde } from "./stripe.js";
+import { TYPO_CLIENT } from "./typo.js";
 
 export const DESIGN_EXEMPLE = { nom: "Polaire Déneigement", slogan: "Entrées dégagées avant 7 h", perso: "solide", sym: "icone", ico: "flocon", pal: 1, ac: "", lay: "h" };
 
@@ -49,13 +50,15 @@ ${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}<
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js"></script>
+<script src="https://lmsdigital.ca/assets/js/typo.js?v=${v}"></script>
 <script src="https://lmsdigital.ca/assets/js/apercus.js?v=${v}"></script>
 <script src="https://lmsdigital.ca/assets/js/marque.js?v=${v}"></script>
 <script src="https://lmsdigital.ca/assets/js/kit.js?v=${v}"></script>
 <script>
 (function () {
+  ${TYPO_CLIENT}
   var D = JSON.parse(document.getElementById("design").textContent), go = document.getElementById("go"), et = document.getElementById("et"), ap = document.getElementById("ap");
-  function erreur(e) { et.textContent = "Un problème est survenu : " + (e && e.message ? e.message : e) + ". Écrivez-nous à info@lmsdigital.ca, nous vous enverrons la trousse."; }
+  function erreur(e) { et.textContent = lmsFr("Un problème est survenu : " + (e && e.message ? e.message : e) + ". Écrivez-nous à info@lmsdigital.ca, nous vous enverrons la trousse."); }
   if (!window.LMSKit || !window.LMSMarque || !window.opentype || !window.JSZip || !window.jspdf) { erreur("composants non chargés"); return; }
   var s = LMSMarque.valider(D), k = s.couleurs;
   Promise.all([LMSKit.logoSVG(s, "clair"), LMSKit.logoSVG(s, "fonce"), LMSKit.iconeSVG(s, 256)]).then(function (r) {
@@ -66,9 +69,9 @@ ${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}<
   }).catch(erreur);
   go.addEventListener("click", function () {
     go.disabled = true;
-    LMSKit.kit(D, function (t) { et.textContent = t; }).then(function (r) {
+    LMSKit.kit(D, function (t) { et.textContent = lmsFr(t); }).then(function (r) {
       var a = document.createElement("a"); a.href = URL.createObjectURL(r.zip); a.download = r.nom; document.body.appendChild(a); a.click(); a.remove();
-      et.textContent = "Trousse téléchargée : " + r.fichiers.length + " fichiers. Vous pouvez la télécharger de nouveau en tout temps avec ce lien.";
+      et.textContent = lmsFr("Trousse téléchargée : " + r.fichiers.length + " fichiers. Vous pouvez la télécharger de nouveau en tout temps avec ce lien.");
       go.disabled = false;
     }).catch(function (e) { erreur(e); go.disabled = false; });
   });

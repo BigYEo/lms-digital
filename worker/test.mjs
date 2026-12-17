@@ -3,7 +3,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { assembler } from "./assembler.mjs";
 
-const W = (await import("data:text/javascript;base64," + Buffer.from(assembler()).toString("base64"))).default;
+const W0 = (await import("data:text/javascript;base64," + Buffer.from(assembler()).toString("base64"))).default;
+/* Typographie québécoise (typo.js) : les pages et les courriels du serveur ont des espaces insécables (U+00A0) dans leur texte.
+   Les assertions comparent le texte visible avec des espaces ordinaires : r.text() des pages rend le HTML avec les espaces
+   insécables du TEXTE remplacées (balises, attributs, scripts et styles intacts) ; r.brut garde la page telle qu'envoyée.
+   Courriels capturés : objet et corps normalisés de même, l'original dans m.brut. Les espaces elles-mêmes sont vérifiées à part
+   (section « Typographie », à la fin), sur les pages et les courriels bruts. */
+const TYPO_SAUTER = /(<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>|<textarea\b[\s\S]*?<\/textarea>|<!--[\s\S]*?-->|<[^>]*>)|\u00a0/g;
+const sansNB = h => h.replace(TYPO_SAUTER, (m, b) => b || " ");
+const PAGES_BRUTES = [], COURRIELS_BRUTS = [];
+const visible = W0 => ({ ...W0, async fetch(...a) {
+  const r = await W0.fetch(...a);
+  if (!r.body || !/^text\/html/i.test(r.headers.get("Content-Type") || "")) return r;
+  const brut = await r.text(), x = new Response(sansNB(brut), { status: r.status, statusText: r.statusText, headers: r.headers });
+  x.brut = brut; PAGES_BRUTES.push({ url: String(a[0].url || a[0]), brut }); return x;
+} });
+const W = visible(W0);
+const courrielVu = m => { COURRIELS_BRUTS.push(m); return { ...m, brut: { subject: m.subject, textbody: m.textbody }, subject: (m.subject || "").replace(/\u00a0/g, " "), textbody: (m.textbody || "").replace(/\u00a0/g, " ") }; };
 const S = await import(new URL("./src/stripe.js", import.meta.url).href);
 const SO = await import(new URL("./src/soumission.js", import.meta.url).href);
 const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
@@ -430,7 +446,7 @@ globalThis.fetch = async (u, o) => {
     if (gh.has(chemin) && b.sha !== gh.get(chemin).sha) return new Response("{}", { status: 422 });
     gh.set(chemin, { contenu: b.content, sha: "sha" + Math.random().toString(16).slice(2), message: b.message }); return Response.json({ ok: true }, { status: gh.size ? 201 : 200 });
   }
-  sent.push(JSON.parse(o.body)); return new Response("{}", { status: 201 });
+  sent.push(courrielVu(JSON.parse(o.body))); return new Response("{}", { status: 201 });
 };
 /* Sites web des clients simulés (surveillance) : hôte → { statut, erreur, headRefuse } ; par défaut, le site répond 200. */
 const svWeb = new Map(), svVus = [];
@@ -601,7 +617,7 @@ assert.match(html, /TPS 732314604 RT0001|TPS 123456789 RT0001/); assert.match(ht
 const dSou = { ...rows.find(x => x.id === "LMS-261216-SOU1") }; dSou.donnees = JSON.parse(dSou.donnees);
 const ch = SO.chiffrer(CAT, dSou);
 assert.equal(ch.sous, 53600); assert.equal(ch.type, "depot"); assert.equal(ch.premier + ch.reste, ch.total, "dépôt + solde = total");
-const fmtC = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(c / 100);
+const fmtC = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(c / 100).replace(/\u00a0/g, " ");   // texte visible : espaces normalisées
 assert.ok(html.includes(fmtC(ch.total)) && html.includes(fmtC(ch.premier)), "total et dépôt affichés");
 assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script dans la page client");
 r = await pub("POST", ""); assert.equal(r.status, 400); assert.match(await r.text(), /Cochez la case/);
@@ -990,14 +1006,14 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   const t0 = Date.parse("2026-03-01T05:00:00Z");                          // 1er mars 2026, minuit à Gatineau
   const cr = (d, r = reg, s = insp, m = t0, occ = []) => RV.rvCreneaux(r, s, d, m, occ);
   let c = cr("2026-03-06");                                                // vendredi, heure normale (UTC−5)
-  assert.equal(c.length, 8); assert.equal(c[0].debut, "2026-03-06T13:00:00.000Z"); assert.equal(c[0].heure, "8 h");
+  assert.equal(c.length, 8); assert.equal(c[0].debut, "2026-03-06T13:00:00.000Z"); assert.equal(c[0].heure, "8\u00a0h");
   assert.equal(c.at(-1).debut, "2026-03-06T20:00:00.000Z"); assert.equal(c.at(-1).fin, "2026-03-06T21:00:00.000Z", "dernier créneau : 15 h à 16 h");
   c = cr("2026-03-09"); assert.equal(c.length, 8); assert.equal(c[0].debut, "2026-03-09T12:00:00.000Z", "lundi 9 mars : heure avancée (UTC−4)");
   assert.equal(cr("2026-10-30")[0].debut, "2026-10-30T12:00:00.000Z", "vendredi 30 octobre : encore l'heure avancée");
   assert.equal(cr("2026-11-02")[0].debut, "2026-11-02T13:00:00.000Z", "lundi 2 novembre : retour à l'heure normale");
   const nuit = { ...reg, horaires: { dim: ["01:00-04:00"] }, pas_min: 30 };
   c = cr("2026-03-08", nuit, court);
-  assert.deepEqual(c.map(x => x.heure), ["1 h", "1 h 30", "3 h", "3 h 30"], "8 mars : 2 h n'existe pas");
+  assert.deepEqual(c.map(x => x.heure), ["1\u00a0h", "1\u00a0h\u00a030", "3\u00a0h", "3\u00a0h\u00a030"], "8 mars : 2 h n'existe pas");
   assert.deepEqual(c.map(x => x.debut), ["2026-03-08T06:00:00.000Z", "2026-03-08T06:30:00.000Z", "2026-03-08T07:00:00.000Z", "2026-03-08T07:30:00.000Z"]);
   assert.equal(RV.rvVersUtc("2026-03-08", 150, "America/Toronto"), null, "2 h 30 le 8 mars : heure sautée");
   c = cr("2026-11-01", nuit, court);
@@ -1011,8 +1027,8 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   assert.equal(c[0].debut, "2026-03-09T16:00:00.000Z", "il est 9 h 30, délai de 2 h : premier créneau à midi");
   assert.equal(cr("2026-03-11", { ...reg, horizon_j: 10 }).length, 8); assert.equal(cr("2026-03-12", { ...reg, horizon_j: 10 }).length, 0, "au-delà de l'horizon");
   c = cr("2026-03-09", { ...reg, pas_min: 30 }, insp, t0, [{ debut: "2026-03-09T13:00:00.000Z", fin: "2026-03-09T14:00:00.000Z" }]);
-  assert.deepEqual(c.slice(0, 3).map(x => x.heure), ["8 h", "10 h", "10 h 30"], "aucun créneau ne chevauche un rendez-vous pris");
-  assert.deepEqual(cr("2026-03-09", { ...reg, horaires: { lun: ["08:00-10:00", "09:00-11:00"] } }).map(x => x.heure), ["8 h", "9 h", "10 h"], "plages qui se recoupent : pas de doublon");
+  assert.deepEqual(c.slice(0, 3).map(x => x.heure), ["8\u00a0h", "10\u00a0h", "10\u00a0h\u00a030"], "aucun créneau ne chevauche un rendez-vous pris");
+  assert.deepEqual(cr("2026-03-09", { ...reg, horaires: { lun: ["08:00-10:00", "09:00-11:00"] } }).map(x => x.heure), ["8\u00a0h", "9\u00a0h", "10\u00a0h"], "plages qui se recoupent : pas de doublon");
   // réglages
   const base = { site_id: "salon-x", services: [{ nom: "Coupe homme", duree_min: 30 }], horaires: { lun: ["13:00-17:00", "09:00-12:00"] } };
   assert.deepEqual(RV.rvValiderReglages(base).reglages, { site_id: "salon-x", actif: 1, services: [{ id: "coupe-homme", nom: "Coupe homme", duree_min: 30 }], horaires: { lun: ["09:00-12:00", "13:00-17:00"] }, conges: [], pas_min: 30, delai_h: 12, horizon_j: 60, fuseau: "America/Toronto", adresse: null, feries: true, feries_26dec: false });
@@ -1046,7 +1062,7 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
 
   // heures libres en JSON : CORS limité aux domaines du site
   r = await get(`/r/demo-toiture/creneaux?service=inspection&date=${D}`, { origin: "https://apercu.lmsdigital.ca" }); j = await r.json();
-  assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://apercu.lmsdigital.ca"); assert.equal(j.creneaux.length, 8); assert.equal(j.creneaux[0].heure, "8 h");
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://apercu.lmsdigital.ca"); assert.equal(j.creneaux.length, 8); assert.equal(j.creneaux[0].heure, "8\u00a0h");
   const libres = j.creneaux;
   r = await get(`/r/demo-toiture/creneaux?service=inspection&date=${D}`, { origin: "https://pirate.ca" }); assert.equal(r.headers.get("Access-Control-Allow-Origin"), null, "autre origine : pas d'accès CORS");
   assert.equal((await W.fetch(new Request(API + "/r/demo-toiture", { method: "OPTIONS", headers: { Origin: "https://www.lmsdigital.ca" } }), envR, ctx)).status, 204);
@@ -1120,7 +1136,7 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   j = await (await admin("/admin/rdv", null, envR)).json();
   const demo = j.sites.find(s => s.id === "demo-toiture");
   assert.equal(demo.reglages.services[0].nom, "Inspection de toiture gratuite"); assert.equal(demo.lien, API + "/r/demo-toiture"); assert.equal(j.sites.find(s => s.id === "demo-resto").reglages, null);
-  assert.equal(demo.rdv.length, rvRows.filter(x => x.statut === "confirme").length); assert.match(demo.rdv[0].quand, /, 8 h à 9 h$|, \d+ h à \d+ h$/);
+  assert.equal(demo.rdv.length, rvRows.filter(x => x.statut === "confirme").length); assert.match(demo.rdv[0].quand, /, 8\u00a0h à 9\u00a0h$|, \d+\u00a0h à \d+\u00a0h$/);
   sent.length = 0; waits.length = 0;
   const cible = rvRows.find(x => x.statut === "confirme");
   j = await (await admin("/admin/rdv/annuler", { id: cible.id }, envR)).json(); await Promise.all(waits);
@@ -2293,7 +2309,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   const envP = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const API = "https://api.lmsdigital.ca", dossier = process.env.PAGES_DIR;
   if (dossier) mkdirSync(dossier, { recursive: true });
-  const garder = (nom, h) => { if (dossier) writeFileSync(dossier + "/" + nom + ".html", h); };
+  const garder = (nom, h) => { if (dossier) writeFileSync(dossier + "/" + nom + ".html", (PAGES_BRUTES.findLast(p => sansNB(p.brut) === h) || { brut: h }).brut); };   // la page telle qu'envoyée
   const pageDe = async (jt, e = envP) => (await W.fetch(new Request(API + "/s/" + jt), e, ctx)).text();
   const ici = h => { const m = h.match(/<li class="ici" aria-current="step"><span class="n" aria-hidden="true">\d<\/span>([^<]+)<\/li>/); return m ? m[1] : null; };
   const faits = h => (h.match(/<li class="fait">/g) || []).length;
@@ -4129,7 +4145,7 @@ function rtExec(sql, a) {
   const hausse = o => { for (const k of ["prix", "regulier"]) if (typeof o[k] === "number") o[k] += 20; for (const k of ["mensuel", "mensuel_regulier"]) if (typeof o[k] === "number") o[k] += 5; };
   [...CAT2.gammes, ...CAT2.mise_en_ligne.forfaits, ...CAT2.createur_marque.forfaits, ...CAT2.forfaits].forEach(hausse); CAT2.options.forEach(g => g.items.forEach(hausse));
   const src = assembler(); assert.equal(src.split(JSON.stringify(CAT)).length, 2, "catalogue intégré une seule fois dans le Worker");
-  const W2 = (await import("data:text/javascript;base64," + Buffer.from(src.replace(JSON.stringify(CAT), () => JSON.stringify(CAT2))).toString("base64"))).default;
+  const W2 = visible((await import("data:text/javascript;base64," + Buffer.from(src.replace(JSON.stringify(CAT), () => JSON.stringify(CAT2))).toString("base64"))).default);
   // Le catalogue d'avant (2026-12-16g, en ligne avant la grille 2026-12-16h), rebâti depuis FG_HISTORIQUE
   const G = FG.FG_HISTORIQUE[0].grille, CATG = structuredClone(CAT); CATG.version = FG.FG_HISTORIQUE[0].version;
   const vieux = (o, k) => { const v = G[k]; o.prix = v[0]; o.regulier = v[1]; if (v.length > 2) { o.mensuel = v[2]; o.mensuel_regulier = v[3]; } };
@@ -4411,7 +4427,7 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
 
   // 5. Garde du schéma et démarrage à froid : base comptée (allers-retours D1, lots compris) ; meta : table meta simulée.
   let nIsolat = 0;
-  const isolat = async () => (await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat neuf " + (++nIsolat)).toString("base64"))).default;
+  const isolat = async () => visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat neuf " + (++nIsolat)).toString("base64"))).default);
   const SCHEMA_SQL = /^(CREATE |ALTER |INSERT OR IGNORE INTO (sites|rdv_reglages|chat_reglages|portail_reglages) |SELECT valeur FROM meta |INSERT INTO meta )/;
   const base = (meta, panne = null) => {
     const c = { n: 0, ns: 0, sql: [] };      // n : allers-retours D1 (un lot compte pour un) ; ns : ceux du schéma ; sql : chaque instruction
@@ -4525,7 +4541,7 @@ function csRequete(sql) {
     return { db, c, DB: DBs };
   };
   let csN = 0;
-  const csIsolat = async () => (await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat conservation " + (++csN)).toString("base64"))).default;
+  const csIsolat = async () => visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat conservation " + (++csN)).toString("base64"))).default);
   const csAdmin = (W2, e, methode = "GET", corps, cleAdmin = "cle-test-123456") => W2.fetch(new Request("https://api.lmsdigital.ca/admin/conservation", { method: methode,
     headers: { ...(cleAdmin ? { Authorization: "Bearer " + cleAdmin } : {}), ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
   /** Base neuve : toutes les tables de tous les modules, créées par la migration d'un isolat neuf du Worker (GET /admin/conservation). */
@@ -4938,7 +4954,7 @@ function csRequete(sql) {
   const CATX = structuredClone(CAT); CATX.version = "test-existant-2";
   const hausse = o => { for (const k of ["prix", "regulier"]) if (typeof o[k] === "number") o[k] += 20; for (const k of ["mensuel", "mensuel_regulier"]) if (typeof o[k] === "number") o[k] += 5; };
   [...CATX.gammes, ...CATX.mise_en_ligne.forfaits, ...CATX.createur_marque.forfaits, ...CATX.forfaits].forEach(hausse); CATX.options.forEach(g => g.items.forEach(hausse));
-  const WX = (await import("data:text/javascript;base64," + Buffer.from(assembler().replace(JSON.stringify(CAT), () => JSON.stringify(CATX))).toString("base64"))).default;
+  const WX = visible((await import("data:text/javascript;base64," + Buffer.from(assembler().replace(JSON.stringify(CAT), () => JSON.stringify(CATX))).toString("base64"))).default);
   html = await pageX(jX, WX); assert.ok(html.includes(fmtC(cX1.total)) && html.includes(fmtC(cX1.totalM)), "catalogue changé : la soumission garde ses prix et ses mensualités");
   j = await (await WX.fetch(req(corpsX("LMS-261217-EX02", demX), { h: { "CF-Connecting-IP": "4.4.1.2" } }), envX, ctx)).json(); await Promise.all(waits);
   assert.ok((await pageX(j.soumission.split("/s/")[1], WX)).includes(fmtC(Math.round((px(MELX("express")) + 20) * 100 * (1 + 0.05 + 0.09975)))), "une nouvelle demande suit le nouveau catalogue");
@@ -5011,7 +5027,7 @@ function csRequete(sql) {
     return { db, c, DB: DBs };
   };
   let lzN = 0;
-  const lzIsolat = async () => (await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat loi25 " + (++lzN)).toString("base64"))).default;
+  const lzIsolat = async () => visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat loi25 " + (++lzN)).toString("base64"))).default);
   const lzAdmin = (W2, e, chemin, corps, cleAdmin = "cle-test-123456", methode) => W2.fetch(new Request("https://api.lmsdigital.ca" + chemin, { method: methode || (corps ? "POST" : "GET"),
     headers: { ...(cleAdmin ? { Authorization: "Bearer " + cleAdmin } : {}), ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
   /** Base neuve : toutes les tables, créées par la migration d'un isolat neuf (GET /admin/conservation). */
@@ -5611,6 +5627,76 @@ if (process.env.E2E_DIR) {
       assert.match(page, /aria-current="step"/, f + " : la page de soumission n'est pas en étapes");
     }
   }
+}
+
+/* ------------------------------------------------------------------ typographie québécoise (data/typo.json) : build.py, navigateur et serveur d'accord */
+{
+  const { spawnSync } = await import("node:child_process");
+  const vm = await import("node:vm");
+  const TY = await import(new URL("./src/typo.js", import.meta.url).href);
+  const R = JSON.parse(readFileSync(new URL("../data/typo.json", import.meta.url), "utf8"));
+  const regles = R.regles.map(r => ({ avant: r.avant, apres: r.apres }));
+  // 1. une seule liste : les copies des deux fichiers JavaScript sont celles de data/typo.json (python3 tools/build.py les recopie)
+  assert.deepEqual(TY.TYPO_REGLES_COPIE, regles, "worker/src/typo.js : règles différentes de data/typo.json (lancer python3 tools/build.py)");
+  const fen = {}; vm.runInNewContext(readFileSync(new URL("../assets/js/typo.js", import.meta.url), "utf8"), { window: fen });
+  const NAV = fen.LMSTypo;
+  assert.ok(NAV && typeof NAV.fr === "function" && typeof NAV.html === "function", "assets/js/typo.js : window.LMSTypo");
+  assert.equal(NAV.NB, "\u00a0"); assert.equal(TY.TYPO_NB, "\u00a0");
+  // 2. les exemples de data/typo.json, au navigateur et au serveur
+  for (const [e, x] of R.exemples) {
+    assert.equal(TY.typoTexte(e), x, "serveur (texte) : " + e); assert.equal(TY.typoHtml(e), x, "serveur (HTML) : " + e);
+    assert.equal(NAV.fr(e), x, "navigateur (texte) : " + e); assert.equal(NAV.html(e), x, "navigateur (HTML) : " + e);
+  }
+  for (const [e, x] of R.exemples_html) { assert.equal(TY.typoHtml(e), x, "serveur (HTML) : " + e); assert.equal(NAV.html(e), x, "navigateur (HTML) : " + e); }
+  assert.equal(NAV.prix(1299), "1\u00a0299\u00a0$"); assert.equal(NAV.prix(129.4), "129\u00a0$"); assert.equal(NAV.prix(1234567), "1\u00a0234\u00a0567\u00a0$");
+  // 3. les trois d'accord sur les exemples, des phrases du serveur et de vraies pages entières (python3 tools/typo.py --json)
+  const brutes = PAGES_BRUTES.map(p => p.brut).filter(h => /<html/i.test(h)).sort((a, b) => b.length - a.length);
+  const echantillons = [...R.exemples.map(x => x[0]), ...R.exemples_html.map(x => x[0]),
+    ...brutes.slice(0, 4).map(h => h.replace(/\u00a0/g, " ")), ...COURRIELS_BRUTS.slice(0, 20).map(m => m.textbody.replace(/\u00a0/g, " ")),
+    "Prix : dès 59 $ « page » ; 24 h/24 ! 2 500 visiteurs ? 15 min", "<p>Total : <b>1 299 $</b> (−56 %)</p><textarea>Note : 5 $</textarea>"];
+  const py = spawnSync("python3", [new URL("../tools/typo.py", import.meta.url).pathname, "--json"], { input: JSON.stringify(echantillons), encoding: "utf8", maxBuffer: 64 << 20 });
+  assert.equal(py.status, 0, "python3 tools/typo.py --json : " + py.stderr);
+  const P = JSON.parse(py.stdout);
+  echantillons.forEach((e, i) => {
+    const t = TY.typoTexte(e), h = TY.typoHtml(e);
+    assert.equal(P.texte[i], t, "build.py et le serveur (texte) : " + e.slice(0, 80)); assert.equal(NAV.fr(e), t, "navigateur et serveur (texte) : " + e.slice(0, 80));
+    assert.equal(P.html[i], h, "build.py et le serveur (HTML) : " + e.slice(0, 80)); assert.equal(NAV.html(e), h, "navigateur et serveur (HTML) : " + e.slice(0, 80));
+  });
+  // 4. toutes les pages servies pendant ces tests : aucune espace ordinaire avant : ; ? ! » $ % ni après « dans leur texte
+  const texteDe = h => h.replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>|<textarea\b[\s\S]*?<\/textarea>|<!--[\s\S]*?-->|<[^>]*>/g, "\n");
+  const coupable = /.{0,30}(?: [:;?!»]|« |[0-9] [$%]|[0-9] [0-9]{3}(?![0-9])|\u202f).{0,30}/;
+  for (const p of PAGES_BRUTES) { const m = texteDe(p.brut).match(coupable); assert.ok(!m, `${p.url} : espace sécable dans « ${m && m[0]} »`); }
+  // 5. courriels (texte brut) : mêmes règles, objet compris, et jamais d'entité HTML (&amp;, &nbsp;, &#39;…) : les vrais caractères
+  for (const m of COURRIELS_BRUTS) for (const k of ["subject", "textbody"]) {
+    const x = m[k] || "", c = x.match(coupable), ent = x.match(/.{0,30}&(?:[a-z]+|#[0-9]+|#x[0-9a-f]+);.{0,30}/i);
+    assert.ok(!c, `courriel « ${m.subject} » (${k}) : espace sécable dans « ${c && c[0]} »`);
+    assert.ok(!ent, `courriel « ${m.subject} » (${k}) : entité HTML dans un courriel en texte brut : « ${ent && ent[0]} »`);
+  }
+  // 6. scripts du serveur qui écrivent dans le navigateur (widget, panier, questionnaire, accès, Trousse) : lmsFr = typoTexte ;
+  //    navigateur sans regard arrière (Safari avant 16.4) : seulement les règles sans « avant », sans erreur ; idem pour assets/js/typo.js
+  const lmsFr = new Function(TY.TYPO_CLIENT + "; return lmsFr;")();
+  echantillons.forEach(e => assert.equal(lmsFr(e), TY.typoTexte(e), "lmsFr (scripts du serveur) : " + e.slice(0, 80)));
+  const sansArriere = function (src, fl) { if (/\(\?<[=!]/.test(src)) throw new SyntaxError("regard arrière"); return new RegExp(src, fl); };
+  const vieux = new Function("RegExp", TY.TYPO_CLIENT + "; return lmsFr;")(sansArriere);
+  assert.equal(vieux("Total : 129 $ ?"), "Total\u00a0: 129 $\u00a0?", "repli sans regard arrière : deux-points et ponctuation seulement");
+  const fen2 = {}; vm.runInNewContext(readFileSync(new URL("../assets/js/typo.js", import.meta.url), "utf8"), { window: fen2, RegExp: sansArriere });
+  assert.equal(fen2.LMSTypo.fr("Total : 129 $ ?"), "Total\u00a0: 129 $\u00a0?"); assert.equal(fen2.LMSTypo.html("<b a=\"x : y\">Total : 1 $</b>"), "<b a=\"x : y\">Total\u00a0: 1 $</b>");
+  const IAm = await import(new URL("./src/chat.js", import.meta.url).href), BQm = await import(new URL("./src/boutique.js", import.meta.url).href);
+  for (const [nom, code] of [["widget de clavardage", IAm.iaWidgetJs({ site: "x", nom: "A", commerce: "B", actif: true })], ["panier", BQm.bqScript()]]) {
+    assert.ok(code.includes("var lmsFr = ") && /T\[k\] = fr\(T\[k\]\)/.test(code), nom + " : libellés en typographie québécoise"); new Function(code);
+  }
+  // 7. calcul : la plus longue page en un passage, bien sous le budget de 10 ms de CPU par requête
+  const grosse = brutes[0] || "", N = 200, t0 = performance.now();
+  for (let i = 0; i < N; i++) TY.typoHtml(grosse);
+  const ms = (performance.now() - t0) / N;
+  assert.ok(ms < 1, `typographie d'une page de ${grosse.length} caractères : ${ms.toFixed(3)} ms`);
+  // PAGES_DIR : une page de chaque sorte, telle qu'envoyée (pour la regarder sur cellulaire, à 390 px)
+  if (process.env.PAGES_DIR) {
+    const { writeFileSync, mkdirSync } = await import("node:fs"), dos = process.env.PAGES_DIR + "/typo", sortes = new Map();
+    for (const p of PAGES_BRUTES) { const k = new URL(p.url, "https://x").pathname.replace(/[0-9a-f]{16,}/g, "x").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "racine"; if (!sortes.has(k) || sortes.get(k).length < p.brut.length) sortes.set(k, p.brut); }
+    mkdirSync(dos, { recursive: true }); for (const [k, h] of sortes) writeFileSync(dos + "/" + k + ".html", h);
+  }
+  console.log(`Typographie (data/typo.json) : build.py, navigateur et serveur d'accord sur ${echantillons.length} textes (dont ${Math.min(4, brutes.length)} pages entières) ; ${PAGES_BRUTES.length} pages et ${COURRIELS_BRUTS.length} courriels sans espace sécable avant : ; ? ! » $ % ni entité HTML ; ${(ms * 1000).toFixed(0)} µs pour une page de ${Math.round(grosse.length / 1000)} ko`);
 }
 
 console.log(`Tous les tests passent${nbE2E ? ` (dont ${nbE2E} vraies demandes du navigateur)` : ""} : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);

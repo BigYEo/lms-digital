@@ -1,0 +1,37 @@
+{
+  "note": "Typographie québécoise (OQLF) du site et du serveur : UNE liste de règles pour tools/build.py (tools/typo.py), le navigateur (assets/js/typo.js) et le serveur (worker/src/typo.js). Les deux fichiers JavaScript en gardent une copie entre les repères « typo:regles », recopiée par python3 tools/build.py ; node worker/test.mjs vérifie que les trois donnent les mêmes résultats sur les exemples. Chaque règle désigne une espace ordinaire (U+0020) qui devient insécable (U+00A0, la seule espace insécable du site) : « avant » est ce qui la précède (largeur fixe), « apres » ce qui la suit. L'espace fine insécable (U+202F, celle de Intl dans certains navigateurs) devient aussi U+00A0. Expressions communes à Python (re) et JavaScript (RegExp) : [0-9] et non \\d, aucun drapeau. Texte seulement : balises, attributs, <script>, <style>, <textarea> et commentaires restent tels quels.",
+  "insecable": "\u00a0",
+  "regles": [
+    { "avant": "", "apres": "[:;?!»]", "pourquoi": "avant le deux-points, le point-virgule, les points d'interrogation et d'exclamation et le guillemet fermant" },
+    { "avant": "«", "apres": "", "pourquoi": "après le guillemet ouvrant" },
+    { "avant": "[0-9]", "apres": "[$%]", "pourquoi": "129 $, 15 %" },
+    { "avant": "[0-9]", "apres": "[0-9]{3}(?![0-9])", "pourquoi": "séparateur des milliers : 1 299 $" },
+    { "avant": "[0-9]", "apres": "(?:h|min)(?![0-9A-Za-zÀ-ÿ])", "pourquoi": "9 h, 24 h, 15 min" },
+    { "avant": "[0-9][ \u00a0\u202f]h", "apres": "[0-9]{2}(?![0-9])", "pourquoi": "9 h 30" },
+    { "avant": "dès", "apres": "[0-9]", "pourquoi": "dès 129 $" }
+  ],
+  "exemples": [
+    ["Total : 129 $", "Total\u00a0: 129\u00a0$"],
+    ["Prix de lancement : jusqu'à −56 %", "Prix de lancement\u00a0: jusqu'à −56\u00a0%"],
+    ["Vous avez déjà un site ? Oui ! C'est noté ; merci.", "Vous avez déjà un site\u00a0? Oui\u00a0! C'est noté\u00a0; merci."],
+    ["Le modèle « Portfolio de chantiers »", "Le modèle «\u00a0Portfolio de chantiers\u00a0»"],
+    ["1 299 $ et 12 345 678 $", "1\u00a0299\u00a0$ et 12\u00a0345\u00a0678\u00a0$"],
+    ["Ouvert de 9 h 30 à 17 h, soumission en 24 h.", "Ouvert de 9\u00a0h\u00a030 à 17\u00a0h, soumission en 24\u00a0h."],
+    ["Durée de la panne : 15 min", "Durée de la panne\u00a0: 15\u00a0min"],
+    ["dès 129 $ au lieu de 259 $", "dès\u00a0129\u00a0$ au lieu de 259\u00a0$"],
+    ["1\u202f299,00\u202f$", "1\u00a0299,00\u00a0$"],
+    ["Rendez-vous à 13 h 05 (heure de l'Est)", "Rendez-vous à 13\u00a0h\u00a005 (heure de l'Est)"],
+    ["Total\u00a0: 129\u00a0$", "Total\u00a0: 129\u00a0$"],
+    ["https://lmsdigital.ca/soumission/?modele=toiture&nom=A", "https://lmsdigital.ca/soumission/?modele=toiture&nom=A"],
+    ["10:30, a:b, 3 heures, 2 hôtels, 8 h à 9 h", "10:30, a:b, 3 heures, 2 hôtels, 8\u00a0h à 9\u00a0h"],
+    ["En 2026 2027 et 3 1234", "En 2026 2027 et 3 1234"],
+    ["7 jours ouvrables, 3 à 5 semaines", "7 jours ouvrables, 3 à 5 semaines"],
+    ["819 921-2085", "819\u00a0921-2085"]
+  ],
+  "exemples_html": [
+    ["<p title=\"Prix : 129 $\">Prix : 129 $</p>", "<p title=\"Prix : 129 $\">Prix\u00a0: 129\u00a0$</p>"],
+    ["<svg viewBox=\"0 0 120 400\"><path d=\"M5 4 h 30\"/></svg>« Logo »", "<svg viewBox=\"0 0 120 400\"><path d=\"M5 4 h 30\"/></svg>«\u00a0Logo\u00a0»"],
+    ["<script>var a = b ? 1 : 2;</script><style>a :hover{x:1}</style><!-- a : b --><b>Note :</b>", "<script>var a = b ? 1 : 2;</script><style>a :hover{x:1}</style><!-- a : b --><b>Note\u00a0:</b>"],
+    ["<textarea name=\"t\">Ma note : 5 $</textarea><input value=\"a : b\"> Total : <b>129 $</b>", "<textarea name=\"t\">Ma note : 5 $</textarea><input value=\"a : b\"> Total\u00a0: <b>129\u00a0$</b>"]
+  ]
+}
