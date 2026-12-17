@@ -440,10 +440,10 @@ html.menu-ouvert{overflow:hidden}
 /* pages légales dans le même gabarit */
 .lg .pg-fil{margin-bottom:22px}
 
-/* ---------------------------------------------------------------- transitions entre les pages (navigateurs qui les connaissent) */
-@media (prefers-reduced-motion:no-preference){
-  @view-transition{navigation:auto}
-}
+/* ---------------------------------------------------------------- transitions entre les pages (navigateurs qui les connaissent)
+   L'inscription (@view-transition) est dans un <style> en ligne de la tête (src/gabarit.html), pas ici : la nouvelle page
+   la lit quand son <body> est inséré, et une feuille externe pas encore appliquée à ce moment-là annule la transition
+   (« Transition was aborted because of invalid state. ViewTransition opt-in disabled », erreur non rattrapable). */
 ::view-transition-old(root){animation:pgSort .2s var(--pg-in) both}
 ::view-transition-new(root){animation:pgEntre .4s var(--pg-out) both}
 ::view-transition-group(pg-souligne){animation-duration:.5s;animation-timing-function:var(--pg-out)}

@@ -189,20 +189,20 @@
 
     luxe(t, c, p) {
       return `<header class="nav w center">${logo(c)}<nav class="links"><span>Projets</span><span>Approche</span><span>Visite 3D</span><span>Contact</span></nav><div class="nav-r">${btn("Consultation", "o sm")}<span class="mburger">${ico("menu", 22)}</span></div></header>
-      <section class="w ed-hero"><span class="eb">Studio de design intérieur · Outaouais</span><h1>Des intérieurs qui vous <em>ressemblent</em>.</h1></section>
+      <section class="w ed-hero"><span class="eb">Studio de design intérieur · ${ici(c, "Outaouais")}</span><h1>Des intérieurs qui vous <em>ressemblent</em>.</h1></section>
       <section class="w">${img(p[0], 1600, "wide", true)}<div class="caption"><span>Résidence du lac, Chelsea</span><span>Salon et salle à manger · 2025</span></div></section>
       <section class="w ed-grid"><div>${img(p[1], 900, "tall")}<p class="caption"><span>Condo, Vieux-Hull</span></p></div><div class="ed-txt"><span class="eb">Approche</span><h2>Chaque projet commence par une conversation.</h2><p class="lead">Matières naturelles, lumière, rangement intelligent. Nous dessinons, nous coordonnons, vous emménagez.</p>${btn("Réserver une consultation", "o")}</div></section>
       <section class="soft"><div class="w split"><div><span class="eb">Planche d'ambiance</span><h2>Chêne, lin et argile.</h2><div class="swatches">${["#E7DED2", "#C9B79F", "#8A6A4E", "#4B4038", "#1D1A17"].map(x => `<i style="background:${x}"></i>`).join("")}</div></div><div class="mood">${img(p[2], 600)}${img(p[3], 600)}${img(p[4], 600)}</div></div></section>
       <section class="w"><div class="v3d">${img(p[3], 1400)}<div class="v3d-in"><span class="pill dark">${ico("cube", 16)} Visite 3D</span><h2>Promenez-vous dans la pièce.</h2>${btn("Explorer en 3D", "", "arrow")}</div></div></section>
       <section class="w split book"><div><span class="eb">Consultation</span><h2>Réservez 60 minutes avec une designer.</h2></div><div class="card mini-cal"><b>Janvier 2027</b><div class="cal">${Array.from({ length: 21 }, (_, i) => `<i class="${[3, 7, 9, 14, 16].includes(i) ? "ok" : ""}${i === 9 ? " sel" : ""}">${i + 4}</i>`).join("")}</div>${btn("Confirmer le 13 janvier, 10 h", "full")}</div></section>
-      ${pied(c, ["Sur rendez-vous", "Chelsea et Gatineau", "bonjour@studioalma.ca"])}`;
+      ${pied(c, ["Sur rendez-vous", ici(c, "Chelsea et Gatineau"), "bonjour@studioalma.ca"])}`;
     },
 
     reservation(t, c, p) {
       const jours = Array.from({ length: 28 }, (_, i) => i + 1);
       return `${nav(c, ["Réalisations", "Entretien", "Avis"], "Réserver une visite")}
       <section class="hero-book">${img(p[0], 1600, "bg", true)}<div class="w split">
-        <div><span class="eb light">Aménagement · Entretien · Pavé</span><h1>Un terrain qui donne envie de rester dehors.</h1></div>
+        <div><span class="eb light">Aménagement · Entretien · Pavé${c.ville ? ` · ${esc(c.ville)}` : ""}</span><h1>Un terrain qui donne envie de rester dehors.</h1></div>
         <div class="card booking"><h4>${ico("cal")} Réservez votre visite</h4><div class="cal-h"><b>Avril 2027</b><span>‹ ›</span></div>
           <div class="cal">${jours.map(d => `<i class="${[3, 4, 8, 10, 11, 15, 17, 22, 24].includes(d) ? "ok" : ""}${d === 10 ? " sel" : ""}">${d}</i>`).join("")}</div>
           ${chips(["8 h 00", "10 h 30", "13 h 00", "15 h 30"], 1)}
@@ -212,7 +212,7 @@
         <div class="grid3">${[p[1], p[2], p[3]].map((x, i) => `<figure class="mtile">${img(x, 700)}<figcaption>${["Cour arrière, Aylmer", "Haies et allée, Chelsea", "Plates-bandes, Hull"][i]}</figcaption></figure>`).join("")}</div></section>
       <section class="soft"><div class="w"><span class="eb">Entretien</span><h2>Forfaits de saison</h2><div class="grid3 prices">${[["Tonte", "39 $", "par visite"], ["Entretien complet", "189 $", "par mois", 1], ["Ouverture et fermeture", "249 $", "2 visites"]].map(([h, pr, s, pop]) => `<div class="card price${pop ? " pop" : ""}"><h4>${h}</h4><b class="pp">${pr}</b><span class="muted">${s}</span>${btn("Choisir", pop ? "full" : "o full")}</div>`).join("")}</div></div></section>
       <section class="w grid3">${avis("Isabelle V.", "Réservé en ligne en février, notre cour était prête pour la Saint-Jean.")}${avis("David O.", "Super équipe, très bon goût.")}${avis("Rachel N.", "Ponctuels et soigneux.")}</section>
-      ${pied(c, ["819 555-0188", "Avril à novembre", "Outaouais"])}`;
+      ${pied(c, ["819 555-0188", "Avril à novembre", ici(c, "Outaouais")])}`;
     },
 
     propriete(t, c, p) {

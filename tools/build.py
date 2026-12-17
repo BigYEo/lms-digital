@@ -285,6 +285,11 @@ def empreintes(page):
     return " ".join("'sha256-" + base64.b64encode(hashlib.sha256(x.encode("utf-8")).digest()).decode() + "'"
                     for x in re.findall(r"<script>(.*?)</script>", page, re.S))
 
+def empreintes_style(page):
+    """Empreintes sha256 des blocs <style> en ligne (pages légales : pas de 'unsafe-inline')."""
+    return "".join(" 'sha256-" + base64.b64encode(hashlib.sha256(x.encode("utf-8")).digest()).decode() + "'"
+                   for x in re.findall(r"<style>(.*?)</style>", page, re.S))
+
 def csp_site(page):
     return ("default-src 'self'; script-src 'self'" + STATS_CSP[0] + " " + empreintes(page) + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com; "
             "font-src 'self'; connect-src 'self' https://rdap.ca.fury.ca https://rdap.verisign.com" + ENDPOINT_CSP + STATS_CSP[1] + "; base-uri 'self'; form-action 'self'; "
@@ -292,7 +297,7 @@ def csp_site(page):
 
 def csp_legal(page):
     # pages légales : lecture seulement, aucun script sauf la petite ligne du gabarit (classe « js »)
-    return ("default-src 'self'; script-src " + empreintes(page) + "; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; "
+    return ("default-src 'self'; script-src " + empreintes(page) + "; style-src 'self'" + empreintes_style(page) + "; img-src 'self' data:; font-src 'self'; connect-src 'none'; "
             "base-uri 'self'; form-action 'none'; object-src 'none'; frame-src 'none'; upgrade-insecure-requests")
 
 # ---------------------------------------------------------------- pages : lecture des en-têtes
