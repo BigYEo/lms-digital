@@ -620,7 +620,13 @@
     return /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/.test(u.hostname) ? u.href : null;
   };
   const exHote = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; } };
-  const INCL_GAMME = { haut: ["redaction", "anglais"] };   // déjà compris dans la gamme Haut de gamme : jamais facturés deux fois
+  // Compris dans la gamme Haut de gamme : jamais facturés (même règle que le serveur : stripe.js › OPTIONS_DE_GAMME). Cochés d'avance,
+  // le client peut les retirer (site en français seulement, textes fournis par lui) : le total ne change pas, la production le sait
+  // (projet.inclus_retires). Note affichée quand il en retire un : catalogue gammes[].sans_inclus.
+  const INCL_GAMME = { haut: ["redaction", "anglais"] };
+  const INCL_TOUS = [...new Set(Object.values(INCL_GAMME).flat())];
+  const inclG = st => (INCL_GAMME[st.gamme] || []).filter(o => OPT[o]);
+  const sansInclus = (g, o) => (GAM[g] && GAM[g].sans_inclus && GAM[g].sans_inclus[o]) || "On ne fera pas cette partie : le total ne change pas.";
   // Options sans lesquelles un modèle n'a plus de sens (catalogue : templates[].requises, ex. la Boutique de la boutique de dropshipping) :
   // toujours dans le projet, verrouillées, raison affichée, facturées. Même règle que le serveur (stripe.js › optionsEffectives).
   const requises = t => (t && t.requises ? Object.keys(t.requises).filter(o => OPT[o]) : []);
@@ -644,7 +650,9 @@
     ex_url: v => !v ? "Entrez l'adresse de votre site actuel. Exemple : monentreprise.ca" : exUrl(v) ? "" : "Cette adresse semble incomplète. Exemple : monentreprise.ca"
   };
   const CF = {
-    st: { step: "depart", depart: null, gamme: "essentiel", opts: [], plans: [], likes: [], marque: null, mel: "legale", domaine: "", region: "QC", fil: "tous", existant: { ...EX0 } },
+    // inclRetires : options comprises dans la gamme (INCL_GAMME) que le client a retirées pendant qu'il était à cette gamme ;
+    // gardé quand il change de gamme (de retour au Haut de gamme, elles restent retirées), jusqu'à ce qu'il les recoche.
+    st: { step: "depart", depart: null, gamme: "essentiel", opts: [], inclRetires: [], plans: [], likes: [], marque: null, mel: "legale", domaine: "", region: "QC", fil: "tous", existant: { ...EX0 } },
     plus: null,             // « Voir toutes les options » : ouvert ou fermé par le visiteur (null = selon les choix)
     init() {
       this.form = $("#cfgForm"); if (!this.form) return;
@@ -674,7 +682,10 @@
         const o = x.closest(".oc[data-o]");
         if (o) {
           if (o.classList.contains("lock")) return;
+          if (inclG(this.st).includes(o.dataset.o)) { this.inclus(o.dataset.o); return; }     // comprise dans la gamme : retirée ou gardée, total inchangé
           const L = this.st.opts, i = L.indexOf(o.dataset.o); i < 0 ? L.push(o.dataset.o) : L.splice(i, 1);
+          // cochée et payée à une autre gamme : le client la veut de nouveau, elle ne reste plus retirée s'il revient au Haut de gamme
+          if (i < 0) this.st.inclRetires = this.st.inclRetires.filter(x => x !== o.dataset.o);
           this.melCoherente(); this.maj(); return;      // Boutique ou Paiements cochée : mise en ligne boutique ; plus aucune : la légale
         }
         const om = x.closest(".oc[data-fm]"); if (om) { this.st.marque && this.st.marque.forfait === om.dataset.fm ? (this.st.marque = null) : this.marque(om.dataset.fm, false); this.maj(); return; }
@@ -757,6 +768,7 @@
       if (!GAM[st.gamme]) st.gamme = "essentiel";
       if (!MEL[st.mel]) st.mel = "legale";
       st.opts = Array.isArray(st.opts) ? [...new Set(st.opts.filter(o => OPT[o]))] : [];
+      st.inclRetires = Array.isArray(st.inclRetires) ? [...new Set(st.inclRetires.filter(o => INCL_TOUS.includes(o) && OPT[o]))] : [];
       st.plans = Array.isArray(st.plans) ? [...new Set(st.plans.filter(p => PL[p]))] : [];
       st.likes = Array.isArray(st.likes) ? st.likes.filter(l => LIKES.includes(l)) : [];
       if (st.marque) { const d = window.LMSMarque ? LMSMarque.valider(st.marque.design) : null; st.marque = FM[st.marque.forfait] ? { forfait: st.marque.forfait, design: d } : null; }
@@ -797,7 +809,7 @@
       if (st.depart === "sur-mesure") return ["depart", "refs", "design", "mel", "coords"];
       return ["depart", "design", "mel", "coords"];
     },
-    etudeOpts() { return this.site() ? this.st.opts.filter(o => OPT[o] && OPT[o].etude) : []; },
+    etudeOpts() { return this.site() ? this.optsFact().filter(o => OPT[o] && OPT[o].etude) : []; },
     // gamme minimale : celle du template (son prix « dès » en dépend), Minimaliste pour le sur mesure
     gMin(st = this.st) { const t = T[st.depart]; return t ? t.gamme : st.depart === "sur-mesure" ? "minimaliste" : "essentiel"; },
     // gamme recommandée : la minimale, sauf pour un site actuel refait (Minimaliste : jusqu'à 5 pages, comme la plupart des sites à reprendre)
@@ -808,7 +820,8 @@
         if (this.exMode(st) === "refaire") { if (OPT[mig] && !st.opts.includes(mig)) st.opts = [mig, ...st.opts]; } else st.opts = [];
       }
       const m = this.gMin(st); if (RANG[st.gamme] < RANG[m]) st.gamme = m;
-      const inc = INCL_GAMME[st.gamme] || []; st.opts = st.opts.filter(o => !inc.includes(o));
+      // options comprises dans la gamme : gardées dans st.opts si le client les avait choisies (payées) à une autre gamme, pour les
+      // retrouver cochées s'il y revient ; jamais facturées à cette gamme-ci (optsFact)
       requises(T[st.depart]).forEach(o => { if (!st.opts.includes(o)) st.opts.unshift(o); });
       return this.melCoherente(st);
     },
@@ -834,6 +847,21 @@
       if (aller) this.aller(this.chemin()[1], { defil: true }); else this.aller(s.step);
     },
     gamme(id) { this.st.gamme = id; this.st.gammeFixe = true; this.borner(); this.maj(); },
+    // Options facturées : celles du client, sauf celles que sa gamme comprend déjà (même règle que stripe.js › optionsEffectives).
+    optsFact(st = this.st) { const inc = inclG(st); return st.opts.filter(o => !inc.includes(o)); },
+    // Options comprises dans la gamme que le client a retirées (envoyées au serveur : projet.inclus_retires).
+    inclRet(st = this.st) { const inc = inclG(st); return inc.filter(o => st.inclRetires.includes(o)); },
+    // Option comprise dans la gamme, décochée ou recochée : rien ne change au total. Retirée, elle n'est plus choisie non plus
+    // (de retour à une autre gamme, elle n'est pas cochée) ; la note du catalogue est affichée sous elle et annoncée.
+    inclus(id) {
+      const s = this.st, i = s.inclRetires.indexOf(id), g = GAM[s.gamme], o = OPT[id];
+      if (i < 0) { s.inclRetires.push(id); s.opts = s.opts.filter(x => x !== id); } else s.inclRetires.splice(i, 1);
+      this.maj();
+      const tot = `Total inchangé : ${fmt(this.totaux().base)}.`;
+      this.annoncer(i < 0 ? `${o.nom} retirée. ${sansInclus(s.gamme, id)} ${tot}` : `${o.nom} gardée : comprise dans le ${g.nom}, sans frais. ${tot}`);
+    },
+    // Message lu par les lecteurs d'écran (zone polie #cfgLive), à la place de l'annonce du total.
+    annoncer(m) { if (!this.pret) return; clearTimeout(this.tl); this.tl = setTimeout(() => { this.live.textContent = TY.fr(m); }, 700); },
     melChoisir(id) { this.st.mel = id; this.maj(); this.aller(this.site() ? "mel" : this.st.step, { defil: true, force: true }); },
     domaine(d) {
       this.st.domaine = d; MEMO.ecrire("lms-domaine", d); const i = $("#cfgDomIn"); if (i) i.value = d;
@@ -953,7 +981,7 @@
       const dem = this.exMode() === "demenager" ? this.exBut() : null;     // site actuel déménagé tel quel : payé comptant
       if (g) {
         lignes.push([`Design : gamme ${g.nom}`, g.prix, g.regulier]);
-        s.opts.forEach(o => lignes.push([OPT[o].nom + (OPT[o].des ? " (dès)" : ""), OPT[o].prix, OPT[o].regulier]));
+        this.optsFact().forEach(o => lignes.push([OPT[o].nom + (OPT[o].des ? " (dès)" : ""), OPT[o].prix, OPT[o].regulier]));
         const m = MEL[s.mel]; if (m) lignes.push([m.nom, m.prix, m.regulier]);
       } else if (dem && MEL[dem.mise_en_ligne]) { const m = MEL[dem.mise_en_ligne]; lignes.push([m.nom, m.prix, m.regulier]); }
       if (s.marque && !(s.depart === "existant" && this.exMode() !== "refaire")) { const f = FM[s.marque.forfait]; lignes.push([`Marque : ${f.nom}`, f.prix, f.regulier]); }
@@ -963,9 +991,9 @@
       const cs = lignes.map(l => Math.round(l[1] * 100)), sous = cs.reduce((a, b) => a + b, 0), txC = taxer(cs);
       const parts = site ? cs.map(c => Math.round(c / 2)) : cs;
       const premierC = parts.reduce((a, b) => a + b, 0) + taxer(parts);
-      const mens = site ? s.plans.reduce((a, p) => a + PL[p].prix, 0) + s.opts.reduce((a, o) => a + (OPT[o].mensuel || 0), 0)
+      const mens = site ? s.plans.reduce((a, p) => a + PL[p].prix, 0) + this.optsFact().reduce((a, o) => a + (OPT[o].mensuel || 0), 0)
         : dem ? (dem.forfaits || []).filter(p => PL[p]).reduce((a, p) => a + PL[p].prix, 0) : 0;
-      return { lignes, base, reg, eco: CAT.solde.termine ? 0 : reg - base, txC, totalC: sous + txC, premierC, resteC: sous + txC - premierC, mens, site, des: site && s.opts.some(o => OPT[o].des) };
+      return { lignes, base, reg, eco: CAT.solde.termine ? 0 : reg - base, txC, totalC: sous + txC, premierC, resteC: sous + txC - premierC, mens, site, des: site && this.optsFact().some(o => OPT[o].des) };
     },
     cleFocus() {
       const a = document.activeElement; if (!a || !this.form.contains(a)) return null;
@@ -1013,20 +1041,24 @@
         //    décochée, une note dit ce que le site fait à la place (catalogue : templates[].sans_option, sinon une phrase générale) ;
         //  - celles sans lesquelles le modèle n'a plus de sens (t.requises, ex. la Boutique du dropshipping) : verrouillées, raison affichée ;
         //  - la Migration d'un site actuel refait : nécessaire (on reprend ses textes et ses photos), verrouillée, raison affichée ;
-        //  - celles comprises dans la gamme (INCL_GAMME) : verrouillées et jamais facturées, raison affichée.
-        const incR = requises(t), incT = t ? t.inclus.filter(o => OPT[o] && !incR.includes(o)) : [], incM = mig && OPT[mig] ? [mig] : [];
-        const inc = [...incR, ...incT, ...incM], incG = INCL_GAMME[s.gamme] || [];
+        //  - celles comprises dans la gamme (INCL_GAMME, Haut de gamme) : cochées d'avance et décochables, à 0 $, jamais facturées ; dans
+        //    leur propre groupe. Décochée, la note du catalogue (gammes[].sans_inclus) dit ce que le site fait à la place ; le total ne bouge pas.
+        const incR = requises(t), incM = mig && OPT[mig] ? [mig] : [], incG = inclG(s).filter(o => !incR.includes(o) && !incM.includes(o));
+        const incT = t ? t.inclus.filter(o => OPT[o] && !incR.includes(o) && !incG.includes(o)) : [];
+        const inc = [...incR, ...incT, ...incM];
         const rec = t ? t.recommandees.filter(o => OPT[o] && !inc.includes(o) && !incG.includes(o)) : [];
         const rangee = o => {
-          const lockR = incR.includes(o.id), lockM = incM.includes(o.id), lockG = incG.includes(o.id), lock = lockR || lockM || lockG, modT = !lock && incT.includes(o.id), on = lock || s.opts.includes(o.id);
-          const px = lockG ? `Comprise dans la gamme ${esc(GAM[s.gamme].nom)}` : lockR ? `Nécessaire : ${esc(t.requises[o.id])} · ${fmt(o.prix)}`
+          const lockR = incR.includes(o.id), lockM = incM.includes(o.id), lock = lockR || lockM, modG = !lock && incG.includes(o.id), modT = !lock && !modG && incT.includes(o.id);
+          const on = modG ? !s.inclRetires.includes(o.id) : lock || s.opts.includes(o.id);
+          const px = modG ? `Comprise dans le ${esc(GAM[s.gamme].nom)}${NB}·${NB}${fmt(0)}` : lockR ? `Nécessaire : ${esc(t.requises[o.id])} · ${fmt(o.prix)}`
             : lockM ? `Nécessaire pour reprendre votre site actuel · ${fmt(o.prix)}`
             : modT ? `Recommandé avec ce modèle · ${fmt(o.prix)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
-          const tag = o.etude && !lock ? '<span class="rec rec-e">sur étude</span>' : "";
-          const sans = modT && !on ? `<small class="o-sans">${esc((t.sans_option && t.sans_option[o.id]) || "Le modèle montrera cette section sans cette fonction.")}</small>` : "";
-          return ligne("data-o", o.id, on, o.nom, o.desc + (o.etude && !lock ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || modT || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : modT ? " mod" : "", sans);
+          const tag = o.etude && !lock && !modG ? '<span class="rec rec-e">sur étude</span>' : "";
+          const sans = on ? "" : modG ? `<small class="o-sans">${esc(sansInclus(s.gamme, o.id))}</small>`
+            : modT ? `<small class="o-sans">${esc((t.sans_option && t.sans_option[o.id]) || "Le modèle montrera cette section sans cette fonction.")}</small>` : "";
+          return ligne("data-o", o.id, on, o.nom, o.desc + (o.etude && !lock && !modG ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || modT || modG || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : modG ? " mod incg" : modT ? " mod" : "", sans);
         };
-        const autres = CAT.options.filter(g => g.groupe !== "Marque").map(g => ({ groupe: g.groupe, items: g.items.filter(o => !rec.includes(o.id) && !inc.includes(o.id)) })).filter(g => g.items.length);
+        const autres = CAT.options.filter(g => g.groupe !== "Marque").map(g => ({ groupe: g.groupe, items: g.items.filter(o => !rec.includes(o.id) && !inc.includes(o.id) && !incG.includes(o.id)) })).filter(g => g.items.length);
         const n = autres.reduce((a, g) => a + g.items.length, 0) + CAT.createur_marque.forfaits.length;
         const cache = autres.some(g => g.items.some(o => s.opts.includes(o.id))) || !!s.marque;
         const ouvert = this.plus === null ? cache : this.plus;
@@ -1035,7 +1067,8 @@
           : incR.length ? `${incR.map(o => OPT[o].nom).join(" et ")} fait partie de ce modèle. Les autres options sont facultatives : vous pourrez aussi en ajouter plus tard, au prix du catalogue.`
           : "Facultatif : votre site fonctionne très bien sans. Vous pourrez aussi en ajouter plus tard, au prix du catalogue.";
         $("#cfgOpts").innerHTML = (inc.length || rec.length ? `<div class="og og-rec"><h4>${t ? `Recommandé pour ${esc(t.metier)}` : "Compris pour votre site actuel"}</h4><div class="orows">${[...inc, ...rec].map(id => rangee(OPT[id])).join("")}</div></div>` : "")
-          + `<details class="cfg-more"${ouvert ? " open" : ""}><summary>${inc.length || rec.length ? "Voir toutes les autres options" : "Voir toutes les options"} <span>(${n})</span></summary>`
+          + (incG.length ? `<div class="og og-inc"><h4>Compris dans le ${esc(GAM[s.gamme].nom)}</h4><div class="orows">${incG.map(id => rangee(OPT[id])).join("")}</div></div>` : "")
+          + `<details class="cfg-more"${ouvert ? " open" : ""}><summary>${inc.length || rec.length || incG.length ? "Voir toutes les autres options" : "Voir toutes les options"} <span>(${n})</span></summary>`
           + autres.map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="orows">${g.items.map(rangee).join("")}</div></div>`).join("")
           + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix), prom(f) ? fmt(f.regulier) : "")).join("")}</div></div></details>`;
       }
@@ -1212,6 +1245,8 @@
     async envoyer() {
       if (this.envoi) return;                     // jamais deux envois à la fois (double clic, bouton « Réessayer »)
       const s = this.st, f = this.form, k = this.totaux(), t = T[s.depart], site = k.site, etu = this.etudeOpts();
+      // options facturées (sans celles que la gamme comprend) ; comprises dans la gamme mais retirées par le client (production : sans elles)
+      const fact = site ? this.optsFact() : [], incG = site ? inclG(s) : [], incRet = site ? this.inclRet() : [];
       const v = n => (f[n] ? f[n].value.trim() : "");
       const refs = [1, 2, 3].map(i => this.url(v("ref" + i))).filter(Boolean);
       // « J'ai déjà un site » : adresse, but, plateforme et voie ; le serveur chiffre avec les mêmes règles (stripe.js › modeExistant)
@@ -1223,11 +1258,11 @@
       const marqueTxt = s.marque ? `${FM[s.marque.forfait].nom} (${fmt(FM[s.marque.forfait].prix)})` + (d ? ` · logo « ${d.nom} », style ${d.perso}, symbole ${d.sym}${d.sym === "icone" ? " " + d.ico : ""}, disposition ${d.lay}, couleurs ${d.couleurs.ink} / ${d.couleurs.ac} / ${d.couleurs.paper}` : "") : "Aucune";
       const message = [v("message"), exu ? `Site actuel : ${exu}` : "", tel ? `Téléphone : ${tel}` : ""].filter(Boolean).join("\n\n");
       const donnees = {
-        entreprise: v("entreprise"), nom: v("nom"), contact: v("courriel"), telephone: tel, site_web: v("site_web"), metier: depart, message, options: site ? s.opts.map(o => OPT[o].nom).join(", ") : "",
+        entreprise: v("entreprise"), nom: v("nom"), contact: v("courriel"), telephone: tel, site_web: v("site_web"), metier: depart, message, options: fact.map(o => OPT[o].nom).join(", "),
         projet: { ref: "", version: CAT.version, date: "", depart: s.depart,
           ...(s.depart === "existant" ? { existant: { url: exu, but: s.existant.but, plateforme: s.existant.plateforme,
             voie: s.existant.but !== "refaire" && ["refaire", "etude"].includes(exm) ? exm : null } } : {}),
-          gamme: site ? s.gamme : null, options: site ? s.opts : [], mise_en_ligne: site ? s.mel : dem ? dem.mise_en_ligne : null, domaine: site || dem ? s.domaine || null : null,
+          gamme: site ? s.gamme : null, options: fact, ...(incG.length ? { inclus_retires: incRet } : {}), mise_en_ligne: site ? s.mel : dem ? dem.mise_en_ligne : null, domaine: site || dem ? s.domaine || null : null,
           forfaits_mensuels: site ? s.plans : dem ? (dem.forfaits || []) : [], marque: exm && exm !== "refaire" ? null : s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, telephone: tel || null, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: k.txC / 100, total: k.totalC / 100, mensuel: k.mens } }
       };
       const re = this.refEnvoi(donnees), code = re.ref;
@@ -1238,8 +1273,9 @@
         `Point de départ : ${depart}`,
         exu ? `Site actuel : ${exu} (${EXP[s.existant.plateforme] ? EXP[s.existant.plateforme].nom : "plateforme non précisée"})` : "",
         site ? `Design : gamme ${GAM[s.gamme].nom} (${fmt(GAM[s.gamme].prix)})` : "",
-        site ? `Options : ${s.opts.map(o => OPT[o].nom).join(", ") || "aucune"}` : "",
-        site && t && t.inclus.some(o => OPT[o] && !s.opts.includes(o)) ? `Options du modèle retirées : ${t.inclus.filter(o => OPT[o] && !s.opts.includes(o)).map(o => OPT[o].nom).join(", ")}` : "",
+        site ? `Options : ${fact.map(o => OPT[o].nom).join(", ") || "aucune"}` : "",
+        incG.length ? `Compris dans le ${GAM[s.gamme].nom} : ${incG.map(o => OPT[o].nom + (incRet.includes(o) ? " (retirée : " + sansInclus(s.gamme, o).replace(/\.$/, "").toLowerCase() + ")" : "")).join(", ")}` : "",
+        site && t && t.inclus.some(o => OPT[o] && !fact.includes(o) && !incG.includes(o)) ? `Options du modèle retirées : ${t.inclus.filter(o => OPT[o] && !fact.includes(o) && !incG.includes(o)).map(o => OPT[o].nom).join(", ")}` : "",
         site ? `Mise en ligne : ${MEL[s.mel].nom} (${fmt(MEL[s.mel].prix)})` : dem && MEL[dem.mise_en_ligne] ? `Mise en ligne : ${MEL[dem.mise_en_ligne].nom} (${fmt(MEL[dem.mise_en_ligne].prix)})` : "",
         site && !exu ? `Domaine souhaité : ${s.domaine || "à choisir"}` : "",
         site ? `Forfaits mensuels : ${s.plans.map(p => PL[p].nom).join(", ") || "aucun"}` : dem ? `Forfaits mensuels : ${(dem.forfaits || []).map(p => PL[p].nom).join(", ")}` : "",

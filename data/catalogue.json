@@ -87,6 +87,10 @@
         "Version anglaise incluse",
         "1 option avancée : 3D, réservation ou portail"
       ],
+      "sans_inclus": {
+        "redaction": "Vous fournissez vos textes ; on les met en page.",
+        "anglais": "Votre site sera en français seulement."
+      },
       "regulier": 1999
     }
   ],

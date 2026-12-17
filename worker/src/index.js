@@ -38,7 +38,7 @@ import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
 // typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
 import { typoTexte, typoHtml } from "./typo.js";
-import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande } from "./stripe.js";
+import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
@@ -165,6 +165,8 @@ async function notifier(env, d, lien = null) {
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${d.metier || "—"}`, `Options : ${d.options || "—"}`,
     ...((mo => mo && mo.retirees.length ? [`Options du modèle retirées par le client : ${mo.retirees_noms.join(", ")}`] : [])(optionsModele(catalogue, d.projet))),
+    // comprises dans la gamme (Haut de gamme) mais retirées par le client : rien de moins à payer, rien à produire (commande.json › gamme)
+    ...[ligneInclusRetires(inclusGamme(catalogue, d.projet))].filter(Boolean),
     ...((sa => sa ? [`Site actuel : ${sa.url || "adresse invalide"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`] : [])(paSiteActuel(catalogue, d.projet))),
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     // à vérifier (stripe.js › alertesCommande) : correction d'office du serveur, forfait mensuel sans hébergement chez LMS ; aussi dans commande.json
@@ -501,6 +503,7 @@ async function fileCommande(env, d, origine) {
     factures: await facturesDe(env, d.id), questionnaire: so && projetSite(d) ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString(),
     ...(sa ? { site_actuel: sa } : {}),
     ...((mo => mo ? { modele: mo } : {})(optionsModele(catalogue, d.donnees))),     // options du modèle gardées et retirées : produire sans les sections retirées
+    ...((gi => gi ? { gamme: gi } : {})(inclusGamme(catalogue, d.donnees))),        // comprises dans la gamme (Haut de gamme) : gardées, ou retirées (à ne pas produire)
     alertes: alertesCommande(catalogue, d.donnees),                                  // à vérifier avant de produire (mise en ligne corrigée, site hébergé ailleurs…)
     ...(sa && sa.mode === "demenager" ? { a_faire: [
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,

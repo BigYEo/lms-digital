@@ -233,8 +233,8 @@ def attendu(st):
     G, OPT, MEL, FM = W["GAM"], W["OPT"], W["MEL"], W["FM"]
     lignes = []
     if st["gamme"] in G: lignes.append(G[st["gamme"]]["prix"])
-    # une option cochée sans montant affiché (« inclus · Haut de gamme ») est comprise dans la gamme : pas facturée à part
-    coches = [o["id"] for o in st["opts"] if o["on"] and argent(o["prix"]) is not None]
+    # une option cochée à 0 $ (« Comprise dans le Haut de gamme · 0 $ ») ou sans montant est comprise dans la gamme : pas facturée à part
+    coches = [o["id"] for o in st["opts"] if o["on"] and argent(o["prix"])]
     lignes += [OPT[o]["prix"] for o in coches if o in OPT]
     if st["mel"] in MEL: lignes.append(MEL[st["mel"]]["prix"])
     lignes += [FM[f]["prix"] for f in st["marque"] if f in FM]
@@ -386,9 +386,11 @@ def verifier_lien(tache):
         for p in pb: echec("total", "au départ : " + p, pg)
         # chaque option cochée se décoche d'un clic, et le total baisse ; puis on la recoche
         essais = []
-        coches = [o for o in st["opts"] if o["on"] and argent(o["prix"]) is not None]     # les options comprises sans frais ne sont pas des options à retirer
+        coches = [o for o in st["opts"] if o["on"] and argent(o["prix"])]
+        # comprises dans la gamme (Haut de gamme, « … · 0 $ ») : le client peut les retirer, le total ne bouge pas
+        comprises = [o for o in st["opts"] if o["on"] and argent(o["prix"]) == 0]
         libres = [o for o in st["opts"] if not o["on"] and o["recommandee"] and not o["verrou"]][:1]
-        for o, sens in [(o, "decocher") for o in coches] + [(o, "cocher") for o in libres]:
+        for o, sens in [(o, "decocher") for o in coches] + [(o, "retirer") for o in comprises] + [(o, "cocher") for o in libres]:
             sel = f'#cfgOpts .oc[data-o="{o["id"]}"]'
             e = {"id": o["id"], "nom": o["nom"], "prix": o["prix"], "verrouillee": o["verrou"], "essai": sens}
             avant = pg.evaluate(JS_CONFIG)
@@ -410,6 +412,9 @@ def verifier_lien(tache):
                 if not e["ok"]:
                     pourquoi = "verrouillée, le clic ne fait rien" if o["verrou"] and not change else "reste cochée" if not change else f"total {ta} → {tb}"
                     echec("option_non_decochable", f"« {o['nom']} » ({o['prix']}) cochée au départ, ne se décoche pas : {pourquoi}", pg)
+            elif sens == "retirer":
+                e["ok"] = change and tb is not None and tb == ta
+                if not e["ok"]: echec("option_comprise", f"« {o['nom']} » ({o['prix']}) comprise dans la gamme : " + ("ne se décoche pas" if not change else f"total {ta} → {tb}, devait rester le même"), pg)
             else:
                 e["ok"] = change and tb is not None and ta is not None and tb > ta
                 if not e["ok"]: echec("option_non_cochable", f"« {o['nom']} » ({o['prix']}) ne se coche pas, ou le total ne monte pas ({ta} → {tb})", pg)

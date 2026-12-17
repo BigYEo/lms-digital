@@ -5507,6 +5507,108 @@ function csRequete(sql) {
   console.log("Cohérence d'une commande : Boutique requise du dropshipping (verrouillée, facturée une fois), mise en ligne qui suit la vente en ligne (Boutique, Paiements), forfaits sans hébergement signalés (avis à LMS, commande.json, etude.json)");
 }
 
+/* ------------------------------------------------------------------ options comprises dans la gamme (Haut de gamme) : cochées d'avance, décochables, jamais facturées */
+{
+  const API = "https://api.lmsdigital.ca", envI = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const DPI = await import(new URL("./src/depart.js", import.meta.url).href);
+  const OPTI = id => CAT.options.flatMap(g => g.items).find(o => o.id === id), MELI = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id), haut = CAT.gammes.find(g => g.id === "haut");
+  const pI = (o = {}) => ({ depart: "electricite-local", gamme: "haut", options: [], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"], region: "QC", ...o });
+  const cles = p => S.lignesProjet(CAT, p).lignes.map(x => x.cle), sansNb = t => t.replace(/\u00a0/g, " ");
+
+  // 0. une seule liste : serveur (OPTIONS_DE_GAMME), configurateur (INCL_GAMME) et phrases du catalogue (gammes[].sans_inclus)
+  assert.deepEqual([...S.OPTIONS_DE_GAMME.haut], ["redaction", "anglais"]);
+  assert.match(readFileSync(new URL("../assets/js/site.js", import.meta.url), "utf8"), /const INCL_GAMME = \{ haut: \["redaction", "anglais"\] \};/, "site.js › INCL_GAMME = stripe.js › OPTIONS_DE_GAMME");
+  assert.deepEqual(Object.keys(haut.sans_inclus).sort(), [...S.OPTIONS_DE_GAMME.haut].sort(), "catalogue : une phrase « sans » par option comprise");
+  assert.deepEqual(CAT.gammes.filter(g => g.sans_inclus && g.id !== "haut").map(g => g.id), [], "aucune autre gamme ne comprend d'option");
+
+  // 1. Prix : jamais facturées, gardées ou retirées, même par une requête forgée ; le retrait ne baisse pas le prix
+  const total = haut.prix + MELI("legale").prix;
+  for (const [o, quoi] of [
+    [{}, "gardées (rien d'envoyé)"], [{ inclus_retires: [] }, "gardées"], [{ inclus_retires: ["anglais"] }, "Version anglaise retirée"],
+    [{ inclus_retires: ["anglais", "redaction"] }, "les deux retirées"], [{ options: ["anglais", "redaction"] }, "forgée : envoyées dans options"],
+    [{ options: ["anglais"], inclus_retires: ["anglais"] }, "forgée : retirée et envoyée dans options"],
+    [{ options: ["anglais", "anglais", "redaction"], inclus_retires: "anglais" }, "forgée : doublon, inclus_retires pas une liste"],
+    [{ inclus_retires: ["anglais", "page", "toString", "__proto__", 3, null, { id: "anglais" }] }, "forgée : valeurs inconnues"]
+  ]) {
+    assert.deepEqual(cles(pI(o)), ["gamme_haut", "mel_legale"], quoi + " : jamais facturées");
+    assert.equal(S.lignesProjet(CAT, pI(o)).total, total, quoi + " : total du Haut de gamme, inchangé");
+  }
+  assert.equal(S.lignesProjet(CAT, pI({ inclus_retires: ["anglais"] }), { prixRegulier: true }).total, haut.regulier + MELI("legale").regulier, "prix réguliers : inchangé aussi");
+  assert.deepEqual(cles(pI({ gamme: "minimaliste", options: ["anglais"], inclus_retires: ["anglais"] })), ["gamme_minimaliste", "opt_anglais", "mel_legale"], "autre gamme : la Version anglaise se paie, inclus_retires ignoré");
+  assert.deepEqual(cles(pI({ gamme: "minimaliste", inclus_retires: ["anglais"] })), ["gamme_minimaliste", "mel_legale"]);
+
+  // 2. Ce que la production saura (inclusRetires, inclusGamme : commande.json et etude.json › gamme, avis à LMS)
+  assert.deepEqual(S.inclusRetires(pI({ inclus_retires: ["anglais", "page", "toString", "anglais", 3, null] })), ["anglais"], "seulement les options que la gamme comprend, une fois");
+  assert.deepEqual(S.inclusRetires(pI({ inclus_retires: ["anglais", "redaction"] })), ["redaction", "anglais"]);
+  for (const p of [pI({ gamme: "minimaliste", inclus_retires: ["anglais"] }), pI({ inclus_retires: "anglais" }), pI({ gamme: "toString", inclus_retires: ["anglais"] }), null, undefined, "x"])
+    assert.deepEqual(S.inclusRetires(p), [], "rien de retiré : " + JSON.stringify(p));
+  assert.deepEqual(S.inclusGamme(CAT, pI({ inclus_retires: ["anglais"] })), { id: "haut", nom: "Haut de gamme", inclus: ["redaction", "anglais"], inclus_gardes: ["redaction"],
+    inclus_retires: ["anglais"], inclus_retires_noms: ["Version anglaise"], sans_inclus: { anglais: haut.sans_inclus.anglais } }, "gamme : gardées, retirées, et ce que le client a lu");
+  assert.deepEqual(S.inclusGamme(CAT, pI()), { id: "haut", nom: "Haut de gamme", inclus: ["redaction", "anglais"], inclus_gardes: ["redaction", "anglais"], inclus_retires: [], inclus_retires_noms: [], sans_inclus: {} }, "rien de retiré : tout se produit");
+  assert.deepEqual(S.inclusGamme(CAT, { depart: "sur-mesure", gamme: "haut", options: [], inclus_retires: ["redaction"] }).inclus_retires, ["redaction"], "sur mesure");
+  assert.deepEqual(S.inclusGamme(CAT, { depart: "existant", existant: { url: "plomberieroy.ca", but: "refaire" }, gamme: "haut", options: [], inclus_retires: ["anglais"] }).inclus_retires, ["anglais"], "site actuel refait");
+  for (const p of [pI({ gamme: "minimaliste", inclus_retires: ["anglais"] }), pI({ gamme: "toString" }), { depart: "marque", marque: { forfait: "kit" }, gamme: "haut", inclus_retires: ["anglais"] },
+    { depart: "existant", existant: { url: "monsite.ca", but: "heberger", plateforme: "html" }, mise_en_ligne: "express", inclus_retires: ["anglais"] }, null, "x"])
+    assert.equal(S.inclusGamme(CAT, p), null, "hors Haut de gamme ou hors site : " + JSON.stringify(p));
+
+  // 3. Questionnaire : rédaction comprise et gardée → comme avant ; retirée → le client écrit (jamais « Écrivez-les pour moi », jamais l'option payante)
+  const dI = o => ({ id: "LMS-261217-INQ1", entreprise: "Ampère Test", contact: "a@b.ca", region: "QC", donnees: pI(o) });
+  const pageI = d => DPI.pageDepart(CAT, d, "d4".repeat(20), null, []);
+  let html = pageI(dI());
+  assert.ok(/name="redaction" value="nous" checked/.test(html) && html.includes("Écrivez-les pour moi (inclus)") && html.includes("la rédaction est incluse"), "comprise et gardée : « Écrivez-les pour moi » coché d'avance");
+  assert.ok(pageI(dI({ inclus_retires: ["anglais"] })).includes("Écrivez-les pour moi (inclus)"), "Version anglaise seule retirée : la rédaction reste");
+  html = pageI(dI({ inclus_retires: ["redaction"] }));
+  assert.ok(!/name="redaction"/.test(html) && !html.includes("Écrivez-les pour moi") && !html.includes("la rédaction est incluse"), "rédaction retirée : pas offerte");
+  assert.ok(sansNb(html).includes("Vous avez choisi de fournir vos textes") && sansNb(html).includes("La rédaction reste comprise dans votre Haut de gamme, sans frais") && !html.includes("offerte en option"), "rédaction retirée : rappel, jamais le prix de l'option");
+  assert.match(html, /Décrivez votre entreprise en quelques phrases \*/, "rédaction retirée : la description est obligatoire");
+  for (const o of [{}, { inclus_retires: ["anglais"] }, { inclus_retires: ["anglais", "redaction"] }]) assert.ok(!/anglais|english|FR \/ EN/i.test(pageI(dI(o))), "rien n'est demandé en anglais : " + JSON.stringify(o));
+  const repI = { nom_affiche: "Ampère", telephone: "819 555-0100", services: [{ nom: "Urgence", texte: "Jour et nuit" }], courriel_formulaire: "a@b.ca", redaction: "nous" };
+  assert.equal(DPI.validerDepart(repI, dI({ inclus_retires: ["redaction"] })).donnees.redaction, "moi", "« nous » forgé alors que la rédaction est retirée : les textes du client");
+  assert.equal(DPI.validerDepart(repI, dI({ inclus_retires: ["anglais"] })).donnees.redaction, "nous");
+  assert.equal(DPI.validerDepart(repI, dI({ options: ["redaction"], inclus_retires: ["redaction"] })).donnees.redaction, "moi", "forgée (retirée et envoyée) : retirée");
+  assert.deepEqual(DPI.manquants(DPI.validerDepart(repI, dI({ inclus_retires: ["redaction"] })).donnees, 1, dI({ inclus_retires: ["redaction"], mise_en_ligne: "express" })), ["une courte description de l'entreprise"], "le client écrit : description demandée, sans renvoyer à « Écrivez-les pour moi »");
+  assert.deepEqual(DPI.manquants(DPI.validerDepart(repI, dI()).donnees, 1, dI({ mise_en_ligne: "express" })), [], "gardée : on écrit les textes");
+  assert.ok([true, false, true].every((v, i) => DPI.redactionComprise([pI(), pI({ inclus_retires: ["redaction"] }), { gamme: "essentiel", options: ["redaction"], inclus_retires: ["redaction"] }][i]) === v), "redactionComprise : payée, ou comprise et gardée");
+
+  // 4. Bout en bout : Haut de gamme sans la Version anglaise → total du Haut de gamme, LMS averti, commande.json › gamme
+  sent.length = 0; waits.length = 0;
+  const pE = { ref: "LMS-261217-INC1", ...pI({ inclus_retires: ["anglais"] }) };
+  let r = await W.fetch(req({ ...bonne, entreprise: "Ampère Test", nom: "Lou Ampère", contact: "lou.ampere@exemple.ca", metier: "Électricité : Site local optimisé pour Google", options: "",
+    projet: { ...pE, totaux: { avant_taxes: total } } }, { h: { "CF-Connecting-IP": "4.8.1.1" } }), envI, ctx);
+  let j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/, "soumission tout de suite");
+  const dE = (await (await admin("/admin/demandes", null, envI)).json()).demandes.find(x => x.id === "LMS-261217-INC1");
+  assert.deepEqual([dE.calcul.lignes.map(l => l.cle), dE.calcul.total, dE.donnees.inclus_retires], [["gamme_haut", "mel_legale"], total, ["anglais"]], "le serveur garde le retrait, prix inchangé");
+  const avisE = sansNb(sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca").textbody);
+  assert.ok(avisE.includes(`Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Version anglaise (« ${haut.sans_inclus.anglais} »)`), "avis à LMS : " + avisE);
+  const jE = j.soumission.split("/s/")[1];
+  html = await (await W.fetch(new Request(API + "/s/" + jE), envI, ctx)).text();
+  assert.ok(!html.includes("Version anglaise") && !html.includes("Rédaction des textes"), "la soumission n'a aucune ligne pour les options comprises");
+  await pub("POST", "accepte=1", envI, jE); const fE = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_inc1", type: "invoice.paid", data: { object: { id: fE.id, total: fE.total, metadata: { demande: "LMS-261217-INC1", type: "depot" } } } }); await Promise.all(waits);
+  const cmdE = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-INC1/commande.json").at(-1).contenu, "base64").toString());
+  assert.deepEqual(cmdE.gamme, S.inclusGamme(CAT, pE), "commande.json › gamme");
+  assert.deepEqual([cmdE.gamme.inclus_retires, cmdE.gamme.inclus_gardes, cmdE.gamme.sans_inclus], [["anglais"], ["redaction"], { anglais: haut.sans_inclus.anglais }], "la production sait : site en français seulement, textes écrits par LMS");
+  assert.deepEqual(cmdE.calcul.lignes.map(x => x.cle), ["gamme_haut", "mel_legale"]);
+  // rien de retiré : la gamme est quand même dite à la production, sans ligne de plus dans l'avis
+  sent.length = 0; waits.length = 0;
+  r = await W.fetch(req({ ...bonne, entreprise: "Ampère Test", nom: "Lou Ampère", contact: "lou.ampere@exemple.ca", options: "", projet: { ref: "LMS-261217-INC3", ...pI({ inclus_retires: [] }), totaux: { avant_taxes: total } } }, { h: { "CF-Connecting-IP": "4.8.1.3" } }), envI, ctx);
+  await Promise.all(waits); assert.equal(r.status, 201);
+  assert.ok(!sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca").textbody.includes("retiré par le client"), "rien de retiré : rien à signaler");
+
+  // 5. Sur mesure à l'étude (Configurateur 3D) en Haut de gamme, rédaction retirée : etude.json › gamme
+  sent.length = 0; waits.length = 0;
+  const pEt = { ref: "LMS-261217-INC2", ...pI({ depart: "design-luxe", options: ["config3d"], inclus_retires: ["redaction"] }) };
+  r = await W.fetch(req({ ...bonne, entreprise: "Studio Test", nom: "Ana Studio", contact: "ana.studio@exemple.ca", options: OPTI("config3d").nom, projet: { ...pEt, totaux: { avant_taxes: total + OPTI("config3d").prix } } }, { h: { "CF-Connecting-IP": "4.8.1.2" } }), envI, ctx);
+  j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.equal(j.etude, true, "option sur étude : à l'étude");
+  const ficheI = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261217-INC2/etude.json").contenu, "base64").toString());
+  assert.deepEqual([ficheI.gamme.inclus_retires, ficheI.gamme.inclus_gardes, ficheI.gamme.sans_inclus], [["redaction"], ["anglais"], { redaction: haut.sans_inclus.redaction }], "etude.json › gamme");
+  const avisEt = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca" && m.subject.startsWith("À l'étude"));
+  assert.ok(avisEt && sansNb(avisEt.textbody).includes(`Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Rédaction des textes (« ${haut.sans_inclus.redaction} »)`), "avis à LMS (étude) : " + (avisEt && avisEt.textbody));
+  console.log("Options comprises dans la gamme (Haut de gamme) : jamais facturées, gardées ou retirées (requêtes forgées comprises) ; retrait gardé (inclus_retires) et dit à la production (commande.json et etude.json › gamme, avis à LMS) ; questionnaire : rédaction retirée → le client écrit, rien en anglais");
+}
+
 /* ------------------------------------------------------------------ liens de partage des aperçus (/v, src/partage.js) */
 {
   const PT = await import(new URL("./src/partage.js", import.meta.url).href);
@@ -5606,7 +5708,7 @@ function csRequete(sql) {
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
-let nbE2E = 0;
+let nbE2E = 0, nbInclE2E = 0;
 if (process.env.E2E_DIR) {
   const { readdirSync } = await import("node:fs");
   for (const f of readdirSync(process.env.E2E_DIR).filter(n => /^charge-\d+\.json$/.test(n))) {
@@ -5620,6 +5722,13 @@ if (process.env.E2E_DIR) {
     const dd = (await (await admin("/admin/demandes", null, envS)).json()).demandes.find(x => x.id === d.projet.ref);
     assert.ok(dd && dd.calcul && !dd.calcul.erreur, f + " : calcul serveur impossible : " + JSON.stringify(dd && dd.calcul));
     assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
+    // option comprise dans la gamme retirée dans le configurateur (Haut de gamme) : jamais facturée, gardée par le serveur pour la production
+    const inc = S.OPTIONS_DE_GAMME[d.projet.gamme] || [];
+    assert.ok(!dd.calcul.lignes.some(l => inc.some(o => l.cle === "opt_" + o)), f + " : option comprise dans la gamme facturée");
+    if (Array.isArray(d.projet.inclus_retires) && d.projet.inclus_retires.length) {
+      assert.deepEqual(S.inclusGamme(CAT, dd.donnees).inclus_retires, d.projet.inclus_retires, f + " : le serveur doit garder les options comprises retirées par le client");
+      nbInclE2E++;
+    }
     if (jj.soumission) {
       const page = await (await W.fetch(new Request(jj.soumission), envS, ctx)).text();
       if (kitSeulE) assert.match(page, /Trousse autonome/, f + " : la soumission ne montre pas la trousse");
@@ -5699,4 +5808,4 @@ if (process.env.E2E_DIR) {
   console.log(`Typographie (data/typo.json) : build.py, navigateur et serveur d'accord sur ${echantillons.length} textes (dont ${Math.min(4, brutes.length)} pages entières) ; ${PAGES_BRUTES.length} pages et ${COURRIELS_BRUTS.length} courriels sans espace sécable avant : ; ? ! » $ % ni entité HTML ; ${(ms * 1000).toFixed(0)} µs pour une page de ${Math.round(grosse.length / 1000)} ko`);
 }
 
-console.log(`Tous les tests passent${nbE2E ? ` (dont ${nbE2E} vraies demandes du navigateur)` : ""} : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);
+console.log(`Tous les tests passent${nbE2E ? ` (dont ${nbE2E} vraies demandes du navigateur, ${nbInclE2E} avec une option du Haut de gamme retirée)` : ""} : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);

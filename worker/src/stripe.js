@@ -191,7 +191,16 @@ export function validerExistant(cat, p) {
 
 /** Options comprises dans une gamme, sans coût (même règle que le site : site.js › INCL_GAMME) : jamais facturées en plus. */
 export const OPTIONS_DE_GAMME = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
-const optionsDeGamme = g => (typeof g === "string" && Object.prototype.hasOwnProperty.call(OPTIONS_DE_GAMME, g) ? OPTIONS_DE_GAMME[g] : []);     // « toString » n'est pas une gamme
+export const optionsDeGamme = g => (typeof g === "string" && Object.prototype.hasOwnProperty.call(OPTIONS_DE_GAMME, g) ? OPTIONS_DE_GAMME[g] : []);     // « toString » n'est pas une gamme
+/**
+ * Options comprises dans la gamme que le client a retirées dans le configurateur (projet.inclus_retires, ex. ["anglais"] : site en
+ * français seulement ; ["redaction"] : le client fournit ses textes). Seules comptent celles que sa gamme comprend vraiment ; tout le
+ * reste (autre option, autre gamme, valeur qui n'est pas une liste) est ignoré. Rien ne change au prix : elles ne sont jamais facturées.
+ */
+export function inclusRetires(p) {
+  const inc = optionsDeGamme(p && p.gamme), L = p && Array.isArray(p.inclus_retires) ? p.inclus_retires : [];
+  return inc.filter(id => L.includes(id));
+}
 
 /** Options qui vendent ou encaissent en ligne (même liste que site.js › VENTE et acces.js › ACC_OPTIONS_VENTE). */
 export const OPTIONS_VENTE = Object.freeze(["boutique", "paiements"]);
@@ -204,7 +213,8 @@ const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.
 /**
  * Options facturées d'une demande : exactement celles que le client a gardées, sans doublon. Celles d'un modèle (inclus) sont des
  * recommandations cochées d'avance sur le site, que le client peut décocher : jamais rajoutées. Exceptions, les mêmes que le site :
- *  - option déjà comprise dans la gamme (OPTIONS_DE_GAMME, ex. Rédaction en Haut de gamme) : jamais facturée deux fois ;
+ *  - option déjà comprise dans la gamme (OPTIONS_DE_GAMME, ex. Rédaction en Haut de gamme) : jamais facturée deux fois, qu'elle soit
+ *    envoyée dans options ou non, gardée ou retirée par le client (inclus_retires, inclusGamme : seulement pour la production) ;
  *  - option requise par le modèle (templates[].requises, ex. Boutique de la boutique en livraison directe) : toujours là (site.js › requises) ;
  *  - site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise.
  * Rend { opts, ajoutees } : ajoutees = options requises ou Migration absentes de la demande (ajoutées d'office).
@@ -285,6 +295,27 @@ export function optionsModele(cat, p) {
   return { id: t.id, nom: `${t.metier} : ${t.type}`, recommandees: inclus, gardees: inclus.filter(id => !retirees.includes(id)), retirees,
     retirees_noms: retirees.map(id => OPT[id].nom), sans_option: Object.fromEntries(retirees.filter(id => typeof sans[id] === "string").map(id => [id, sans[id]])) };
 }
+
+/**
+ * Gamme d'un site et les options qu'elle comprend sans coût (OPTIONS_DE_GAMME, ex. Rédaction et Version anglaise en Haut de gamme) :
+ * gardées ou retirées par le client. null hors site, ou si la gamme n'en comprend aucune. Pour la production (commande.json et
+ * etude.json › gamme) et l'avis à LMS : une option retirée ne se fait pas (anglais : site en français seulement ; redaction : le client
+ * fournit ses textes, on les met en page) ; sans_inclus = la phrase que le client a lue dans le configurateur (catalogue gammes[].sans_inclus).
+ * Le prix ne change jamais : ni gardées ni retirées, elles ne sont facturées (optionsEffectives).
+ */
+export function inclusGamme(cat, p) {
+  if (!p || typeof p !== "object" || !estSite(p)) return null;
+  const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+  const g = (cat.gammes || []).find(x => x.id === p.gamme), inc = optionsDeGamme(p.gamme).filter(id => OPT[id]);
+  if (!g || !inc.length) return null;
+  const ret = inclusRetires(p).filter(id => inc.includes(id)), sans = g.sans_inclus && typeof g.sans_inclus === "object" ? g.sans_inclus : {};
+  return { id: g.id, nom: g.nom, inclus: inc, inclus_gardes: inc.filter(id => !ret.includes(id)), inclus_retires: ret, inclus_retires_noms: ret.map(id => OPT[id].nom),
+    sans_inclus: Object.fromEntries(ret.filter(id => typeof sans[id] === "string").map(id => [id, sans[id]])) };
+}
+
+/** Ligne de l'avis à LMS (nouvelle demande, demande à l'étude) quand le client a retiré une option comprise dans sa gamme ; "" sinon. */
+export const ligneInclusRetires = gi => (gi && gi.inclus_retires.length
+  ? `Compris dans le ${gi.nom}, retiré par le client (prix inchangé, à ne pas produire) : ${gi.inclus_retires.map((id, i) => gi.inclus_retires_noms[i] + (gi.sans_inclus[id] ? ` (« ${gi.sans_inclus[id]} »)` : "")).join(", ")}` : "");
 
 export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
