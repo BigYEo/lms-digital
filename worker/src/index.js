@@ -39,6 +39,7 @@ import { SQL_DEPART, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, validerDepart
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
+import { iaRouter, iaTables, iaPurger } from "./chat.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -207,6 +208,7 @@ async function assurerTables(env) {
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
     .bind(id, nom, JSON.stringify(["lmsdigital.ca"]), env.NOTIFIER || courriels.expediteur.adresse, "2026-12-16T00:00:00.000Z").run();
   await rvTables(env);                                   // rendez-vous en ligne (rdv.js) : tables et réglages de la démo
+  await iaTables(env);                                   // assistant de clavardage IA (chat.js) : tables et réglages de la démo
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -696,6 +698,7 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
+    if (url.pathname.startsWith("/c/") || url.pathname === "/admin/chat") { const ia = await iaRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (ia) return ia; }
     if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     return json({ ok: false, erreur: "Introuvable." }, 404);
 }
@@ -714,6 +717,7 @@ export default {
       await assurerTables(env);
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
       await rvPurger(env);                               // rendez-vous : 90 jours après leur date
+      try { await iaPurger(env); } catch (e) { console.log("Assistant IA (purge) :", e && e.message); }   // assistant IA : compteurs et conversations gardées
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
     }

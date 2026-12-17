@@ -37,3 +37,5 @@ crons = ["17 7 * * *", "*/5 * * * *"]
 #   ZEPTO_TOKEN  (optionnel) « Zoho-enczapikey … » pour envoyer les courriels
 #   STRIPE_KEY   clé Stripe restreinte (rk_live_…) : Products, Prices, Customers, Invoices, Subscriptions en écriture ; Tax rates en lecture
 #   STRIPE_WEBHOOK_SECRET  secret de signature (whsec_…) de la destination https://api.lmsdigital.ca/stripe/webhook
+#   ANTHROPIC_API_KEY  (à la première vente de l'assistant IA) clé de l'API Anthropic (sk-ant-…), expiration « Never »
+#   Variables facultatives de l'assistant IA (src/chat.js) : CHAT_MODELE (défaut claude-haiku-4-5), CHAT_PLAFOND_JOUR (défaut 500 messages par jour, tous sites)
