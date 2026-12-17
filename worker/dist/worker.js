@@ -1665,7 +1665,7 @@ input[type=text],input[type=tel],input[type=email],textarea{width:100%;margin-to
 input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:600px){.row2{grid-template-columns:1fr}}
 .svc{border:1px solid var(--line);border-radius:12px;padding:4px 14px 14px;margin-top:12px;position:relative}.svc .x{position:absolute;right:8px;top:8px}
-.choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.choix label{margin:0;font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+.choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.choix label{margin:0;font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}.choix input{flex:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-weight:600;font-size:16px;line-height:1;font-family:inherit;cursor:pointer}
 .btn.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}.btn.mini{min-height:36px;padding:0 12px;font-size:14px}.btn:disabled{opacity:.55;cursor:default}
 .drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;margin-top:10px;cursor:pointer}.drop.on{border-color:var(--ac);background:#FFF1EB}
@@ -5963,17 +5963,17 @@ function accEtatTexte(t, etat, quand) {
 /** Bloc « Donnez-nous accès » : questionnaire (section n) ou page seule (n = 0 : sans titre, la page a le sien). acc = accPourDepart(). Sans JavaScript : formulaire de la page seule. */
 function accBlocAcces(acc, jeton, n) {
   if (!acc || !acc.besoins.length) return "";
-  const R = acc.reglages, L = acc.ligne, url = "/s/" + jeton + "/acces";
+  const R = acc.reglages, L = acc.ligne, url = "/s/" + jeton + "/acces", hn = n ? 3 : 2;     // page seule : les cartes suivent le h1
   const cartes = acc.besoins.map(t => {
     const etapes = accEtapes(t, R), e = L[t], fini = e === "recu";
     const cases = fini || !etapes ? "" : `<div class="choix"><label><input type="checkbox" name="${t}_envoye" value="1" data-acces="${t}" data-v="envoye"${e === "envoye" ? " checked" : ""}> J'ai envoyé l'invitation</label>` +
       `<label><input type="checkbox" name="${t}_aucun" value="1" data-acces="${t}" data-v="aucun"${e === "aucun" ? " checked" : ""}> ${ACC_NOMS[t].sans}</label></div>`;
-    return `<div class="acc-carte" data-acc-type="${t}"><h3>${ACC_NOMS[t].titre}</h3>` +
+    return `<div class="acc-carte" data-acc-type="${t}"><h${hn}>${ACC_NOMS[t].titre}</h${hn}>` +
       (fini ? "" : etapes ? `<ol>${etapes.map(x => `<li>${x}</li>`).join("")}</ol>` :
         `<p class="acc-info">Nous vous envoyons les instructions par courriel d'ici un jour ouvrable : il n'y a rien à faire pour l'instant.</p>`) +
       cases + `<p class="acc-etat" role="status" data-acc-etat="${t}">${accEsc(accEtatTexte(t, e, L[t + "_maj"]))}</p></div>`;
   }).join("");
-  return `<style>.acc-carte{border:1px solid var(--line);border-radius:12px;padding:6px 16px 14px;margin-top:12px}.acc-carte h3{font-size:16px;margin:12px 0 4px}.acc-carte ol{margin:6px 0 0;padding-left:22px}.acc-carte li{margin:4px 0}.acc-etat{font-weight:600;color:var(--ok);margin:10px 0 0}.acc-etat:empty{display:none}.acc-info{background:var(--bg);border-radius:10px;padding:10px 12px}</style>
+  return `<style>.acc-carte{border:1px solid var(--line);border-radius:12px;padding:6px 16px 14px;margin-top:12px}.acc-carte :is(h2,h3){font-size:16px;margin:12px 0 4px}.acc-carte ol{margin:6px 0 0;padding-left:22px}.acc-carte li{margin:4px 0}.acc-etat{font-weight:600;color:var(--ok);margin:10px 0 0}.acc-etat:empty{display:none}.acc-info{background:var(--bg);border-radius:10px;padding:10px 12px}</style>
 ${n ? `<h2>${n}. Donnez-nous accès à vos comptes</h2>` : ""}
 <p>Pour votre forfait ${accEsc(accListe(acc.forfaits))}, nous publions en votre nom. <b>Vous ne nous donnez jamais votre mot de passe</b> : vous invitez LMS Digital depuis votre propre compte. Vous en restez propriétaire et vous pouvez retirer notre accès à tout moment.</p>
 <p class="mut small">Chaque mois, nous vous envoyons le calendrier des publications. Sans réponse de votre part dans les 48 heures, nous publions.</p>
@@ -6004,7 +6004,7 @@ function accPage(cat, d, jeton, acc, enregistre) {
 main{max-width:760px;margin:0 auto;padding:28px 16px 60px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,36px)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac)}
 h1{font-size:28px;line-height:1.15;margin:14px 0 6px}h2{font-size:18px;margin:26px 0 4px}.mut{color:var(--mut)}.small{font-size:13px}
-.choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.choix label{font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+.choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.choix label{font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}.choix input{flex:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer;margin-top:20px}
 input:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}.etat{border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600;background:var(--oks);color:var(--ok)}a{color:var(--acd)}
 </style></head><body><main><div class="doc">
