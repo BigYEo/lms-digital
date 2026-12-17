@@ -156,7 +156,7 @@ def tiers(liste, attr, pop_id):
     out = []
     for f in liste:
         pop = f["id"] == pop_id or f.get("pop")
-        out.append(f'''<article class="tier{" pop" if pop else ""}">{'<span class="tier-pop">Le plus choisi</span>' if pop else ""}
+        out.append(f'''<article class="tier{" pop" if pop else ""}">{'<span class="tier-pop">Recommandé</span>' if pop else ""}
   <h3>{E(f["nom"])}</h3>{solde(f["prix"], f["regulier"], cls="px tier-px")}<span class="tier-d">{E(f["delai"])}</span>
   <p>{E(f["texte"])}</p><ul>{"".join(f"<li>{CHK}{E(x)}</li>" for x in f["inclus"])}</ul>
   <button type="button" class="btn{"" if pop else " btn-o"}" {attr}="{f["id"]}">Commander · {prix(f["prix"])}</button>
