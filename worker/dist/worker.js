@@ -33,8 +33,8 @@
  * Variables (non secrètes) : TPS_NO, TVQ_NO (numéros de taxes imprimés sur les factures).
  * Plafond commun des courriels (src/envois.js) : COURRIELS_JOUR (100 par défaut), seuils COURRIELS_SEUIL_BAS / _NORMAL / _ALERTE (%).
  */
-const courriels = {"version":"2026-12-16","note":"Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).","expediteur":{"nom":"LMS Digital","adresse":"info@lmsdigital.ca","repondre_a":"info@lmsdigital.ca"},"pied":"—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html","modeles":[{"id":"accuse_reception","declencheur":"Demande reçue par le configurateur","delai":"Immédiat","objet":"Demande {code} reçue : votre soumission arrive d'ici 24 h","texte":"Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (prix de lancement, vous économisez {economie})\n\nLa suite :\n1. On vérifie votre projet.\n2. Vous recevez votre soumission écrite d'ici 24 h, avec un lien pour l'accepter.\n3. Vous payez le dépôt de 50 % en ligne, puis vous remplissez le questionnaire de démarrage : la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"},{"id":"maquette_prete","declencheur":"Maquette publiée","delai":"48 h maximum après la demande","objet":"Votre maquette {entreprise} est prête","texte":"Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix de lancement : {total_avant_taxes} avant taxes, valide jusqu'au {date_validite}.\n\nElle vous plaît ? Payez le dépôt de 50 % ({montant_depot} taxes incluses) et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"},{"id":"relance_maquette","declencheur":"Maquette sans réponse","delai":"3 jours après « maquette_prete », une seule fois","objet":"Votre maquette vous attend toujours","texte":"Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de lancement de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"},{"id":"recu_depot","declencheur":"Paiement du dépôt confirmé","delai":"Immédiat","objet":"Reçu : dépôt de {montant_paye} pour {entreprise}","texte":"Bonjour {prenom},\n\nMerci, votre dépôt est reçu. La production de votre site commence aujourd'hui.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nPour respecter le délai de {delai}, envoyez-nous dès que possible :\n- vos textes (ou dites-nous si on les rédige),\n- vos photos et votre logo,\n- les accès dont on a besoin, s'il y a lieu.\n\nVotre site sera prêt vers le {date_livraison_prevue}.\n\nL'équipe LMS Digital"},{"id":"site_pret","declencheur":"Site terminé, avant mise en ligne","delai":"À la fin de la production","objet":"Votre site est prêt : dernière étape avant la mise en ligne","texte":"Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine} :\n{lien_paiement_solde}\n\nIl reste une correction ? Répondez à ce courriel avec la liste. Il vous reste {rondes_restantes} ronde(s) de corrections incluse(s).\n\nL'équipe LMS Digital"},{"id":"site_en_ligne","declencheur":"Mise en ligne terminée","delai":"Immédiat","objet":"{domaine} est en ligne !","texte":"Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"},{"id":"kit_marque_livre","declencheur":"Achat du Kit de marque payé","delai":"Immédiat (au plus 24 h)","objet":"Vos fichiers de marque {nom_marque} sont prêts","texte":"Bonjour {prenom},\n\nMerci pour votre achat ! Voici votre Kit de marque, sans filigrane :\n{lien_telechargement}\n(Le lien est valide 30 jours. Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicon\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"},{"id":"rappel_renouvellement","declencheur":"Renouvellement annuel à venir (domaine ou abonnement annuel)","delai":"30 jours avant","objet":"Renouvellement de {element} le {date_renouvellement}","texte":"Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"},{"id":"echec_paiement","declencheur":"Paiement d'abonnement refusé","delai":"Immédiat, puis 3 et 7 jours après","objet":"Paiement refusé pour {element}","texte":"Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"}]};
-const catalogue = {"version":"2026-12-16g","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-16","legal_maj_texte":"16 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":79,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Fiche Google Business optimisée","SEO de base"],"regulier":199},{"id":"minimaliste","nom":"Minimaliste","prix":199,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","SEO local page par page","Google Analytics","Liens vers vos réseaux sociaux"],"regulier":499},{"id":"haut","nom":"Haut de gamme","prix":499,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée : 3D, réservation ou portail"],"regulier":1299}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":39,"regulier":79,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":69,"regulier":149,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":19,"regulier":39,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":49,"regulier":99,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":79,"regulier":159,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":59,"regulier":129,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":69,"regulier":149,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":89,"regulier":179,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":79,"regulier":159,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":249,"regulier":499,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Import de produits (jusqu'à 50)","prix":49,"regulier":99,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur dropshipping","prix":79,"regulier":159,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":99,"regulier":199,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":249,"des":true,"regulier":499,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":499,"des":true,"regulier":999,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true}]},{"groupe":"Apps intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":99,"mensuel":15,"regulier":199,"mensuel_regulier":25,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une app","prix":59,"regulier":119,"desc":"On branche votre outil : agenda, CRM, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":399,"des":true,"mensuel":15,"regulier":799,"mensuel_regulier":20,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"App de gestion sur mesure","prix":799,"des":true,"mensuel":29,"regulier":1599,"mensuel_regulier":49,"desc":"Une app faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":79,"regulier":199,"desc":"Nous peaufinons votre logo : 3 propositions, 2 rondes de corrections."},{"id":"marque","nom":"Image de marque complète","prix":199,"regulier":449,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":15,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca, surveillance.","regulier":25},{"id":"courriel","nom":"Courriel pro","prix":5,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":8},{"id":"tranquillite","nom":"Tranquillité","prix":29,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":59},{"id":"seo","nom":"SEO local","prix":99,"texte":"Fiche Google suivie, publications Google, 1 page ou article par mois, rapport.","regulier":199},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"8 publications par mois sur 2 réseaux, visuels à vos couleurs.","regulier":299},{"id":"croissance","nom":"Croissance","prix":279,"texte":"SEO local + réseaux sociaux (12 publications, 2 courtes vidéos) + gestion de pub.","regulier":549}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Kit autonome","prix":35,"delai":"Téléchargé tout de suite après le paiement","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicon","Fiche couleurs et polices"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":79,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 rondes de corrections","Tous les fichiers du kit autonome"],"regulier":199},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":199,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule (fichier prêt à imprimer)"],"regulier":449}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Fiche Google Business optimisée","Service d'urgence 24/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Landing page d'urgence","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (app)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (dropshipping)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":99,"regulier":249,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, fiche Google Business"]},{"id":"legale","nom":"Mise en ligne légale","prix":149,"regulier":349,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité et responsable des renseignements personnels (Loi 25)","Bandeau de consentement aux témoins, désactivés par défaut","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":249,"regulier":549,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]}};
+const courriels = {"version":"2026-12-16","note":"Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).","expediteur":{"nom":"LMS Digital","adresse":"info@lmsdigital.ca","repondre_a":"info@lmsdigital.ca"},"pied":"—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html","modeles":[{"id":"accuse_reception","declencheur":"Demande reçue par le configurateur","delai":"Immédiat","objet":"Demande {code} reçue : votre soumission arrive d'ici 24 h","texte":"Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (le prix exact est celui de votre soumission)\n\nLa suite :\n1. On vérifie votre projet.\n2. Vous recevez votre soumission écrite d'ici 24 h, avec un lien pour l'accepter.\n3. Vous l'acceptez et payez en ligne le dépôt de 50 % (le montant complet pour une commande de marque seule). Pour un site, vous remplissez ensuite le questionnaire de démarrage : la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"},{"id":"maquette_prete","declencheur":"Maquette publiée","delai":"48 h maximum après la demande","objet":"Votre maquette {entreprise} est prête","texte":"Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix : {total_avant_taxes} avant taxes, garanti jusqu'au {date_validite}.\n\nElle vous plaît ? Acceptez-la et payez le dépôt de 50 % ({montant_depot} taxes incluses), et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"},{"id":"relance_maquette","declencheur":"Maquette sans réponse","delai":"3 jours après « maquette_prete », une seule fois","objet":"Votre maquette vous attend toujours","texte":"Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"},{"id":"recu_depot","declencheur":"Paiement du dépôt confirmé","delai":"Immédiat","objet":"Reçu : dépôt de {montant_paye} pour {entreprise}","texte":"Bonjour {prenom},\n\nMerci, votre dépôt est reçu. Prochaine étape : le questionnaire de démarrage. La production de votre site commence dès qu'on le reçoit.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nLe délai de {delai} compte à partir de la réception du questionnaire. Remplissez-le dès que possible :\n{lien_questionnaire}\nVous y donnez vos textes (ou dites-nous si on les rédige), vos photos, votre logo et les accès dont on a besoin, s'il y a lieu.\n\nL'équipe LMS Digital"},{"id":"site_pret","declencheur":"Site terminé, avant mise en ligne","delai":"À la fin de la production","objet":"Votre site est prêt : dernière étape avant la mise en ligne","texte":"Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Approuvez votre site sur votre page de suivi :\n{lien_approbation}\nEnsuite, vous payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine}.\n\nIl reste une correction ? Répondez à ce courriel avec la liste, en une seule fois. Il vous reste {rondes_restantes} ronde(s) de corrections incluse(s).\n\nL'équipe LMS Digital"},{"id":"site_en_ligne","declencheur":"Mise en ligne terminée","delai":"Immédiat","objet":"{domaine} est en ligne !","texte":"Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"},{"id":"kit_marque_livre","declencheur":"Achat du Kit de marque payé","delai":"Immédiat","objet":"Vos fichiers de marque {nom_marque} sont prêts","texte":"Bonjour {prenom},\n\nMerci pour votre achat ! Votre Kit de marque, sans filigrane, se télécharge tout de suite sur la page de votre commande :\n{lien_telechargement}\n(Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicon\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"},{"id":"rappel_renouvellement","declencheur":"Renouvellement annuel à venir (domaine ou abonnement annuel)","delai":"60 jours, puis 45 jours avant l'échéance (domaines : worker/src/domaines.js)","objet":"Renouvellement de {element} le {date_renouvellement}","texte":"Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"},{"id":"echec_paiement","declencheur":"Paiement d'abonnement refusé","delai":"Immédiat, puis 3 et 7 jours après","objet":"Paiement refusé pour {element}","texte":"Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"}]};
+const catalogue = {"version":"2026-12-16h","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-16","legal_maj_texte":"16 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":129,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Fiche Google Business optimisée","SEO de base"],"regulier":259},{"id":"minimaliste","nom":"Minimaliste","prix":349,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","SEO local page par page","Google Analytics","Liens vers vos réseaux sociaux"],"regulier":699},{"id":"haut","nom":"Haut de gamme","prix":999,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée : 3D, réservation ou portail"],"regulier":1999}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":59,"regulier":119,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":119,"regulier":239,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":29,"regulier":59,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":79,"regulier":159,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":119,"regulier":239,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":89,"regulier":179,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":109,"regulier":219,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":149,"regulier":299,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":129,"regulier":259,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":399,"regulier":799,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Import de produits (jusqu'à 50)","prix":79,"regulier":159,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur dropshipping","prix":149,"regulier":299,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":149,"regulier":299,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":399,"des":true,"regulier":799,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":799,"des":true,"regulier":1599,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true}]},{"groupe":"Apps intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":149,"mensuel":19,"regulier":299,"mensuel_regulier":39,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une app","prix":99,"regulier":199,"desc":"On branche votre outil : agenda, CRM, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":599,"des":true,"mensuel":19,"regulier":1199,"mensuel_regulier":39,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"App de gestion sur mesure","prix":1299,"des":true,"mensuel":49,"regulier":2599,"mensuel_regulier":99,"desc":"Une app faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":129,"regulier":259,"desc":"Nous peaufinons votre logo : 3 propositions, 2 rondes de corrections."},{"id":"marque","nom":"Image de marque complète","prix":349,"regulier":699,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":19,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca, surveillance.","regulier":39},{"id":"courriel","nom":"Courriel pro","prix":9,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":15},{"id":"tranquillite","nom":"Tranquillité","prix":39,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":79},{"id":"seo","nom":"SEO local","prix":149,"texte":"Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.","regulier":299},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).","regulier":299},{"id":"croissance","nom":"Croissance","prix":349,"texte":"SEO local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.","regulier":699}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Kit autonome","prix":35,"delai":"Téléchargé tout de suite après le paiement","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicon","Fiche couleurs et polices"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":129,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 rondes de corrections","Tous les fichiers du kit autonome"],"regulier":259},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":349,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule (fichier prêt à imprimer)"],"regulier":699}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Fiche Google Business optimisée","Service d'urgence 24/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Landing page d'urgence","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (app)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (dropshipping)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":149,"regulier":299,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, fiche Google Business"]},{"id":"legale","nom":"Mise en ligne légale","prix":199,"regulier":399,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité et responsable des renseignements personnels (Loi 25)","Bandeau de consentement aux témoins, désactivés par défaut","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":349,"regulier":699,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]}};
 /* ---- stripe.js (intégré) ---- */
 /**
  * LMS Digital — Stripe : catalogue, factures, abonnements et webhook.
@@ -42,7 +42,8 @@ const catalogue = {"version":"2026-12-16g","devise":"CAD","taxes":{"QC":[["TPS",
  * Tout part de data/catalogue.json (la même source que le site) :
  *   - synchroniser()  crée ou met à jour les produits et les prix Stripe (prix de lancement et prix régulier),
  *                     repérés par des clés stables (« lookup keys ») : lms_<article>_lancement / _regulier.
- *   - lignesProjet()  recalcule côté serveur les lignes d'une demande (jamais les montants envoyés par le navigateur).
+ *   - lignesProjet()  recalcule côté serveur les lignes d'une demande (jamais les montants envoyés par le navigateur),
+ *                     ou reprend les lignes figées à l'émission de la soumission (option fige, voir figer.js).
  *   - facturer()      crée la facture Stripe (dépôt 50 %, solde ou paiement complet) avec TPS/TVQ ou TVH ;
  *                     Stripe l'envoie par courriel au client avec un lien de paiement.
  *   - abonner()       démarre les forfaits mensuels (facture envoyée chaque mois par Stripe).
@@ -193,7 +194,8 @@ function validerAjustements(liste) {
   return out;
 }
 
-function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [] } = {}) {
+function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
+  if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
   const p = projet || {};
   const GAM = Object.fromEntries(cat.gammes.map(g => [g.id, g]));
   const OPT = {}; cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
@@ -225,6 +227,14 @@ function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [] } = 
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   const total = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100;
   return { lignes, mensuels, total, site: !!site };
+}
+
+/** Lignes figées à l'émission de la soumission (figer.js), plus les ajustements de /admin : le catalogue du jour ne compte plus. */
+function lignesFigees(fige, ajustements) {
+  const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: l.nom, montant: l.montant }));
+  const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true }));
+  for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
+  return { lignes, mensuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
 }
 
 /** Part d'une ligne, en cents, selon le type de facture. Dépôt + solde = total exact, au cent près. */
@@ -266,7 +276,7 @@ const TITRES = {
  */
 async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: d.fige });
   if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
   if (calc.total <= 0) throw new ErreurStripe("Le total après ajustements doit être positif.", 400, "total");
   if (type !== "complet" && !calc.site) throw new ErreurStripe("Une commande de marque seule se facture en un seul paiement (complet).", 400, "type");
@@ -299,19 +309,29 @@ async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   return { facture: fin, client: cl, envoyee, total_serveur: calc.total };
 }
 
-/** Démarre les forfaits mensuels de la demande (prix repérés par leurs clés). */
+/**
+ * Démarre les forfaits mensuels de la demande (prix repérés par leurs clés).
+ * Prix figés (d.fige) : le prix Stripe de la clé s'il a encore le montant figé, sinon un prix propre à cet abonnement (price_data).
+ */
 async function abonner(env, cat, d, { client } = {}) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), fige: d.fige });
   if (!calc.mensuels.length) throw new ErreurStripe("Aucun forfait mensuel dans cette demande.", 400, "vide");
   const r = await appel(env, "GET", "prices", { lookup_keys: calc.mensuels.map(m => m.cle), active: "true", limit: 100 });
   const parCle = new Map((r.data || []).map(p => [p.lookup_key, p]));
-  const manquants = calc.mensuels.filter(m => !parCle.has(m.cle)).map(m => m.cle);
+  const item = m => {
+    const p = parCle.get(m.cle), montant = cents(m.montant);
+    if (p && (!m.fige || p.unit_amount === montant)) return { price: p.id };
+    if (m.fige && m.produit) return { price_data: { currency: "cad", product: m.produit, unit_amount: montant, recurring: { interval: "month" }, tax_behavior: "exclusive" } };
+    return null;
+  };
+  const items = calc.mensuels.map(item);
+  const manquants = calc.mensuels.filter((m, i) => !items[i]).map(m => m.cle);
   if (manquants.length) throw new ErreurStripe("Prix introuvables : synchronisez d'abord le catalogue (" + manquants.join(", ") + ").", 409, "sync");
   const taxes = await tauxTaxes(env, d.region);
   const cl = client || (await creerClient(env, d)).id;
   const s = await appel(env, "POST", "subscriptions", {
     customer: cl, collection_method: "send_invoice", days_until_due: 7,
-    items: calc.mensuels.map(m => ({ price: parCle.get(m.cle).id })),
+    items,
     default_tax_rates: taxes, description: `Forfaits mensuels · ${d.entreprise}`,
     metadata: { demande: d.id, type: "abonnement" }
   }, { idem: `lms-abonnement-${d.id}` });
@@ -431,6 +451,29 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <section id="pc" hidden style="margin-top:34px">
 <style>#pc h2{font-size:22px;margin:0 0 4px}#pc .pcl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}#pc .pcl input[type=text]{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:200px;flex:1;max-width:320px}#pc .pcl input[type=color]{width:46px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px}</style>
 <h2>Portail client</h2><p class="sub" id="pc-maj">Chargement…</p><div id="pc-l"></div>
+</section>
+<!-- Accès aux comptes des clients (acces.js) -->
+<section id="acc" hidden style="margin-top:34px">
+<style>#acc h2{font-size:22px;margin:0 0 4px}#acc .accr{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}#acc .accr input{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:220px;flex:1;max-width:320px}#acc .acct{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;font-size:14px}</style>
+<h2>Accès aux comptes</h2><p class="sub" id="acc-maj">Chargement…</p>
+<div class="accr"><input id="acc-g" type="email" placeholder="Courriel du compte Google de LMS" aria-label="Courriel du compte Google de LMS (gestionnaire des fiches)"><input id="acc-m" type="text" inputmode="numeric" placeholder="ID du portefeuille Meta Business de LMS" aria-label="ID du portefeuille Meta Business de LMS"><button class="btn" id="acc-sauver">Enregistrer les réglages</button></div>
+<div id="acc-l"></div>
+</section>
+<!-- Boutiques en ligne (boutique.js) -->
+<section id="bq" hidden style="margin-top:34px">
+<style>#bq h2{font-size:22px;margin:0 0 4px}#bq textarea{width:100%;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:10px;margin-top:8px}#bq code{font-size:12px;overflow-wrap:anywhere}#bq .bq-o{margin:10px 0 4px;font-size:13.5px}#bq .li li{align-items:center}</style>
+<h2>Boutiques</h2><p class="sub" id="bq-maj">Chargement…</p><div id="bq-l"></div>
+</section>
+<!-- Échéances des domaines (domaines.js) et retours de la production (retours.js) -->
+<section id="rt" hidden style="margin-top:34px">
+<style>#rt h2{font-size:22px;margin:0 0 4px}#rt .tw{overflow-x:auto;margin-bottom:8px}#rt table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card);border:1px solid var(--line);border-radius:12px}#rt td,#rt th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}#rt th{font-weight:600;color:var(--mut);font-size:12.5px}#rt select{height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:13px}#rt .det{overflow-wrap:anywhere;max-width:420px}</style>
+<h2>Domaines</h2><p class="sub" id="dm-maj">Chargement…</p><div class="tw" id="dm-l"></div>
+<h2 style="margin-top:28px">Retours de la production</h2><p class="sub" id="rt-maj">Chargement…</p><div class="a" style="margin:0 0 10px"><button class="btn" id="rt-go">Traiter un passage maintenant</button></div><div class="tw" id="rt-l"></div><div class="tw" id="rt-t"></div>
+</section>
+<!-- Conservation et destruction des renseignements (conservation.js, Loi 25) -->
+<section id="cs" hidden style="margin-top:34px">
+<style>#cs h2{font-size:22px;margin:0 0 4px}#cs .cs-b{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}#cs .cs-b h3{font-size:15px;margin:0 0 6px}#cs ul{margin:4px 0 0;padding-left:20px}#cs li{margin:2px 0}#cs code{font-size:12.5px;overflow-wrap:anywhere}</style>
+<h2>Conservation des renseignements (Loi 25)</h2><p class="sub" id="cs-maj">Chargement…</p><div class="a" style="margin:0 0 10px"><button class="btn" id="cs-go">Faire un passage maintenant</button></div><div id="cs-l"></div>
 </section>
 </div>
 <div id="toast" role="status"></div>
@@ -659,6 +702,144 @@ $("pc-l").addEventListener("focusin",ev=>{if(ev.target.matches("input"))occupe=t
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }
+</script>
+<!-- Accès aux comptes des clients (acces.js) : section chargée par /admin/acces avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const NOM={google:"Fiche Google",meta:"Facebook et Instagram"},ET={attente:["open","À faire par le client"],envoye:["open","Invitation envoyée"],aucun:["open","Pas encore de compte"],recu:["paid","Reçu"]};
+const jour=s=>s?new Date(s).toLocaleDateString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium"}):"";
+let occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("acc").hidden=true;$("acc-l").innerHTML="";return}if(occupe)return;
+const j=await api("/admin/acces");$("acc").hidden=false;if(!j.ok){$("acc-maj").textContent=j.erreur||"Accès aux comptes indisponible.";return}
+const R=j.reglages||{};if(document.activeElement!==$("acc-g"))$("acc-g").value=R.google||"";if(document.activeElement!==$("acc-m"))$("acc-m").value=R.meta||"";
+$("acc-maj").textContent=(j.a_traiter?j.a_traiter+" client"+(j.a_traiter>1?"s":"")+" à traiter":"Rien à traiter")+" · Google : "+(R.google?R.google+(R.source.google==="variable"?" (variable)":""):"réglage manquant")+" · Meta : "+(R.meta?R.meta+(R.source.meta==="variable"?" (variable)":""):"réglage manquant")+". Rappels automatiques au client à J+3 et J+7.";
+$("acc-l").innerHTML=(j.acces||[]).map(x=>'<article class="c" data-acc-dem="'+e(x.demande)+'"><div class="top"><div><b>'+e(x.entreprise)+'</b> <span class="mut small">'+e(x.demande)+' · '+e(x.nom)+' · '+e(x.contact)+'</span></div><span class="mut small">Depuis le '+e(jour(x.debut))+(x.rappel3?" · rappel J+3 le "+e(jour(x.rappel3)):"")+(x.rappel7?" · J+7 le "+e(jour(x.rappel7)):"")+'</span></div>'+
+["google","meta"].filter(t=>x[t]).map(t=>{const s=ET[x[t]]||["",x[t]];return '<div class="acct"><b>'+NOM[t]+'</b> <span class="p '+s[0]+'">'+e(s[1])+'</span> <span class="mut small">'+e(jour(x[t+"_maj"]))+'</span>'+(x[t]!=="recu"?'<button class="btn" data-acc-t="'+t+'" data-acc-e="recu">Reçu</button>':'<button class="btn" data-acc-t="'+t+'" data-acc-e="attente">Remettre à faire</button>')+'</div>'}).join("")+
+(x.alertes||[]).map(a=>'<p class="w">'+e(a)+'</p>').join("")+(x.page?'<p class="m"><a href="'+e(x.page)+'" target="_blank" rel="noopener">Page « Donnez-nous accès » du client</a></p>':"")+'</article>').join("")}
+$("acc-l").addEventListener("click",async ev=>{const b=ev.target.closest("[data-acc-t]");if(!b)return;const dem=b.closest("[data-acc-dem]").dataset.accDem;b.disabled=true;
+const j=await api("/admin/acces",{demande:dem,type:b.dataset.accT,etat:b.dataset.accE});b.disabled=false;msg(j.ok?(b.dataset.accE==="recu"?"Accès noté reçu : la production peut publier.":"Accès remis à faire."):(j.erreur||"Erreur."));charger()});
+$("acc-sauver").addEventListener("click",async()=>{const j=await api("/admin/acces",{reglages:{google_courriel:$("acc-g").value.trim(),meta_id:$("acc-m").value.trim()}});msg(j.ok?"Réglages enregistrés (une variable de wrangler.toml a priorité).":(j.erreur||"Erreur."));charger()});
+["acc-g","acc-m"].forEach(id=>{$(id).addEventListener("focus",()=>{occupe=true});$(id).addEventListener("blur",()=>{occupe=false})});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Boutiques en ligne (boutique.js) : section chargée par /admin/boutique avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const $c=c=>(Number(c||0)/100).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
+const SN={aucun:"Pas de compte",en_attente:"Inscription à faire",verification:"Vérification par Stripe",actif:"Paiements actifs",deconnecte:"Compte déconnecté"};
+const CS={payee:"Payée",en_attente:"En attente",echec:"Échec"};
+let B=null,occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("bq").hidden=true;$("bq-l").innerHTML="";B=null;return}if(occupe)return;
+const j=await api("/admin/boutique");$("bq").hidden=false;if(!j.ok){$("bq-maj").textContent=j.erreur||"Boutiques indisponibles.";return}B=j;rendre()}
+function rendre(){const avec=B.sites.filter(s=>s.boutique),sans=B.sites.filter(s=>!s.boutique),ouverts=[...document.querySelectorAll("#bq-l details[open]")].map(d=>d.closest("[data-bq-site]").dataset.bqSite);
+$("bq-maj").textContent=(B.cle?"Clé Stripe Connect branchée":"Clé Stripe Connect pas encore branchée (STRIPE_CONNECT_KEY)")+" · "+(B.webhook?"webhook Connect branché":"webhook Connect pas encore branché (STRIPE_CONNECT_WEBHOOK_SECRET) : les boutiques restent fermées")+(B.cle_test?" · clé de test branchée":"");
+$("bq-l").innerHTML=avec.map(s=>{const b=s.boutique,t=b.mode==="test",st=t?b.statut_test:b.statut,ac=t?b.acct_test:b.acct;
+return'<article class="c" data-bq-site="'+e(s.id)+'"><div class="top"><div><b>'+e(s.nom)+'</b><span class="st'+(st==="actif"?' client':'')+'">'+e(SN[st]||st)+(t?" · mode test":"")+'</span></div><span class="mut small">'+b.produits_actifs+" produit"+(b.produits_actifs>1?"s":"")+" · "+b.ventes_30j.n+" vente"+(b.ventes_30j.n>1?"s":"")+" en 30 jours · "+e($c(b.ventes_30j.total))+'</span></div>'+
+'<p class="m">'+(ac?(t?"Compte de test : ":"Compte connecté : ")+e(ac):"Aucun compte connecté")+(b.courriel?" · "+e(b.courriel):"")+(b.lien_envoye?" · lien envoyé le "+e(new Date(b.lien_envoye).toLocaleDateString("fr-CA")):"")+'</p>'+
+'<div class="a"><button class="btn'+(st==="actif"?'':' pri')+'" data-bq-lien>'+(!ac||st==="deconnecte"?"Créer le compte Stripe et envoyer le lien d\'intégration":"Renvoyer le lien d\'intégration")+'</button>'+(ac?'<button class="btn" data-bq-statut>Relire le statut</button>':'')+'</div>'+
+'<details'+(ouverts.includes(s.id)?' open':'')+' data-bq-det><summary>Réglages, produits et commandes</summary><div data-bq-z>Chargement…</div></details></article>'}).join("")+
+(sans.length?'<div class="a"><select id="bq-nouveau" aria-label="Site sans boutique">'+sans.map(s=>'<option value="'+e(s.id)+'">'+e(s.nom)+' ('+e(s.id)+')</option>').join("")+'</select><button class="btn" data-bq-ouvrir>Ouvrir une boutique</button></div>':"");
+for(const d of document.querySelectorAll("#bq-l details[open]"))detail(d)}
+async function detail(d){const art=d.closest("[data-bq-site]"),z=d.querySelector("[data-bq-z]"),j=await api("/admin/boutique?site="+encodeURIComponent(art.dataset.bqSite));if(!j.ok){z.textContent=j.erreur||"Erreur.";return}
+z.innerHTML='<p class="bq-o">Script du site : <code>'+e(j.integration)+'</code><br>Bouton : <code>'+e('<button type="button" data-lms-produit="SKU">Ajouter au panier</button>')+'</code> · prix : <code>'+e('<span data-lms-prix="SKU"></span>')+'</code></p>'+
+'<p class="bq-o"><b>Réglages</b> : taxes et numéros, livraison (montant en cents), cueillette, frais_pct, cgv_url, page_merci, test</p><textarea data-bq-reg rows="12" spellcheck="false" aria-label="Réglages de la boutique en JSON">'+e(JSON.stringify(j.boutique?j.boutique.reglages:{},null,2))+'</textarea><div class="a"><button class="btn pri" data-bq-sauver>Enregistrer les réglages</button></div>'+
+'<p class="bq-o"><b>Produits</b> ('+j.produits.length+') : prix_cents en cents, stock vide = illimité</p><textarea data-bq-prod rows="12" spellcheck="false" aria-label="Produits de la boutique en JSON">'+e(JSON.stringify(j.produits.map(p=>({sku:p.sku,nom:p.nom,description:p.description,prix_cents:p.prix_cents,image:p.image,actif:p.actif,stock:p.stock})),null,2))+'</textarea>'+
+'<div class="a"><button class="btn pri" data-bq-importer>Enregistrer les produits</button><label class="mut small"><input type="checkbox" data-bq-remplacer> Désactiver les produits absents de la liste</label></div>'+
+'<p class="bq-o"><b>Dernières commandes</b></p>'+(j.commandes.length?'<ul class="li">'+j.commandes.slice(0,20).map(c=>'<li><span>'+e(new Date(c.cree).toLocaleString("fr-CA"))+(c.test?" · test":"")+" · "+e(c.lignes.map(l=>l.qte+" × "+l.nom).join(", ")||"détail dans Stripe")+'</span><span>'+e($c(c.total))+" · "+e(CS[c.statut]||c.statut)+'</span></li>').join("")+'</ul>':'<p class="mut small">Aucune commande pour l\'instant.</p>')}
+$("bq-l").addEventListener("toggle",ev=>{if(ev.target.matches&&ev.target.matches("[data-bq-det]")&&ev.target.open)detail(ev.target)},true);
+$("bq-l").addEventListener("click",async ev=>{const art=ev.target.closest("[data-bq-site]"),id=art&&art.dataset.bqSite;
+const li=ev.target.closest("[data-bq-lien]");if(li&&id){const c=prompt("Courriel du marchand (vide : le courriel déjà connu) :","");if(c===null)return;li.disabled=true;const j=await api("/admin/boutique/lien",Object.assign({site_id:id},c.trim()?{courriel:c.trim()}:{}));li.disabled=false;
+if(!j.ok){msg(j.erreur||"Erreur.");return}if(j.envoye)msg("Lien d'intégration envoyé à "+j.courriel+".");else{try{await navigator.clipboard.writeText(j.lien)}catch(x){}prompt((j.raison||"Courriel non envoyé")+". Lien (copié si possible) :",j.lien)}charger();return}
+const stt=ev.target.closest("[data-bq-statut]");if(stt&&id){stt.disabled=true;const j=await api("/admin/boutique/statut",{site_id:id});stt.disabled=false;msg(j.ok?"Statut : "+(SN[j.statut]||j.statut)+".":(j.erreur||"Erreur."));charger();return}
+const sv=ev.target.closest("[data-bq-sauver]");if(sv&&id){let b;try{b=JSON.parse(art.querySelector("[data-bq-reg]").value)}catch(x){msg("JSON invalide : "+x.message);return}b.site_id=id;sv.disabled=true;const j=await api("/admin/boutique/reglages",b);sv.disabled=false;occupe=false;msg(j.ok?"Réglages enregistrés.":(j.erreur||"Erreur."));if(j.ok)charger();return}
+const im=ev.target.closest("[data-bq-importer]");if(im&&id){let p;try{p=JSON.parse(art.querySelector("[data-bq-prod]").value)}catch(x){msg("JSON invalide : "+x.message);return}im.disabled=true;const j=await api("/admin/boutique/produits",{site_id:id,produits:p,remplacer:!!art.querySelector("[data-bq-remplacer]").checked});im.disabled=false;occupe=false;msg(j.ok?j.enregistres+" produit(s) enregistré(s), "+j.desactives+" désactivé(s).":(j.erreur||"Erreur."));if(j.ok)charger();return}
+const ou=ev.target.closest("[data-bq-ouvrir]");if(ou){ou.disabled=true;const j=await api("/admin/boutique/reglages",{site_id:$("bq-nouveau").value});ou.disabled=false;msg(j.ok?"Boutique ouverte : complète les réglages, enregistre les produits, puis envoie le lien d'intégration.":(j.erreur||"Erreur."));charger()}});
+$("bq-l").addEventListener("focusin",ev=>{if(ev.target.matches("textarea"))occupe=true});$("bq-l").addEventListener("focusout",ev=>{if(ev.target.matches("textarea"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Échéances des domaines (/admin/domaines) et retours de la production (/admin/retours) : section chargée avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),6000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const SA={actif:"Actif",inactif:"Inactif",inconnu:"Inconnu"},SC={actif:"paid",inactif:"echec",inconnu:"open"},SE={fait:"paid",en_cours:"open",rejete:"echec",erreur:"echec"};
+const TY={modif_statut:"Modification",etude_soumission:"Soumission (étude)",site_pret:"Aperçu prêt",livraison_mensuelle:"Livraison mensuelle",apercu:"Aperçu",approbation:"Approbation",livraison:"Livraison"};
+const jr=x=>x?new Date(x+"T12:00:00Z").toLocaleDateString("fr-CA",{dateStyle:"medium",timeZone:"UTC"}):"";
+const dt=x=>x?new Date(x).toLocaleString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium",timeStyle:"short"}):"";
+const usd=x=>x==null?"à vérifier":x.toLocaleString("fr-CA",{minimumFractionDigits:2,maximumFractionDigits:2})+" $ US";
+let occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("rt").hidden=true;return}if(occupe)return;
+const [d,r]=await Promise.all([api("/admin/domaines"),api("/admin/retours")]);$("rt").hidden=false;
+if(!d.ok){$("dm-maj").textContent=d.erreur||"Domaines indisponibles."}else{const l=d.domaines||[],p=l.filter(x=>x.jours!=null&&x.jours>=0&&x.jours<=60);
+$("dm-maj").textContent=l.length+" domaine"+(l.length>1?"s":"")+" · "+p.length+" dans les 60 prochains jours · rappels au client "+d.seuils.join(" et ")+" jours avant l'échéance · Cloudflare débite environ "+d.debit_jours+" jours avant"+(d.courriel?"":" · courriels pas encore branchés");
+$("dm-l").innerHTML=l.length?'<table><tr><th>Domaine</th><th>Échéance</th><th>Abonnement d\'hébergement</th><th>Prix coûtant</th><th>Rappels envoyés</th></tr>'+l.map(x=>'<tr data-dm="'+e(x.site_id)+'"><td><b>'+e(x.domaine)+'</b><br><span class="mut">'+e(x.nom)+(x.demande?' · '+e(x.demande):'')+'</span></td>'+
+'<td>'+(x.expire?e(jr(x.expire))+'<br><span class="mut">'+(x.jours<0?"échu":"dans "+e(x.jours)+" j")+" · débit vers le "+e(jr(x.debit_prevu))+'</span>':'<span class="mut">inconnue</span>')+'</td>'+
+'<td><span class="p '+SC[x.statut]+'">'+e(SA[x.statut])+'</span> <span class="mut small">'+(x.source==="force"?"forcé":x.source==="sans_demande"?"fiche sans demande":e(x.forfait_nom||"aucun forfait d'hébergement"))+(x.retard?" · paiement en retard":"")+'</span><br><select data-dm-ab aria-label="Abonnement de '+e(x.domaine)+'">'+[["auto","Automatique"],["actif","Forcer : actif"],["inactif","Forcer : inactif"]].map(o=>'<option value="'+o[0]+'"'+((x.force||"auto")===o[0]?" selected":"")+'>'+o[1]+'</option>').join("")+'</select></td>'+
+'<td>'+e(usd(x.prix_usd))+(x.compris?'<br><span class="mut small">compris (.ca)</span>':'')+'</td><td class="small">'+(x.rappels.length?x.rappels.map(z=>e(z.seuil)+" j : client "+e(z.client||"—")+", LMS "+e(z.lms||"—")).join("<br>"):'<span class="mut">aucun</span>')+'</td></tr>').join("")+'</table>':'<p class="m">Aucun domaine de client.</p>'}
+if(!r.ok){$("rt-maj").textContent=r.erreur||"Retours indisponibles.";return}
+const f=r.fichiers||[];$("rt-maj").textContent=(r.github?"Dossier "+r.dossier+" lu aux 5 minutes ("+r.lot+" nouveau fichier par passage)":"GITHUB_TOKEN pas encore branché : les retours ne sont pas lus")+" · "+f.filter(x=>x.etat==="rejete"||x.etat==="erreur").length+" rejeté(s) ou en erreur sur les "+f.length+" derniers";
+$("rt-l").innerHTML=f.length?'<table><tr><th>Fichier</th><th>Type</th><th>État</th><th>Mis à jour</th><th>Détail</th></tr>'+f.map(x=>'<tr><td class="det">'+e(x.chemin.replace(/^retours\//,""))+'</td><td>'+e(TY[x.type]||x.type||"—")+'</td><td><span class="p '+(SE[x.etat]||"")+'">'+e(x.etat)+'</span>'+(x.essais>1?' <span class="mut small">'+e(x.essais)+' essais</span>':'')+(x.etat!=="en_cours"&&!x.supprime?' <span class="mut small">pas encore supprimé</span>':'')+'</td><td class="small">'+e(dt(x.maj))+'</td><td class="det small">'+e(x.detail||"")+'</td></tr>').join("")+'</table>':'<p class="m">Aucun retour reçu pour l\'instant.</p>';
+const t=r.traces||[];$("rt-t").innerHTML=t.length?'<table><tr><th>Trace</th><th>Client</th><th>Quoi</th><th>Courriel ou état</th><th>Date</th></tr>'+t.map(x=>'<tr><td>'+e(TY[x.type]||x.type)+'</td><td>'+e(x.demande||x.site_id||"")+'</td><td class="det small">'+(x.type==="livraison"?e(x.service+" · "+x.mois)+'<br>'+e(String(x.donnees.resume||"").slice(0,160)):x.donnees.apercu?'<a href="'+e(x.donnees.apercu)+'" target="_blank" rel="noopener">'+e(x.donnees.apercu)+'</a>'+(x.donnees.ronde?' · ronde '+e(x.donnees.ronde):''):'')+'</td><td>'+e(x.etat||"—")+'</td><td class="small">'+e(dt(x.maj))+'</td></tr>').join("")+'</table>':''}
+$("rt").addEventListener("change",async ev=>{const s=ev.target.closest("[data-dm-ab]");if(!s)return;const id=s.closest("[data-dm]").dataset.dm;s.disabled=true;const j=await api("/admin/domaines",{site_id:id,abonnement:s.value});s.disabled=false;occupe=false;msg(j.ok?"Abonnement enregistré : les rappels suivront ce statut.":(j.erreur||"Erreur."));charger()});
+$("rt").addEventListener("click",async ev=>{if(ev.target.id!=="rt-go")return;const b=ev.target;b.disabled=true;const j=await api("/admin/retours",{traiter:true});b.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}const x=j.bilan||{};msg(x.saute?"GITHUB_TOKEN pas branché.":x.erreur?"GitHub : "+x.erreur:(x.fichiers||0)+" fichier(s) dans retours/ · "+(x.traites||0)+" appliqué(s), "+(x.rejetes||0)+" rejeté(s), "+(x.attente||0)+" en attente");charger()});
+$("rt").addEventListener("focusin",ev=>{if(ev.target.matches("select"))occupe=true});$("rt").addEventListener("focusout",ev=>{if(ev.target.matches("select"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Conservation et destruction des renseignements (/admin/conservation) : section chargée avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),6000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const dt=x=>x?new Date(x).toLocaleString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium",timeStyle:"short"}):"";
+const jr=x=>x?new Date(x).toLocaleDateString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium"}):"";
+const GH={fait:"retirés du dépôt",simulation:"seraient retirés (simulation)",rien:"rien à retirer",rien_a_faire:"pas de ménage aujourd'hui",pas_branche:"GITHUB_TOKEN pas branché",reporte:"reporté au prochain passage",erreur:"erreur",garde_fou:"garde-fou : rien retiré"};
+const RA={non_retenue:"demande non retenue, 12 mois",fermee:"dossier fermé depuis 30 jours"};
+const liste=(t,l,f)=>'<div class="cs-b"><h3>'+e(t)+' ('+l.length+')</h3>'+(l.length?'<ul>'+l.map(x=>'<li>'+f(x)+'</li>').join("")+'</ul>':'<p class="m" style="margin:0">Aucun.</p>')+'</div>';
+let SIM=true;
+function rendre(j){SIM=j.simulation;const r=j.regles||{},b=j.bilan;
+$("cs-maj").innerHTML=(j.simulation?'<span class="p open">Simulation</span> rien n\'est détruit ni fermé : le bilan montre ce qui le serait. Pour passer en réel : CONSERVATION_SIMULATION = "0" dans wrangler.toml, puis déployer.':'<span class="p paid">Actif</span> les durées de la politique sont appliquées chaque jour à 07 h 17 UTC.')+(b?' · Dernier passage : '+e(dt(b.quand)):' · Aucun passage encore.');
+const regles='<div class="cs-b"><h3>Durées appliquées</h3><ul><li>Demande non retenue : détruite '+e(r.demande_jours)+' jours après sa réception.</li><li>Dossier client livré, sans abonnement actif : fermé après '+e(r.fermeture_jours)+' jours sans activité ('+e(r.abandon_jours)+' jours s\'il n\'est pas livré), puis détruit '+e(r.destruction_jours)+' jours après la fermeture (aussi une fermeture faite à la main).</li><li>Factures et pièces comptables : gardées '+e(r.fiscal_ans)+' ans après la fin de l\'exercice (fin d\'exercice '+e(r.fin_exercice)+') ; pièces antérieures au '+e(jr(r.limite_fiscale))+' : détruites.</li><li>Dépôt de production : dossier d\'un client détruit retiré ; demande de modification retirée '+e(r.modification_jours)+' jours après sa fermeture.</li></ul></div>';
+if(!b){$("cs-l").innerHTML=regles;return}
+const v=b.simulation?"à détruire":"détruites",o=Object.entries(b.orphelins||{}),g=b.github||{};
+$("cs-l").innerHTML=(b.restant?'<p class="m">Il en reste : la suite au prochain passage (lots bornés, plafond de 50 sous-requêtes).</p>':'')+
+liste("Demandes "+v,b.detruites||[],x=>'<b>'+e(x.id)+'</b> · '+e(RA[x.raison]||x.raison)+(x.comptable?' · <span class="p paid">factures gardées '+e(r.fiscal_ans)+' ans</span>':''))+
+liste(b.simulation?"Dossiers à fermer automatiquement":"Dossiers fermés automatiquement",b.fermetures||[],x=>'<b>'+e(x.id)+'</b> · '+(x.motif==="livre"?"livré":"sans activité")+' · dernière activité '+e(jr(x.derniere))+' · destruction '+e(r.destruction_jours)+' jours après la fermeture')+
+liste(b.simulation?"Fermetures à la main à noter":"Fermetures à la main notées",b.fermetures_manuelles||[],x=>'<b>'+e(x)+'</b>')+
+(b.rouverts&&b.rouverts.length?liste("Dossiers rouverts (rien n'est détruit)",b.rouverts,x=>'<b>'+e(x)+'</b>'):'')+
+liste("Sites de dossiers "+v,b.sites||[],x=>'<code>'+e(x)+'</code>')+
+liste("Archives comptables échues ("+v+")",b.archives_echues||[],x=>'<b>'+e(x)+'</b>')+
+'<div class="cs-b"><h3>Lignes orphelines '+e(v)+'</h3>'+(o.length?'<ul>'+o.map(([t,n])=>'<li><code>'+e(t)+'</code> : '+e(n)+'</li>').join("")+'</ul>':'<p class="m" style="margin:0">Aucune.</p>')+'</div>'+
+'<div class="cs-b"><h3>Dépôt de production (GitHub)</h3><p style="margin:0">'+e(GH[g.etat]||g.etat||"—")+(g.erreur?' · '+e(g.erreur):'')+(g.commit?' · commit <code>'+e(g.commit)+'</code>':'')+(g.derniere?' · dernière lecture '+e(dt(g.derniere)):'')+'</p>'+
+((g.dossiers||[]).length||(g.modifications||[]).length?'<ul>'+(g.dossiers||[]).map(x=>'<li><code>clients/'+e(x)+'/</code></li>').join("")+(g.modifications||[]).map(x=>'<li><code>'+e(x)+'/</code></li>').join("")+'</ul>':'')+'</div>'+
+(b.ancienne_purge?'<p class="m">Pendant la simulation, l\'ancienne purge continue : '+e(b.ancienne_purge)+'.</p>':'')+
+'<p class="m">'+e((b.stats||{}).archives||0)+' archive(s) comptable(s) · '+e((b.stats||{}).dossiers_fermes||0)+' dossier(s) fermé(s) en attente de destruction · '+e((b.stats||{}).file_github||0)+' modification(s) en file pour le dépôt · '+e(b.sous_requetes)+' sous-requêtes au dernier passage.</p>'+regles}
+async function charger(){if($("app").hidden||!cle()){$("cs").hidden=true;return}const j=await api("/admin/conservation");$("cs").hidden=false;if(!j.ok){$("cs-maj").textContent=j.erreur||"Conservation indisponible.";return}rendre(j)}
+$("cs-go").addEventListener("click",async()=>{if(!SIM&&!confirm("Mode réel : ce passage détruit pour de vrai ce qui est arrivé à échéance. Continuer ?"))return;const b=$("cs-go");b.disabled=true;const j=await api("/admin/conservation",{passer:true});b.disabled=false;msg(j.ok?"Passage fait"+(j.bilan&&j.bilan.simulation?" (simulation : rien n'est détruit).":"."):(j.erreur||"Erreur."));charger()});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setTimeout(charger,50);
+}
 </script></body></html>`;
 
 const PAGE_ADMIN = BRUT.replace(/__URL_CENTRE__/g, URL_CENTRE);
@@ -694,20 +875,22 @@ function taxes(cat, region, montantsCents) {
   return taux.map(([nom, pct]) => ({ nom, pct, montant: montantsCents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
 }
 
-/** Tout ce qu'affiche la soumission, en cents. */
+/** Tout ce qu'affiche la soumission, en cents. Prix figés (d.fige, figer.js) : leurs lignes et leurs taux, plus les ajustements. */
 function chiffrer(cat, d) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
+  const f = d.fige && Array.isArray(d.fige.lignes) ? d.fige : null;
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: f });
+  const T = f && Array.isArray(f.taux) ? { taxes: { [d.region]: f.taux, QC: f.taux } } : cat;
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
   const sous = lignes.reduce((t, l) => t + l.cents, 0);
-  const tx = taxes(cat, d.region, lignes.map(l => l.cents));
+  const tx = taxes(T, d.region, lignes.map(l => l.cents));
   const total = sous + tx.reduce((t, x) => t + x.montant, 0);
   const premiers = lignes.map(l => part(l.montant, type));
-  const txP = taxes(cat, d.region, premiers);
+  const txP = taxes(T, d.region, premiers);
   const premier = premiers.reduce((a, b) => a + b, 0) + txP.reduce((t, x) => t + x.montant, 0);
   const mensuels = calc.mensuels.map(m => ({ ...m, cents: Math.round(m.montant * 100) }));
   const sousM = mensuels.reduce((t, m) => t + m.cents, 0);
-  const txM = taxes(cat, d.region, mensuels.map(m => m.cents));
+  const txM = taxes(T, d.region, mensuels.map(m => m.cents));
   return { calc, type, lignes, sous, tx, total, premier, reste: total - premier, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
 }
 
@@ -807,6 +990,11 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   const no = "S-" + d.id.replace(/^LMS-/, "");
   const acceptee = s.statut === "acceptee";
   const expiree = !acceptee && new Date(s.expire) < new Date();
+  // Prix figés (figer.js) : garantis jusqu'à l'échéance de la soumission, puis jusqu'à la livraison une fois acceptée ou facturée.
+  const fg = d.fige || null, engage = acceptee || !!(fg && fg.engage_le), garanti = (fg && fg.garanti_jusqu) || s.expire;
+  const lancement = fg ? fg.periode === "lancement" : enSolde(cat, d.recu);
+  const remplace = fg && fg.remplace && fg.remplace.emise && fg.remplace.expiree && !expiree && !acceptee
+    ? `<p class="projet">Cette soumission remplace celle du ${escS(dateLongue(fg.remplace.emise))}, expirée le ${escS(dateLongue(fg.remplace.expiree))} sans avoir été acceptée : elle est calculée aux prix en vigueur le ${escS(dateLongue(fg.emise || s.cree))}.</p>` : "";
   paye = paye || !!(f && f.statut === "paid");
   const rondes = g ? `${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}` : "";
 
@@ -833,14 +1021,14 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
     ${fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
     <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
   </ul>`;
-  const valide = `<p class="valide">Prix garantis jusqu'au ${escS(dateLongue(s.expire))}.</p>`;
+  const valide = `<p class="valide">${engage ? "Prix garantis jusqu'à la livraison." : `Prix garantis jusqu'au ${escS(dateLongue(garanti))}.`}</p>`;
   const recharger = `<p class="valide">Vous venez de payer ? La confirmation arrive en moins d'une minute : rechargez cette page.</p>`;
 
   // Un seul gros bouton par état.
   let action = "", enHaut = false;
   if (expiree) {
     enHaut = true;
-    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}.</div><p>Demandez-en une nouvelle : nous vous l'envoyons par courriel. Vous pouvez aussi appeler au ${escS(cat.contact.telephone)}.</p>
+    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}.</div><p>Ses prix étaient garantis jusqu'à cette date. Demandez-en une nouvelle : elle sera calculée aux prix en vigueur le jour où nous l'émettons, et nous vous l'envoyons par courriel. Vous pouvez aussi appeler au ${escS(cat.contact.telephone)}.</p>
       <a class="btn" href="mailto:${escS(cat.contact.courriel)}?subject=${encodeURIComponent("Nouvelle soumission " + no + " · " + d.entreprise)}">${libelle("Demander une nouvelle soumission")}</a>`;
   } else if (!acceptee) {
     const bouton = env.STRIPE_KEY ? libelle(site ? "Accepter et payer le dépôt" : "Accepter et payer", c.premier) : libelle("Accepter la soumission");
@@ -882,6 +1070,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   <div class="hd"><div class="logo"><i></i>${escS(e.nom_commercial)}</div><button class="imp np" type="button" onclick="print()">Imprimer ou PDF</button></div>
   <h1>Soumission ${escS(no)}</h1>
   <p class="meta">Pour <b>${escS(d.entreprise)}</b> · émise le ${escS(dateLongue(s.cree))} · ${acceptee ? `acceptée le ${escS(dateLongue(s.accepte_le))}` : `valide jusqu'au ${escS(dateLongue(s.expire))}`}</p>
+  ${remplace}
   ${etapes}
   ${enHaut ? bloc : ""}
   ${p.metier || g || fm ? `<p class="projet">${[p.metier ? `<b>Projet :</b> ${escS(p.metier)}` : "", g ? `gamme ${escS(g.nom)}` : fm ? escS(fm.nom) : "", p.domaine ? `domaine ${escS(p.domaine)}` : ""].filter(Boolean).join(" · ")}</p>` : ""}
@@ -892,7 +1081,9 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
-    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près. ${enSolde(cat, d.recu) ? `Prix de lancement garantis pour ce projet, même si le travail se termine après le ${escS(cat.solde.fin_texte)}.` : "Prix réguliers affichés sur le site."}</li>
+    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près. ${lancement ? "Prix de lancement" : "Prix réguliers"} ${engage ? `garantis jusqu'à la livraison : le solde et les mensualités de démarrage suivent cette soumission, même si nos prix changent${lancement ? ` ou que le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`
+      : expiree ? `garantis jusqu'au ${escS(dateLongue(garanti))}, échéance de cette soumission.`
+      : `garantis jusqu'au ${escS(dateLongue(garanti))}. Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison${lancement ? `, même si le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`}</li>
     ${des}
     ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
     <li>Annulation et remboursement : voir les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions</a>. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
@@ -913,9 +1104,12 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
  * GET /s/<jeton>/kit   kit du client, une fois le paiement reçu.
  * GET /kit/exemple     exemple public avec une marque fictive.
  */
+
 const DESIGN_EXEMPLE = { nom: "Polaire Déneigement", slogan: "Entrées dégagées avant 7 h", perso: "solide", sym: "icone", ico: "flocon", pal: 1, ac: "", lay: "h" };
 
 const escK = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** Prix du Kit autonome affiché : prix de lancement jusqu'à solde.fin, prix régulier ensuite (comme le site et Stripe). */
+const kitPrix = (cat, quand) => { const k = cat.createur_marque.forfaits.find(f => f.id === "kit") || {}; return enSolde(cat, quand) ? k.prix : (k.regulier ?? k.prix); };
 const enJson = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
 function pageKit(cat, design, { exemple = false, attente = false, nomClient = "" } = {}) {
@@ -930,7 +1124,7 @@ function pageKit(cat, design, { exemple = false, attente = false, nomClient = ""
   <li>Le logo sur ses fonds, pour voir le rendu</li><li>Photo de profil Facebook et Instagram, icône 512 px, icône Apple et favicons</li>
   <li>Fiche de marque : couleurs (HEX et RVB), polices et bons usages</li></ul>
   <p class="mut small">Les fichiers sont fabriqués dans votre navigateur : vos données ne sont envoyées nulle part. Les lettres sont converties en contours, aucune police à installer.</p>
-  ${exemple ? `<p class="note">Exemple avec une marque fictive. Créez la vôtre dans le <a href="https://lmsdigital.ca/#marque">créateur de marque</a> : le kit complet coûte ${escK(String((cat.createur_marque.forfaits.find(f => f.id === "kit") || {}).prix || 35))} $.</p>` : ""}`;
+  ${exemple ? `<p class="note">Exemple avec une marque fictive. Créez la vôtre dans le <a href="https://lmsdigital.ca/marque/">créateur de marque</a> : le kit complet coûte ${escK(String(kitPrix(cat)))} $.</p>` : ""}`;
   return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${titre} · LMS Digital</title>
 <style>
 :root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C}
@@ -995,6 +1189,7 @@ ${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}<
  * Un fichier de plus de PARTIE_OCTETS octets part en parties « nom.partie-1 », « nom.partie-2 »… (morceauxBase64, cheminsParties :
  * partagés avec modif.js) ; la liste « parties » de questionnaire.json dit à la production quoi recoller (CONSIGNE_PARTIES).
  */
+
 const SQL_DEPART = [
   "CREATE TABLE IF NOT EXISTS departs (demande TEXT PRIMARY KEY, donnees TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL, soumis TEXT)",
   "CREATE TABLE IF NOT EXISTS fichiers (id TEXT PRIMARY KEY, demande TEXT NOT NULL, role TEXT NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL, cree TEXT NOT NULL, parties INTEGER NOT NULL DEFAULT 1)",
@@ -1020,7 +1215,7 @@ const tD = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim()
 const COURRIEL_D = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const lienD = v => { const s = tD(v, 300); if (!s) return ""; try { const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s); return /\./.test(u.hostname) && /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; } };
 
-/** Champs du questionnaire, nettoyés et bornés. */
+/** Champs du questionnaire, nettoyés et bornés. Les champs légaux (acces.js) suivent la commande : format vérifié ici, manquants à l'envoi final. */
 function validerDepart(o) {
   if (!o || typeof o !== "object") return { erreur: "Questionnaire invalide." };
   const services = (Array.isArray(o.services) ? o.services : []).slice(0, 15)
@@ -1036,10 +1231,13 @@ function validerDepart(o) {
   };
   if (d.courriel_public && !COURRIEL_D.test(d.courriel_public)) return { erreur: "Le courriel public n'est pas valide." };
   if (d.courriel_formulaire && !COURRIEL_D.test(d.courriel_formulaire)) return { erreur: "Le courriel qui recevra les messages du site n'est pas valide." };
+  const lg = accLegalValider(o.legal);
+  if (lg.erreur) return { erreur: lg.erreur };
+  if (lg.legal) d.legal = lg.legal;
   return { donnees: d };
 }
-/** Ce qu'il faut absolument pour produire : vérifié seulement à l'envoi final. */
-function manquants(d, nbPhotos) {
+/** Ce qu'il faut absolument pour produire : vérifié seulement à l'envoi final. dem = la demande (champs légaux selon la commande). */
+function manquants(d, nbPhotos, dem) {
   const m = [];
   if (!d.nom_affiche) m.push("le nom de l'entreprise à afficher");
   if (!d.telephone && !d.courriel_public) m.push("un téléphone ou un courriel public");
@@ -1047,6 +1245,7 @@ function manquants(d, nbPhotos) {
   if (!d.courriel_formulaire) m.push("le courriel qui recevra les messages du site");
   if (d.redaction === "moi" && !d.description) m.push("une courte description de l'entreprise (ou choisissez « Écrivez-les pour moi »)");
   if (!nbPhotos) m.push("au moins une photo (ou écrivez dans les remarques que vous voulez des photos sous licence)");
+  m.push(...accLegalManquants(d, accLegalBesoin(dem)));
   return nbPhotos === 0 && /photo/i.test(d.remarques) ? m.filter(x => !x.startsWith("au moins une photo")) : m;
 }
 
@@ -1105,9 +1304,11 @@ const CONSIGNE_PARTIES = "Fichiers en parties : un fichier qui a une liste « pa
 const escD = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const jsonPage = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
-/** La page du questionnaire. d = demande, dep = { donnees, soumis } ou null, fs = fichiers déjà reçus. */
-function pageDepart(cat, d, jeton, dep, fs) {
+/** La page du questionnaire. d = demande, dep = { donnees, soumis } ou null, fs = fichiers déjà reçus,
+ * acc = étape « Donnez-nous accès » (acces.js › accPourDepart) ou null. Sections 7 et 8 selon la commande : renseignements légaux, accès. */
+function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const p = d.donnees || {}, x = (dep && dep.donnees) || {};
+  const { legal: leg, vente } = accLegalBesoin(d), secLegal = accLegalSection(d, x, 7), secAcces = accBlocAcces(acc, jeton, secLegal ? 8 : 7);
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
   const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
@@ -1147,7 +1348,7 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <label>Ce qui vous distingue de vos concurrents<span>Garanties, rapidité, expérience, prix, équipement…</span><textarea name="distingue" maxlength="1500">${val("distingue")}</textarea></label>
 <div class="row2"><label>Année de fondation<input type="text" name="fondee" maxlength="20" value="${val("fondee")}"></label>
 <label>Licences, permis, assurances<span>Ex. : RBQ 1234-5678-90</span><input type="text" name="licences" maxlength="300" value="${val("licences")}"></label></div>
-<label>Territoire desservi<span>Villes ou régions</span><input type="text" name="territoire" maxlength="400" value="${val("territoire")}"></label>
+<label>Territoire desservi${leg ? " *" : ""}<span>Villes ou régions${leg ? " : obligatoire si vous n'affichez pas d'adresse" : ""}</span><input type="text" name="territoire" maxlength="400" value="${val("territoire")}"></label>
 
 <h2>2. Vos services</h2><p class="mut small">Un bloc par service. ${redac ? "Quelques mots suffisent." : "Une ou deux phrases par service."}</p>
 <div id="svcs"></div><button type="button" class="btn sec mini" id="addSvc" style="margin-top:10px">+ Ajouter un service</button>
@@ -1155,9 +1356,9 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <h2>3. Pour vous joindre</h2>
 <div class="row2"><label>Téléphone public<input type="tel" name="telephone" maxlength="40" value="${val("telephone")}"></label>
 <label>Courriel public<input type="email" name="courriel_public" maxlength="160" value="${val("courriel_public")}"></label></div>
-<label>Adresse<span>Facultatif</span><input type="text" name="adresse" maxlength="300" value="${val("adresse")}"></label>
-<div class="choix"><label><input type="checkbox" name="afficher_adresse"${x.afficher_adresse ? " checked" : ""}> Afficher l'adresse sur le site et la carte</label></div>
-<label>Heures d'ouverture<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
+<label>Adresse${vente ? " *" : ""}<span>${vente ? "Adresse d'affaires : obligatoire pour vendre en ligne" : "Facultatif"}</span><input type="text" name="adresse" maxlength="300" value="${val("adresse")}"></label>
+<div class="choix"><label><input type="checkbox" name="afficher_adresse"${x.afficher_adresse ? " checked" : ""}> Afficher l'adresse sur le site, la carte et la fiche Google</label></div>
+<label>Heures d'ouverture${leg ? " *" : ""}<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
 <label>Vos pages Facebook, Instagram, LinkedIn…<span>Une adresse par ligne</span><textarea name="reseaux" maxlength="2400" style="min-height:70px">${escD((x.reseaux || []).join("\n"))}</textarea></label>
 <label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
 
@@ -1177,6 +1378,8 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <div class="choix"><label><input type="radio" name="redaction" value="moi"${x.redaction !== "nous" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${x.redaction === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>
 <label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>
 <label>Autre chose à nous dire ?<textarea name="remarques" maxlength="2000">${val("remarques")}</textarea></label>
+${secLegal}
+${secAcces}
 
 <div class="barre"><button type="submit" class="btn" id="envoyer">Envoyer le questionnaire</button><button type="button" class="btn sec" id="garder">Enregistrer et finir plus tard</button><span id="msg" role="status"></span></div>
 <div id="etat"></div>
@@ -1195,6 +1398,7 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
     var o = {}; ["nom_affiche", "slogan", "description", "distingue", "fondee", "licences", "territoire", "telephone", "courriel_public", "adresse", "heures", "courriel_formulaire", "couleurs_logo", "domaine_choisi", "domaine_existant", "aime", "remarques"].forEach(function (k) { o[k] = F.elements[k].value; });
     o.afficher_adresse = F.elements.afficher_adresse.checked; o.redaction = (F.querySelector("input[name=redaction]:checked") || {}).value || "moi";
     o.reseaux = F.elements.reseaux.value.split(/\\s+/).filter(Boolean);
+    var lg = F.querySelectorAll("[data-legal]"); if (lg.length) { o.legal = {}; Array.prototype.forEach.call(lg, function (e) { var k = e.getAttribute("data-legal"); if (e.type === "checkbox") o.legal[k] = e.checked; else if (e.type === "radio") { if (e.checked) o.legal[k] = e.value; } else o.legal[k] = e.value; }); }
     o.services = Array.prototype.map.call(document.querySelectorAll(".svc"), function (d) { return { nom: d.querySelector("[data-s=nom]").value, texte: d.querySelector("[data-s=texte]").value }; });
     return o;
   }
@@ -2985,9 +3189,9 @@ function modifFiche(site, dem, { quand, mois, utilisees, restantes }) {
     restantes > 0
       ? `Il reste ${restantes} minute${restantes > 1 ? "s" : ""} ce mois-ci (au moment de la demande). Si la demande entre dans ce temps, fais-la au complet. Si elle le dépasse, fais seulement la partie qui entre dans le temps restant (la plus utile d'abord) et décris le reste dans la note en proposant une soumission ; ou, si elle ne se découpe pas (nouvelle page, refonte, nouvelle fonction), ne commence rien et propose une soumission (statut hors_forfait). `
       : "Il ne reste aucune minute ce mois-ci (au moment de la demande) : ne fais pas la modification, propose une soumission (statut hors_forfait), sauf si le mois a changé depuis. ",
-    "Ne dépasse jamais le temps restant sans l'accord du client. Le temps compte dans le mois où tu fais le travail ; si tu as déjà travaillé pour ce site aujourd'hui ou si le mois a changé, lis le temps à jour avec GET /admin/modif. ",
+    "Ne dépasse jamais le temps restant sans l'accord du client. Le temps compte dans le mois où tu fais le travail ; si tu as déjà travaillé pour ce site aujourd'hui ou si le mois a changé, compte aussi les minutes des retours modif_statut déjà envoyés pour ce site ce mois-ci ; dans le doute, ne fais que ce qui entre sûrement dans le temps restant. ",
     "Soumission : prix fixe d'après data/catalogue.json (ex. une page de plus = l'option « Page »), avec le travail prévu, dans la note. ",
-    "Quand c'est fini (ou hors forfait), signale-le avec POST /admin/modif-statut (voir « suivi ») : statut, minutes réellement utilisées, et une note en français pour le client ; elle lui est envoyée par courriel.",
+    "Quand c'est commencé, fini ou hors forfait, signale-le par un fichier retours/<AAAA-MM-JJ>-modif_statut-<id>.json dans le dépôt lms-production (voir « suivi » et le README de lms-production, section Retours ; jamais de route /admin) : statut, minutes réellement utilisées, et une note en français pour le client ; elle lui est envoyée par courriel.",
     morceaux ? " " + CONSIGNE_PARTIES : ""
   ].join("");
   return {
@@ -2998,7 +3202,7 @@ function modifFiche(site, dem, { quand, mois, utilisees, restantes }) {
     forfait: { nom: "Tranquillité", minutes_par_mois: MODIF_MINUTES_MOIS, mois, minutes_utilisees: utilisees, minutes_restantes: restantes },
     consigne,
     suivi: {
-      requete: "POST https://api.lmsdigital.ca/admin/modif-statut", entete: "Authorization: Bearer <ADMIN_KEY>",
+      fichier: "retours/<AAAA-MM-JJ>-modif_statut-<id>.json (dépôt lms-production, un fichier par changement de statut, poussé par la production)",
       corps: { id: dem.id, statut: "faite", minutes: 0, note: "Ce qui a été fait, en français, pour le client." },
       statuts: { en_cours: "commencée (aucun courriel)", faite: "terminée : courriel au client avec la note", hors_forfait: "dépasse le forfait : courriel au client avec la note (soumission)" },
       minutes: "minutes ajoutées à la demande et au mois en cours, de 0 à 600 par appel ; un seul appel par séance de travail"
@@ -3111,7 +3315,7 @@ async function modifPurger(env, maintenant = new Date()) {
 /* ---- fin de modif.js ---- */
 /* ---- chat.js (intégré) ---- */
 /**
- * LMS Digital — Assistant de clavardage IA (option des sites clients : 99 $ plus un frais mensuel).
+ * LMS Digital — Assistant de clavardage IA (option des sites clients : prix et frais mensuel dans data/catalogue.json).
  * « Un assistant qui répond à vos clients jour et nuit, à votre image. » Construit une seule fois : chaque site a sa fiche.
  *
  * POST /c/<site>             conversation en JSON (10 derniers messages au plus) → réponse de l'API Messages d'Anthropic.
@@ -3774,7 +3978,7 @@ async function iaPurger(env, maintenant = Date.now()) {
 /* ---- fin de chat.js ---- */
 /* ---- portail.js (intégré) ---- */
 /**
- * LMS Digital — Portail client (option à 399 $ des sites clients) : un espace sécurisé où les clients d'un commerce
+ * LMS Digital — Portail client (option des sites clients, prix dans data/catalogue.json) : un espace sécurisé où les clients d'un commerce
  * retrouvent leurs factures, leur historique de rendez-vous et leurs documents. Construit une seule fois sur le serveur :
  * chaque site qui achète l'option est activé par LMS (POST /admin/portail), rien d'autre à faire par site.
  *
@@ -4706,7 +4910,9 @@ function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
     "Votre soumission :", url, "",
     [site ? `Le solde (${enDollars(c.reste)}) est payable seulement quand vous approuvez le site, avant la mise en ligne.` : "",
       g ? `Production : ${g.delai} après le questionnaire, ${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}.` : "",
-      acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)}.`].filter(Boolean).join("\n"), "",
+      acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)} : ses prix sont garantis jusqu'à cette date.`,
+      // prix figés (figer.js) : une soumission qui en remplace une échue le dit
+      quand !== "rappel" && d.fige && d.fige.remplace && d.fige.remplace.emise && d.fige.remplace.expiree ? `Elle remplace la soumission du ${dateLongue(d.fige.remplace.emise)}, expirée le ${dateLongue(d.fige.remplace.expiree)} : elle est calculée aux prix en vigueur aujourd'hui.` : ""].filter(Boolean).join("\n"), "",
     quand === "rappel" ? "Si le projet n'est plus d'actualité, aucun problème : c'est le seul rappel que vous recevrez.\n" : "",
     "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
     "L'équipe LMS Digital"
@@ -4749,8 +4955,7 @@ function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     panier, calcul,
     a_faire: [
       `Rédiger le cadrage dans clients/${d.id}/cadrage.md : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.`,
-      `Ajuster le prix (avant taxes) : /admin › Ajuster le prix, ou POST ${PA_ORIGINE}/admin/ajustements { "id": "${d.id}", "lignes": [{ "nom": "…", "montant": 0 }] } (supplément positif, rabais négatif).`,
-      `Envoyer la soumission : /admin › Envoyer la soumission, ou POST ${PA_ORIGINE}/admin/soumission { "id": "${d.id}", "envoyer": true } (clé ADMIN_KEY) : le client reçoit le lien par courriel.`,
+      `Envoyer la soumission par un fichier retours/<AAAA-MM-JJ>-etude_soumission-${d.id}.json dans le dépôt lms-production (README de lms-production, section Retours ; jamais de route /admin) : { "demande": "${d.id}", "lignes": [articles du catalogue SANS prix, et lignes sur mesure { "description", "montant" } avant taxes], "message" }. Le serveur crée la soumission et envoie le lien au client.`,
       `Échéance promise au client : ${PA_ETUDE_H} h après la demande.`
     ]
   };
@@ -4796,7 +5001,7 @@ async function paEnvoyerSoumission(env, d, url, so, o) {
 }
 
 /* ------------------------------------------------------------------ rappel doux, 48 h après la soumission */
-const PA_SQL_RAPPELS = "SELECT s.jeton, s.demande, s.cree, s.expire, s.statut, d.recu, d.statut AS statut_demande, d.entreprise, d.nom, d.contact, d.region, d.donnees, a.lignes AS ajustements " +
+const PA_SQL_RAPPELS = "SELECT s.jeton, s.demande, s.cree, s.expire, s.statut, d.recu, d.statut AS statut_demande, d.entreprise, d.nom, d.contact, d.region, d.donnees, d.total, a.lignes AS ajustements " +
   "FROM soumissions s JOIN demandes d ON d.id = s.demande LEFT JOIN ajustements a ON a.demande = s.demande " +
   "LEFT JOIN soumission_rappels r ON r.cle = s.demande || '|' || s.cree " +
   "WHERE r.cle IS NULL AND s.cree <= ?1 AND s.cree > ?2 AND (s.statut = 'acceptee' OR s.expire > ?3) AND d.statut NOT IN ('client', 'fermee') " +
@@ -4817,7 +5022,11 @@ async function paRappels(env, o, maintenant = new Date()) {
   for (const x of results || []) {
     const noter = ok => env.DB.prepare("INSERT OR IGNORE INTO soumission_rappels (cle, demande, envoye, ok) VALUES (?1, ?2, ?3, ?4)").bind(x.demande + "|" + x.cree, x.demande, maintenant.toISOString(), ok).run();
     let d, c;
-    try { d = { id: x.demande, recu: x.recu, statut: x.statut_demande, entreprise: x.entreprise, nom: x.nom, contact: x.contact, region: x.region, donnees: JSON.parse(x.donnees || "{}"), ajustements: JSON.parse(x.ajustements || "[]") }; c = paCommandeValide(o.catalogue, d); } catch { c = null; }
+    try {
+      d = { id: x.demande, recu: x.recu, statut: x.statut_demande, entreprise: x.entreprise, nom: x.nom, contact: x.contact, region: x.region, total: x.total ?? null, donnees: JSON.parse(x.donnees || "{}"), ajustements: JSON.parse(x.ajustements || "[]") };
+      await fgAttacher(env, o.catalogue, d); fgSoumission(d, x);                // les prix figés de cette soumission (figer.js)
+      c = paCommandeValide(o.catalogue, d);
+    } catch { c = null; }
     if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
     const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
     const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal" });
@@ -5059,6 +5268,3249 @@ function envoisCourrielAlerte(lim, n, jour) {
 }
 
 /* ---- fin de envois.js ---- */
+/* ---- acces.js (intégré) ---- */
+/**
+ * LMS Digital — promesses du questionnaire et des forfaits mensuels.
+ *
+ * 1. Champs légaux du questionnaire de démarrage (depart.js les affiche et les valide avec ces fonctions).
+ *    Commande avec la mise en ligne Légale ou Boutique, ou les options boutique / paiements :
+ *    nom légal, NEQ (10 chiffres, ou « pas de NEQ »), responsable de la protection des renseignements personnels (Loi 25 :
+ *    nom, titre, courriel), adresse publique ou territoire desservi, heures d'ouverture.
+ *    Vente ou paiement en ligne (Boutique, options boutique / paiements) : adresse d'affaires, inscription aux taxes, et les
+ *    numéros de TPS et de TVQ si le marchand est inscrit (TPS/TVH seulement en Ontario). Ailleurs, les numéros sont facultatifs.
+ *    Le format est vérifié à chaque enregistrement ; ce qui manque, seulement à l'envoi final. Tout part dans questionnaire.json.
+ *
+ * 2. Accès aux comptes des clients (forfaits SEO local, Réseaux sociaux, Croissance) : étape guidée « Donnez-nous accès ».
+ *    SEO local → fiche Google (le client ajoute le compte Google de LMS comme gestionnaire) ;
+ *    Réseaux sociaux → Meta (accès partenaire à sa Page Facebook et à son compte Instagram, avec l'ID d'entreprise de LMS) ;
+ *    Croissance → les deux. Jamais de mot de passe : le client invite LMS depuis son compte et peut retirer l'accès à tout moment.
+ *    GET  /s/<jeton>/acces   l'étape seule (lien des rappels) ; elle est aussi dans le questionnaire (section « Donnez-nous accès »).
+ *    POST /s/<jeton>/acces   JSON { type: "google" | "meta", etat: "envoye" | "aucun" | "attente" } (cases cochées, enregistrées tout de suite),
+ *                            ou formulaire sans JavaScript (google_envoye, google_aucun, meta_envoye, meta_aucun) : retour 303 sur la page.
+ *    GET  /admin/acces       état des accès, alertes, réglages (clé ADMIN_KEY).
+ *    POST /admin/acces       { demande, type, etat: "recu" | "attente" | "envoye" | "aucun" } : LMS confirme l'accès reçu (ou corrige) ;
+ *                            { reglages: { google_courriel, meta_id } } : identifiants de LMS (vide = retirer).
+ *    Tâche aux 5 minutes : suivi créé pour chaque commande payée (dépôt ou paiement complet) qui a l'un de ces forfaits ;
+ *    rappel au client à J+3 puis à J+7 si rien n'est fait (ni invitation envoyée, ni « je n'en ai pas »), de 9 h à 19 h (heure du
+ *    Québec), priorité « normal », 2 par passage. Chaque rappel est réservé dans la base AVANT l'envoi : jamais deux fois le même.
+ *    Une commande vue pour la première fois après J+7 ne reçoit qu'un rappel. Rien après 30 jours : l'alerte de /admin prend le relais.
+ *    Tâche quotidienne : suivi effacé quand la demande n'existe plus, ou 30 jours après la fermeture du dossier (statut « fermee »).
+ *    clients/<demande>/acces.json part dans la file de production à chaque changement (la production vérifie les accès avant de produire).
+ * Identifiants de LMS : variables ACCES_GOOGLE_COURRIEL et ACCES_META_ID (wrangler.toml), sinon les réglages de /admin (table etat).
+ * Absents ou invalides : la page dit « on vous envoie les instructions par courriel » (jamais un faux numéro) et aucun rappel ne part.
+ * Noms de niveau module préfixés acc / ACC_ (le Worker est assemblé en un seul fichier).
+ */
+
+/* ------------------------------------------------------------------ 1. champs légaux */
+const ACC_MEL_LEGAL = ["legale", "boutique"];          // mises en ligne avec pages légales
+const ACC_OPTIONS_VENTE = ["boutique", "paiements"];   // options qui vendent ou encaissent en ligne
+const ACC_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
+const accTexte = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+const accEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/** Ce que la commande exige. d = la demande ({ donnees, region }). legal : pages légales ; vente : vente ou paiement en ligne. */
+function accLegalBesoin(d) {
+  const p = (d && d.donnees) || {}, opt = Array.isArray(p.options) ? p.options : [];
+  const vente = p.mise_en_ligne === "boutique" || opt.some(o => ACC_OPTIONS_VENTE.includes(o));
+  return { legal: vente || ACC_MEL_LEGAL.includes(p.mise_en_ligne), vente, on: !!d && d.region === "ON" };
+}
+/** NEQ : exactement 10 chiffres (espaces et tirets permis à la saisie). Retourne les 10 chiffres, ou null. */
+const accNeq = v => { const s = String(v ?? "").replace(/[\s-]/g, ""); return /^\d{10}$/.test(s) ? s : null; };
+/** Numéro de TPS (TVH en Ontario) : 9 chiffres, RT, 4 chiffres → « 123456789 RT0001 », ou null. */
+const accTps = v => { const m = String(v ?? "").toUpperCase().replace(/[\s-]/g, "").match(/^(\d{9})RT(\d{4})$/); return m ? m[1] + " RT" + m[2] : null; };
+/** Numéro de TVQ : 10 chiffres, TQ, 4 chiffres → « 1234567890 TQ0001 », ou null. */
+const accTvq = v => { const m = String(v ?? "").toUpperCase().replace(/[\s-]/g, "").match(/^(\d{10})TQ(\d{4})$/); return m ? m[1] + " TQ" + m[2] : null; };
+
+/** Champs légaux nettoyés : { legal } (null si tout est vide) ou { erreur } (format seulement ; accLegalManquants dit ce qui manque). */
+function accLegalValider(o) {
+  if (o == null) return { legal: null };
+  if (typeof o !== "object" || Array.isArray(o)) return { erreur: "Renseignements légaux invalides." };
+  const L = {
+    nom_legal: accTexte(o.nom_legal, 160), neq: accTexte(o.neq, 20), sans_neq: o.sans_neq === true,
+    rp_nom: accTexte(o.rp_nom, 120), rp_titre: accTexte(o.rp_titre, 120), rp_courriel: accTexte(o.rp_courriel, 160),
+    taxes: ["inscrit", "non_inscrit"].includes(o.taxes) ? o.taxes : "", tps: accTexte(o.tps, 30), tvq: accTexte(o.tvq, 30)
+  };
+  if (L.neq) {
+    const n = accNeq(L.neq);
+    if (!n) return { erreur: "Le NEQ doit avoir exactement 10 chiffres (ex. 1171234567). Vous le trouvez au Registraire des entreprises du Québec. Pas de NEQ ? Videz la case et cochez « Je n'ai pas de NEQ »." };
+    L.neq = n; L.sans_neq = false;
+  }
+  if (L.rp_courriel && !ACC_COURRIEL.test(L.rp_courriel)) return { erreur: "Le courriel de la personne responsable des renseignements personnels n'est pas valide." };
+  if (L.taxes === "non_inscrit") { L.tps = ""; L.tvq = ""; }
+  if (L.tps) { const n = accTps(L.tps); if (!n) return { erreur: "Le numéro de TPS (ou de TVH) a la forme 123456789 RT0001 : 9 chiffres, RT, puis 4 chiffres." }; L.tps = n; }
+  if (L.tvq) { const n = accTvq(L.tvq); if (!n) return { erreur: "Le numéro de TVQ a la forme 1234567890 TQ0001 : 10 chiffres, TQ, puis 4 chiffres." }; L.tvq = n; }
+  return { legal: Object.values(L).some(Boolean) ? L : null };
+}
+
+/** Ce qui manque pour la commande, vérifié à l'envoi final. q = données du questionnaire (validerDepart), b = accLegalBesoin(demande). */
+function accLegalManquants(q, b) {
+  if (!b || !b.legal) return [];
+  const L = (q && q.legal) || {}, m = [];
+  if (!L.nom_legal) m.push("le nom légal de l'entreprise");
+  if (!L.neq && !L.sans_neq) m.push("votre NEQ (ou cochez « Je n'ai pas de NEQ »)");
+  if (!L.rp_nom || !L.rp_titre || !L.rp_courriel) m.push("le nom, le titre et le courriel de la personne responsable des renseignements personnels (Loi 25)");
+  if (!(q.adresse && q.afficher_adresse) && !q.territoire) m.push("votre adresse publique (cochez « Afficher l'adresse ») ou, sans adresse publique, votre territoire desservi");
+  if (!q.heures) m.push("vos heures d'ouverture");
+  if (b.vente) {
+    if (!q.adresse) m.push("l'adresse d'affaires (obligatoire pour vendre en ligne : elle paraît dans vos conditions de vente)");
+    if (!L.taxes) m.push(`votre réponse : inscrit ou non aux fichiers de la ${b.on ? "TPS/TVH" : "TPS et de la TVQ"}`);
+    else if (L.taxes === "inscrit") {
+      if (!L.tps) m.push(b.on ? "votre numéro de TPS/TVH" : "votre numéro de TPS");
+      if (!b.on && !L.tvq) m.push("votre numéro de TVQ");
+    }
+  }
+  return m;
+}
+
+/** Section « Renseignements légaux » du questionnaire (vide si la commande n'en a pas besoin). x = réponses déjà gardées. */
+function accLegalSection(d, x, n) {
+  const b = accLegalBesoin(d);
+  if (!b.legal) return "";
+  const L = (x && x.legal) || {}, v = k => accEsc(L[k] ?? ""), tps = b.on ? "TPS/TVH" : "TPS";
+  const coche = (k, val) => (L[k] === val ? " checked" : "");
+  return `<h2>${n}. Renseignements légaux</h2>
+<p class="mut small">Votre ${b.vente ? "commande comprend la vente ou le paiement en ligne" : "mise en ligne légale comprend vos pages légales"}. Ces renseignements y paraissent (politique de confidentialité, mentions légales${b.vente ? ", conditions de vente" : ""}), ainsi que sur votre fiche Google${b.vente ? " et vos reçus" : ""}. Écrivez-les exactement comme au Registraire des entreprises. Un doute ? Dites-le dans les remarques : nous ne devinons rien.</p>
+<div class="row2"><label>Nom légal de l'entreprise *<span>Ex. : 9999-9999 Québec inc., ou votre nom si vous êtes travailleur autonome</span><input type="text" data-legal="nom_legal" maxlength="160" value="${v("nom_legal")}"></label>
+<label>NEQ *<span>Numéro d'entreprise du Québec : 10 chiffres</span><input type="text" data-legal="neq" inputmode="numeric" maxlength="20" autocomplete="off" value="${v("neq")}"></label></div>
+<div class="choix"><label><input type="checkbox" data-legal="sans_neq"${L.sans_neq ? " checked" : ""}> Je n'ai pas de NEQ (travailleur autonome sous mon propre nom)</label></div>
+<p style="margin:20px 0 0;font-weight:600">Responsable de la protection des renseignements personnels *</p>
+<p class="mut small" style="margin:2px 0 0">La Loi 25 exige que son titre et ses coordonnées paraissent sur votre site. C'est en général le propriétaire.</p>
+<div class="row2"><label>Nom<input type="text" data-legal="rp_nom" maxlength="120" value="${v("rp_nom")}"></label>
+<label>Titre<span>Ex. : Président, Propriétaire</span><input type="text" data-legal="rp_titre" maxlength="120" value="${v("rp_titre")}"></label></div>
+<label>Courriel où la joindre<input type="email" data-legal="rp_courriel" maxlength="160" value="${v("rp_courriel")}"></label>
+<p class="mut small">Remplissez aussi, plus haut : vos <b>heures d'ouverture</b> (section 3), et votre <b>adresse</b> avec la case « Afficher l'adresse » ou, si vous n'avez pas d'adresse publique, votre <b>territoire desservi</b> (section 1).${b.vente ? " Pour vendre en ligne, l'adresse d'affaires est obligatoire : elle paraît dans vos conditions de vente." : ""}</p>
+<p style="margin:20px 0 0;font-weight:600">Taxes${b.vente ? " *" : " <span class=\"mut small\" style=\"font-weight:400\">(facultatif)</span>"}</p>
+<div class="choix"><label><input type="radio" name="legal_taxes" data-legal="taxes" value="inscrit"${coche("taxes", "inscrit")}> Je suis inscrit aux fichiers de la ${b.on ? "TPS/TVH" : "TPS et de la TVQ"}</label>
+<label><input type="radio" name="legal_taxes" data-legal="taxes" value="non_inscrit"${coche("taxes", "non_inscrit")}> Je ne suis pas inscrit (petit fournisseur)</label></div>
+<div class="row2"><label>Numéro de ${tps}<span>Ex. : 123456789 RT0001</span><input type="text" data-legal="tps" maxlength="30" autocomplete="off" value="${v("tps")}"></label>
+${b.on ? "" : `<label>Numéro de TVQ<span>Ex. : 1234567890 TQ0001</span><input type="text" data-legal="tvq" maxlength="30" autocomplete="off" value="${v("tvq")}"></label>`}</div>
+${b.vente ? `<p class="mut small">Inscrit : vos numéros paraissent sur vos reçus. Pas inscrit : vos prix sont sans taxes. En cas de doute, vérifiez avec votre comptable.</p>` : ""}`;
+}
+
+/* ------------------------------------------------------------------ 2. accès aux comptes */
+const ACC_FORFAITS = { seo: ["google"], reseaux: ["meta"], croissance: ["google", "meta"] };
+const ACC_TYPES = ["google", "meta"];
+const ACC_ETATS_CLIENT = ["envoye", "aucun", "attente"];
+const ACC_ETATS = ["attente", "envoye", "aucun", "recu"];
+const ACC_LOT = 2;                              // rappels par passage (plan gratuit : peu de sous-requêtes)
+const ACC_RAPPELS_J = [3, 7];
+const ACC_HEURES = [9, 19];                            // fenêtre des rappels, heure du Québec
+const ACC_MAX_JOURS = 30;                              // plus de rappel au-delà : l'alerte de /admin suffit
+const ACC_PURGE_JOURS = 30;                            // suivi effacé 30 jours après la fermeture du dossier
+const ACC_META_ID = /^\d{8,20}$/;
+const ACC_NOMS = {
+  google: { court: "Fiche Google", titre: "Votre fiche Google", sans: "Je n'ai pas encore de fiche Google" },
+  meta: { court: "Facebook et Instagram", titre: "Votre Page Facebook et votre compte Instagram", sans: "Je n'ai pas encore de Page Facebook ou de compte Instagram" }
+};
+
+const ACC_SQL = [
+  "CREATE TABLE IF NOT EXISTS acces_comptes (demande TEXT PRIMARY KEY, google TEXT, google_maj TEXT, meta TEXT, meta_maj TEXT, debut TEXT NOT NULL, rappel3 TEXT, rappel7 TEXT, maj TEXT NOT NULL)"
+];
+const ACC_SQL_CREER = "INSERT OR IGNORE INTO acces_comptes (demande, google, google_maj, meta, meta_maj, debut, rappel3, rappel7, maj) VALUES (?1, ?2, NULL, ?3, NULL, ?4, NULL, NULL, ?4)";
+const ACC_SQL_LIRE = "SELECT demande, google, google_maj, meta, meta_maj, debut, rappel3, rappel7, maj FROM acces_comptes WHERE demande = ?1";
+// Commandes payées (dépôt ou complet) qui ont un forfait à accès, sans suivi encore. JSON de la demande lu par SQLite (json_each).
+const ACC_SQL_A_SUIVRE = "SELECT d.id, d.recu, d.statut, d.entreprise, d.nom, d.contact, d.region, d.donnees FROM demandes d " +
+  "WHERE d.statut <> 'fermee' AND NOT EXISTS (SELECT 1 FROM acces_comptes a WHERE a.demande = d.id) " +
+  "AND COALESCE(json_extract(d.donnees, '$.depart'), 'marque') <> 'marque' " +
+  "AND EXISTS (SELECT 1 FROM json_each(d.donnees, '$.forfaits_mensuels') j WHERE j.value IN ('seo', 'reseaux', 'croissance')) " +
+  "AND EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.type IN ('depot', 'complet') AND f.statut = 'paid') " +
+  "ORDER BY d.recu LIMIT 20";
+const ACC_SQL_RAPPELS = "SELECT a.demande, a.google, a.meta, a.debut, a.rappel3, a.rappel7, d.entreprise, d.nom, d.contact, d.donnees, " +
+  "(SELECT s.jeton FROM soumissions s WHERE s.demande = a.demande ORDER BY s.cree DESC LIMIT 1) AS jeton " +
+  "FROM acces_comptes a JOIN demandes d ON d.id = a.demande " +
+  "WHERE d.statut <> 'fermee' AND ((a.google = 'attente' AND ?4 = 1) OR (a.meta = 'attente' AND ?5 = 1)) " +
+  "AND ((a.rappel3 IS NULL AND a.debut <= ?1) OR (a.rappel7 IS NULL AND a.debut <= ?2)) AND a.debut > ?3 " +
+  "ORDER BY a.debut LIMIT ?6";
+// Réservation atomique d'un rappel : une seule ligne change, une seule fois.
+const ACC_SQL_PRENDRE3 = "UPDATE acces_comptes SET rappel3 = ?1 WHERE demande = ?2 AND rappel3 IS NULL";
+const ACC_SQL_PRENDRE7 = "UPDATE acces_comptes SET rappel7 = ?1, rappel3 = COALESCE(rappel3, ?1) WHERE demande = ?2 AND rappel7 IS NULL";
+const ACC_SQL_ADMIN = "SELECT a.demande, a.google, a.google_maj, a.meta, a.meta_maj, a.debut, a.rappel3, a.rappel7, a.maj, d.entreprise, d.nom, d.contact, d.statut, " +
+  "(SELECT s.jeton FROM soumissions s WHERE s.demande = a.demande ORDER BY s.cree DESC LIMIT 1) AS jeton " +
+  "FROM acces_comptes a JOIN demandes d ON d.id = a.demande ORDER BY a.debut DESC LIMIT 300";
+const ACC_SQL_PURGE = "DELETE FROM acces_comptes WHERE NOT EXISTS (SELECT 1 FROM demandes d WHERE d.id = acces_comptes.demande) " +
+  "OR (maj < ?1 AND EXISTS (SELECT 1 FROM demandes d WHERE d.id = acces_comptes.demande AND d.statut = 'fermee'))";
+const ACC_SQL_REGLAGES = "SELECT cle, valeur FROM etat WHERE cle IN ('acces_google_courriel', 'acces_meta_id')";
+const ACC_SQL_REGLER = "INSERT INTO etat (cle, valeur) VALUES (?1, ?2) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
+/** Changement d'un type (colonne choisie dans une liste fermée). Le client ne touche jamais à un accès déjà confirmé par LMS. */
+const accSqlEtat = (t, client) => `UPDATE acces_comptes SET ${t} = ?1, ${t}_maj = ?2, maj = ?2 WHERE demande = ?3 AND ${t} IS NOT NULL` + (client ? ` AND ${t} <> 'recu'` : "");
+
+async function accTables(env) { for (const q of ACC_SQL) await env.DB.prepare(q).run(); }
+
+/** Types d'accès qu'exigent les forfaits mensuels d'un projet de site ([], « google », « meta »). */
+function accBesoins(p) {
+  if (!p || !p.depart || p.depart === "marque") return [];
+  const s = new Set();
+  for (const id of Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : []) for (const t of ACC_FORFAITS[id] || []) s.add(t);
+  return ACC_TYPES.filter(t => s.has(t));
+}
+const accForfaits = (cat, p) => (Array.isArray(p && p.forfaits_mensuels) ? p.forfaits_mensuels : []).filter(id => ACC_FORFAITS[id])
+  .map(id => ((cat && cat.forfaits) || []).find(f => f.id === id)?.nom || id);
+const accListe = a => (a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " et " + a.at(-1));
+
+/** Identifiants de LMS que le client doit inscrire. Variables d'environnement d'abord, puis réglages de /admin. Invalides = absents. */
+async function accReglages(env) {
+  let g = String(env.ACCES_GOOGLE_COURRIEL || "").trim(), m = String(env.ACCES_META_ID || "").replace(/\s/g, ""), sg = "variable", sm = "variable";
+  if (!g || !m) {
+    let R = {};
+    try { R = Object.fromEntries(((await env.DB.prepare(ACC_SQL_REGLAGES).all()).results || []).map(x => [x.cle, x.valeur])); } catch { /* table etat pas encore là */ }
+    if (!g) { g = String(R.acces_google_courriel || "").trim(); sg = g ? "reglage" : ""; }
+    if (!m) { m = String(R.acces_meta_id || "").replace(/\s/g, ""); sm = m ? "reglage" : ""; }
+  }
+  const google = ACC_COURRIEL.test(g) ? g : "", meta = ACC_META_ID.test(m) ? m : "";
+  return { google, meta, source: { google: google ? sg : "", meta: meta ? sm : "" }, invalide: { google: !!g && !google, meta: !!m && !meta } };
+}
+
+async function accLire(env, id) { return env.DB.prepare(ACC_SQL_LIRE).bind(id).first(); }
+
+/** Fiche clients/<demande>/acces.json pour la production : état de chaque accès et consigne. */
+function accFiche(d, ligne, R, quand) {
+  const t = {};
+  for (const k of ACC_TYPES) if (ligne[k]) t[k] = { etat: ligne[k], depuis: ligne[k + "_maj"] || ligne.debut, compte_lms: R[k] || null };
+  return { demande: d.id, entreprise: d.entreprise, debut: ligne.debut, rappels: { j3: ligne.rappel3 || null, j7: ligne.rappel7 || null }, ...t, ecrit: quand,
+    consigne: "Vérifier les accès avant de produire. Ne rien publier pour un compte dont l'état n'est pas « recu ». " +
+      "« envoye » : accepter l'invitation avec le compte de LMS (Google : courriel d'invitation ou business.google.com ; Meta : la Page et le compte Instagram du client paraissent dans le portefeuille de LMS), " +
+      "puis POST /admin/acces { \"demande\", \"type\", \"etat\": \"recu\" } (ou /admin › Accès aux comptes › Reçu). " +
+      "« aucun » : guider le client (PROCEDURES.md 1.7 pour la fiche Google, 4.5 pour Meta). « attente » : rappels automatiques à J+3 et J+7, puis relance (modèle B.3). " +
+      "Jamais de mot de passe." };
+}
+/** Requêtes (lot D1) qui remplacent acces.json dans la file de production : l'ancienne version pas encore poussée est retirée. */
+function accEnFile(env, d, ligne, R, quand) {
+  const chemin = cheminClient(d.id) + "/acces.json";
+  return [env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(chemin),
+    env.DB.prepare(SQL_SORTIE).bind(chemin, texteBase64(JSON.stringify(accFiche(d, ligne, R, quand), null, 2)), "Accès aux comptes · " + d.id, quand)];
+}
+
+/** Crée le suivi d'une commande s'il manque (et ajoute un type devenu nécessaire). Retourne la ligne, ou null si rien n'est requis. */
+async function accAssurer(env, d, maintenant = new Date()) {
+  const besoins = accBesoins(d && d.donnees);
+  if (!besoins.length) return null;
+  const quand = maintenant.toISOString();
+  const r = await env.DB.prepare(ACC_SQL_CREER).bind(d.id, besoins.includes("google") ? "attente" : null, besoins.includes("meta") ? "attente" : null, quand).run();
+  let ligne = await accLire(env, d.id);
+  if (!ligne) return null;
+  const ajouts = besoins.filter(t => !ligne[t]);
+  if (ajouts.length) {
+    await env.DB.batch(ajouts.map(t => env.DB.prepare(`UPDATE acces_comptes SET ${t} = 'attente', ${t}_maj = ?1, maj = ?1 WHERE demande = ?2 AND ${t} IS NULL`).bind(quand, d.id)));
+    ligne = await accLire(env, d.id);
+  }
+  if ((r && r.meta && r.meta.changes) || ajouts.length) await env.DB.batch(accEnFile(env, d, ligne, await accReglages(env), quand));
+  return ligne;
+}
+
+/** Pour le questionnaire (index.js › departClient, après le dépôt) : { besoins, ligne, reglages, forfaits } ou null. Ne lance jamais. */
+async function accPourDepart(env, d, cat) {
+  try {
+    const ligne = await accAssurer(env, d);
+    if (!ligne) return null;
+    return { besoins: ACC_TYPES.filter(t => ligne[t]), ligne, reglages: await accReglages(env), forfaits: accForfaits(cat, d.donnees) };
+  } catch (e) { console.log("Accès aux comptes (questionnaire) :", e && e.message); return null; }
+}
+
+/* ------------------------------------------------------------------ pages */
+const accDate = iso => { try { return new Date(iso).toLocaleDateString("fr-CA", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Toronto" }); } catch { return ""; } };
+/** Étapes à suivre dans le compte du client, avec l'identifiant de LMS ; null si l'identifiant manque (jamais de faux numéro). */
+function accEtapes(t, R) {
+  if (t === "google") return R.google ? [
+    "Ouvrez <b>business.google.com</b>, connecté avec le compte Google de votre fiche, et choisissez votre fiche.",
+    "Allez dans <b>Paramètres de la fiche › Personnes et accès › Ajouter</b>.",
+    `Entrez <b>${accEsc(R.google)}</b>, choisissez le rôle <b>Gestionnaire</b>, puis <b>Inviter</b>.`
+  ] : null;
+  return R.meta ? [
+    "Ouvrez <b>business.facebook.com</b> › <b>Paramètres</b> (votre portefeuille d'entreprise). Pas encore de portefeuille ? Créez-le gratuitement à la même adresse, puis ajoutez-y votre Page Facebook et votre compte Instagram.",
+    "Allez dans <b>Utilisateurs › Partenaires › Ajouter › Donner à un partenaire l'accès à vos ressources</b>.",
+    `Entrez l'ID d'entreprise de LMS Digital : <b>${accEsc(R.meta)}</b>.`,
+    "Choisissez votre Page Facebook et votre compte Instagram, avec l'accès au <b>contenu</b> et aux <b>statistiques</b> (le contrôle total n'est pas nécessaire), puis confirmez."
+  ] : null;
+}
+function accEtatTexte(t, etat, quand) {
+  if (etat === "envoye") return `Invitation envoyée le ${accDate(quand)}. Merci ! Nous l'acceptons et vous écrivons seulement si quelque chose bloque.`;
+  if (etat === "aucun") return "Noté : nous vous écrivons pour vous guider pas à pas.";
+  if (etat === "recu") return `Accès confirmé par LMS Digital le ${accDate(quand)}. Merci !`;
+  return "";
+}
+
+/** Bloc « Donnez-nous accès » : questionnaire (section n) ou page seule (n = 0 : sans titre, la page a le sien). acc = accPourDepart(). Sans JavaScript : formulaire de la page seule. */
+function accBlocAcces(acc, jeton, n) {
+  if (!acc || !acc.besoins.length) return "";
+  const R = acc.reglages, L = acc.ligne, url = "/s/" + jeton + "/acces";
+  const cartes = acc.besoins.map(t => {
+    const etapes = accEtapes(t, R), e = L[t], fini = e === "recu";
+    const cases = fini || !etapes ? "" : `<div class="choix"><label><input type="checkbox" name="${t}_envoye" value="1" data-acces="${t}" data-v="envoye"${e === "envoye" ? " checked" : ""}> J'ai envoyé l'invitation</label>` +
+      `<label><input type="checkbox" name="${t}_aucun" value="1" data-acces="${t}" data-v="aucun"${e === "aucun" ? " checked" : ""}> ${ACC_NOMS[t].sans}</label></div>`;
+    return `<div class="acc-carte" data-acc-type="${t}"><h3>${ACC_NOMS[t].titre}</h3>` +
+      (fini ? "" : etapes ? `<ol>${etapes.map(x => `<li>${x}</li>`).join("")}</ol>` :
+        `<p class="acc-info">Nous vous envoyons les instructions par courriel d'ici un jour ouvrable : il n'y a rien à faire pour l'instant.</p>`) +
+      cases + `<p class="acc-etat" role="status" data-acc-etat="${t}">${accEsc(accEtatTexte(t, e, L[t + "_maj"]))}</p></div>`;
+  }).join("");
+  return `<style>.acc-carte{border:1px solid var(--line);border-radius:12px;padding:6px 16px 14px;margin-top:12px}.acc-carte h3{font-size:16px;margin:12px 0 4px}.acc-carte ol{margin:6px 0 0;padding-left:22px}.acc-carte li{margin:4px 0}.acc-etat{font-weight:600;color:var(--ok);margin:10px 0 0}.acc-etat:empty{display:none}.acc-info{background:var(--bg);border-radius:10px;padding:10px 12px}</style>
+${n ? `<h2>${n}. Donnez-nous accès à vos comptes</h2>` : ""}
+<p>Pour votre forfait ${accEsc(accListe(acc.forfaits))}, nous publions en votre nom. <b>Vous ne nous donnez jamais votre mot de passe</b> : vous invitez LMS Digital depuis votre propre compte. Vous en restez propriétaire et vous pouvez retirer notre accès à tout moment.</p>
+<p class="mut small">Chaque mois, nous vous envoyons le calendrier des publications. Sans réponse de votre part dans les 48 heures, nous publions.</p>
+${cartes}
+<script>
+(function () {
+  var cs = document.querySelectorAll("[data-acces]");
+  Array.prototype.forEach.call(cs, function (c) {
+    c.addEventListener("change", function () {
+      var t = c.getAttribute("data-acces"), v = c.checked ? c.getAttribute("data-v") : "attente", e = document.querySelector('[data-acc-etat="' + t + '"]');
+      Array.prototype.forEach.call(document.querySelectorAll('[data-acces="' + t + '"]'), function (x) { if (x !== c) x.checked = false; });
+      e.textContent = "Enregistrement…";
+      fetch(${JSON.stringify(url)}, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: t, etat: v }) })
+        .then(function (r) { return r.json(); }).then(function (j) { e.textContent = j.ok ? (j.texte || "Enregistré.") : (j.erreur || "Erreur : réessayez."); })
+        .catch(function () { e.textContent = "Erreur de connexion : réessayez."; });
+    });
+  });
+})();
+</script>`;
+}
+
+/** Page seule /s/<jeton>/acces (lien des rappels). Fonctionne aussi sans JavaScript (bouton « Enregistrer »). */
+function accPage(cat, d, jeton, acc, enregistre) {
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Donnez-nous accès · LMS Digital</title>
+<style>
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:28px 16px 60px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,36px)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac)}
+h1{font-size:28px;line-height:1.15;margin:14px 0 6px}h2{font-size:18px;margin:26px 0 4px}.mut{color:var(--mut)}.small{font-size:13px}
+.choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.choix label{font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer;margin-top:20px}
+input:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}.etat{border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600;background:var(--oks);color:var(--ok)}a{color:var(--acd)}
+</style></head><body><main><div class="doc">
+<div class="logo"><i></i>LMS Digital</div>
+<h1>Donnez-nous accès à vos comptes</h1>
+<p class="mut">${accEsc(d.entreprise)} · projet ${accEsc(d.id)}</p>
+${enregistre ? `<div class="etat" role="status">C'est enregistré. Merci !</div>` : ""}
+<form method="post" action="/s/${accEsc(jeton)}/acces">
+${accBlocAcces(acc, jeton, 0)}
+<button class="btn" type="submit">Enregistrer</button>
+</form>
+<p class="mut small" style="margin-top:22px">Une question ? Répondez à notre courriel ou appelez-nous au 819 921-2085.</p></div>
+<p class="mut small" style="text-align:center;margin-top:18px">${accEsc(cat.entreprise.raison_sociale)} · ${accEsc(cat.entreprise.nom_commercial)} · info@lmsdigital.ca · 819 921-2085</p></main></body></html>`;
+}
+
+/* ------------------------------------------------------------------ courriels de rappel */
+const accPrenom = nom => String(nom || "").trim().split(/\s+/)[0] || "";
+const accPied = (courriels, code) => "\n\n" + String((courriels && courriels.pied) || "").replace(/\{code\}/g, code);
+/** Rappel J+3 ou J+7 : seulement les accès encore à faire dont LMS a l'identifiant. */
+function accCourrielRappel(x, types, R, forfaits, lien, jour) {
+  const quoi = accListe([...(types.includes("google") ? ["votre fiche Google"] : []), ...(types.includes("meta") ? ["votre Page Facebook", "votre compte Instagram"] : [])].map(x => "à " + x)).replace(/^à /, "");
+  const etapes = types.map(t => [ACC_NOMS[t].court + " :", ...accEtapes(t, R).map((s, i) => `${i + 1}. ${s.replace(/<[^>]+>/g, "")}`)].join("\n"));
+  const dernier = jour === 7;
+  return {
+    objet: dernier ? `Dernier rappel : l'accès à vos comptes · ${x.entreprise}` : `Rappel : donnez-nous accès à vos comptes · ${x.entreprise}`,
+    corps: [
+      `Bonjour ${accPrenom(x.nom)},`, "",
+      `Pour démarrer votre forfait ${accListe(forfaits)}, il nous faut l'accès à ${quoi}. Ça prend quelques minutes.`,
+      "Vous ne nous donnez jamais votre mot de passe : vous nous invitez depuis votre propre compte, et vous pouvez retirer notre accès à tout moment.", "",
+      ...etapes.flatMap(e => [e, ""]),
+      `Ensuite, cochez « J'ai envoyé l'invitation » sur cette page : ${lien}`,
+      "Vous n'avez pas encore de fiche Google ou de Page Facebook ? Dites-le-nous sur la même page : nous vous guidons.", "",
+      dernier ? "C'est notre dernier rappel automatique. Sans accès, nous ne pouvons pas commencer vos publications." : "",
+      "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
+      "L'équipe LMS Digital"
+    ].join("\n").replace(/\n{3,}/g, "\n\n")
+  };
+}
+
+/* ------------------------------------------------------------------ tâches planifiées */
+const accHeureQc = m => Number(new Intl.DateTimeFormat("en-CA", { hour: "numeric", hourCycle: "h23", timeZone: "America/Toronto" }).format(m));
+
+/** Commandes payées sans suivi : le suivi commence (J+0) et acces.json part en production. */
+async function accDemarrer(env, maintenant = new Date()) {
+  const { results } = await env.DB.prepare(ACC_SQL_A_SUIVRE).all();
+  let n = 0;
+  for (const x of results || []) {
+    let d; try { d = { ...x, donnees: JSON.parse(x.donnees || "{}") }; } catch { continue; }
+    if (await accAssurer(env, d, maintenant)) n++;
+  }
+  return { suivis: n };
+}
+
+/** Rappels J+3 et J+7 : réservés dans la base avant l'envoi (jamais deux fois), de jour seulement. o = { envoyerCourriel, courriels, catalogue }. */
+async function accRappels(env, o, maintenant = new Date()) {
+  if (!env.ZEPTO_TOKEN) return { saute: "sans_courriel" };
+  const h = accHeureQc(maintenant);
+  if (h < ACC_HEURES[0] || h >= ACC_HEURES[1]) return { saute: "hors_heures" };
+  const R = await accReglages(env);
+  if (!R.google && !R.meta) return { saute: "sans_reglages" };
+  const t = +maintenant, iso = ms => new Date(ms).toISOString(), j3 = iso(t - ACC_RAPPELS_J[0] * 864e5), j7 = iso(t - ACC_RAPPELS_J[1] * 864e5);
+  const { results } = await env.DB.prepare(ACC_SQL_RAPPELS).bind(j3, j7, iso(t - ACC_MAX_JOURS * 864e5), R.google ? 1 : 0, R.meta ? 1 : 0, ACC_LOT).all();
+  let envoyes = 0;
+  for (const x of results || []) {
+    const jour = !x.rappel7 && x.debut <= j7 ? 7 : 3;
+    const prise = await env.DB.prepare(jour === 7 ? ACC_SQL_PRENDRE7 : ACC_SQL_PRENDRE3).bind(maintenant.toISOString(), x.demande).run();
+    if (!prise || !prise.meta || !prise.meta.changes) continue;              // déjà pris par un autre passage
+    const types = ACC_TYPES.filter(k => x[k] === "attente" && R[k]);
+    if (!types.length || !x.jeton || !ACC_COURRIEL.test(String(x.contact || ""))) continue;   // contact par téléphone : l'alerte de /admin suffit
+    let p = {}; try { p = JSON.parse(x.donnees || "{}"); } catch { /* illisible */ }
+    const m = accCourrielRappel(x, types, R, accForfaits(o.catalogue, p), "https://api.lmsdigital.ca/s/" + x.jeton + "/acces", jour);
+    const r = await o.envoyerCourriel(env, { a: x.contact, nom: x.nom, objet: m.objet, corps: m.corps + accPied(o.courriels, x.demande), priorite: "normal" });
+    if (r && (r.ok || r.differe)) envoyes++;
+  }
+  return { envoyes, examines: (results || []).length };
+}
+
+async function accPurger(env, maintenant = new Date()) {
+  await env.DB.prepare(ACC_SQL_PURGE).bind(new Date(+maintenant - ACC_PURGE_JOURS * 864e5).toISOString()).run();
+}
+
+/** Tâches planifiées : chaque jour, la purge ; aux 5 minutes, les nouveaux suivis et les rappels. o = { assurerTables, envoyerCourriel, courriels, catalogue }. */
+async function accTache(env, o, cron, maintenant = new Date()) {
+  await o.assurerTables(env);
+  if (cron === "17 7 * * *") { await accPurger(env, maintenant); return { purge: true }; }
+  const demarres = await accDemarrer(env, maintenant);
+  return { ...demarres, ...(await accRappels(env, o, maintenant)) };
+}
+
+/* ------------------------------------------------------------------ routes */
+const accJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+const ACC_ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" };
+const accHtml = (html, status = 200) => new Response(html, { status, headers: ACC_ENTETES_PAGE });
+const accMessage = (titre, texte) => `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${accEsc(titre)} · LMS Digital</title></head>` +
+  `<body style="font:16px/1.55 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#18181B"><h1 style="font-size:24px">${accEsc(titre)}</h1><p>${accEsc(texte)}</p><p style="color:#6B6B73;font-size:14px">LMS Digital · info@lmsdigital.ca · 819 921-2085</p></body></html>`;
+
+/** Alertes de /admin pour un suivi. */
+function accAlertes(x, R, maintenant) {
+  const a = [], t = +maintenant, age = (Date.parse(x.debut) || t) <= t - 7 * 864e5 ? 7 : (Date.parse(x.debut) || t) <= t - 3 * 864e5 ? 3 : 0;
+  for (const k of ACC_TYPES) {
+    const e = x[k], nom = ACC_NOMS[k].court;
+    if (e === "envoye") a.push(`${nom} : invitation envoyée par le client le ${accDate(x[k + "_maj"])} : l'accepter avec le compte de LMS, puis « Reçu ».`);
+    else if (e === "aucun") a.push(`${nom} : le client n'en a pas encore : le guider (PROCEDURES.md ${k === "google" ? "1.7" : "4.5"}).`);
+    else if (e === "attente" && !R[k]) a.push(`${nom} : identifiant de LMS manquant : envoyer les instructions par courriel au client, ou remplir le réglage ci-dessus.`);
+    else if (e === "attente" && age === 7) a.push(`${nom} : rien après 7 jours et 2 rappels : appeler le client.`);
+  }
+  return a;
+}
+
+/** Routes de l'étape et de /admin/acces. o = { envoyerCourriel, autorise, assurerTables, lireDemande, facturesDe, catalogue, courriels }. null : pas pour ce module. */
+async function accRouter(req, env, ctx, o) {
+  const url = new URL(req.url);
+  if (url.pathname === "/admin/acces") return accAdmin(req, env, o);
+  const m = url.pathname.match(/^\/s\/([^/]+)\/acces$/);
+  if (!m || (req.method !== "GET" && req.method !== "POST")) return null;
+  const introuvable = () => accHtml(accMessage("Page introuvable", "Ce lien n'est pas valide."), 404);
+  const jeton = m[1];
+  if (!jetonValide(jeton)) return req.method === "GET" ? introuvable() : accJson({ ok: false, erreur: "Lien invalide." }, 404);
+  await o.assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  const d = so && await o.lireDemande(env, so.demande);
+  if (!d || !accBesoins(d.donnees).length) return req.method === "GET" ? introuvable() : accJson({ ok: false, erreur: "Rien à faire pour ce projet." }, 404);
+  const fs = await o.facturesDe(env, d.id);
+  if (!fs.some(f => (f.type === "depot" || f.type === "complet") && f.statut === "paid")) return req.method === "GET"
+    ? accHtml(accMessage("Donnez-nous accès", "Cette étape s'ouvre dès que votre dépôt est payé. Si vous venez de payer, rechargez la page dans une minute."))
+    : accJson({ ok: false, erreur: "Cette étape s'ouvre après le dépôt." }, 403);
+  if (req.method === "GET") {
+    const acc = await accPourDepart(env, d, o.catalogue);
+    return acc ? accHtml(accPage(o.catalogue, d, jeton, acc, url.searchParams.get("ok") === "1")) : introuvable();
+  }
+  // POST : même origine seulement, petit corps
+  const origine = req.headers.get("Origin");
+  if (origine && origine !== url.origin) return accJson({ ok: false, erreur: "Origine refusée." }, 403);
+  const brut = await req.text();
+  if (brut.length > 2000) return accJson({ ok: false, erreur: "Requête trop longue." }, 413);
+  const ligne = await accAssurer(env, d);
+  if (!ligne) return accJson({ ok: false, erreur: "Rien à faire pour ce projet." }, 404);
+  const ct = (req.headers.get("Content-Type") || "").toLowerCase(), formulaire = ct.includes("application/x-www-form-urlencoded");
+  let changes = [], b = null;
+  if (formulaire) {
+    const f = new URLSearchParams(brut);
+    changes = ACC_TYPES.filter(t => ligne[t] && ligne[t] !== "recu").map(t => [t, f.get(t + "_envoye") ? "envoye" : f.get(t + "_aucun") ? "aucun" : "attente"]);
+  } else {
+    try { b = JSON.parse(brut); } catch { /* invalide */ }
+    if (!b || !ACC_TYPES.includes(b.type) || !ACC_ETATS_CLIENT.includes(b.etat)) return accJson({ ok: false, erreur: "Choix invalide." }, 400);
+    if (!ligne[b.type]) return accJson({ ok: false, erreur: "Cet accès n'est pas demandé pour votre forfait." }, 400);
+    if (ligne[b.type] === "recu") return accJson({ ok: false, erreur: "Accès déjà confirmé par LMS Digital : rien à changer.", texte: accEtatTexte(b.type, "recu", ligne[b.type + "_maj"]) }, 409);
+    changes = [[b.type, b.etat]];
+  }
+  changes = changes.filter(([t, e]) => ligne[t] !== e);
+  const quand = new Date().toISOString(), apres = { ...ligne };
+  for (const [t, e] of changes) Object.assign(apres, { [t]: e, [t + "_maj"]: quand, maj: quand });
+  if (changes.length) await env.DB.batch([...changes.map(([t, e]) => env.DB.prepare(accSqlEtat(t, true)).bind(e, quand, d.id)), ...accEnFile(env, d, apres, await accReglages(env), quand)]);
+  if (formulaire) return new Response(null, { status: 303, headers: { Location: url.pathname + "?ok=1", "Cache-Control": "no-store" } });
+  return accJson({ ok: true, etat: apres[b.type], texte: accEtatTexte(b.type, apres[b.type], apres[b.type + "_maj"]) || "Enregistré." });
+}
+
+async function accAdmin(req, env, o) {
+  if (req.method !== "GET" && req.method !== "POST") return accJson({ ok: false, erreur: "Méthode non permise." }, 405);
+  if (!(await o.autorise(req, env))) return accJson({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  const maintenant = new Date();
+  if (req.method === "POST") {
+    let b = null; try { b = await req.json(); } catch { /* invalide */ }
+    if (!b || typeof b !== "object") return accJson({ ok: false, erreur: "JSON invalide." }, 400);
+    if (b.reglages && typeof b.reglages === "object") {
+      const g = typeof b.reglages.google_courriel === "string" ? b.reglages.google_courriel.trim() : null;
+      const m = typeof b.reglages.meta_id === "string" ? b.reglages.meta_id.replace(/\s/g, "") : null;
+      if (g && !ACC_COURRIEL.test(g)) return accJson({ ok: false, erreur: "Courriel Google invalide." }, 400);
+      if (m && !ACC_META_ID.test(m)) return accJson({ ok: false, erreur: "L'ID du portefeuille Meta Business est fait de chiffres seulement (en général 15 ou 16)." }, 400);
+      const q = [];
+      if (g !== null) q.push(env.DB.prepare(ACC_SQL_REGLER).bind("acces_google_courriel", g));
+      if (m !== null) q.push(env.DB.prepare(ACC_SQL_REGLER).bind("acces_meta_id", m));
+      if (q.length) await env.DB.batch(q);
+      return accJson({ ok: true, reglages: await accReglages(env) });
+    }
+    if (typeof b.demande !== "string" || !ACC_TYPES.includes(b.type) || !ACC_ETATS.includes(b.etat)) return accJson({ ok: false, erreur: "Demande, type (google ou meta) ou état (recu, attente, envoye, aucun) invalide." }, 400);
+    const ligne = await accLire(env, b.demande);
+    if (!ligne || !ligne[b.type]) return accJson({ ok: false, erreur: "Aucun suivi de cet accès pour cette demande." }, 404);
+    const d = await o.lireDemande(env, b.demande);
+    const quand = maintenant.toISOString(), apres = { ...ligne, [b.type]: b.etat, [b.type + "_maj"]: quand, maj: quand };
+    await env.DB.batch([env.DB.prepare(accSqlEtat(b.type, false)).bind(b.etat, quand, b.demande), ...(d ? accEnFile(env, d, apres, await accReglages(env), quand) : [])]);
+    return accJson({ ok: true, acces: apres });
+  }
+  const R = await accReglages(env);
+  const { results } = await env.DB.prepare(ACC_SQL_ADMIN).all();
+  const acces = (results || []).map(x => { const alertes = accAlertes(x, R, maintenant); return { ...x, page: x.jeton ? "https://api.lmsdigital.ca/s/" + x.jeton + "/acces" : null, jeton: undefined, alertes }; });
+  return accJson({ ok: true, reglages: R, a_traiter: acces.filter(x => x.alertes.length && x.statut !== "fermee").length, acces });
+}
+
+/* ---- fin de acces.js ---- */
+/* ---- boutique.js (intégré) ---- */
+/**
+ * LMS Digital — Boutique en ligne des sites clients (options « Paiements et dépôts » et « Boutique en ligne », mise en ligne Boutique).
+ *
+ * Stripe Connect : chaque marchand (le client de LMS) a SON compte Stripe, connecté à la plateforme de LMS Digital, avec les
+ * propriétés « controller » d'un compte Standard : le marchand paie ses frais Stripe, Stripe assume les pertes, le marchand a le
+ * tableau de bord Stripe complet. Ses clients paient sur Stripe Checkout, en paiement direct sur le compte du marchand
+ * (en-tête Stripe-Account) : l'argent va directement au marchand ; LMS ne le détient jamais.
+ *
+ * Routes publiques
+ * GET  /boutique.js                          panier autonome (boutons data-lms-produit, tiroir accessible), cache long.
+ * GET  /boutique/<site>/catalogue            produits actifs et prix (toujours ceux du serveur), pour le panier.
+ * POST /boutique/<site>/panier               { lignes: [{ sku, qte }], retour } → { ok, url } : Checkout Session sur le compte du marchand.
+ * GET  /boutique/<site>/integration/<jeton>  lien d'intégration envoyé au marchand (30 jours). POST : nouveau lien Stripe
+ *                                            (account link, type account_onboarding, à usage unique), puis redirection.
+ * GET  /boutique/<site>/retour/<jeton>       retour de Stripe après l'inscription : statut relu et affiché.
+ * POST /stripe/connect/webhook               événements des comptes connectés (signature STRIPE_CONNECT_WEBHOOK_SECRET) :
+ *                                            checkout.session.* → commande (idempotente) et courriel au marchand ; account.* → statut.
+ * Administration (clé ADMIN_KEY)
+ * GET  /admin/boutique[?site=<id>]           boutiques, statut des comptes, produits, dernières commandes.
+ * POST /admin/boutique/lien                  { site_id, courriel? } crée le compte connecté s'il manque, puis envoie le lien d'intégration.
+ * POST /admin/boutique/statut                { site_id } relit le compte dans Stripe.
+ * POST /admin/boutique/reglages              { site_id, ...réglages } (taxes, livraison, frais, conditions de vente, mode test).
+ * POST /admin/boutique/produits              { site_id, produits: [...], remplacer? } crée, modifie ou importe le catalogue (JSON).
+ * Tâche quotidienne : bqPurger (paniers de plus de 2 jours, compteurs expirés, liens expirés, commandes de plus de 13 mois).
+ *
+ * Secrets (jamais dans le code) :
+ *   STRIPE_CONNECT_KEY             clé restreinte de la boutique (à défaut : STRIPE_KEY, si elle a les permissions Connect) ;
+ *   STRIPE_CONNECT_WEBHOOK_SECRET  secret (whsec_…) de la destination Connect https://api.lmsdigital.ca/stripe/connect/webhook ;
+ *   STRIPE_CONNECT_KEY_TEST        (facultatif) clé de test, pour l'achat-test d'une boutique en mode test (réglage « test ») ;
+ *   STRIPE_CONNECT_WEBHOOK_SECRET_TEST (facultatif) secret d'une destination de bac à sable distincte.
+ * Sans clé ou sans secret du webhook : boutique « pas encore activée » (panier et webhook : 503), rien ne plante.
+ * Loi 25 : aucune donnée du client final n'est gardée par LMS (le courriel au marchand en contient, la base non) ;
+ * jetons d'intégration gardés hachés ; empreinte d'IP tronquée pour les limites, effacée en quelques jours.
+ * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés bq / BQ_.
+ */
+
+const BQ_API = "https://api.stripe.com/v1/";
+const BQ_MAX_LIGNES = 25;            // produits différents par commande
+const BQ_QTE_MAX = 99;               // quantité par produit
+const BQ_MAX_PRODUITS = 500;         // catalogue d'un site
+const BQ_MAX_IMPORT = 200;           // produits par appel d'administration
+const BQ_MAX_OCTETS = 8000;          // corps du panier
+const BQ_MAX_OCTETS_ADMIN = 300000;  // import JSON
+const BQ_MAX_OCTETS_WEBHOOK = 262144;
+const BQ_JETON_JOURS = 30;           // validité du lien d'intégration
+const BQ_PANIERS_IP = 10;            // paniers par IP et par site, par tranche de 10 minutes
+const BQ_PANIERS_JOUR = 500;         // paniers par site et par jour
+const BQ_LIENS_HEURE = 20;           // liens Stripe et relectures du compte, par site et par heure
+const BQ_TOTAL_MIN = 50;             // minimum de Stripe en CAD (0,50 $)
+const BQ_TOTAL_MAX = 99999999;       // maximum de Stripe en CAD (999 999,99 $)
+const BQ_TAUX = { tps: 5, tvq: 9.975 };
+const BQ_PANIER_JOURS = 2, BQ_COMMANDES_JOURS = 395;
+const BQ_SKU = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const BQ_TPS = /^\d{9} RT\d{4}$/, BQ_TVQ = /^\d{10} TQ\d{4}$/;
+const BQ_REGLAGES_DEFAUT = { ouverte: true, test: false, taxes: false, tps_no: "", tvq_no: "", livraison: null, cueillette: "", frais_pct: 0,
+  cgv_url: "", case_cgv: false, page_merci: "/merci-commande/", courriel_commandes: "" };
+
+/* ------------------------------------------------------------------ SQL */
+const BQ_COLS_SITE = "s.id, s.nom, s.domaines, s.courriel, s.actif AS site_actif, b.acct, b.statut, b.taxes, b.acct_test, b.statut_test, b.taxes_test, " +
+  "b.courriel AS bq_courriel, b.reglages, b.jeton_hash, b.jeton_expire, b.lien_envoye";
+const bqC = (test, nom) => (test ? nom + "_test" : nom);   // colonnes du mode test : acct_test, statut_test, taxes_test
+const BQ_SQL = {
+  tables: [
+    "CREATE TABLE IF NOT EXISTS bq_boutiques (site_id TEXT PRIMARY KEY, acct TEXT, statut TEXT NOT NULL DEFAULT 'aucun', taxes TEXT, acct_test TEXT, statut_test TEXT NOT NULL DEFAULT 'aucun', taxes_test TEXT, " +
+      "courriel TEXT, reglages TEXT NOT NULL DEFAULT '{}', jeton_hash TEXT, jeton_expire TEXT, lien_envoye TEXT, cree TEXT NOT NULL, maj TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_bq_boutiques_acct ON bq_boutiques (acct)",
+    "CREATE INDEX IF NOT EXISTS idx_bq_boutiques_acct_test ON bq_boutiques (acct_test)",
+    "CREATE TABLE IF NOT EXISTS bq_produits (site_id TEXT NOT NULL, sku TEXT NOT NULL, nom TEXT NOT NULL, description TEXT, prix INTEGER NOT NULL, image TEXT, actif INTEGER NOT NULL DEFAULT 1, stock INTEGER, ordre INTEGER NOT NULL DEFAULT 0, maj TEXT NOT NULL, PRIMARY KEY (site_id, sku))",
+    "CREATE TABLE IF NOT EXISTS bq_paniers (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, lignes TEXT NOT NULL, sous_total INTEGER NOT NULL, frais INTEGER NOT NULL DEFAULT 0, test INTEGER NOT NULL DEFAULT 0, cree TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS bq_commandes (session TEXT PRIMARY KEY, site_id TEXT NOT NULL, acct TEXT NOT NULL, statut TEXT NOT NULL, lignes TEXT, sous_total INTEGER, livraison INTEGER, taxes INTEGER, total INTEGER, frais INTEGER, test INTEGER NOT NULL DEFAULT 0, paiement TEXT, cree TEXT NOT NULL, maj TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_bq_commandes_site ON bq_commandes (site_id, cree)",
+    "CREATE TABLE IF NOT EXISTS bq_limites (cle TEXT PRIMARY KEY, n INTEGER NOT NULL, expire TEXT NOT NULL)"
+  ],
+  site: "SELECT " + BQ_COLS_SITE + " FROM sites s LEFT JOIN bq_boutiques b ON b.site_id = s.id WHERE s.id = ?1",
+  parCompte: "SELECT " + BQ_COLS_SITE + " FROM bq_boutiques b JOIN sites s ON s.id = b.site_id WHERE b.acct = ?1 OR b.acct_test = ?1 LIMIT 1",
+  liste: "SELECT " + BQ_COLS_SITE + " FROM sites s LEFT JOIN bq_boutiques b ON b.site_id = s.id ORDER BY s.nom",
+  creer: "INSERT OR IGNORE INTO bq_boutiques (site_id, statut, statut_test, reglages, cree, maj) VALUES (?1, 'aucun', 'aucun', '{}', ?2, ?2)",
+  reglages: "UPDATE bq_boutiques SET reglages = ?2, maj = ?3 WHERE site_id = ?1",
+  compte: test => `UPDATE bq_boutiques SET ${bqC(test, "acct")} = ?2, ${bqC(test, "statut")} = 'en_attente', ${bqC(test, "taxes")} = NULL, courriel = ?3, maj = ?4 WHERE site_id = ?1`,
+  lien: "UPDATE bq_boutiques SET courriel = ?2, jeton_hash = ?3, jeton_expire = ?4, lien_envoye = ?5, maj = ?5 WHERE site_id = ?1",
+  statut: test => `UPDATE bq_boutiques SET ${bqC(test, "statut")} = ?3, maj = ?4 WHERE site_id = ?1 AND ${bqC(test, "acct")} = ?2`,
+  taxes: test => `UPDATE bq_boutiques SET ${bqC(test, "taxes")} = ?3 WHERE site_id = ?1 AND ${bqC(test, "acct")} = ?2`,
+  produits: "SELECT sku, nom, description, prix, image, actif, stock, ordre, maj FROM bq_produits WHERE site_id = ?1 ORDER BY ordre, sku",
+  produitsActifs: "SELECT sku, nom, description, prix, image, stock FROM bq_produits WHERE site_id = ?1 AND actif = 1 ORDER BY ordre, sku LIMIT 500",
+  produitsPanier: n => "SELECT sku, nom, description, prix, image, actif, stock FROM bq_produits WHERE site_id = ?1 AND sku IN (" + Array.from({ length: n }, (_, i) => "?" + (i + 2)).join(", ") + ")",
+  produit: "INSERT INTO bq_produits (site_id, sku, nom, description, prix, image, actif, stock, ordre, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) " +
+    "ON CONFLICT(site_id, sku) DO UPDATE SET nom = excluded.nom, description = excluded.description, prix = excluded.prix, image = excluded.image, actif = excluded.actif, stock = excluded.stock, ordre = excluded.ordre, maj = excluded.maj",
+  produitRetirer: "UPDATE bq_produits SET actif = 0, maj = ?3 WHERE site_id = ?1 AND sku = ?2",
+  stock: "UPDATE bq_produits SET stock = MAX(stock - ?3, 0) WHERE site_id = ?1 AND sku = ?2 AND stock IS NOT NULL",
+  limites: "SELECT (SELECT n FROM bq_limites WHERE cle = ?1) AS a, (SELECT n FROM bq_limites WHERE cle = ?2) AS b",
+  compter: "INSERT INTO bq_limites (cle, n, expire) VALUES (?1, 1, ?2) ON CONFLICT(cle) DO UPDATE SET n = bq_limites.n + 1",
+  panier: "INSERT INTO bq_paniers (id, site_id, lignes, sous_total, frais, test, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+  panierLire: "SELECT lignes, sous_total, frais FROM bq_paniers WHERE id = ?1 AND site_id = ?2",
+  panierOublier: "DELETE FROM bq_paniers WHERE id = ?1 AND site_id = ?2",
+  // Une seule écriture par événement : nouvelle commande, ou changement d'état (jamais après « payee », jamais deux fois le même).
+  commande: "INSERT INTO bq_commandes (session, site_id, acct, statut, lignes, sous_total, livraison, taxes, total, frais, test, paiement, cree, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13) " +
+    "ON CONFLICT(session) DO UPDATE SET statut = excluded.statut, paiement = COALESCE(excluded.paiement, bq_commandes.paiement), maj = excluded.maj WHERE bq_commandes.statut != 'payee' AND bq_commandes.statut != excluded.statut",
+  commandes: "SELECT session, statut, lignes, sous_total, livraison, taxes, total, frais, test, paiement, cree FROM bq_commandes WHERE site_id = ?1 ORDER BY cree DESC LIMIT 50",
+  nbProduits: "SELECT site_id, COUNT(*) AS n, SUM(actif) AS actifs FROM bq_produits GROUP BY site_id",
+  ventes: "SELECT site_id, COUNT(*) AS n, SUM(total) AS total FROM bq_commandes WHERE statut = 'payee' AND test = 0 AND cree > ?1 GROUP BY site_id",
+  deconnecter: test => `UPDATE bq_boutiques SET ${bqC(test, "statut")} = 'deconnecte', maj = ?2 WHERE ${bqC(test, "acct")} = ?1`,
+  purge: [
+    "DELETE FROM bq_paniers WHERE cree < ?1",
+    "DELETE FROM bq_limites WHERE expire < ?1",
+    "DELETE FROM bq_commandes WHERE cree < ?1",
+    "UPDATE bq_boutiques SET jeton_hash = NULL, jeton_expire = NULL WHERE jeton_expire < ?1"
+  ]
+};
+
+/** Plusieurs écritures en un seul aller-retour (DB.batch), ou une à une si la liaison n'a pas de batch. */
+async function bqLot(env, q) {
+  if (typeof env.DB.batch === "function") return env.DB.batch(q);
+  const out = []; for (const x of q) out.push(await x.run()); return out;
+}
+/** Tables (créées sans rien écraser) : appelé une fois par assurerTables, en un seul lot. */
+async function bqTables(env) {
+  await bqLot(env, BQ_SQL.tables.map(q => env.DB.prepare(q)));
+}
+
+/* ------------------------------------------------------------------ petits outils */
+const bqJson = (data, status = 200, extra = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+const bqLigne = (v, max) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+const bqEchap = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const bqCourrielValide = s => typeof s === "string" && /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i.test(s);
+let BQ_FMT = null;
+const bqArgent = c => (BQ_FMT || (BQ_FMT = new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }))).format((Number(c) || 0) / 100);
+const bqDomaines = s => { try { const d = JSON.parse(s.domaines || "[]"); return Array.isArray(d) ? d : []; } catch { return []; } };
+const bqNom = s => String(s.nom || s.id || "").replace(/\s*\(démo\)\s*$/i, "");
+function bqHttps(v, max) {
+  const t = bqLigne(v, max);
+  if (!t) return "";
+  try { const u = new URL(t); return u.protocol === "https:" && !u.username && !u.password ? u.href : null; } catch { return null; }
+}
+async function bqHash(t) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("lms-boutique|" + t));
+  return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+async function bqCorps(req, max) {
+  const brut = await req.text();
+  if (brut.length > max) return { trop: true };
+  try { const b = JSON.parse(brut); return b && typeof b === "object" && !Array.isArray(b) ? { b } : {}; } catch { return {}; }
+}
+
+/* ------------------------------------------------------------------ Stripe (compte de la plateforme, ou au nom du marchand) */
+/** Clé de la boutique : de test pour une boutique en mode test, sinon STRIPE_CONNECT_KEY (à défaut STRIPE_KEY). */
+const bqCle = (env, test = false) => String((test ? env.STRIPE_CONNECT_KEY_TEST : env.STRIPE_CONNECT_KEY || env.STRIPE_KEY) || "").trim();
+const bqSecrets = env => [env.STRIPE_CONNECT_WEBHOOK_SECRET, env.STRIPE_CONNECT_WEBHOOK_SECRET_TEST].map(s => String(s || "").trim()).filter(Boolean);
+/** La boutique peut encaisser : clé et secret du webhook présents (sans webhook, aucune commande ne serait enregistrée). */
+const bqPret = (env, test = false) => !!(bqCle(env, test) && String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim());
+
+async function bqAppel(env, test, methode, chemin, params, { compte, idem } = {}) {
+  const cle = bqCle(env, test);
+  if (!cle) throw new ErreurStripe(test ? "La clé de test de la boutique (STRIPE_CONNECT_KEY_TEST) n'est pas configurée." : "La clé Stripe de la boutique (STRIPE_CONNECT_KEY) n'est pas configurée.", 503, "sans_cle");
+  const corps = params ? formulaire(params) : "";
+  const h = { Authorization: "Bearer " + cle, "Stripe-Version": STRIPE_VERSION };
+  if (compte) h["Stripe-Account"] = compte;                      // paiement direct : l'objet est créé sur le compte du marchand
+  if (methode !== "GET") { h["Content-Type"] = "application/x-www-form-urlencoded"; if (idem) h["Idempotency-Key"] = idem; }
+  const r = await fetch(BQ_API + chemin + (methode === "GET" && corps ? "?" + corps : ""), { method: methode, headers: h, body: methode === "GET" ? undefined : corps });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ErreurStripe((j.error && j.error.message) || "Erreur Stripe " + r.status, r.status, (j.error && j.error.code) || "");
+  return j;
+}
+
+/** Version de l'API v2 (JSON), seulement pour créer un compte si Stripe ferme /v1/accounts aux nouvelles plateformes Connect. */
+const BQ_VERSION_V2 = "2026-11-18.endive";
+/**
+ * Crée le compte connecté du marchand : POST /v1/accounts avec les propriétés controller d'un compte Standard.
+ * Une plateforme Connect récente peut avoir la création par l'API v1 fermée (« Accounts v1 support ») : Stripe répond alors
+ * en renvoyant vers /v2/core/accounts, et le même compte (tableau de bord complet, frais et pertes chez Stripe) y est créé.
+ * Le reste ne change pas : les liens d'intégration, la lecture du compte, Checkout et account.updated acceptent les comptes v2.
+ */
+async function bqCreerCompte(env, test, { courriel, domaine, site, idem }) {
+  try {
+    return await bqAppel(env, test, "POST", "accounts", {
+      country: "CA", email: courriel,
+      // Équivalent d'un compte Standard : le marchand paie ses frais, Stripe assume les pertes, tableau de bord complet.
+      controller: { fees: { payer: "account" }, losses: { payments: "stripe" }, requirement_collection: "stripe", stripe_dashboard: { type: "full" } },
+      ...(domaine ? { business_profile: { url: "https://" + domaine } } : {}),
+      metadata: { site: site.id, plateforme: "lmsdigital" }
+    }, { idem });
+  } catch (e) {
+    if (!(e instanceof ErreurStripe) || e.status !== 400 || !/v2\/core\/accounts|accounts[- ]v2|accounts v1/i.test(e.message || "")) throw e;
+    console.log("Boutique " + site.id + " : /v1/accounts fermé pour cette plateforme, compte créé par l'API v2.");
+    const r = await fetch("https://api.stripe.com/v2/core/accounts", { method: "POST",
+      headers: { Authorization: "Bearer " + bqCle(env, test), "Stripe-Version": BQ_VERSION_V2, "Content-Type": "application/json", "Idempotency-Key": idem + "-v2" },
+      body: JSON.stringify({ contact_email: courriel, display_name: bqNom(site).slice(0, 100), dashboard: "full", identity: { country: "ca" },
+        configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+        defaults: { responsibilities: { fees_collector: "stripe", losses_collector: "stripe" } }, metadata: { site: site.id, plateforme: "lmsdigital" } }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new ErreurStripe((j.error && j.error.message) || "Erreur Stripe " + r.status, r.status, (j.error && j.error.code) || "");
+    return j;
+  }
+}
+
+/** Statut d'un compte connecté (objet Account de Stripe). */
+function bqStatut(c) {
+  if (!c || typeof c !== "object") return "en_attente";
+  if (c.charges_enabled) return "actif";
+  return c.details_submitted ? "verification" : "en_attente";
+}
+
+/* ------------------------------------------------------------------ boutique d'un site (ligne de SQL → vue du mode courant) */
+function bqReglages(json) {
+  let r = {}; try { r = JSON.parse(json || "{}") || {}; } catch { r = {}; }
+  return { ...BQ_REGLAGES_DEFAUT, ...r };
+}
+/** Vue d'une ligne (site + boutique) dans le mode courant : réel, ou test (achat-test sans argent réel). */
+function bqVue(row) {
+  const reg = bqReglages(row.reglages), test = !!reg.test;
+  return { ...row, reg, test, acct: test ? row.acct_test : row.acct, statut: (test ? row.statut_test : row.statut) || "aucun", taxesIds: test ? row.taxes_test : row.taxes };
+}
+/** Origines permises pour le panier : les domaines du site, avec et sans www, et l'aperçu. */
+function bqCors(row, origine) {
+  return row && originesSite(row).has(origine)
+    ? { "Access-Control-Allow-Origin": origine, "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", "Vary": "Origin" }
+    : { "Vary": "Origin" };
+}
+
+/* ------------------------------------------------------------------ validations (fonctions pures) */
+function bqNumero(v, lettres, chiffres) {
+  const t = String(v == null ? "" : v).replace(/[\s-]+/g, "").toUpperCase();
+  const m = t.match(new RegExp("^(\\d{" + chiffres + "})" + lettres + "(\\d{4})$"));
+  return m ? m[1] + " " + lettres + m[2] : t.slice(0, 30);
+}
+const bqVrai = v => v === true || v === 1;
+const bqEntier = (v, min, max) => (Number.isInteger(v) && v >= min && v <= max ? v : null);
+
+/** Réglages d'une boutique. Un champ absent garde sa valeur (ex : réglages existants). */
+function bqValiderReglages(b, ex = null) {
+  if (!b || typeof b !== "object" || Array.isArray(b)) return { erreur: "Réglages invalides." };
+  const v = { ...BQ_REGLAGES_DEFAUT, ...(ex || {}) }, a = k => Object.prototype.hasOwnProperty.call(b, k);
+  if (a("ouverte")) v.ouverte = b.ouverte !== false && b.ouverte !== 0;
+  if (a("test")) v.test = bqVrai(b.test);
+  if (a("taxes")) v.taxes = bqVrai(b.taxes);
+  if (a("tps_no")) v.tps_no = bqNumero(b.tps_no, "RT", 9);
+  if (a("tvq_no")) v.tvq_no = bqNumero(b.tvq_no, "TQ", 10);
+  if (v.taxes && (!BQ_TPS.test(v.tps_no) || !BQ_TVQ.test(v.tvq_no)))
+    return { erreur: "Taxes : les numéros de TPS (ex. 123456789 RT0001) et de TVQ (ex. 1234567890 TQ0001) sont obligatoires quand la boutique perçoit les taxes." };
+  if (a("livraison")) {
+    const l = b.livraison;
+    if (l === null || l === false) v.livraison = null;
+    else {
+      if (!l || typeof l !== "object") return { erreur: "Livraison : { montant (en cents), libelle, delai_min, delai_max } ou null." };
+      const montant = bqEntier(l.montant, 0, 100000);
+      if (montant === null) return { erreur: "Livraison : montant en cents, de 0 à 100 000 (1 000 $)." };
+      const dmin = l.delai_min == null ? null : bqEntier(l.delai_min, 1, 60), dmax = l.delai_max == null ? null : bqEntier(l.delai_max, 1, 60);
+      if ((l.delai_min != null && dmin === null) || (l.delai_max != null && dmax === null) || (dmin && dmax && dmin > dmax)) return { erreur: "Livraison : délais en jours ouvrables, de 1 à 60 (minimum ≤ maximum)." };
+      v.livraison = { montant, libelle: bqLigne(l.libelle, 80) || "Livraison", ...(dmin ? { delai_min: dmin } : {}), ...(dmax ? { delai_max: dmax } : {}) };
+    }
+  }
+  if (a("cueillette")) v.cueillette = bqLigne(b.cueillette, 100);
+  if (a("frais_pct")) {
+    const f = typeof b.frais_pct === "number" ? Math.round(b.frais_pct * 100) / 100 : NaN;
+    if (!(f >= 0 && f <= 20)) return { erreur: "Frais de plateforme : pourcentage de 0 à 20 (0 par défaut)." };
+    v.frais_pct = f;
+  }
+  if (a("cgv_url")) { const u = bqHttps(b.cgv_url, 300); if (u === null) return { erreur: "Conditions de vente : adresse https complète (ex. https://client.ca/conditions-de-vente/)." }; v.cgv_url = u; }
+  if (a("case_cgv")) v.case_cgv = bqVrai(b.case_cgv);
+  if (v.case_cgv && !v.cgv_url) return { erreur: "La case « J'accepte les conditions de vente » demande l'adresse des conditions de vente (cgv_url)." };
+  if (a("page_merci")) {
+    const p = bqLigne(b.page_merci, 120) || "/merci-commande/";
+    if (!/^\/[A-Za-z0-9\-._~/]*$/.test(p) || p.includes("//") || p.includes("..")) return { erreur: "Page de remerciement : chemin du site, ex. /merci-commande/." };
+    v.page_merci = p;
+  }
+  if (a("courriel_commandes")) { const c = bqLigne(b.courriel_commandes, 254); if (c && !bqCourrielValide(c)) return { erreur: "Courriel des commandes invalide." }; v.courriel_commandes = c; }
+  return { reglages: v };
+}
+
+/** Un produit du catalogue. Avec ex (produit existant), un champ absent garde sa valeur. */
+function bqValiderProduit(p, ex = null, ordre = 0) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return { erreur: "Produit invalide." };
+  const sku = bqLigne(p.sku, 41).toLowerCase();
+  if (!BQ_SKU.test(sku)) return { erreur: `Code de produit (sku) invalide : « ${bqLigne(p.sku, 41)} » (lettres minuscules, chiffres, - et _, 40 caractères au plus).` };
+  const a = k => Object.prototype.hasOwnProperty.call(p, k), x = ex || {}, o = { sku };
+  o.nom = a("nom") ? bqLigne(p.nom, 120) : x.nom || "";
+  if (!o.nom) return { erreur: `Produit ${sku} : nom manquant.` };
+  o.description = a("description") ? (typeof p.description === "string" ? p.description.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").trim().slice(0, 500) : "") : x.description || "";
+  o.prix = a("prix_cents") ? p.prix_cents : x.prix;
+  if (!Number.isInteger(o.prix) || o.prix < 1 || o.prix > BQ_TOTAL_MAX) return { erreur: `Produit ${sku} : prix_cents doit être un nombre entier de cents (ex. 1500 pour 15,00 $).` };
+  const img = a("image") ? bqHttps(p.image, 500) : x.image || "";
+  if (img === null) return { erreur: `Produit ${sku} : image en https seulement.` };
+  o.image = img;
+  o.actif = a("actif") ? (p.actif === false || p.actif === 0 ? 0 : 1) : x.actif ?? 1;
+  o.stock = a("stock") ? p.stock : x.stock ?? null;
+  if (o.stock !== null && bqEntier(o.stock, 0, 1000000) === null) return { erreur: `Produit ${sku} : stock vide (illimité) ou nombre entier de 0 à 1 000 000.` };
+  o.ordre = a("ordre") && bqEntier(p.ordre, 0, 100000) !== null ? p.ordre : x.ordre ?? ordre;
+  return { produit: o };
+}
+
+/** Panier envoyé par le navigateur : seulement des codes et des quantités. Les prix ne sont jamais lus. */
+function bqValiderPanier(b) {
+  if (!b || !Array.isArray(b.lignes) || !b.lignes.length) return { erreur: "Votre panier est vide.", code: "invalide" };
+  if (b.lignes.length > BQ_MAX_LIGNES) return { erreur: `Une commande compte au plus ${BQ_MAX_LIGNES} produits différents.`, code: "invalide" };
+  const m = new Map();
+  for (const l of b.lignes) {
+    const sku = l && typeof l.sku === "string" ? l.sku.trim().toLowerCase() : "", q = l ? l.qte : null;
+    if (!BQ_SKU.test(sku) || !Number.isInteger(q) || q < 1 || q > BQ_QTE_MAX) return { erreur: `Panier invalide : chaque ligne a un produit et une quantité de 1 à ${BQ_QTE_MAX}.`, code: "invalide" };
+    m.set(sku, (m.get(sku) || 0) + q);
+  }
+  for (const q of m.values()) if (q > BQ_QTE_MAX) return { erreur: `Quantité maximale : ${BQ_QTE_MAX} par produit.`, code: "invalide" };
+  return { lignes: [...m].map(([sku, qte]) => ({ sku, qte })) };
+}
+
+/** Montant de la livraison facturé : quand la boutique perçoit les taxes, la livraison les comprend (Checkout n'applique pas
+ *  les taux manuels à la livraison) ; le libellé le dit et le courriel au marchand détaille la TPS et la TVQ. */
+function bqLivraisonFacturee(reg) {
+  if (!reg.livraison) return null;
+  const m = reg.livraison.montant;
+  if (!reg.taxes || !m) return { montant: m, tps: 0, tvq: 0 };
+  const tps = Math.round(m * BQ_TAUX.tps / 100), tvq = Math.round(m * BQ_TAUX.tvq / 100);
+  return { montant: m + tps + tvq, tps, tvq };
+}
+
+/** TPS et TVQ comprises dans un montant taxes incluses (livraison), pour le courriel au marchand. */
+function bqTaxesIncluses(ttc) {
+  const base = Math.round(ttc / (1 + (BQ_TAUX.tps + BQ_TAUX.tvq) / 100)), tps = Math.round(base * BQ_TAUX.tps / 100);
+  return { base, tps, tvq: ttc - base - tps };
+}
+
+/** Paramètres de la Checkout Session (paiement direct sur le compte du marchand). Fonction pure : testée telle quelle. */
+function bqParamsSession({ site, reg, lignes, taxes, succes, annulation, panier, frais }) {
+  const p = {
+    mode: "payment", locale: "fr-CA", success_url: succes, cancel_url: annulation, client_reference_id: panier,
+    line_items: lignes.map(l => ({
+      quantity: l.qte,
+      price_data: { currency: "cad", unit_amount: l.prix,
+        product_data: { name: l.nom, ...(l.description ? { description: l.description.slice(0, 500) } : {}), ...(l.image ? { images: [l.image] } : {}), metadata: { sku: l.sku } } },
+      ...(taxes ? { tax_rates: taxes } : {})
+    })),
+    metadata: { site: site.id, panier, plateforme: "lmsdigital" },
+    payment_intent_data: { description: ("Commande en ligne · " + bqNom(site)).slice(0, 300), metadata: { site: site.id, panier }, ...(frais > 0 ? { application_fee_amount: frais } : {}) }
+  };
+  const liv = bqLivraisonFacturee(reg);
+  if (liv) {
+    p.shipping_address_collection = { allowed_countries: ["CA"] };
+    const est = reg.livraison.delai_min || reg.livraison.delai_max
+      ? { delivery_estimate: { ...(reg.livraison.delai_min ? { minimum: { unit: "business_day", value: reg.livraison.delai_min } } : {}), ...(reg.livraison.delai_max ? { maximum: { unit: "business_day", value: reg.livraison.delai_max } } : {}) } } : {};
+    p.shipping_options = [{ shipping_rate_data: { type: "fixed_amount", fixed_amount: { amount: liv.montant, currency: "cad" },
+      display_name: (reg.livraison.libelle + (reg.taxes && liv.montant ? " (TPS et TVQ incluses)" : "")).slice(0, 100), metadata: { mode: "livraison" }, ...est } }];
+    if (reg.cueillette) p.shipping_options.push({ shipping_rate_data: { type: "fixed_amount", fixed_amount: { amount: 0, currency: "cad" }, display_name: reg.cueillette.slice(0, 100), metadata: { mode: "cueillette" } } });
+  }
+  const textes = [];
+  if (!liv && reg.cueillette) textes.push("Cueillette : " + reg.cueillette + ".");
+  if (reg.cgv_url && !reg.case_cgv) textes.push(`En payant, vous acceptez les [conditions de vente](${reg.cgv_url}) de ${bqNom(site)}.`);
+  if (textes.length) p.custom_text = { submit: { message: textes.join(" ").slice(0, 1200) } };
+  if (reg.cgv_url && reg.case_cgv) {
+    // La case exige aussi l'adresse des conditions dans les « Coordonnées publiques » du compte Stripe du marchand.
+    p.consent_collection = { terms_of_service: "required" };
+    p.custom_text = { ...(p.custom_text || {}), terms_of_service_acceptance: { message: `J'accepte les [conditions de vente](${reg.cgv_url}) de ${bqNom(site)}.` } };
+  }
+  return p;
+}
+
+/* ------------------------------------------------------------------ limites anti-abus */
+async function bqLimites(env, cles, plafonds, durees) {
+  const r = (await env.DB.prepare(BQ_SQL.limites).bind(cles[0], cles[1] || "-").first()) || {};
+  if ((r.a || 0) >= plafonds[0] || (cles[1] && (r.b || 0) >= plafonds[1])) return null;
+  const maintenant = Date.now();
+  return cles.map((c, i) => env.DB.prepare(BQ_SQL.compter).bind(c, new Date(maintenant + durees[i]).toISOString()));
+}
+
+/* ------------------------------------------------------------------ catalogue et panier (public) */
+async function bqCatalogue(req, env, o, id) {
+  await o.assurerTables(env);
+  const row = await env.DB.prepare(BQ_SQL.site).bind(id).first();
+  const h = bqCors(row, req.headers.get("Origin") || "");
+  if (req.method === "OPTIONS") return new Response(null, { status: h["Access-Control-Allow-Origin"] ? 204 : 403, headers: h });
+  if (!row || !Number(row.site_actif)) return bqJson({ ok: false, erreur: "Boutique introuvable." }, 404, h);
+  const v = bqVue(row);
+  const { results } = await env.DB.prepare(BQ_SQL.produitsActifs).bind(id).all();
+  const actif = !!(v.acct && v.statut === "actif" && v.reg.ouverte && bqPret(env, v.test));
+  const liv = bqLivraisonFacturee(v.reg);
+  return bqJson({ ok: true, actif, test: v.test || undefined, devise: "CAD", taxes: !!v.reg.taxes,
+    livraison: liv ? { montant: liv.montant, libelle: v.reg.livraison.libelle } : null, cueillette: v.reg.cueillette || null, conditions: v.reg.cgv_url || null,
+    produits: (results || []).map(x => ({ sku: x.sku, nom: x.nom, prix: x.prix, ...(x.image ? { image: x.image } : {}), disponible: x.stock == null || x.stock > 0, ...(x.stock != null ? { max: Math.min(BQ_QTE_MAX, x.stock) } : {}) })) },
+    200, { ...h, "Cache-Control": "public, max-age=120" });
+}
+
+async function bqPanier(req, env, ctx, o, id) {
+  await o.assurerTables(env);
+  const row = await env.DB.prepare(BQ_SQL.site).bind(id).first();
+  const origine = req.headers.get("Origin") || "", h = bqCors(row, origine);
+  if (req.method === "OPTIONS") return new Response(null, { status: h["Access-Control-Allow-Origin"] ? 204 : 403, headers: h });
+  if (!row || !Number(row.site_actif)) return bqJson({ ok: false, erreur: "Boutique introuvable." }, 404, h);
+  if (!h["Access-Control-Allow-Origin"]) return bqJson({ ok: false, erreur: "Origine non autorisée." }, 403, h);
+  const v = bqVue(row);
+  if (!bqPret(env, v.test) || !v.acct || v.statut !== "actif" || !v.reg.ouverte)
+    return bqJson({ ok: false, indisponible: true, code: "bientot", erreur: "La boutique n'accepte pas encore les paiements en ligne. Réessayez bientôt ou écrivez-nous." }, 503, h);
+  if (!(req.headers.get("Content-Type") || "").includes("application/json")) return bqJson({ ok: false, erreur: "JSON attendu." }, 415, h);
+  const { b, trop } = await bqCorps(req, BQ_MAX_OCTETS);
+  if (trop) return bqJson({ ok: false, code: "invalide", erreur: "Panier trop volumineux." }, 413, h);
+  const val = bqValiderPanier(b);
+  if (val.erreur) return bqJson({ ok: false, code: val.code, erreur: val.erreur }, 400, h);
+
+  // Les prix, les noms et la disponibilité viennent du catalogue du serveur, jamais du navigateur.
+  const { results } = await env.DB.prepare(BQ_SQL.produitsPanier(val.lignes.length)).bind(id, ...val.lignes.map(l => l.sku)).all();
+  const parSku = new Map((results || []).map(x => [x.sku, x]));
+  const indisponibles = [], lignes = [];
+  for (const l of val.lignes) {
+    const p = parSku.get(l.sku);
+    if (!p || !Number(p.actif) || (p.stock != null && p.stock < l.qte)) { indisponibles.push(l.sku); continue; }
+    lignes.push({ sku: l.sku, qte: l.qte, prix: p.prix, nom: p.nom, description: p.description || "", image: p.image || "" });
+  }
+  if (indisponibles.length) return bqJson({ ok: false, code: "indisponible", indisponibles, erreur: "Certains produits ne sont plus disponibles (ou pas dans la quantité demandée). Votre panier a été mis à jour." }, 409, h);
+  const sousTotal = lignes.reduce((t, l) => t + l.prix * l.qte, 0);
+  if (sousTotal < BQ_TOTAL_MIN) return bqJson({ ok: false, code: "invalide", erreur: "Le total doit être d'au moins 0,50 $." }, 400, h);
+  if (sousTotal > BQ_TOTAL_MAX) return bqJson({ ok: false, code: "invalide", erreur: "Montant trop élevé pour un paiement en ligne : écrivez-nous." }, 400, h);
+
+  // Limites : par visiteur (empreinte d'IP tronquée) et par site, par jour.
+  const ip = (await o.hacher("boutique|" + (req.headers.get("CF-Connecting-IP") || "inconnue"), env.SEL_IP)).slice(0, 32);
+  const maintenant = new Date(), jour = maintenant.toISOString().slice(0, 10), tranche = Math.floor(+maintenant / 600e3);
+  const ecrire = await bqLimites(env, ["p|" + id + "|" + ip + "|" + tranche, "j|" + id + "|" + jour], [BQ_PANIERS_IP, BQ_PANIERS_JOUR], [1200e3, 2 * 864e5]);
+  if (!ecrire) return bqJson({ ok: false, code: "limite", erreur: "Trop de tentatives de paiement. Réessayez dans quelques minutes." }, 429, { ...h, "Retry-After": "600" });
+
+  const panier = nouveauJeton(), frais = Math.round(sousTotal * (v.reg.frais_pct || 0) / 100);
+  await bqLot(env, [env.DB.prepare(BQ_SQL.panier).bind(panier, id, JSON.stringify(lignes.map(({ sku, qte, prix, nom }) => ({ sku, qte, prix, nom }))), sousTotal, frais, v.test ? 1 : 0, maintenant.toISOString()), ...ecrire]);
+
+  // Adresses de retour : seulement sur un domaine du site (l'aperçu garde son dossier).
+  const base = origine === APERCU ? APERCU + "/" + id : origine;
+  let annulation = base + "/";
+  try { const u = new URL(String(b.retour || "")); if (originesSite(row).has(u.origin) && (u.origin !== APERCU || u.pathname.startsWith("/" + id + "/"))) { u.hash = ""; annulation = u.href; } } catch { /* retour absent ou invalide */ }
+  const succes = base + v.reg.page_merci + "?lms_panier=paye";
+  try {
+    const taxes = v.reg.taxes ? await bqTaxes(env, v) : null;
+    const s = await bqAppel(env, v.test, "POST", "checkout/sessions", bqParamsSession({ site: row, reg: v.reg, lignes, taxes, succes, annulation, panier, frais }), { compte: v.acct, idem: "lms-bq-panier-" + panier });
+    if (!s.url) throw new ErreurStripe("Session sans adresse.", 502);
+    return bqJson({ ok: true, url: s.url }, 200, h);
+  } catch (e) {
+    console.log("Boutique " + id + " : Checkout refusé :", e && e.message);
+    return bqJson({ ok: false, code: "stripe", erreur: "Le paiement en ligne est momentanément indisponible. Réessayez dans quelques minutes." }, 502, h);
+  }
+}
+
+/** Taux de TPS et de TVQ du marchand : créés une fois sur SON compte (numéros dans le libellé), gardés en D1, refaits si les numéros changent. */
+async function bqTaxes(env, v) {
+  const sig = [v.reg.tps_no, v.reg.tvq_no].join("|");
+  let t = null; try { t = JSON.parse(v.taxesIds || "null"); } catch { t = null; }
+  if (t && t.sig === sig && t.tps && t.tvq) return [t.tps, t.tvq];
+  const idem = "lms-bq-taxe-" + v.acct + "-" + sig.replace(/\|/g, "-").replace(/[^0-9A-Z-]/g, "");
+  const tps = await bqAppel(env, v.test, "POST", "tax_rates", { display_name: ("TPS " + v.reg.tps_no).slice(0, 50), inclusive: false, percentage: BQ_TAUX.tps,
+    country: "CA", jurisdiction: "CA", tax_type: "gst", description: "TPS · boutique LMS Digital" }, { compte: v.acct, idem: idem + "-tps" });
+  const tvq = await bqAppel(env, v.test, "POST", "tax_rates", { display_name: ("TVQ " + v.reg.tvq_no).slice(0, 50), inclusive: false, percentage: BQ_TAUX.tvq,
+    country: "CA", state: "QC", jurisdiction: "QC", tax_type: "qst", description: "TVQ · boutique LMS Digital" }, { compte: v.acct, idem: idem + "-tvq" });
+  t = { tps: tps.id, tvq: tvq.id, sig };
+  await env.DB.prepare(BQ_SQL.taxes(v.test)).bind(v.id, v.acct, JSON.stringify(t)).run();
+  return [t.tps, t.tvq];
+}
+
+/* ------------------------------------------------------------------ intégration du marchand (lien envoyé par courriel) */
+const BQ_ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://*.stripe.com; base-uri 'none'; frame-ancestors 'none'" };
+function bqPage(titre, corps, status = 200) {
+  return new Response(`<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${bqEchap(titre)} · LMS Digital</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F7F7F5;color:#18181B;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;padding:20px}main{max-width:540px;background:#fff;border:1px solid #E6E4DF;border-radius:16px;padding:32px}
+h1{font-size:24px;line-height:1.25;margin:0 0 12px}ul{padding-left:20px}.mut{color:#52525B;font-size:14px}a{color:#1D4ED8}.btn{display:inline-block;min-height:48px;padding:12px 20px;border:0;border-radius:10px;background:#18181B;color:#fff;font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+.btn:focus-visible{outline:3px solid #1D4ED8;outline-offset:2px}.ok{display:inline-block;padding:2px 10px;border-radius:99px;background:#DCFCE7;color:#166534;font-size:14px;font-weight:600}</style></head>
+<body><main>${corps}<p class="mut">LMS Digital · <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> · 819 921-2085</p></main></body></html>`, { status, headers: BQ_ENTETES_PAGE });
+}
+const bqPageIntrouvable = () => bqPage("Lien expiré", "<h1>Ce lien n'est plus valide</h1><p>Il a expiré ou un nouveau lien vous a été envoyé. Écrivez-nous et nous vous en enverrons un autre.</p>", 404);
+
+/** Ligne du site si le jeton du lien d'intégration est bon et pas expiré. */
+async function bqParJeton(env, id, jeton) {
+  if (!jetonValide(jeton)) return null;
+  const row = await env.DB.prepare(BQ_SQL.site).bind(id).first();
+  if (!row || !row.jeton_hash || !row.jeton_expire || new Date(row.jeton_expire) < new Date()) return null;
+  return row.jeton_hash === (await bqHash(jeton)) ? row : null;
+}
+
+async function bqIntegration(req, env, ctx, o, id, jeton) {
+  await o.assurerTables(env);
+  const row = await bqParJeton(env, id, jeton);
+  if (!row) return bqPageIntrouvable();
+  const v = bqVue(row), nom = bqEchap(bqNom(row));
+  if (!v.acct) return bqPageIntrouvable();
+  if (req.method === "GET") {
+    if (v.statut === "actif") return bqPage("Compte branché", `<h1>Votre compte Stripe est branché</h1><p><span class="ok">Paiements actifs</span></p><p>La boutique de ${nom} peut encaisser : l'argent de vos ventes va directement dans votre compte Stripe, puis dans votre compte bancaire. LMS Digital n'y a jamais accès.</p><p>Vos ventes, vos remboursements et vos virements se gèrent dans votre <a href="https://dashboard.stripe.com/">tableau de bord Stripe</a>.</p>`);
+    return bqPage("Brancher votre boutique", `<h1>Brancher la boutique de ${nom} à votre compte Stripe</h1>
+<p>Vos clients paieront sur la page sécurisée de Stripe et <b>l'argent de vos ventes ira directement dans votre compte bancaire</b>. LMS Digital n'y a jamais accès et ne voit jamais les numéros de carte.</p>
+<p>Stripe vous demandera :</p><ul><li>les renseignements de votre entreprise (nom légal, adresse, site Web) ;</li><li>une pièce d'identité du responsable ;</li><li>le compte bancaire où recevoir vos ventes.</li></ul>
+<p>Comptez une dizaine de minutes. Vous pouvez faire une pause et reprendre plus tard avec ce même lien.</p>
+<form method="post"><button class="btn" type="submit">Ouvrir le formulaire sécurisé de Stripe</button></form>
+<p class="mut">Stripe prélève ses frais de traitement sur chaque vente, selon son tarif. Ce lien est personnel : ne le transférez pas.</p>${v.test ? "<p class=\"mut\"><b>Mode test</b> : inscription avec les données de test de Stripe (aucun argent réel).</p>" : ""}`);
+  }
+  if (req.method !== "POST") return bqJson({ ok: false, erreur: "Méthode non permise." }, 405);
+  const ecrire = await bqLimites(env, ["i|" + id + "|" + Math.floor(Date.now() / 3600e3)], [BQ_LIENS_HEURE], [7200e3]);
+  if (!ecrire) return bqPage("Trop d'essais", "<h1>Trop d'essais</h1><p>Attendez une heure, puis rouvrez le lien reçu par courriel.</p>", 429);
+  await bqLot(env, ecrire);
+  const origine = new URL(req.url).origin, chemin = origine + "/boutique/" + id;
+  try {
+    // Lien Stripe à usage unique, valide quelques minutes : créé au clic, jamais envoyé par courriel (recommandation de Stripe).
+    const l = await bqAppel(env, v.test, "POST", "account_links", { account: v.acct, type: "account_onboarding", collection_options: { fields: "eventually_due" },
+      refresh_url: chemin + "/integration/" + jeton, return_url: chemin + "/retour/" + jeton });
+    if (!/^https:\/\//.test(l.url || "")) throw new ErreurStripe("Lien sans adresse.", 502);
+    return Response.redirect(l.url, 303);
+  } catch (e) {
+    console.log("Boutique " + id + " : lien d'intégration refusé :", e && e.message);
+    return bqPage("Stripe ne répond pas", "<h1>Stripe ne répond pas pour l'instant</h1><p>Réessayez dans quelques minutes avec le même lien. Si le problème continue, écrivez-nous.</p>", 502);
+  }
+}
+
+async function bqRetour(req, env, ctx, o, id, jeton) {
+  await o.assurerTables(env);
+  const row = await bqParJeton(env, id, jeton);
+  if (!row) return bqPageIntrouvable();
+  const v = bqVue(row), nom = bqEchap(bqNom(row));
+  if (!v.acct) return bqPageIntrouvable();
+  let statut = v.statut;
+  const ecrire = await bqLimites(env, ["i|" + id + "|" + Math.floor(Date.now() / 3600e3)], [BQ_LIENS_HEURE], [7200e3]);
+  if (ecrire) {
+    await bqLot(env, ecrire);
+    try { statut = await bqMajCompte(env, ctx, o, v, await bqAppel(env, v.test, "GET", "accounts/" + v.acct)); } catch (e) { console.log("Boutique " + id + " : compte illisible :", e && e.message); }
+  }
+  if (statut === "actif") return bqPage("Compte branché", `<h1>Merci, votre compte est branché !</h1><p><span class="ok">Paiements actifs</span></p><p>La boutique de ${nom} peut maintenant encaisser. L'argent de vos ventes va directement dans votre compte Stripe. Nous terminons la mise en ligne et vous écrivons dès que la boutique est ouverte.</p>`);
+  const suite = `<form method="post" action="/boutique/${bqEchap(id)}/integration/${bqEchap(jeton)}"><button class="btn" type="submit">Reprendre l'inscription chez Stripe</button></form>`;
+  if (statut === "verification") return bqPage("Vérification en cours", `<h1>Merci ! Stripe vérifie vos renseignements</h1><p>C'est souvent immédiat, parfois quelques jours. Si Stripe a besoin d'autre chose, vous recevrez un courriel de sa part, et vous pourrez reprendre ici :</p>${suite}`);
+  return bqPage("Inscription à terminer", `<h1>Il manque encore quelques renseignements</h1><p>Votre inscription chez Stripe n'est pas terminée. Reprenez où vous étiez :</p>${suite}`);
+}
+
+/** Met à jour le statut du compte (objet Account de Stripe) ; avise LMS quand la boutique devient prête à encaisser. */
+async function bqMajCompte(env, ctx, o, v, compte) {
+  const statut = bqStatut(compte);
+  await env.DB.prepare(BQ_SQL.statut(v.test)).bind(v.id, v.acct, statut, new Date().toISOString()).run();
+  if (statut === "actif" && v.statut !== "actif") {
+    const corps = [`Le compte Stripe de ${bqNom(v)} (${v.id}) peut maintenant encaisser${v.test ? " (MODE TEST)" : ""}.`, `Compte connecté : ${v.acct}`, "",
+      "Suite (PROCEDURES.md, « Brancher une boutique ») : produits importés, script du panier sur le site, achat-test en mode test, puis ouverture.", "", "— Le serveur api.lmsdigital.ca"].join("\n");
+    const p = o.envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: `Boutique prête à encaisser · ${bqNom(v)}${v.test ? " (test)" : ""}`, corps })
+      .catch(e => console.log("Boutique : avis de compte actif :", e && e.message));
+    if (ctx && ctx.waitUntil) ctx.waitUntil(p); else await p;
+  }
+  return statut;
+}
+
+/* ------------------------------------------------------------------ webhook Connect */
+async function bqWebhook(req, env, ctx, o) {
+  const secrets = bqSecrets(env);
+  if (!String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim()) return bqJson({ ok: false, erreur: "Webhook Connect pas encore activé (STRIPE_CONNECT_WEBHOOK_SECRET)." }, 503);
+  const corps = await req.text();
+  if (corps.length > BQ_MAX_OCTETS_WEBHOOK) return bqJson({ ok: false, erreur: "Événement trop volumineux." }, 413);
+  const sig = req.headers.get("Stripe-Signature");
+  let ok = false;
+  for (const s of secrets) if (!ok && await verifierSignature(s, sig, corps)) ok = true;   // HMAC SHA-256, tolérance de 5 minutes
+  if (!ok) return bqJson({ ok: false, erreur: "Signature invalide." }, 400);
+  let ev; try { ev = JSON.parse(corps); } catch { return bqJson({ ok: false, erreur: "JSON invalide." }, 400); }
+  const acct = typeof ev.account === "string" ? ev.account : "";
+  if (!acct || !/^acct_[A-Za-z0-9]{1,64}$/.test(acct)) return bqJson({ ok: true, ignore: "sans compte connecté" });
+  await o.assurerTables(env);
+  const row = await env.DB.prepare(BQ_SQL.parCompte).bind(acct).first();
+  if (!row) return bqJson({ ok: true, ignore: "compte inconnu" });
+  const test = row.acct_test === acct;
+  const v = { ...bqVue(row), test, acct, statut: (test ? row.statut_test : row.statut) || "aucun", taxesIds: test ? row.taxes_test : row.taxes };
+  const obj = (ev.data && ev.data.object) || {};
+  if (ev.type === "account.updated") await bqMajCompte(env, ctx, o, v, obj);
+  else if (ev.type === "account.application.deauthorized") {
+    await env.DB.prepare(BQ_SQL.deconnecter(test)).bind(acct, new Date().toISOString()).run();
+    ctx.waitUntil(o.envoyerCourriel(env, { priorite: "normal", a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: `Boutique déconnectée · ${bqNom(v)}`,
+      corps: `Le marchand ${bqNom(v)} (${v.id}) a déconnecté son compte Stripe (${acct}) de LMS Digital${test ? " (mode test)" : ""}. La boutique ne peut plus encaisser.\nPour la rebrancher : /admin › Boutiques › Envoyer le lien d'intégration (un nouveau compte connecté est créé).\n\n— Le serveur api.lmsdigital.ca` })
+      .catch(e => console.log("Boutique : avis de déconnexion :", e && e.message)));
+  } else if (/^checkout\.session\.(completed|async_payment_succeeded|async_payment_failed)$/.test(ev.type)) await bqCommande(env, ctx, o, v, obj, ev);
+  else if (ev.type === "checkout.session.expired") {
+    const pa = obj.metadata && obj.metadata.panier;
+    if (jetonValide(pa)) await env.DB.prepare(BQ_SQL.panierOublier).bind(pa, v.id).run();
+  }
+  return bqJson({ ok: true });
+}
+
+/** Commande : enregistrée une seule fois par session (idempotente), courriel au marchand quand elle devient payée. */
+async function bqCommande(env, ctx, o, v, s, ev) {
+  if (typeof s.id !== "string" || !/^cs_[A-Za-z0-9_]{1,250}$/.test(s.id) || (s.mode && s.mode !== "payment")) return;
+  const meta = s.metadata || {};
+  if (meta.site && meta.site !== v.id) { console.log("Boutique : session " + s.id + " d'un autre site (" + meta.site + "), ignorée."); return; }
+  const statut = ev.type === "checkout.session.async_payment_failed" ? "echec"
+    : ev.type === "checkout.session.async_payment_succeeded" || s.payment_status === "paid" || s.payment_status === "no_payment_required" ? "payee" : "en_attente";
+  const pa = jetonValide(meta.panier) ? await env.DB.prepare(BQ_SQL.panierLire).bind(meta.panier, v.id).first() : null;
+  let lignes = []; try { lignes = pa ? JSON.parse(pa.lignes) : []; } catch { lignes = []; }
+  const td = s.total_details || {}, test = s.livemode === false || ev.livemode === false || v.test;
+  const pi = typeof s.payment_intent === "string" ? s.payment_intent : (s.payment_intent && s.payment_intent.id) || null;
+  const quand = new Date((Number(ev.created) || Date.now() / 1000) * 1000).toISOString();
+  const res = await env.DB.prepare(BQ_SQL.commande).bind(s.id, v.id, v.acct, statut, JSON.stringify(lignes), s.amount_subtotal ?? (pa ? pa.sous_total : null),
+    td.amount_shipping ?? (s.shipping_cost && s.shipping_cost.amount_total) ?? 0, td.amount_tax ?? 0, s.amount_total ?? null, pa ? pa.frais : 0, test ? 1 : 0, pi, quand).run();
+  if (!(res && res.meta && res.meta.changes) || statut !== "payee") return;
+  // Payée pour la première fois : stock à jour, puis avis au marchand.
+  const st = lignes.filter(l => l && BQ_SKU.test(l.sku) && Number.isInteger(l.qte)).map(l => env.DB.prepare(BQ_SQL.stock).bind(v.id, l.sku, l.qte));
+  if (st.length) await bqLot(env, st);
+  const c = bqCourrielCommande(v, s, lignes, test, pi);
+  // Achat-test (mode test) : l'avis va à LMS, qui vérifie ; en mode réel, au marchand.
+  const a = test ? env.NOTIFIER || "info@lmsdigital.ca" : v.reg.courriel_commandes || v.bq_courriel || v.courriel;
+  if (!bqCourrielValide(a)) { console.log("Boutique " + v.id + " : aucun courriel valide pour l'avis de commande."); return; }
+  const client = s.customer_details || {};
+  ctx.waitUntil(o.envoyerCourriel(env, { priorite: "critique", a, nom: bqNom(v), objet: c.objet, corps: c.corps,
+    ...(bqCourrielValide(client.email || "") ? { repondreA: client.email, repondreNom: bqLigne(client.name, 120) || client.email } : {}) })
+    .catch(e => console.log("Boutique " + v.id + " : avis de commande :", e && e.message)));
+}
+
+/** Courriel « Nouvelle commande » au marchand (le client final n'est pas gardé par LMS : seulement dans ce courriel et chez Stripe). */
+function bqCourrielCommande(v, s, lignes, test, pi) {
+  const cl = s.customer_details || {}, td = s.total_details || {};
+  const ship = (s.collected_information && s.collected_information.shipping_details) || s.shipping_details || null;
+  const adr = a => a ? [a.line1, a.line2, [a.city, a.state, a.postal_code].filter(Boolean).join(" "), a.country && a.country !== "CA" ? a.country : ""].map(x => bqLigne(x, 120)).filter(Boolean).join(", ") : "";
+  const livraison = td.amount_shipping ?? (s.shipping_cost && s.shipping_cost.amount_total) ?? 0;
+  const liv = v.reg.livraison ? bqLivraisonFacturee(v.reg) : null;
+  const mode = !v.reg.livraison ? (v.reg.cueillette ? "Cueillette : " + v.reg.cueillette : "")
+    : livraison === 0 && liv && liv.montant > 0 && v.reg.cueillette ? "Cueillette : " + v.reg.cueillette
+      : "Livraison à : " + (ship ? [bqLigne(ship.name, 120), adr(ship.address)].filter(Boolean).join(", ") : "(voir le tableau de bord Stripe)");
+  const qui = bqLigne(cl.name, 120) || bqLigne(cl.email, 160) || "client";
+  const total = s.amount_total ?? null;
+  const corps = [
+    test ? "*** MODE TEST : aucun argent réel n'a été encaissé. ***\n" : "",
+    `Nouvelle commande payée sur la boutique de ${bqNom(v)}.`, "",
+    "Client :", "  " + [bqLigne(cl.name, 120), bqLigne(cl.email, 160), bqLigne(cl.phone, 40)].filter(Boolean).join(" · "),
+    mode ? "  " + mode : "", "",
+    "Articles :",
+    ...(lignes.length ? lignes.map(l => `  - ${l.qte} × ${bqLigne(l.nom, 120)} (${l.sku}) : ${bqArgent(l.prix)} l'unité = ${bqArgent(l.prix * l.qte)}`) : ["  (détail dans votre tableau de bord Stripe)"]),
+    "",
+    `Sous-total : ${bqArgent(s.amount_subtotal)}`,
+    v.reg.livraison || livraison ? `Livraison : ${bqArgent(livraison)}${v.reg.taxes && livraison ? (t => ` (dont TPS ${bqArgent(t.tps)} et TVQ ${bqArgent(t.tvq)})`)(bqTaxesIncluses(livraison)) : ""}` : "",
+    v.reg.taxes ? `Taxes sur les articles (TPS et TVQ) : ${bqArgent(td.amount_tax)}` : "",
+    `Total payé : ${bqArgent(total)}`, "",
+    pi ? `Paiement dans votre tableau de bord Stripe : https://dashboard.stripe.com/${test ? "test/" : ""}payments/${pi}` : "",
+    "Préparez la commande dans le délai annoncé sur votre site. Pour rembourser, passez par votre tableau de bord Stripe.",
+    cl.email ? `Répondez à ce courriel pour écrire à ${qui}.` : "", "",
+    "Transmis par LMS Digital. Les coordonnées de vos clients ne sont pas conservées par LMS Digital : elles restent dans votre compte Stripe."
+  ].filter((x, i, a) => x !== "" || (i > 0 && a[i - 1] !== ""));
+  return { objet: `${test ? "[TEST] " : ""}Nouvelle commande · ${bqArgent(total)} · ${qui}`.slice(0, 200), corps: corps.join("\n").replace(/^\n+/, "") };
+}
+
+/* ------------------------------------------------------------------ administration */
+const bqIntegrationHtml = (origine, id) => `<script src="${origine}/boutique.js" data-site="${id}" defer></script>`;
+function bqResume(row, nbs, ventes) {
+  const reg = bqReglages(row.reglages);
+  return { acct: row.acct || null, statut: row.statut || "aucun", acct_test: row.acct_test || null, statut_test: row.statut_test || "aucun", mode: reg.test ? "test" : "reel",
+    courriel: row.bq_courriel || null, reglages: reg, lien_envoye: row.lien_envoye || null, lien_expire: row.jeton_expire || null,
+    produits: (nbs && nbs.n) || 0, produits_actifs: (nbs && nbs.actifs) || 0, ventes_30j: { n: (ventes && ventes.n) || 0, total: (ventes && ventes.total) || 0 } };
+}
+async function bqAdminListe(req, env) {
+  const u = new URL(req.url), voulu = u.searchParams.get("site"), origine = u.origin;
+  const etat = { ok: true, cle: !!bqCle(env), cle_test: !!bqCle(env, true), webhook: !!String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim(), script: origine + "/boutique.js", webhook_url: origine + "/stripe/connect/webhook" };
+  if (voulu) {
+    if (!ID_SITE.test(voulu)) return bqJson({ ok: false, erreur: "Site invalide." }, 400);
+    const row = await env.DB.prepare(BQ_SQL.site).bind(voulu).first();
+    if (!row) return bqJson({ ok: false, erreur: "Site introuvable." }, 404);
+    const [{ results: ps }, { results: cs }] = await Promise.all([env.DB.prepare(BQ_SQL.produits).bind(voulu).all(), env.DB.prepare(BQ_SQL.commandes).bind(voulu).all()]);
+    const produits = (ps || []).map(p => ({ sku: p.sku, nom: p.nom, description: p.description || "", prix_cents: p.prix, image: p.image || "", actif: !!Number(p.actif), stock: p.stock ?? null, ordre: p.ordre }));
+    const commandes = (cs || []).map(c => { let l = []; try { l = JSON.parse(c.lignes || "[]"); } catch { l = []; } return { ...c, lignes: l, test: !!Number(c.test) }; });
+    return bqJson({ ...etat, site: { id: row.id, nom: row.nom, domaines: bqDomaines(row), courriel: row.courriel }, boutique: row.statut == null ? null : bqResume(row, { n: produits.length, actifs: produits.filter(p => p.actif).length }),
+      produits, commandes, integration: bqIntegrationHtml(origine, voulu) });
+  }
+  const [{ results: rs }, { results: ns }, { results: vs }] = await Promise.all([env.DB.prepare(BQ_SQL.liste).all(), env.DB.prepare(BQ_SQL.nbProduits).all(),
+    env.DB.prepare(BQ_SQL.ventes).bind(new Date(Date.now() - 30 * 864e5).toISOString()).all()]);
+  const nbDe = Object.fromEntries((ns || []).map(x => [x.site_id, x])), vDe = Object.fromEntries((vs || []).map(x => [x.site_id, x]));
+  return bqJson({ ...etat, sites: (rs || []).map(r => ({ id: r.id, nom: r.nom, domaines: bqDomaines(r), courriel: r.courriel, site_actif: !!Number(r.site_actif),
+    boutique: r.statut == null ? null : bqResume(r, nbDe[r.id], vDe[r.id]), integration: bqIntegrationHtml(origine, r.id) })) });
+}
+
+/** Crée le compte connecté s'il manque (propriétés d'un compte Standard), puis envoie le lien d'intégration (nouveau jeton, 30 jours). */
+async function bqAdminLien(req, env, ctx, o, row, b) {
+  const v = bqVue(row);
+  if (!bqCle(env, v.test)) return bqJson({ ok: false, erreur: v.test ? "Mode test : collez d'abord la clé STRIPE_CONNECT_KEY_TEST dans Cloudflare." : "Collez d'abord la clé STRIPE_CONNECT_KEY (clé restreinte avec les permissions Connect) dans Cloudflare." }, 503);
+  const c = b.courriel === undefined ? "" : bqLigne(b.courriel, 254);
+  if (c && !bqCourrielValide(c)) return bqJson({ ok: false, erreur: "Courriel du marchand invalide." }, 400);
+  // Mode test : le lien (données de test) va à LMS, qui fait l'inscription de test ; le courriel du marchand gardé en D1 ne change pas.
+  const courriel = c || (v.test ? env.NOTIFIER || "info@lmsdigital.ca" : row.bq_courriel || row.courriel), garde = v.test ? row.bq_courriel || null : courriel;
+  if (!bqCourrielValide(courriel)) return bqJson({ ok: false, erreur: "Courriel du marchand manquant : donnez « courriel »." }, 400);
+  const quand = new Date().toISOString(), domaine = bqDomaines(row)[0];
+  let acct = v.acct, cree = false;
+  try {
+    if (!acct || v.statut === "deconnecte") {
+      const compte = await bqCreerCompte(env, v.test, { courriel, domaine, site: row, idem: "lms-bq-compte-" + row.id + "-" + (v.test ? "test-" : "") + quand.slice(0, 10) });
+      if (!/^acct_/.test(compte.id || "")) throw new ErreurStripe("Compte sans identifiant.", 502);
+      acct = compte.id; cree = true;
+    }
+  } catch (e) { return bqJson({ ok: false, erreur: "Stripe a refusé la création du compte : " + (e && e.message) }, e instanceof ErreurStripe && e.status >= 400 && e.status < 600 ? e.status : 502); }
+  const jeton = nouveauJeton(), expire = new Date(Date.now() + BQ_JETON_JOURS * 864e5).toISOString();
+  await bqLot(env, [env.DB.prepare(BQ_SQL.creer).bind(row.id, quand),
+    ...(cree ? [env.DB.prepare(BQ_SQL.compte(v.test)).bind(row.id, acct, garde, quand)] : []),
+    env.DB.prepare(BQ_SQL.lien).bind(row.id, garde, await bqHash(jeton), expire, quand)]);
+  const lien = new URL(req.url).origin + "/boutique/" + row.id + "/integration/" + jeton, nom = bqNom(row);
+  const corps = [`Bonjour,`, "",
+    `La boutique en ligne de ${nom} est presque prête. Pour recevoir les paiements de vos clients, il reste à brancher votre propre compte Stripe : l'argent de vos ventes ira directement dans votre compte bancaire. LMS Digital n'y a jamais accès et ne voit jamais les numéros de carte.`, "",
+    `Ouvrez votre lien personnel (valide ${BQ_JETON_JOURS} jours) :`, lien, "",
+    "Stripe vous demandera les renseignements de votre entreprise, une pièce d'identité du responsable et le compte bancaire où recevoir vos ventes. Comptez une dizaine de minutes ; vous pouvez faire une pause et reprendre avec le même lien.",
+    v.reg.frais_pct > 0 ? `\nLMS Digital prélève des frais de plateforme de ${String(v.reg.frais_pct).replace(".", ",")} % sur chaque vente, en plus des frais de traitement de Stripe.` : "Stripe prélève ses frais de traitement sur chaque vente, selon son tarif.",
+    "", "Ce lien est personnel : ne le transférez pas.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n");
+  let r = null;
+  try { r = await o.envoyerCourriel(env, { priorite: "critique", a: courriel, nom, objet: `Branchez votre boutique à Stripe · ${nom}${v.test ? " (test)" : ""}`, corps }); } catch (e) { r = { ok: false, detail: e && e.message }; }
+  const envoye = !!(r && r.ok);
+  return bqJson({ ok: true, acct, cree, mode: v.test ? "test" : "reel", courriel, lien, expire, envoye,
+    ...(envoye ? {} : { raison: r && r.saute ? "Courriels pas encore branchés (ZEPTO_TOKEN)" : r && r.plafond ? "Plafond quotidien des courriels atteint (le courriel partira demain)" : "Courriel non envoyé" + (r && r.detail ? " : " + r.detail : "") }) });
+}
+
+async function bqAdmin(req, env, ctx, o, action) {
+  if (!(await o.autorise(req, env))) return bqJson({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  if (req.method === "GET" && action === "") return bqAdminListe(req, env);
+  if (req.method !== "POST" || !["/lien", "/statut", "/reglages", "/produits"].includes(action)) return bqJson({ ok: false, erreur: "Introuvable." }, 404);
+  const { b, trop } = await bqCorps(req, BQ_MAX_OCTETS_ADMIN);
+  if (trop) return bqJson({ ok: false, erreur: "Envoi trop volumineux (300 Ko au plus) : importez en plusieurs fois." }, 413);
+  if (!b) return bqJson({ ok: false, erreur: "JSON invalide." }, 400);
+  const id = bqLigne(b.site_id, 41).toLowerCase();
+  if (!ID_SITE.test(id)) return bqJson({ ok: false, erreur: "Identifiant de site invalide (ex. toitures-gagnon)." }, 400);
+  const row = await env.DB.prepare(BQ_SQL.site).bind(id).first();
+  if (!row) return bqJson({ ok: false, erreur: "Site introuvable : créez d'abord sa fiche (POST /admin/sites)." }, 404);
+  const quand = new Date().toISOString();
+  if (action === "/lien") return bqAdminLien(req, env, ctx, o, row, b);
+  if (action === "/statut") {
+    const v = bqVue(row);
+    if (!v.acct) return bqJson({ ok: false, erreur: "Aucun compte connecté pour ce site : envoyez d'abord le lien d'intégration." }, 409);
+    try { return bqJson({ ok: true, acct: v.acct, mode: v.test ? "test" : "reel", statut: await bqMajCompte(env, ctx, o, v, await bqAppel(env, v.test, "GET", "accounts/" + v.acct)) }); }
+    catch (e) { return bqJson({ ok: false, erreur: "Stripe : " + (e && e.message) }, 502); }
+  }
+  if (action === "/reglages") {
+    const { reglages, erreur } = bqValiderReglages(b, row.statut == null ? null : bqReglages(row.reglages));
+    if (erreur) return bqJson({ ok: false, erreur }, 400);
+    await bqLot(env, [env.DB.prepare(BQ_SQL.creer).bind(id, quand), env.DB.prepare(BQ_SQL.reglages).bind(id, JSON.stringify(reglages), quand)]);
+    return bqJson({ ok: true, reglages, integration: bqIntegrationHtml(new URL(req.url).origin, id) });
+  }
+  // Produits : création, modification (un champ absent garde sa valeur) ou import complet (remplacer : les autres sont désactivés).
+  if (!Array.isArray(b.produits) || !b.produits.length || b.produits.length > BQ_MAX_IMPORT) return bqJson({ ok: false, erreur: `produits : liste de 1 à ${BQ_MAX_IMPORT} produits.` }, 400);
+  const { results } = await env.DB.prepare(BQ_SQL.produits).bind(id).all();
+  const ex = new Map((results || []).map(p => [p.sku, p])), vus = new Set(), q = [env.DB.prepare(BQ_SQL.creer).bind(id, quand)];
+  for (const [i, p] of b.produits.entries()) {
+    const sku = p && typeof p.sku === "string" ? p.sku.trim().toLowerCase() : "";
+    const { produit, erreur } = bqValiderProduit(p, ex.get(sku) || null, ex.has(sku) ? 0 : (results || []).length + i);
+    if (erreur) return bqJson({ ok: false, erreur, index: i }, 400);
+    if (vus.has(produit.sku)) return bqJson({ ok: false, erreur: `Code de produit en double : ${produit.sku}.`, index: i }, 400);
+    vus.add(produit.sku);
+    q.push(env.DB.prepare(BQ_SQL.produit).bind(id, produit.sku, produit.nom, produit.description || null, produit.prix, produit.image || null, produit.actif, produit.stock, produit.ordre, quand));
+  }
+  if (new Set([...ex.keys(), ...vus]).size > BQ_MAX_PRODUITS) return bqJson({ ok: false, erreur: `${BQ_MAX_PRODUITS} produits au plus par boutique.` }, 400);
+  const retires = b.remplacer === true ? [...ex.values()].filter(p => !vus.has(p.sku) && Number(p.actif)).map(p => p.sku) : [];
+  for (const sku of retires) q.push(env.DB.prepare(BQ_SQL.produitRetirer).bind(id, sku, quand));
+  await bqLot(env, q);
+  return bqJson({ ok: true, enregistres: vus.size, nouveaux: [...vus].filter(s => !ex.has(s)).length, desactives: retires.length });
+}
+
+/* ------------------------------------------------------------------ panier côté site (script autonome) */
+/**
+ * Script servi à GET /boutique.js, ajouté au site par une seule balise :
+ *   <script src="https://api.lmsdigital.ca/boutique.js" data-site="<id>" defer></script>
+ * Boutons : <button type="button" data-lms-produit="<sku>">Ajouter au panier</button> (data-lms-qte facultatif) ;
+ * prix affichés par le serveur : <span data-lms-prix="<sku>"></span> ; bouton du site qui ouvre le panier : data-lms-panier.
+ * Tiroir dans un Shadow DOM, construit avec le DOM (aucun innerHTML), styles par CSSOM (rien à permettre dans style-src).
+ * Couleur : --lms-boutique-accent, sinon --accent, --couleur-accent, --primaire, --primary du site, sinon presque noir.
+ * Panier gardé dans localStorage (codes et quantités seulement), en mémoire si le stockage est refusé.
+ */
+const BQ_SCRIPT = String.raw`/* Panier · LMS Digital · lmsdigital.ca · paiement sécurisé par Stripe */
+(function () {
+"use strict";
+if (window.lmsBoutique || !document.documentElement) return;
+var moi = document.currentScript, SITE = moi ? moi.getAttribute("data-site") || "" : "";
+if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(SITE)) { try { console.warn("Panier LMS Digital : attribut data-site manquant ou invalide."); } catch (e) {} return; }
+var API = "https://api.lmsdigital.ca";
+try { API = new URL(moi.src, location.href).origin; } catch (e) {}
+window.lmsBoutique = { site: SITE };
+var EN = /^en/i.test(document.documentElement.lang || "");
+var T = EN ? {
+  panier: "Cart", ouvrir: "Open the cart", art1: " item", artN: " items", titre: "Your cart", fermer: "Close the cart", vide: "Your cart is empty.",
+  sousTotal: "Subtotal", tl: "Taxes and shipping calculated at the next step.", t: "Taxes calculated at the next step.", l: "Shipping calculated at the next step.",
+  payer: "Checkout", attente: "Redirecting to payment…", securite: "Secure payment by Stripe: you will be redirected to its payment page.",
+  ajoute: " added to the cart.", retire: " removed from the cart.", moins: "Decrease the quantity of ", plus: "Increase the quantity of ", qte: "Quantity of ",
+  retirer: "Remove", retirerLong: "Remove from the cart: ", max: "Maximum quantity reached.", indisponible: "This product is no longer available.",
+  bientot: "Online ordering opens soon.", reseau: "Connection failed. Please try again in a moment.", limite: "Too many attempts. Please try again in a few minutes."
+} : {
+  panier: "Panier", ouvrir: "Ouvrir le panier", art1: " article", artN: " articles", titre: "Votre panier", fermer: "Fermer le panier", vide: "Votre panier est vide.",
+  sousTotal: "Sous-total", tl: "Taxes et livraison calculées à l'étape suivante.", t: "Taxes calculées à l'étape suivante.", l: "Livraison calculée à l'étape suivante.",
+  payer: "Passer au paiement", attente: "Redirection vers le paiement…", securite: "Paiement sécurisé par Stripe : vous serez dirigé vers sa page de paiement.",
+  ajoute: " ajouté au panier.", retire: " retiré du panier.", moins: "Diminuer la quantité de ", plus: "Augmenter la quantité de ", qte: "Quantité de ",
+  retirer: "Retirer", retirerLong: "Retirer du panier : ", max: "Quantité maximale atteinte.", indisponible: "Ce produit n'est plus disponible.",
+  bientot: "La boutique en ligne ouvre bientôt.", reseau: "Connexion impossible. Réessayez dans un instant.", limite: "Trop de tentatives. Réessayez dans quelques minutes."
+};
+var fmt = null;
+try { fmt = new Intl.NumberFormat(EN ? "en-CA" : "fr-CA", { style: "currency", currency: "CAD" }); } catch (e) {}
+function argent(c) { return fmt ? fmt.format(c / 100) : (c / 100).toFixed(2) + " $"; }
+var SKU = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+
+/* panier : codes et quantités seulement (les prix viennent du serveur) */
+var CLE = "lms-panier-" + SITE, lignes = [];
+function propre(l) {
+  var out = [], vus = {};
+  if (!Array.isArray(l)) return out;
+  for (var i = 0; i < l.length && out.length < 25; i++) {
+    var x = l[i], s = x && typeof x.sku === "string" ? x.sku : "", q = x ? Number(x.qte) : 0;
+    if (SKU.test(s) && q >= 1 && q <= 99 && q === Math.floor(q) && !vus[s]) { vus[s] = 1; out.push({ sku: s, qte: q }); }
+  }
+  return out;
+}
+function lire() { try { lignes = propre(JSON.parse(localStorage.getItem(CLE) || "[]")); } catch (e) { /* stockage refusé : le panier reste en mémoire */ } }
+function garder() { try { localStorage.setItem(CLE, JSON.stringify(lignes)); } catch (e) {} }
+lire();
+try { if (new URLSearchParams(location.search).get("lms_panier") === "paye") { lignes = []; garder(); } } catch (e) {}
+
+/* catalogue du serveur */
+var CAT = null, P = {}, promesse = null;
+function catalogue() {
+  if (!promesse) promesse = fetch(API + "/boutique/" + encodeURIComponent(SITE) + "/catalogue", { mode: "cors", credentials: "omit" })
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      CAT = j && j.ok ? j : { actif: false, produits: [] }; P = {};
+      (CAT.produits || []).forEach(function (p) { if (p && SKU.test(p.sku)) P[p.sku] = p; });
+      var avant = lignes.length;
+      lignes = lignes.filter(function (l) { return P[l.sku] && P[l.sku].disponible !== false; });
+      lignes.forEach(function (l) { var m = P[l.sku].max || 99; if (l.qte > m) l.qte = m; });
+      if (lignes.length !== avant) garder();
+      marquer(); rendre(); return CAT;
+    })
+    .catch(function () { promesse = null; return null; });
+  return promesse;
+}
+function nb() { var n = 0; lignes.forEach(function (l) { n += l.qte; }); return n; }
+function boutons() { return document.querySelectorAll("[data-lms-produit]"); }
+
+/* interface : Shadow DOM, construite avec le DOM */
+var CSS = ":host{--ac:var(--lms-boutique-accent,var(--accent,var(--couleur-accent,var(--primaire,var(--primary,#18181B)))));--act:#fff;font-family:var(--lms-boutique-police,inherit)}" +
+  "*,*::before,*::after{box-sizing:border-box}" +
+  ".lancer,.tiroir{font-size:15px;line-height:1.45;font-family:inherit;letter-spacing:normal;text-transform:none}" +
+  ".lancer{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:2147482990;display:flex;align-items:center;gap:8px;min-height:52px;padding:0 18px 0 14px;border:2px solid #fff;border-radius:999px;background:var(--ac);color:var(--act);font-weight:600;font-size:16px;cursor:pointer;box-shadow:0 6px 24px rgba(0,0,0,.22)}" +
+  ".lancer.haut{bottom:84px}.lancer[hidden]{display:none}.lancer svg{width:22px;height:22px;flex:none}" +
+  ".pastille{min-width:24px;height:24px;padding:0 6px;border-radius:99px;background:#fff;color:#18181B;font-size:13px;line-height:24px;text-align:center}" +
+  ".voile{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.45)}.voile[hidden],.tiroir[hidden]{display:none}" +
+  ".tiroir{position:fixed;top:0;right:0;bottom:0;z-index:2147483001;display:flex;flex-direction:column;width:min(420px,100vw);background:#fff;color:#18181B;box-shadow:-12px 0 40px rgba(0,0,0,.25)}" +
+  "header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 10px 14px 18px;border-bottom:1px solid #E4E4E7}" +
+  "h2{margin:0;font-size:19px;line-height:1.3;font-weight:700}" +
+  ".fermer{width:44px;height:44px;border:0;border-radius:10px;background:transparent;color:#18181B;font-size:28px;line-height:1;cursor:pointer}" +
+  ".corps{flex:1;overflow-y:auto;padding:8px 18px;overscroll-behavior:contain}" +
+  "ul{list-style:none;margin:0;padding:0}li{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:14px 0;border-bottom:1px solid #F0F0F0}" +
+  ".nom{font-weight:600;overflow-wrap:anywhere}.pu{color:#52525B;font-size:14px}.montant{font-weight:600;text-align:right;white-space:nowrap}" +
+  ".qte{display:flex;align-items:center;gap:4px}.qte button{width:40px;height:40px;border:1px solid #A1A1AA;border-radius:9px;background:#fff;color:#18181B;font-size:20px;line-height:1;cursor:pointer}" +
+  ".qte output{min-width:32px;text-align:center;font-weight:600}.qte button:disabled{opacity:.4;cursor:default}" +
+  ".retirer{justify-self:end;align-self:center;border:0;background:none;padding:8px 0;color:#52525B;font:inherit;font-size:14px;text-decoration:underline;cursor:pointer}" +
+  ".vide{color:#52525B;padding:24px 0;margin:0}" +
+  "footer{padding:14px 18px max(16px,env(safe-area-inset-bottom));border-top:1px solid #E4E4E7;background:#FAFAF9}" +
+  ".total{display:flex;justify-content:space-between;font-size:17px;font-weight:700;margin:0 0 2px}.note,.secu{margin:4px 0;color:#52525B;font-size:13.5px}" +
+  ".erreur{margin:8px 0;padding:8px 10px;border-radius:8px;background:#FEF2F2;color:#991B1B;font-size:14px}.erreur:empty{display:none}" +
+  ".payer{width:100%;min-height:50px;margin-top:8px;border:0;border-radius:10px;background:var(--ac);color:var(--act);font:inherit;font-size:16px;font-weight:700;cursor:pointer}" +
+  ".payer:disabled{opacity:.5;cursor:default}" +
+  ":focus-visible{outline:3px solid #1D4ED8;outline-offset:2px}" +
+  ".sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}" +
+  "@media print{.lancer,.tiroir,.voile{display:none!important}}";
+function el(tag, attrs, texte) {
+  var e = document.createElement(tag);
+  if (attrs) for (var k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+  if (texte != null) e.textContent = texte;
+  return e;
+}
+function icone() {
+  var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); s.setAttribute("focusable", "false");
+  p.setAttribute("d", "M3 4h2l2.4 10.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20 8H6.2M9 20a1 1 0 1 0 0-.01M17 20a1 1 0 1 0 0-.01");
+  p.setAttribute("fill", "none"); p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", "2"); p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
+  s.appendChild(p); return s;
+}
+var hote = el("div", { "data-lms-boutique": SITE });
+var racine = hote.attachShadow ? hote.attachShadow({ mode: "open" }) : hote;
+try {
+  if (!("adoptedStyleSheets" in racine) || typeof CSSStyleSheet !== "function") throw 0;
+  var feuille = new CSSStyleSheet(); feuille.replaceSync(CSS); racine.adoptedStyleSheets = [feuille];
+} catch (e) { racine.appendChild(el("style", null, CSS)); }
+
+var lancer = el("button", { type: "button", "class": "lancer", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-controls": "lms-panier" });
+var pastille = el("span", { "class": "pastille", "aria-hidden": "true" }, "0"), lancerSr = el("span", { "class": "sr" });
+lancer.appendChild(icone()); lancer.appendChild(el("span", { "aria-hidden": "true" }, T.panier)); lancer.appendChild(pastille); lancer.appendChild(lancerSr);
+var voile = el("div", { "class": "voile" }); voile.hidden = true;
+var tiroir = el("section", { "class": "tiroir", id: "lms-panier", role: "dialog", "aria-modal": "true", "aria-labelledby": "lms-panier-titre" }); tiroir.hidden = true;
+var tete = el("header"), fermer = el("button", { type: "button", "class": "fermer", "aria-label": T.fermer }, "×");
+tete.appendChild(el("h2", { id: "lms-panier-titre" }, T.titre)); tete.appendChild(fermer);
+var corps = el("div", { "class": "corps" }), liste = el("ul"), vide = el("p", { "class": "vide" }, T.vide);
+corps.appendChild(liste); corps.appendChild(vide);
+var pied = el("footer"), total = el("p", { "class": "total" }), totalMontant = el("span"), note = el("p", { "class": "note" });
+total.appendChild(el("span", null, T.sousTotal)); total.appendChild(totalMontant);
+var erreur = el("p", { "class": "erreur", role: "alert" }), payer = el("button", { type: "button", "class": "payer" }, T.payer), secu = el("p", { "class": "secu" }, T.securite);
+pied.appendChild(total); pied.appendChild(note); pied.appendChild(erreur); pied.appendChild(payer); pied.appendChild(secu);
+tiroir.appendChild(tete); tiroir.appendChild(corps); tiroir.appendChild(pied);
+var annonce = el("p", { "class": "sr", role: "status", "aria-live": "polite" });
+racine.appendChild(lancer); racine.appendChild(voile); racine.appendChild(tiroir); racine.appendChild(annonce);
+
+/* couleur du texte sur la couleur d'accent : blanc ou presque noir, selon le contraste */
+function contraste() {
+  try {
+    var t = el("span"); t.style.color = "var(--ac)"; racine.appendChild(t);
+    var cc = getComputedStyle(t).color, m = /^rgba?\(/.test(cc) ? cc.match(/\d+(\.\d+)?/g) : null; racine.removeChild(t);
+    if (!m || m.length < 3) return;
+    var c = [0, 1, 2].map(function (i) { var v = Number(m[i]) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    hote.style.setProperty("--act", 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.4 ? "#18181B" : "#FFFFFF");
+  } catch (e) {}
+}
+function dire(t) { annonce.textContent = ""; setTimeout(function () { annonce.textContent = t; }, 50); }
+function montrerErreur(t) { erreur.textContent = t || ""; }
+
+function rendre() {
+  var n = nb(), libre = !document.querySelector("[data-lms-panier]");
+  pastille.textContent = String(n);
+  lancerSr.textContent = T.ouvrir + ", " + n + (n > 1 ? T.artN : T.art1);
+  lancer.hidden = !libre || (!n && !boutons().length);
+  lancer.classList.toggle("haut", !!document.querySelector("[data-lms-assistant]"));
+  var nombres = document.querySelectorAll("[data-lms-panier-nombre]");
+  for (var i = 0; i < nombres.length; i++) nombres[i].textContent = String(n);
+  liste.textContent = ""; vide.hidden = lignes.length > 0;
+  var somme = 0, connu = true;
+  lignes.forEach(function (l) {
+    var p = P[l.sku], nom = p ? p.nom : l.sku, max = p && p.max ? p.max : 99;
+    if (p) somme += p.prix * l.qte; else connu = false;
+    var li = el("li"), info = el("div");
+    info.appendChild(el("div", { "class": "nom" }, nom));
+    if (p) info.appendChild(el("div", { "class": "pu" }, argent(p.prix)));
+    var mt = el("div", { "class": "montant" }, p ? argent(p.prix * l.qte) : "");
+    var q = el("div", { "class": "qte", role: "group", "aria-label": T.qte + nom });
+    var moins = el("button", { type: "button", "aria-label": T.moins + nom }, "−"), out = el("output", { "aria-live": "off" }, String(l.qte)), plus = el("button", { type: "button", "aria-label": T.plus + nom }, "+");
+    moins.disabled = l.qte <= 1; plus.disabled = l.qte >= max;
+    moins.addEventListener("click", function () { changer(l.sku, -1); });
+    plus.addEventListener("click", function () { changer(l.sku, 1); });
+    q.appendChild(moins); q.appendChild(out); q.appendChild(plus);
+    var ret = el("button", { type: "button", "class": "retirer", "aria-label": T.retirerLong + nom }, T.retirer);
+    ret.addEventListener("click", function () { retirer(l.sku); });
+    li.appendChild(info); li.appendChild(mt); li.appendChild(q); li.appendChild(ret);
+    liste.appendChild(li);
+  });
+  totalMontant.textContent = lignes.length && connu ? argent(somme) : lignes.length ? "…" : argent(0);
+  note.textContent = CAT ? (CAT.taxes && CAT.livraison ? T.tl : CAT.taxes ? T.t : CAT.livraison ? T.l : "") : "";
+  var ouvert = !CAT || CAT.actif;
+  payer.disabled = occupe || !lignes.length || !ouvert || !connu;
+  if (CAT && !CAT.actif && lignes.length) montrerErreur(T.bientot);
+}
+function marquer() {
+  var bs = boutons();
+  for (var i = 0; i < bs.length; i++) {
+    var b = bs[i], p = P[b.getAttribute("data-lms-produit")], ok = CAT && CAT.actif && p && p.disponible !== false;
+    b.setAttribute("data-lms-etat", !CAT ? "" : !CAT.actif ? "bientot" : ok ? "disponible" : "indisponible");
+    if (CAT && !ok) { b.setAttribute("aria-disabled", "true"); if ("disabled" in b) b.disabled = true; b.title = !CAT.actif ? T.bientot : T.indisponible; }
+  }
+  var prix = document.querySelectorAll("[data-lms-prix]");
+  for (var j = 0; j < prix.length; j++) { var q = P[prix[j].getAttribute("data-lms-prix")]; if (q) prix[j].textContent = argent(q.prix); }
+}
+
+/* ouverture et fermeture, focus gardé dans le tiroir */
+var avant = null, ouvertFlag = false;
+function focusables() { return Array.prototype.filter.call(tiroir.querySelectorAll("button, [href], output[tabindex]"), function (x) { return !x.disabled && !x.hidden; }); }
+function ouvrir(depuis) {
+  if (!ouvertFlag) { avant = depuis || document.activeElement; ouvertFlag = true; }
+  voile.hidden = false; tiroir.hidden = false; lancer.setAttribute("aria-expanded", "true");
+  try { document.documentElement.style.overflow = "hidden"; } catch (e) {}
+  rendre(); fermer.focus();
+  if (!CAT) catalogue();
+}
+function fermerTiroir() {
+  if (!ouvertFlag) return;
+  ouvertFlag = false; voile.hidden = true; tiroir.hidden = true; lancer.setAttribute("aria-expanded", "false");
+  try { document.documentElement.style.overflow = ""; } catch (e) {}
+  var a = avant && avant.isConnected ? avant : lancer.hidden ? null : lancer; avant = null;
+  if (a && a.focus) a.focus();
+}
+tiroir.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") { e.stopPropagation(); fermerTiroir(); return; }
+  if (e.key !== "Tab") return;
+  var f = focusables(); if (!f.length) return;
+  var actif = racine.activeElement || document.activeElement;
+  if (e.shiftKey && actif === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+  else if (!e.shiftKey && actif === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+});
+lancer.addEventListener("click", function () { ouvrir(lancer); });
+fermer.addEventListener("click", fermerTiroir);
+voile.addEventListener("click", fermerTiroir);
+
+/* actions */
+function trouver(sku) { for (var i = 0; i < lignes.length; i++) if (lignes[i].sku === sku) return lignes[i]; return null; }
+function ajouter(sku, n, depuis) {
+  if (!SKU.test(sku)) return;
+  var p = P[sku];
+  if (CAT && (!CAT.actif || !p || p.disponible === false)) { dire(CAT.actif ? T.indisponible : T.bientot); return; }
+  var l = trouver(sku), max = p && p.max ? p.max : 99;
+  if (!l) { if (lignes.length >= 25) { dire(T.max); return; } l = { sku: sku, qte: 0 }; lignes.push(l); }
+  var avantQ = l.qte; l.qte = Math.min(max, l.qte + n);
+  if (l.qte === avantQ) dire(T.max); else dire((p ? p.nom : sku) + T.ajoute);
+  garder(); montrerErreur(""); ouvrir(depuis);
+}
+function changer(sku, d) {
+  var l = trouver(sku); if (!l) return;
+  var p = P[sku], max = p && p.max ? p.max : 99, i = lignes.indexOf(l);
+  l.qte = Math.max(1, Math.min(max, l.qte + d)); garder(); montrerErreur(""); rendre();
+  dire(T.qte + (p ? p.nom : sku) + " : " + l.qte);
+  var li = liste.children[i], bs = li ? li.querySelectorAll(".qte button") : [], f = bs[d < 0 ? 0 : 1], g = bs[d < 0 ? 1 : 0];
+  if (f && !f.disabled) f.focus(); else if (g && !g.disabled) g.focus(); else fermer.focus();
+}
+function retirer(sku) {
+  var p = P[sku]; lignes = lignes.filter(function (l) { return l.sku !== sku; }); garder(); montrerErreur(""); rendre();
+  dire((p ? p.nom : sku) + T.retire); var f = focusables(); (f[1] || fermer).focus();
+}
+var occupe = false;
+function finir() { occupe = false; payer.textContent = T.payer; rendre(); }
+payer.addEventListener("click", function () {
+  if (occupe || !lignes.length) return;
+  occupe = true; payer.disabled = true; payer.textContent = T.attente; montrerErreur("");
+  fetch(API + "/boutique/" + encodeURIComponent(SITE) + "/panier", { method: "POST", mode: "cors", credentials: "omit", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lignes: lignes, retour: location.href }) })
+    .then(function (r) { return r.json().catch(function () { return {}; }); })
+    .then(function (j) {
+      if (j && j.ok && typeof j.url === "string" && /^https:\/\//.test(j.url)) { location.assign(j.url); return; }
+      if (j && Array.isArray(j.indisponibles) && j.indisponibles.length) { lignes = lignes.filter(function (l) { return j.indisponibles.indexOf(l.sku) < 0; }); garder(); promesse = null; catalogue(); }
+      montrerErreur((j && T[j.code] && j.code !== "invalide" && j.code !== "stripe" ? T[j.code] : j && j.erreur) || T.reseau); finir();
+    })
+    .catch(function () { montrerErreur(T.reseau); finir(); });
+});
+window.addEventListener("pageshow", function (e) { if (e.persisted) { occupe = false; lire(); payer.textContent = T.payer; rendre(); } });
+window.addEventListener("storage", function (e) { if (e.key === CLE) { lire(); rendre(); } });
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target : null; if (!t) return;
+  var b = t.closest("[data-lms-produit]");
+  if (b) { e.preventDefault(); if (b.getAttribute("aria-disabled") === "true") return; ajouter(b.getAttribute("data-lms-produit"), Math.max(1, Math.min(99, parseInt(b.getAttribute("data-lms-qte"), 10) || 1)), b); return; }
+  var o = t.closest("[data-lms-panier]"); if (o) { e.preventDefault(); ouvrir(o); }
+});
+
+function monter() {
+  if (!hote.isConnected) document.body.appendChild(hote);
+  contraste(); rendre();
+  if (lignes.length || boutons().length || document.querySelector("[data-lms-prix]")) catalogue();
+  try { if (new URLSearchParams(location.search).get("lms_panier") === "annule" && lignes.length) ouvrir(null); } catch (e) {}
+}
+if (document.body) monter(); else document.addEventListener("DOMContentLoaded", monter);
+})();
+`;
+const bqScript = () => BQ_SCRIPT;
+const bqScriptReponse = () => new Response(BQ_SCRIPT, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+  "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "cross-origin", "Access-Control-Allow-Origin": "*" } });
+
+/* ------------------------------------------------------------------ routeur et purge */
+/** Routeur du module : null si la route n'est pas à lui. o : { envoyerCourriel, hacher, autorise, assurerTables } (index.js). */
+async function bqRouter(req, env, ctx, o) {
+  const url = new URL(req.url), p = url.pathname, m = req.method;
+  if (p === "/boutique.js") return m === "GET" || m === "HEAD" ? bqScriptReponse() : null;
+  if (p === "/stripe/connect/webhook") return m === "POST" ? bqWebhook(req, env, ctx, o) : null;
+  if (p === "/admin/boutique" || p.startsWith("/admin/boutique/")) return bqAdmin(req, env, ctx, o, p.slice("/admin/boutique".length));
+  const r = p.match(/^\/boutique\/([^/]+)\/(catalogue|panier|integration|retour)(?:\/([^/]+))?$/);
+  if (!r) return null;
+  const [, id, quoi, jeton] = r;
+  if (!ID_SITE.test(id)) return bqJson({ ok: false, erreur: "Boutique introuvable." }, 404);
+  if (quoi === "catalogue" && !jeton) return m === "GET" || m === "OPTIONS" ? bqCatalogue(req, env, o, id) : null;
+  if (quoi === "panier" && !jeton) return m === "POST" || m === "OPTIONS" ? bqPanier(req, env, ctx, o, id) : null;
+  if (quoi === "integration" && jeton) return m === "GET" || m === "POST" ? bqIntegration(req, env, ctx, o, id, jeton) : null;
+  if (quoi === "retour" && jeton) return m === "GET" ? bqRetour(req, env, ctx, o, id, jeton) : null;
+  return null;
+}
+
+/** Tâche quotidienne : paniers de plus de 2 jours, compteurs expirés, liens d'intégration expirés, commandes de plus de 13 mois. */
+async function bqPurger(env, maintenant = Date.now()) {
+  const [pa, li, co, je] = BQ_SQL.purge;
+  await bqLot(env, [env.DB.prepare(pa).bind(new Date(maintenant - BQ_PANIER_JOURS * 864e5).toISOString()), env.DB.prepare(li).bind(new Date(maintenant).toISOString()),
+    env.DB.prepare(co).bind(new Date(maintenant - BQ_COMMANDES_JOURS * 864e5).toISOString()), env.DB.prepare(je).bind(new Date(maintenant).toISOString())]);
+}
+
+/* ---- fin de boutique.js ---- */
+/* ---- retours.js (intégré) ---- */
+/**
+ * LMS Digital — Retours de la production vers le serveur (canal sans clé d'administration).
+ *
+ * La production (Claude, tâche planifiée quotidienne) n'a pas l'ADMIN_KEY : elle écrit un fichier JSON par événement
+ * dans retours/ du dépôt privé lms-production, nommé <date>-<type>-<id>.json. Le Worker lit ce dossier par l'API GitHub
+ * (secret GITHUB_TOKEN, comme la file de production), valide chaque fichier strictement, l'applique, puis le supprime
+ * du dépôt. Types : modif_statut, etude_soumission, site_pret, livraison_mensuelle (formats : README de lms-production).
+ *
+ * Tâche aux 5 minutes (rtTraiter) : 1 requête GitHub (liste du dossier) ; s'il y a des fichiers, au plus RT_LOT nouveaux
+ * fichiers par passage (variable RETOURS_LOT, 3 au plus) : le Worker gratuit n'a que 50 sous-requêtes par passage, D1 comprise,
+ * et la file de production, Stripe et la surveillance passent dans le même passage.
+ * Idempotent : table rt_fichiers (chemin + sha). Un fichier est pris de façon atomique (bail de 10 minutes), ses étapes
+ * (base mise à jour, courriel au client) sont notées une à une : un passage interrompu (limite de sous-requêtes) ou une erreur
+ * passagère (ZeptoMail, GitHub) reprend où il était 10 minutes plus tard, sans rien refaire ; les fichiers suivants passent
+ * d'ici là. Abandon après RT_ESSAIS prises (LMS avisée). Rejeté (nom, JSON, schéma ou règle d'affaires) : jamais appliqué, noté avec la raison,
+ * réponse écrite dans retours/rejets/<nom> (par la file « sortie ») pour que la production corrige, puis supprimé.
+ *
+ * Client : GET/POST /s/<jeton>/suivi : aperçu du site, approbation (puis facture du solde et paiement Stripe), livraisons mensuelles.
+ * Approbation : clients/<demande>/approbation.json dans la file de production ; solde payé (vérifié aux heures) :
+ * clients/<demande>/mise_en_ligne.json, le feu vert de la mise en ligne.
+ * Admin : GET /admin/retours (fichiers traités ou rejetés, traces), POST /admin/retours { "traiter": true } (un passage tout de suite).
+ * Tâche quotidienne (rtPurger) : fichiers traités après 90 jours, traces après 400 jours, réponses déjà poussées.
+ *
+ * Dépendances reçues de index.js (o) : envoyerCourriel, assurerTables, autorise, hacher, lireDemande, facturesDe,
+ * assurerSoumission, enregistrerFacture, catalogue, courriels.
+ * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés rt / RT_.
+ */
+
+const RT_DOSSIER = "retours";
+const RT_TYPES = ["modif_statut", "etude_soumission", "site_pret", "livraison_mensuelle"];
+/** <date>-<type>-<id>.json ; date AAAA-MM-JJ, ou AAAA-MM-JJTHHMM pour ordonner plusieurs événements du même jour. */
+const RT_NOM = /^(\d{4}-\d{2}-\d{2})(?:T\d{4})?-(modif_statut|etude_soumission|site_pret|livraison_mensuelle)-([A-Za-z0-9][\w.-]{0,79})\.json$/;
+const RT_LOT = 1;                    // nouveaux fichiers par passage (variable RETOURS_LOT, de 1 à 3)
+const RT_LOT_MAX = 3;
+const RT_SUPPRESSIONS = 2;           // fichiers déjà traités dont la suppression a échoué : nouvel essai, par passage
+const RT_MAX_OCTETS = 65536;         // 64 Ko par fichier
+const RT_ESSAIS = 12;                // prises d'un même fichier avant l'abandon (erreur, LMS avisée)
+const RT_BAIL_MIN = 10;                     // bail d'un passage interrompu
+const RT_FICHIERS_JOURS = 90;        // journal des fichiers traités
+const RT_TRACES_JOURS = 400;         // aperçus, approbations, livraisons
+const RT_MAX_TEXTE = 2000;
+const RT_MAX_LIGNES = 40;
+const RT_ORIGINE = "https://api.lmsdigital.ca";
+const RT_DEPOT = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+const RT_SHA = /^[0-9a-f]{40,64}$/;
+const RT_DEMANDE = /^LMS-\d{6}-[A-Z0-9]{4}$/;
+const RT_MODIF_ID = /^[a-z0-9][a-z0-9-]{1,40}\/\d{4}-\d{2}-\d{2}-\d{1,3}$/;
+const RT_MOIS = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const RT_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
+const RT_FERMES = ["faite", "hors_forfait"];
+const RT_SIGNATURE = ["L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"];
+
+const RT_SQL_TABLES = [
+  "CREATE TABLE IF NOT EXISTS rt_fichiers (chemin TEXT NOT NULL, sha TEXT NOT NULL, type TEXT, etat TEXT NOT NULL DEFAULT 'en_cours', etapes TEXT NOT NULL DEFAULT '{}', essais INTEGER NOT NULL DEFAULT 0, pris TEXT, recu TEXT NOT NULL, maj TEXT NOT NULL, detail TEXT, supprime INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chemin, sha))",
+  "CREATE INDEX IF NOT EXISTS idx_rt_fichiers_maj ON rt_fichiers (maj)",
+  "CREATE TABLE IF NOT EXISTS rt_traces (id TEXT PRIMARY KEY, type TEXT NOT NULL, demande TEXT, site_id TEXT, service TEXT, mois TEXT, donnees TEXT NOT NULL, etat TEXT, cree TEXT NOT NULL, maj TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_rt_traces_demande ON rt_traces (demande, maj)"
+];
+const RT_SQL_CONNUS = "SELECT chemin, sha, etat, essais, pris, supprime FROM rt_fichiers WHERE chemin IN (SELECT value FROM json_each(?1))";
+// Prise atomique : nouveau fichier, ou fichier en cours dont le bail est échu. Aucune ligne rendue : déjà pris ou terminé.
+const RT_SQL_PRENDRE = "INSERT INTO rt_fichiers (chemin, sha, type, etat, etapes, essais, pris, recu, maj) VALUES (?1, ?2, ?3, 'en_cours', '{}', 1, ?4, ?4, ?4) " +
+  "ON CONFLICT(chemin, sha) DO UPDATE SET essais = rt_fichiers.essais + 1, pris = excluded.pris, maj = excluded.maj " +
+  "WHERE rt_fichiers.etat = 'en_cours' AND (rt_fichiers.pris IS NULL OR rt_fichiers.pris < ?5) RETURNING etapes, essais";
+const RT_SQL_ETAPES = "UPDATE rt_fichiers SET etapes = ?3, maj = ?4 WHERE chemin = ?1 AND sha = ?2";
+const RT_SQL_FIN = "UPDATE rt_fichiers SET etat = ?3, detail = ?4, pris = NULL, maj = ?5 WHERE chemin = ?1 AND sha = ?2";
+// Erreur passagère : le bail est gardé (nouvel essai dans RT_BAIL_MIN minutes) ; les fichiers suivants passent d'ici là.
+const RT_SQL_ECHEC = "UPDATE rt_fichiers SET detail = ?3, maj = ?4 WHERE chemin = ?1 AND sha = ?2 AND etat = 'en_cours'";
+const RT_SQL_SUPPRIME = "UPDATE rt_fichiers SET supprime = 1, maj = ?3 WHERE chemin = ?1 AND sha = ?2";
+const RT_SQL_TRACE = "INSERT INTO rt_traces (id, type, demande, site_id, service, mois, donnees, etat, cree, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9) " +
+  "ON CONFLICT(id) DO UPDATE SET donnees = excluded.donnees, etat = excluded.etat, maj = excluded.maj";
+const RT_SQL_TRACE_NOUVELLE = "INSERT INTO rt_traces (id, type, demande, site_id, service, mois, donnees, etat, cree, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9) ON CONFLICT(id) DO NOTHING";
+const RT_SQL_TRACE_ETAT = "UPDATE rt_traces SET etat = ?2, maj = ?3 WHERE id = ?1";
+const RT_SQL_TRACES_DEMANDE = "SELECT id, type, service, mois, donnees, etat, cree, maj FROM rt_traces WHERE demande = ?1 ORDER BY maj DESC LIMIT 40";
+const RT_SQL_SORTIE = "INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)";       // la même file que depart.js
+// Feu vert de la mise en ligne : site approuvé et solde payé. L'insertion et le changement d'état partent dans le même lot.
+const RT_SQL_FEU_VERT = "SELECT t.id, t.demande, t.donnees FROM rt_traces t WHERE t.type = 'approbation' AND t.etat = 'attente_solde' " +
+  "AND EXISTS (SELECT 1 FROM factures f WHERE f.demande = t.demande AND f.type = 'solde' AND f.statut = 'paid') ORDER BY t.cree LIMIT 5";
+const RT_SQL_SORTIE_SI = "INSERT INTO sortie (chemin, contenu, message, cree) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM rt_traces WHERE id = ?5 AND etat = 'attente_solde')";
+const RT_SQL_FEU_VERT_FAIT = "UPDATE rt_traces SET etat = 'feu_vert', maj = ?2 WHERE id = ?1 AND etat = 'attente_solde'";
+// Mêmes requêtes que modif.js (demandes de modifications du forfait Tranquillité).
+const RT_SQL_MODIF = "SELECT d.id, d.site_id, d.jour, d.n, d.recue, d.statut, d.urgence, d.page, d.description, d.minutes, d.note, d.ferme, s.nom, s.courriel, s.domaines " +
+  "FROM modif_demandes d LEFT JOIN sites s ON s.id = d.site_id WHERE d.id = ?1";
+const RT_SQL_MODIF_STATUT = "UPDATE modif_demandes SET statut = ?1, minutes = minutes + ?2, note = ?3, maj = ?4, ferme = ?5 WHERE id = ?6";
+const RT_SQL_MODIF_TEMPS = "INSERT INTO modif_temps (site_id, mois, minutes) VALUES (?1, ?2, ?3) ON CONFLICT(site_id, mois) DO UPDATE SET minutes = modif_temps.minutes + excluded.minutes";
+const RT_SQL_MODIF_MINUTES = "SELECT minutes FROM modif_temps WHERE site_id = ?1 AND mois = ?2";
+const RT_SQL_AJUSTEMENTS = "INSERT INTO ajustements (demande, lignes, maj) VALUES (?1, ?2, ?3) ON CONFLICT(demande) DO UPDATE SET lignes = excluded.lignes, maj = excluded.maj";
+const RT_SQL_PURGE = [
+  "DELETE FROM rt_fichiers WHERE maj < ?1",
+  "DELETE FROM rt_traces WHERE maj < ?1",
+  "DELETE FROM sortie WHERE (chemin LIKE 'retours/rejets/%' OR chemin LIKE 'clients/%/approbation.json' OR chemin LIKE 'clients/%/mise_en_ligne.json') AND (pousse = 1 OR cree < ?1)"
+];
+
+/* ------------------------------------------------------------------ outils */
+/** Plusieurs écritures en un seul aller-retour (D1 batch : tout ou rien). */
+async function rtLot(env, q) {
+  q = q.filter(Boolean);
+  if (!q.length) return [];
+  if (typeof env.DB.batch === "function") return env.DB.batch(q);
+  const out = []; for (const x of q) out.push(await x.run()); return out;
+}
+async function rtTables(env) { await rtLot(env, RT_SQL_TABLES.map(s => env.DB.prepare(s))); }
+const rtEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rtJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+const rtEntier = (v, defaut, min, max) => { const x = Number(v); return v != null && v !== "" && Number.isInteger(x) && x >= min && x <= max ? x : defaut; };
+const rtLire = s => { try { const x = JSON.parse(s || "{}"); return x && typeof x === "object" ? x : {}; } catch { return {}; } };
+const rtPrenom = nom => String(nom || "").trim().split(/\s+/)[0] || "";
+const rtNotifier = env => env.NOTIFIER || "info@lmsdigital.ca";
+const rtPaye = fs => fs.some(f => (f.type === "depot" || f.type === "complet") && f.statut === "paid");
+const rtProjetSite = d => !!(d && d.donnees && d.donnees.depart && d.donnees.depart !== "marque");
+let rtF = null;
+const rtFormats = () => rtF || (rtF = {
+  mois: new Intl.DateTimeFormat("fr-CA", { month: "long", year: "numeric", timeZone: "UTC" }),
+  date: new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "America/Toronto" })
+});
+const rtNomMois = mois => { const [y, m] = mois.split("-").map(Number); return rtFormats().mois.format(Date.UTC(y, m - 1, 15)); };
+const rtDate = iso => rtFormats().date.format(new Date(iso));
+
+/** Texte propre : fins de ligne normalisées, caractères de contrôle retirés (sauf saut de ligne et tabulation), espaces aux bouts. */
+const rtTexte = v => String(v).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+/** Adresse https, sans identifiants, 500 caractères au plus ; "" sinon. */
+function rtUrl(v) {
+  if (typeof v !== "string" || !v || v.length > 500) return "";
+  try { const u = new URL(v); return u.protocol === "https:" && !u.username && !u.password && /\./.test(u.hostname) ? u.href : ""; } catch { return ""; }
+}
+
+/* ------------------------------------------------------------------ validation stricte */
+/** Clés permises et obligatoires ; ajoute les erreurs. */
+function rtCles(o, permises, requises, erreurs, ou = "") {
+  for (const k of Object.keys(o)) if (!permises.includes(k)) erreurs.push(`${ou}champ inconnu « ${k} »`);
+  for (const k of requises) if (o[k] === undefined || o[k] === null) erreurs.push(`${ou}champ obligatoire « ${k} » manquant`);
+}
+function rtChaine(v, nom, min, max, erreurs) {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string") { erreurs.push(`« ${nom} » doit être du texte`); return null; }
+  const t = rtTexte(v);
+  if (t.length < min) erreurs.push(`« ${nom} » trop court (${min} caractères au moins)`);
+  else if (t.length > max) erreurs.push(`« ${nom} » trop long (${max} caractères au plus)`);
+  return t;
+}
+
+/**
+ * Valide un retour déjà lu (objet JSON) d'après son type. cat : catalogue ; nom : nom du fichier (le type et l'identifiant
+ * qu'il annonce doivent concorder). Rend { v } (valeurs propres) ou { erreurs: [...] }.
+ */
+function rtValider(o, cat, nom = "", maintenant = new Date()) {
+  const erreurs = [];
+  if (!o || typeof o !== "object" || Array.isArray(o)) return { erreurs: ["le fichier doit contenir un objet JSON"] };
+  const m = RT_NOM.exec(nom);
+  if (!m) erreurs.push("nom de fichier invalide : <AAAA-MM-JJ>-<type>-<id>.json (type : " + RT_TYPES.join(", ") + ")");
+  if (!RT_TYPES.includes(o.type)) return { erreurs: [...erreurs, "« type » doit valoir " + RT_TYPES.join(", ")] };
+  if (m && m[2] !== o.type) erreurs.push(`le nom annonce « ${m[2]} » mais le fichier est de type « ${o.type} »`);
+  const v = { type: o.type };
+  let ident = "";
+  if (o.type === "modif_statut") {
+    rtCles(o, ["type", "id", "statut", "minutes", "note"], ["id", "statut"], erreurs);
+    if (typeof o.id !== "string" || !RT_MODIF_ID.test(o.id)) erreurs.push("« id » : demande de modification de la forme « site/AAAA-MM-JJ-n »");
+    if (!Object.prototype.hasOwnProperty.call(MODIF_STATUTS, o.statut)) erreurs.push("« statut » : " + Object.keys(MODIF_STATUTS).join(", "));
+    const min = o.minutes === undefined ? 0 : o.minutes;
+    if (!Number.isInteger(min) || min < 0 || min > MODIF_MAX_MINUTES_APPEL) erreurs.push(`« minutes » : nombre entier de 0 à ${MODIF_MAX_MINUTES_APPEL}`);
+    Object.assign(v, { id: o.id, statut: o.statut, minutes: min, note: rtChaine(o.note, "note", 1, MODIF_MAX_NOTE, erreurs) });
+    ident = String(o.id || "").replace("/", "_");
+  } else if (o.type === "etude_soumission") {
+    rtCles(o, ["type", "demande", "lignes", "message"], ["demande", "lignes"], erreurs);
+    if (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande)) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
+    const connus = new Set(articles(cat).map(a => a.cle));
+    const r = { gamme: [], options: [], mise_en_ligne: [], forfaits: [], sur_mesure: [] }, vus = new Set();
+    if (!Array.isArray(o.lignes) || !o.lignes.length || o.lignes.length > RT_MAX_LIGNES) erreurs.push(`« lignes » : liste de 1 à ${RT_MAX_LIGNES} lignes`);
+    else o.lignes.forEach((l, i) => {
+      const ou = `ligne ${i + 1} : `;
+      if (!l || typeof l !== "object" || Array.isArray(l)) { erreurs.push(ou + "objet attendu"); return; }
+      if (l.article !== undefined) {
+        rtCles(l, ["article"], ["article"], erreurs, ou);
+        const a = typeof l.article === "string" ? l.article : "";
+        if (/^marque_/.test(a)) erreurs.push(ou + "la marque de la demande est reprise telle quelle : ne la mets pas dans les lignes");
+        else if (!connus.has(a)) erreurs.push(ou + `article inconnu du catalogue « ${String(l.article).slice(0, 60)} » (ex. gamme_essentiel, opt_page, mel_legale, forfait_hebergement)`);
+        else if (vus.has(a)) erreurs.push(ou + `article en double « ${a} » (une ligne sur mesure pour une quantité)`);
+        else { vus.add(a); const [, pre, id] = a.match(/^(gamme|opt|mel|forfait)_(.+)$/); r[{ gamme: "gamme", opt: "options", mel: "mise_en_ligne", forfait: "forfaits" }[pre]].push(id); }
+        return;
+      }
+      rtCles(l, ["description", "montant"], ["description", "montant"], erreurs, ou);
+      const desc = rtChaine(l.description, "description", 3, 120, erreurs);
+      const mt = l.montant;
+      if (typeof mt !== "number" || !isFinite(mt) || mt === 0 || Math.abs(mt) > 100000 || Math.abs(mt * 100 - Math.round(mt * 100)) > 1e-6) erreurs.push(ou + "« montant » : nombre en dollars avant taxes, non nul, 2 décimales au plus, ± 100 000 $");
+      else if (desc) r.sur_mesure.push({ nom: desc, montant: Math.round(mt * 100) / 100 });
+    });
+    if (Array.isArray(o.lignes) && o.lignes.length) {
+      if (r.gamme.length !== 1) erreurs.push("il faut exactement une gamme (article gamme_…)");
+      if (r.mise_en_ligne.length > 1) erreurs.push("une seule mise en ligne (article mel_…)");
+      if (r.sur_mesure.length > 10) erreurs.push("10 lignes sur mesure au plus");
+    }
+    Object.assign(v, { demande: o.demande, gamme: r.gamme[0], options: r.options, mise_en_ligne: r.mise_en_ligne[0] || null, forfaits: r.forfaits, sur_mesure: r.sur_mesure,
+      message: rtChaine(o.message, "message", 1, RT_MAX_TEXTE, erreurs) });
+    ident = String(o.demande || "");
+  } else if (o.type === "site_pret") {
+    rtCles(o, ["type", "demande", "apercu", "ronde", "message"], ["demande", "apercu"], erreurs);
+    if (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande)) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
+    const u = rtUrl(o.apercu), pre = APERCU + "/" + idSiteDe(o.demande || "") + "/";
+    if (!u || !u.startsWith(pre)) erreurs.push(`« apercu » : adresse https qui commence par ${APERCU}/<id du site>/ (ici ${pre})`);
+    const ronde = o.ronde === undefined ? 0 : o.ronde;
+    if (!Number.isInteger(ronde) || ronde < 0 || ronde > 10) erreurs.push("« ronde » : 0 pour le premier aperçu, sinon le numéro de la ronde de corrections faite (1 à 10)");
+    Object.assign(v, { demande: o.demande, apercu: u, ronde, message: rtChaine(o.message, "message", 1, RT_MAX_TEXTE, erreurs) });
+    ident = String(o.demande || "");
+  } else {
+    rtCles(o, ["type", "demande", "site", "service", "mois", "resume", "liens"], ["service", "mois", "resume"], erreurs);
+    if ((o.demande === undefined) === (o.site === undefined)) erreurs.push("indique « demande » (code LMS-…) ou « site » (id de la fiche), un seul des deux");
+    if (o.demande !== undefined && (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande))) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
+    if (o.site !== undefined && (typeof o.site !== "string" || !ID_SITE.test(o.site))) erreurs.push("« site » : id de la fiche du site (minuscules, chiffres, traits d'union)");
+    if (!cat.forfaits.some(f => f.id === o.service)) erreurs.push("« service » : forfait mensuel du catalogue (" + cat.forfaits.map(f => f.id).join(", ") + ")");
+    const mm = typeof o.mois === "string" ? RT_MOIS.exec(o.mois) : null;
+    const courant = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit" }).format(maintenant).slice(0, 7);
+    if (!mm) erreurs.push("« mois » : AAAA-MM");
+    else if (o.mois > courant) erreurs.push("« mois » : un mois futur n'est pas encore livré");
+    const liens = [];
+    if (o.liens !== undefined) {
+      if (!Array.isArray(o.liens) || o.liens.length > 10) erreurs.push("« liens » : liste de 10 liens au plus");
+      else o.liens.forEach((l, i) => {
+        const ou = `lien ${i + 1} : `;
+        if (!l || typeof l !== "object" || Array.isArray(l)) { erreurs.push(ou + "objet { titre, url } attendu"); return; }
+        rtCles(l, ["titre", "url"], ["titre", "url"], erreurs, ou);
+        const titre = rtChaine(l.titre, "titre", 1, 120, erreurs), url = rtUrl(l.url);
+        if (!url) erreurs.push(ou + "« url » : adresse https complète");
+        else if (titre) liens.push({ titre, url });
+      });
+    }
+    Object.assign(v, { demande: o.demande || null, site: o.site || null, service: o.service, mois: o.mois, liens, resume: rtChaine(o.resume, "resume", 10, RT_MAX_TEXTE, erreurs) });
+    ident = String(o.demande || o.site || "");
+  }
+  if (m && ident && m[3] !== ident && !m[3].startsWith(ident + "-") && !m[3].startsWith(ident + "_")) erreurs.push(`l'identifiant du nom (« ${m[3]} ») doit commencer par « ${ident} »`);
+  return erreurs.length ? { erreurs } : { v };
+}
+
+/* ------------------------------------------------------------------ GitHub */
+function rtGh(env, methode, chemin, { corps, brut } = {}) {
+  const h = { "Authorization": "Bearer " + String(env.GITHUB_TOKEN).trim(), "Accept": brut ? "application/vnd.github.raw+json" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lms-demandes" };
+  if (corps) h["Content-Type"] = "application/json";
+  return fetch(`https://api.github.com/repos/${env.GITHUB_DEPOT}/${chemin}`, { method: methode, headers: h, body: corps ? JSON.stringify(corps) : undefined });
+}
+const rtCheminGh = nom => "contents/" + RT_DOSSIER + "/" + encodeURIComponent(nom);
+/** Supprime un fichier traité du dépôt. Déjà parti (404) ou remplacé depuis (409, 422 : nouvelle version, traitée à part) : rien à faire. */
+async function rtSupprimer(env, nom, sha) {
+  const r = await rtGh(env, "DELETE", rtCheminGh(nom), { corps: { message: "Retour traité · " + nom, sha } });
+  if (r.body) try { await r.body.cancel(); } catch { /* déjà lu */ }
+  return r.ok || r.status === 404 || r.status === 409 || r.status === 422;
+}
+
+/* ------------------------------------------------------------------ courriels */
+/** Envoi par le plafond commun (envois.js). « envoye », « en_file » (plafond : part demain), « pas_active » (sans ZEPTO_TOKEN),
+ *  « echec » (refus définitif) ; une erreur passagère lève une exception : le fichier sera repris au prochain passage. */
+async function rtCourriel(env, o, msg) {
+  const r = await o.envoyerCourriel(env, msg);
+  if (r && r.ok) return "envoye";
+  if (r && r.differe) return "en_file";
+  if (r && r.saute) return "pas_active";
+  if (r && !r.plafond && r.status >= 400 && r.status < 500) return "echec";
+  throw new Error("courriel non parti (" + ((r && r.status) || "?") + (r && r.detail ? " " + r.detail : "") + ")");
+}
+const rtParti = c => c === "envoye" || c === "en_file";
+/** Le client n'a pas reçu le courriel (contact par téléphone, courriels non branchés, refus) : LMS reçoit de quoi le joindre. */
+function rtAvisNonParti(env, o, d, courriel, objet, corps) {
+  return o.envoyerCourriel(env, { priorite: "bas", a: rtNotifier(env), nom: "LMS Digital", objet: `À transmettre au client · ${objet}`,
+    corps: [`Le courriel au client n'est pas parti (${courriel === "sans_courriel" ? "son contact n'est pas un courriel" : courriel === "pas_active" ? "courriels pas encore branchés" : "refusé par ZeptoMail"}).`,
+      d ? `Client : ${d.nom || "—"} (${d.entreprise || "—"}) · ${d.contact || "—"}` : "", "", "---- Message prévu ----", corps].join("\n") }).catch(() => {});
+}
+
+/* ------------------------------------------------------------------ application des retours */
+/** modif_statut : comme POST /admin/modif-statut ; minutes ajoutées une seule fois, un seul courriel par changement de statut. */
+async function rtModif(env, o, v, f) {
+  const d = await env.DB.prepare(RT_SQL_MODIF).bind(v.id).first();
+  if (!d) return { rejet: [`demande de modification introuvable : ${v.id}`] };
+  if (!f.etapes.maj) {
+    const maintenant = new Date(), quand = maintenant.toISOString(), mois = modifMois(maintenant);
+    const note = v.note != null ? v.note : d.note, ferme = RT_FERMES.includes(v.statut) ? d.ferme || quand : null;
+    await rtLot(env, [env.DB.prepare(RT_SQL_MODIF_STATUT).bind(v.statut, v.minutes, note, quand, ferme, d.id),
+      v.minutes ? env.DB.prepare(RT_SQL_MODIF_TEMPS).bind(d.site_id, mois, v.minutes) : null,
+      f.noter({ maj: { avant: d.statut, total: (Number(d.minutes) || 0) + v.minutes, note, mois } })]);
+  }
+  const m = f.etapes.maj;
+  if (f.etapes.courriel === undefined) {
+    let courriel = "aucun";
+    if (RT_FERMES.includes(v.statut) && m.avant !== v.statut) {
+      if (!d.nom || !RT_COURRIEL.test(d.courriel || "")) courriel = "sans_courriel";
+      else {
+        const t = await env.DB.prepare(RT_SQL_MODIF_MINUTES).bind(d.site_id, m.mois).first();
+        const c = modifCourrielSuivi(d, v.statut, m.note, m.total, t ? Number(t.minutes) || 0 : 0);
+        courriel = await rtCourriel(env, o, { a: d.courriel, nom: d.nom, objet: c.objet, corps: c.corps, priorite: "normal" });
+      }
+    }
+    await f.noter({ courriel }).run();
+  }
+  return { resume: `${v.id} : ${v.statut}, ${v.minutes} min ajoutées, courriel ${f.etapes.courriel}` };
+}
+
+/** Insère le mot de l'étude avant la liste des étapes du courriel de soumission (à la fin si le texte change un jour). */
+function rtAvecMessage(corps, message) {
+  if (!message) return corps;
+  const bloc = "\n\nNotre étude :\n" + message, i = corps.indexOf("\n\nLes étapes");
+  return i > 0 ? corps.slice(0, i) + bloc + corps.slice(i) : corps + bloc;
+}
+
+/** etude_soumission : lignes du catalogue (prix du catalogue) + lignes sur mesure (ajustements), soumission créée et envoyée. */
+async function rtEtude(env, o, v, f) {
+  const cat = o.catalogue;
+  let d = await o.lireDemande(env, v.demande);
+  if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
+  if (!rtProjetSite(d)) return { rejet: ["cette demande n'est pas un projet de site : pas de soumission sur étude"] };
+  if (!f.etapes.maj) {
+    if (d.statut === "client" || d.statut === "fermee") return { rejet: [`la demande est « ${d.statut} » : sa soumission ne peut plus changer`] };
+    const fs = await o.facturesDe(env, d.id);
+    if (fs.some(x => x.type !== "abonnement" && x.type !== "mensuel" && x.statut !== "void")) return { rejet: ["une facture existe déjà pour cette demande : le prix ne peut plus changer"] };
+    if (await env.DB.prepare("SELECT statut FROM soumissions WHERE demande = ?1 AND statut = 'acceptee' LIMIT 1").bind(d.id).first()) return { rejet: ["la soumission est déjà acceptée par le client : le prix ne peut plus changer"] };
+    const p = d.donnees, donnees = { ...p, gamme: v.gamme, options: v.options, forfaits_mensuels: v.forfaits,
+      panier_client: p.panier_client || { gamme: p.gamme ?? null, options: p.options || [], mise_en_ligne: p.mise_en_ligne ?? null, forfaits_mensuels: p.forfaits_mensuels || [] } };
+    if (v.mise_en_ligne) donnees.mise_en_ligne = v.mise_en_ligne; else delete donnees.mise_en_ligne;
+    let calc;
+    try { calc = lignesProjet(cat, donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: v.sur_mesure }); } catch (e) { return { rejet: [String(e && e.message || e)] }; }
+    const cles = calc.lignes.map(l => l.cle), double = cles.find((c, i) => cles.indexOf(c) !== i);
+    if (double) return { rejet: [`ligne en double dans la soumission : ${double} (déjà dans la demande comme forfait de marque)`] };
+    if (!(calc.total > 0)) return { rejet: ["le total avant taxes doit être positif"] };
+    const quand = new Date().toISOString();
+    await rtLot(env, [env.DB.prepare("UPDATE demandes SET donnees = ?1 WHERE id = ?2").bind(JSON.stringify(donnees), d.id),
+      v.sur_mesure.length ? env.DB.prepare(RT_SQL_AJUSTEMENTS).bind(d.id, JSON.stringify(v.sur_mesure), quand) : env.DB.prepare("DELETE FROM ajustements WHERE demande = ?1").bind(d.id),
+      f.noter({ maj: { total: calc.total } })]);
+    d = { ...d, donnees, ajustements: v.sur_mesure };
+  }
+  const avant = new Set((d.figes || []).map(r => r.cle));             // soumission déjà émise (et figée) avant cette étude ?
+  const so = await o.assurerSoumission(env, d), url = RT_ORIGINE + "/s/" + so.jeton;
+  if (so.statut !== "acceptee" && avant.has(fgCle(d.id, so.cree))) await fgRefiger(env, cat, d, so);   // étude revue avant l'acceptation : prix refigés (figer.js)
+  const c = chiffrer(cat, d);
+  if (f.etapes.courriel === undefined) {
+    const m = paCourrielSoumission(cat, d, url, so, c, "etude"), corps = rtAvecMessage(m.corps, v.message) + paPied(o.courriels, d.id);
+    const courriel = RT_COURRIEL.test(d.contact || "") ? await rtCourriel(env, o, { a: d.contact, nom: d.nom, objet: m.objet, corps, priorite: "critique" }) : "sans_courriel";
+    await f.noter({ courriel }).run();
+  }
+  if (!f.etapes.copie) {                                                           // copie à LMS : jamais bloquante, notée avec la fin du fichier
+    const courriel = f.etapes.courriel;
+    await o.envoyerCourriel(env, { priorite: "bas", a: rtNotifier(env), nom: "LMS Digital", objet: `Soumission après étude · ${d.id} · ${d.entreprise}`, corps: [
+      `La production a terminé l'étude de la demande ${d.id} : la soumission est prête.`,
+      rtParti(courriel) ? `Envoyée au client (${d.contact})${courriel === "en_file" ? " : plafond des courriels atteint, elle part demain" : ""}.` : `NON envoyée au client (${courriel}) : transmets-lui ce lien toi-même (${d.contact || "contact inconnu"}).`, "",
+      ...c.lignes.map(l => `- ${l.nom} : ${enDollars(l.cents)}`), `Total : ${enDollars(c.total)} taxes incluses · dépôt : ${enDollars(c.premier)}`, "",
+      `Soumission : ${url}`, v.message ? "\nMot au client :\n" + v.message : ""].join("\n") }).catch(() => {});
+  }
+  return { resume: `soumission ${url} · ${enDollars(c.total)} taxes incluses · courriel ${f.etapes.courriel}` };
+}
+
+/** Rondes de corrections et solde à payer, en cents (0 si payé ou sans solde ; null si incalculable). Calculé comme la facture
+ *  Stripe du solde (part « solde » de chaque ligne, taxes arrondies ligne par ligne) : le montant annoncé est celui facturé, au cent près. */
+function rtSuite(cat, d, fs, ronde) {
+  const g = cat.gammes.find(x => x.id === (d.donnees || {}).gamme);
+  const reste = g ? Math.max(0, Number(g.corrections) - ronde) : null;
+  const sf = fs.find(x => x.type === "solde" && x.statut !== "void");
+  let solde = 0;
+  if (!(sf && sf.statut === "paid")) {
+    try {
+      const c = chiffrer(cat, d), parts = c.type === "depot" ? c.lignes.map(l => part(l.montant, "solde")) : [];
+      solde = parts.reduce((a, b) => a + b, 0) + taxes(cat, d.region, parts).reduce((t, x) => t + x.montant, 0);
+    } catch { solde = null; }
+  }
+  return { reste, solde, soldeF: sf || null };
+}
+function rtCourrielApercu(cat, d, v, fs, lien) {
+  const { reste, solde } = rtSuite(cat, d, fs, v.ronde);
+  const corr = reste == null ? "- Des changements ? Répondez simplement à ce courriel avec votre liste, en une seule fois."
+    : reste > 0 ? `- Des changements ? Répondez simplement à ce courriel avec votre liste, en une seule fois : c'est une ronde de corrections (il vous en reste ${reste} incluse${reste > 1 ? "s" : ""}).`
+      : "- Des changements ? Répondez à ce courriel avec votre liste : vos rondes de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail (rien sans votre accord).";
+  return {
+    objet: v.ronde ? `Vos corrections sont faites : votre site à jour · ${d.entreprise}` : `L'aperçu de votre site est prêt · ${d.entreprise}`,
+    corps: [
+      `Bonjour ${rtPrenom(d.nom)},`, "",
+      v.ronde ? `Vos corrections (ronde ${v.ronde}) sont faites : voici le site de ${d.entreprise} à jour.` : `Bonne nouvelle : l'aperçu du site de ${d.entreprise} est prêt.`,
+      v.apercu, "",
+      ...(v.message ? ["Un mot de notre équipe :", v.message, ""] : []),
+      "Prochaine étape :", corr,
+      lien ? `- Tout vous convient ? Approuvez votre site ici : ${lien}` : "- Tout vous convient ? Répondez « J'approuve » à ce courriel.",
+      solde > 0 ? `  Ensuite, vous payez le solde (${enDollars(solde)} taxes incluses) par carte, sur la page sécurisée de Stripe, et nous mettons votre site en ligne.` : "  Ensuite, nous mettons votre site en ligne.", "",
+      "L'aperçu n'est pas encore public : il sert seulement à vérifier votre site avant sa mise en ligne.", "",
+      "Une question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.", "", ...RT_SIGNATURE
+    ].join("\n")
+  };
+}
+
+/** site_pret : trace de l'aperçu (page de suivi), courriel au client avec le lien d'approbation et le solde à venir. */
+async function rtSitePret(env, o, v, f) {
+  const cat = o.catalogue, d = await o.lireDemande(env, v.demande);
+  if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
+  if (!rtProjetSite(d)) return { rejet: ["cette demande n'est pas un projet de site"] };
+  if (d.statut === "fermee") return { rejet: ["la demande est fermée"] };
+  const idt = "apercu|" + d.id + "|" + v.ronde, quand = new Date().toISOString();
+  if (!f.etapes.maj) await rtLot(env, [env.DB.prepare(RT_SQL_TRACE).bind(idt, "apercu", d.id, idSiteDe(d.id), null, null, JSON.stringify({ apercu: v.apercu, ronde: v.ronde, message: v.message || null }), null, quand), f.noter({ maj: true })]);
+  if (f.etapes.courriel === undefined) {
+    const fs = await o.facturesDe(env, d.id);
+    const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+    const m = rtCourrielApercu(cat, d, v, fs, so ? RT_ORIGINE + "/s/" + so.jeton + "/suivi" : "");
+    const courriel = RT_COURRIEL.test(d.contact || "") ? await rtCourriel(env, o, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal" }) : "sans_courriel";
+    await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_ETAT).bind(idt, courriel, quand), f.noter({ courriel })]);
+    if (!rtParti(courriel)) await rtAvisNonParti(env, o, d, courriel, m.objet, m.corps);
+  }
+  return { resume: `aperçu ${v.ronde ? "après la ronde " + v.ronde : "initial"} · courriel ${f.etapes.courriel}` };
+}
+
+/** livraison_mensuelle : trace (une par client, service et mois ; une nouvelle livraison du même mois la remplace) et courriel. */
+async function rtLivraison(env, o, v, f) {
+  const cat = o.catalogue, forfait = cat.forfaits.find(x => x.id === v.service);
+  let dest;
+  if (v.demande) {
+    const d = await o.lireDemande(env, v.demande);
+    if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
+    let a = RT_COURRIEL.test(d.contact || "") ? d.contact : "";
+    if (!a) { const s = await env.DB.prepare("SELECT id, nom, courriel FROM sites WHERE id = ?1").bind(idSiteDe(d.id)).first(); a = s && RT_COURRIEL.test(s.courriel || "") ? s.courriel : ""; }
+    const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+    dest = { a, nom: d.nom, prenom: rtPrenom(d.nom), entreprise: d.entreprise, demande: d.id, site: idSiteDe(d.id), code: d.id, lien: so && rtProjetSite(d) ? RT_ORIGINE + "/s/" + so.jeton + "/suivi" : "", contact: d.contact };
+  } else {
+    const s = await env.DB.prepare("SELECT id, nom, courriel FROM sites WHERE id = ?1").bind(v.site).first();
+    if (!s) return { rejet: [`fiche de site introuvable : ${v.site}`] };
+    dest = { a: RT_COURRIEL.test(s.courriel || "") ? s.courriel : "", nom: s.nom, prenom: "", entreprise: s.nom, demande: null, site: s.id, code: s.id, lien: "", contact: s.courriel };
+  }
+  const idt = `livraison|${dest.demande || dest.site}|${v.service}|${v.mois}`, quand = new Date().toISOString();
+  if (!f.etapes.maj) await rtLot(env, [env.DB.prepare(RT_SQL_TRACE).bind(idt, "livraison", dest.demande, dest.site, v.service, v.mois, JSON.stringify({ resume: v.resume, liens: v.liens }), null, quand), f.noter({ maj: true })]);
+  if (f.etapes.courriel === undefined) {
+    const objet = `Votre forfait ${forfait.nom} · ${rtNomMois(v.mois)} · ${dest.entreprise}`;
+    const corps = [`Bonjour${dest.prenom ? " " + dest.prenom : ""},`, "", `Voici ce que nous avons fait en ${rtNomMois(v.mois)} dans votre forfait ${forfait.nom} :`, "", v.resume, "",
+      ...(v.liens.length ? ["Liens :", ...v.liens.map(l => `- ${l.titre} : ${l.url}`), ""] : []),
+      ...(dest.lien ? ["Toutes vos livraisons sont aussi sur votre page de suivi :", dest.lien, ""] : []),
+      "Une question, ou une idée pour le mois prochain ? Répondez simplement à ce courriel.", "", ...RT_SIGNATURE].join("\n");
+    const courriel = dest.a ? await rtCourriel(env, o, { a: dest.a, nom: dest.nom, objet, corps: corps + paPied(o.courriels, dest.code), priorite: "normal" }) : "sans_courriel";
+    await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_ETAT).bind(idt, courriel, quand), f.noter({ courriel })]);
+    if (!rtParti(courriel)) await rtAvisNonParti(env, o, { nom: dest.nom, entreprise: dest.entreprise, contact: dest.contact }, courriel, objet, corps);
+  }
+  return { resume: `${forfait.nom} ${v.mois} · ${dest.demande || dest.site} · courriel ${f.etapes.courriel}` };
+}
+
+const RT_APPLIQUER = { modif_statut: rtModif, etude_soumission: rtEtude, site_pret: rtSitePret, livraison_mensuelle: rtLivraison };
+
+/* ------------------------------------------------------------------ passage (tâche aux 5 minutes) */
+/** Réponse à la production pour un fichier rejeté : retours/rejets/<nom>, poussé par la file « sortie ». */
+function rtRejetSortie(env, nom, sha, erreurs, texte, quand) {
+  const sur = String(nom).replace(/[^\w.-]/g, "_").slice(0, 100).replace(/\.json$/i, "") || "fichier";
+  const fiche = { fichier: RT_DOSSIER + "/" + nom, sha, rejete_le: quand, erreurs,
+    consigne: "Fichier rejeté : rien n'a été appliqué. Corrige-le d'après « erreurs » et écris-le de nouveau dans retours/ (même nom permis), puis supprime cette réponse.",
+    contenu: typeof texte === "string" ? texte.slice(0, RT_MAX_OCTETS) : null };
+  return env.DB.prepare(RT_SQL_SORTIE).bind(`${RT_DOSSIER}/rejets/${sur}-${sha.slice(0, 7)}.json`, texteBase64(JSON.stringify(fiche, null, 2)), "Retour rejeté · " + nom, quand);
+}
+
+/** Un fichier : prise, lecture du blob (contenu exact de ce sha), validation, application, fin, suppression. */
+async function rtFichier(env, o, x, maintenant, bilan) {
+  const chemin = RT_DOSSIER + "/" + x.name, sha = x.sha, quand = maintenant.toISOString();
+  const pris = await env.DB.prepare(RT_SQL_PRENDRE).bind(chemin, sha, (RT_NOM.exec(x.name) || [])[2] || null, quand, new Date(+maintenant - RT_BAIL_MIN * 60e3).toISOString()).first();
+  if (!pris) return;                                                           // pris par un autre passage, ou déjà terminé
+  const f = { etapes: rtLire(pris.etapes), noter(e) { Object.assign(this.etapes, e); return env.DB.prepare(RT_SQL_ETAPES).bind(chemin, sha, JSON.stringify(this.etapes), new Date().toISOString()); } };
+  const finir = async (etat, detail, rejet) => {
+    await rtLot(env, [rejet ? rtRejetSortie(env, x.name, sha, rejet.erreurs, rejet.texte, quand) : null, env.DB.prepare(RT_SQL_FIN).bind(chemin, sha, etat, String(detail).slice(0, 1000), new Date().toISOString())]);
+    if (await rtSupprimer(env, x.name, sha).catch(() => false)) await env.DB.prepare(RT_SQL_SUPPRIME).bind(chemin, sha, new Date().toISOString()).run();
+  };
+  const rejeter = async (erreurs, texte) => {
+    bilan.rejetes++;
+    console.log(`Retours : ${x.name} rejeté : ${erreurs.join(" ; ")}`);
+    await finir("rejete", erreurs.join(" ; "), { erreurs, texte });
+  };
+  try {
+    if (Number(pris.essais) > RT_ESSAIS) {
+      bilan.erreurs++;
+      const msg = `abandonné après ${RT_ESSAIS} essais (étapes faites : ${Object.keys(f.etapes).join(", ") || "aucune"})`;
+      await o.envoyerCourriel(env, { priorite: "bas", a: rtNotifier(env), nom: "LMS Digital", objet: `Retour de production abandonné · ${x.name}`,
+        corps: `Le fichier ${chemin} n'a pas pu être appliqué après ${RT_ESSAIS} essais.\nÉtapes déjà faites : ${JSON.stringify(f.etapes)}\nLa production reçoit une réponse dans retours/rejets/ ; détail dans /admin › Retours de production.` }).catch(() => {});
+      await finir("erreur", msg, { erreurs: [msg + " : vérifie l'état (GET /admin/retours) avant de le renvoyer"], texte: null });
+      return;
+    }
+    if (!RT_NOM.test(x.name)) return await rejeter(["nom de fichier invalide : <AAAA-MM-JJ>-<type>-<id>.json (type : " + RT_TYPES.join(", ") + ")"], null);
+    if (Number(x.size) > RT_MAX_OCTETS) return await rejeter([`fichier trop gros : ${RT_MAX_OCTETS / 1024} Ko au plus`], null);
+    const r = await rtGh(env, "GET", "git/blobs/" + sha, { brut: true });
+    if (!r.ok) throw new Error("lecture GitHub " + r.status);
+    const texte = (await r.text()).replace(/^\uFEFF/, "");
+    if (texte.length > RT_MAX_OCTETS) return await rejeter([`fichier trop gros : ${RT_MAX_OCTETS / 1024} Ko au plus`], null);
+    let obj;
+    try { obj = JSON.parse(texte); } catch (e) { return await rejeter(["JSON invalide : " + String(e && e.message || e).slice(0, 200)], texte); }
+    const { v, erreurs } = rtValider(obj, o.catalogue, x.name, maintenant);
+    if (erreurs) return await rejeter(erreurs, texte);
+    const res = await RT_APPLIQUER[v.type](env, o, v, f);
+    if (res.rejet) return await rejeter(res.rejet, texte);
+    bilan.traites++;
+    await finir("fait", res.resume);
+  } catch (e) {
+    bilan.reprises++;
+    console.log(`Retours : ${x.name} : ${e && e.message} (nouvel essai dans ${RT_BAIL_MIN} minutes)`);
+    await env.DB.prepare(RT_SQL_ECHEC).bind(chemin, sha, String(e && e.message || e).slice(0, 300), new Date().toISOString()).run().catch(() => {});
+  }
+}
+
+/**
+ * Tâche aux 5 minutes : feu vert de la mise en ligne (aux heures), puis les fichiers de retours/ par ordre de nom.
+ * lot : nouveaux fichiers au plus (RETOURS_LOT). Rend un bilan.
+ */
+async function rtTraiter(env, o, { maintenant = new Date(), lot, feuVert } = {}) {
+  const bilan = { fichiers: 0, traites: 0, rejetes: 0, erreurs: 0, reprises: 0, supprimes: 0, attente: 0 };
+  if (feuVert ?? maintenant.getUTCMinutes() < 5) bilan.feu_vert = (await rtFeuVert(env, maintenant).catch(e => { console.log("Retours (feu vert) :", e && e.message); return { n: 0 }; })).n;
+  if (!env.GITHUB_TOKEN || !env.GITHUB_DEPOT) return { ...bilan, saute: "sans_github" };
+  if (!RT_DEPOT.test(env.GITHUB_DEPOT)) return { ...bilan, erreur: "GITHUB_DEPOT invalide" };
+  const n = rtEntier(lot ?? env.RETOURS_LOT, RT_LOT, 1, RT_LOT_MAX);
+  const r = await rtGh(env, "GET", "contents/" + RT_DOSSIER);
+  if (r.status === 404) return bilan;                                            // dossier pas encore créé
+  if (!r.ok) return { ...bilan, erreur: "GitHub " + r.status };
+  const l = await r.json().catch(() => null);
+  if (!Array.isArray(l)) return { ...bilan, erreur: "liste illisible" };
+  const fichiers = l.filter(x => x && x.type === "file" && typeof x.name === "string" && /\.json$/i.test(x.name) && typeof x.sha === "string" && RT_SHA.test(x.sha))
+    .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  bilan.fichiers = fichiers.length;
+  if (!fichiers.length) return bilan;
+  const { results } = await env.DB.prepare(RT_SQL_CONNUS).bind(JSON.stringify(fichiers.map(x => RT_DOSSIER + "/" + x.name))).all();
+  const connus = new Map((results || []).map(k => [k.chemin + "|" + k.sha, k]));
+  const bail = new Date(+maintenant - RT_BAIL_MIN * 60e3).toISOString();
+  let pris = 0, suppr = 0;
+  for (const x of fichiers) {
+    const k = connus.get(RT_DOSSIER + "/" + x.name + "|" + x.sha);
+    if (k && k.etat !== "en_cours") {                                             // déjà traité (suppression ratée, ou même fichier redéposé) : seulement le supprimer
+      if (suppr < RT_SUPPRESSIONS) {
+        suppr++;
+        try { if (await rtSupprimer(env, x.name, x.sha)) { await env.DB.prepare(RT_SQL_SUPPRIME).bind(k.chemin, k.sha, maintenant.toISOString()).run(); bilan.supprimes++; } }
+        catch (e) { console.log("Retours : suppression de " + x.name + " :", e && e.message); }
+      }
+      continue;
+    }
+    if (k && k.pris && k.pris >= bail) continue;                                  // un autre passage s'en occupe
+    if (pris >= n) { bilan.attente++; continue; }
+    pris++;
+    await rtFichier(env, o, x, maintenant, bilan);
+  }
+  if (bilan.traites || bilan.rejetes || bilan.erreurs || bilan.reprises) console.log("Retours :", JSON.stringify(bilan));
+  return bilan;
+}
+
+/** Site approuvé et solde payé : clients/<demande>/mise_en_ligne.json, une seule fois (5 par passage). */
+async function rtFeuVert(env, maintenant = new Date()) {
+  const { results } = await env.DB.prepare(RT_SQL_FEU_VERT).all();
+  if (!results || !results.length) return { n: 0 };
+  const quand = maintenant.toISOString(), q = [];
+  for (const t of results) {
+    const fiche = rtFicheMiseEnLigne(t.demande, rtLire(t.donnees), "paye");
+    q.push(env.DB.prepare(RT_SQL_SORTIE_SI).bind(cheminClient(t.demande) + "/mise_en_ligne.json", texteBase64(JSON.stringify(fiche, null, 2)), "Feu vert : mise en ligne · " + t.demande, quand, t.id));
+    q.push(env.DB.prepare(RT_SQL_FEU_VERT_FAIT).bind(t.id, quand));
+  }
+  await rtLot(env, q);
+  return { n: results.length };
+}
+function rtFicheMiseEnLigne(demande, a, solde) {
+  return { type: "mise_en_ligne", demande, approuve_le: a.approuve_le || null, apercu: a.apercu || null, ronde: a.ronde ?? null, solde,
+    consigne: "Le client a approuvé son site" + (solde === "paye" ? " et payé le solde" : "") + " : mets-le en ligne (procédure du dépôt lms-sites), puis écris production.json avec « statut »: « en_ligne »." };
+}
+
+/** Tâche quotidienne : journal des fichiers (90 jours), traces (400 jours), réponses et fiches déjà poussées. */
+async function rtPurger(env, maintenant = new Date()) {
+  const f = new Date(+maintenant - RT_FICHIERS_JOURS * 864e5).toISOString(), t = new Date(+maintenant - RT_TRACES_JOURS * 864e5).toISOString();
+  const [a, b, c] = RT_SQL_PURGE;
+  await rtLot(env, [env.DB.prepare(a).bind(f), env.DB.prepare(b).bind(t), env.DB.prepare(c).bind(f)]);
+}
+
+/* ------------------------------------------------------------------ page de suivi du client : aperçu, approbation, livraisons */
+const RT_STYLE = `<style>
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 40px}.carte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,32px)}
+h1{font-size:26px;line-height:1.15;margin:2px 0 6px}h2{font-size:19px;margin:28px 0 6px;padding-top:18px;border-top:1px solid var(--line)}.mut{color:var(--mut)}.small{font-size:14px}p{margin:8px 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:10px 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer;text-decoration:none;margin-top:12px}
+.btn2{display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border-radius:12px;border:1px solid var(--ink);color:var(--ink);font-weight:600;text-decoration:none}
+label.ok{display:flex;gap:12px;align-items:flex-start;margin-top:12px;cursor:pointer}label.ok input{width:22px;height:22px;margin:2px 0 0;flex:none;accent-color:var(--ink)}
+:focus-visible{outline:3px solid var(--ac);outline-offset:2px}a{color:var(--acd)}
+.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:12px 14px;margin:12px 0;font-weight:600}.err{background:var(--errs);color:var(--err);border-radius:12px;padding:12px 14px;margin:12px 0;font-weight:600}
+.note{background:var(--bg);border-radius:10px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+ul.liv{list-style:none;margin:8px 0 0;padding:0}ul.liv li{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 10px}ul.liv p{white-space:pre-wrap;overflow-wrap:anywhere}
+footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}
+</style>`;
+function rtPage(titre, corps) {
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${rtEsc(titre)} · LMS Digital</title>${RT_STYLE}</head>` +
+    `<body><main>${corps}<footer>LMS Digital · <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> · 819 921-2085</footer></main></body></html>`;
+}
+const rtHtml = (html, status = 200) => new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY",
+  "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+const rtMessage = (titre, texte, status = 200) => rtHtml(rtPage(titre, `<div class="carte"><p class="mut small">LMS Digital</p><h1>${rtEsc(titre)}</h1><p>${rtEsc(texte)}</p></div>`), status);
+
+/** Page de suivi. e = { d, fs, traces, erreur } */
+function rtPageSuivi(cat, d, e) {
+  const ap = e.traces.filter(t => t.type === "apercu").sort((a, b) => b.maj.localeCompare(a.maj))[0] || null;
+  const a = ap ? rtLire(ap.donnees) : null, appr = e.traces.find(t => t.type === "approbation");
+  const { reste, solde, soldeF } = rtSuite(cat, d, e.fs, a ? a.ronde : 0);
+  let bloc;
+  if (!a) bloc = `<p>Nous produisons votre site. Vous recevez un courriel dès que l'aperçu est prêt ; il s'affichera aussi ici.</p>`;
+  else {
+    bloc = `<h2>Aperçu de votre site</h2><p><a class="btn2" href="${rtEsc(a.apercu)}" target="_blank" rel="noopener">Voir l'aperçu de votre site</a></p>
+<p class="mut small">Mis à jour le ${rtEsc(rtDate(ap.maj))}${a.ronde ? ` · après la ronde ${rtEsc(a.ronde)} de corrections` : ""}.</p>${a.message ? `<p class="note small">${rtEsc(a.message)}</p>` : ""}`;
+    if (appr) {
+      const ad = rtLire(appr.donnees), ouvert = soldeF && soldeF.url && soldeF.statut !== "paid";
+      bloc += `<div class="etat">Site approuvé le ${rtEsc(rtDate(ad.approuve_le || appr.cree))}. Merci !</div>` +
+        (ouvert ? `<p>Dernière étape : le solde, puis nous mettons votre site en ligne.</p><a class="btn" href="${rtEsc(soldeF.url)}">Payer le solde · ${rtEsc(enDollars(Math.round((soldeF.montant || 0) * 100)))}</a>`
+          : solde > 0 ? `<p>Votre facture du solde vous est envoyée par courriel sous peu ; nous mettons ensuite votre site en ligne.</p>` : `<p>Nous mettons votre site en ligne et vous écrivons dès que c'est fait.</p>`);
+    } else {
+      bloc += `<h2>Approuver votre site</h2>
+<p>${reste == null || reste > 0 ? `Des changements ? Répondez au courriel de l'aperçu avec votre liste, en une seule fois${reste ? ` (il vous reste ${rtEsc(reste)} ronde${reste > 1 ? "s" : ""} de corrections incluse${reste > 1 ? "s" : ""})` : ""}.` : "Des changements ? Répondez au courriel de l'aperçu : vos rondes de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail."}</p>
+<form method="post">${e.erreur ? `<div class="err" role="alert">${rtEsc(e.erreur)}</div>` : ""}<label class="ok"><input type="checkbox" name="approuve" value="1" required> <span>J'ai vérifié l'aperçu et j'approuve mon site pour la mise en ligne.</span></label>
+<button class="btn">${solde > 0 ? `Approuver et payer le solde · ${rtEsc(enDollars(solde))}` : "Approuver mon site"}</button></form>
+<p class="small mut">${solde > 0 ? `Après l'approbation, vous payez le solde (${rtEsc(enDollars(solde))} taxes incluses) par carte, sur la page sécurisée de Stripe ; nous mettons ensuite votre site en ligne.` : "Après l'approbation, nous mettons votre site en ligne."}</p>`;
+    }
+  }
+  const liv = e.traces.filter(t => t.type === "livraison").sort((x, y) => (y.mois || "").localeCompare(x.mois || ""));
+  const livs = liv.length ? `<h2>Livraisons mensuelles</h2><ul class="liv">${liv.map(t => { const x = rtLire(t.donnees), fo = cat.forfaits.find(z => z.id === t.service);
+    return `<li><b>${rtEsc(fo ? fo.nom : t.service)} · ${rtEsc(RT_MOIS.test(t.mois || "") ? rtNomMois(t.mois) : t.mois)}</b><p class="small">${rtEsc(x.resume)}</p>${(x.liens || []).map(l => `<p class="small"><a href="${rtEsc(l.url)}" target="_blank" rel="noopener">${rtEsc(l.titre)}</a></p>`).join("")}</li>`; }).join("")}</ul>` : "";
+  return rtPage("Suivi de votre site", `<div class="carte"><p class="mut small">LMS Digital · suivi de votre site</p><h1>${rtEsc(d.entreprise)}</h1>${bloc}${livs}
+<p class="small mut" style="margin-top:22px">Ce lien est personnel : ne le partagez pas. Une question ? Répondez à nos courriels ou appelez au 819 921-2085.</p></div>`);
+}
+
+async function rtSuivi(req, env, ctx, o, jeton) {
+  const introuvable = () => rtMessage("Page introuvable", "Ce lien n'est pas valide.", 404);
+  if (!jetonValide(jeton)) return introuvable();
+  await o.assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande, statut FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  const d = so && await o.lireDemande(env, so.demande);
+  if (!d || !rtProjetSite(d)) return introuvable();
+  const fs = await o.facturesDe(env, d.id);
+  if (!rtPaye(fs)) return rtMessage("Suivi de votre site", "Cette page s'ouvre après le dépôt. Si vous venez de payer, rechargez-la dans une minute.");
+  const traces = (await env.DB.prepare(RT_SQL_TRACES_DEMANDE).bind(d.id).all()).results || [];
+  const cat = o.catalogue;
+  if (req.method !== "POST") return rtHtml(rtPageSuivi(cat, d, { fs, traces }));
+  const soi = new URL(req.url).origin, origine = req.headers.get("Origin");
+  if (origine && origine !== "null" && origine !== soi) return rtMessage("Envoi refusé", "Cette approbation ne vient pas de votre page de suivi.", 403);
+  const ap = traces.filter(t => t.type === "apercu").sort((a, b) => b.maj.localeCompare(a.maj))[0];
+  if (!ap) return rtMessage("Aperçu pas encore prêt", "Vous pourrez approuver votre site dès que son aperçu sera prêt : nous vous écrirons.", 409);
+  const form = await req.formData().catch(() => null);
+  if (!form || form.get("approuve") !== "1") return rtHtml(rtPageSuivi(cat, d, { fs, traces, erreur: "Cochez la case pour approuver votre site." }), 400);
+  const a = rtLire(ap.donnees), { solde } = rtSuite(cat, d, fs, a.ronde || 0);
+  let soldeF = fs.find(x => x.type === "solde" && x.statut !== "void") || null;
+  if (!traces.some(t => t.type === "approbation")) {
+    const quand = new Date().toISOString(), etat = solde > 0 ? "attente_solde" : "feu_vert";
+    const ipHash = o.hacher ? await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP) : null;
+    const donnees = { apercu: a.apercu, ronde: a.ronde || 0, approuve_le: quand, ip_hash: ipHash, solde: solde > 0 ? "a_payer" : soldeF ? "paye" : "sans_solde" };
+    const fiche = { type: "approbation", demande: d.id, approuve_le: quand, apercu: a.apercu, ronde: a.ronde || 0, solde: donnees.solde,
+      consigne: solde > 0 ? "Le client a approuvé son site. Attends clients/" + d.id + "/mise_en_ligne.json (solde payé) avant de le mettre en ligne." : "Le client a approuvé son site : voir mise_en_ligne.json." };
+    const r = await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_NOUVELLE).bind("approbation|" + d.id, "approbation", d.id, idSiteDe(d.id), null, null, JSON.stringify(donnees), etat, quand),
+      env.DB.prepare(RT_SQL_SORTIE).bind(cheminClient(d.id) + "/approbation.json", texteBase64(JSON.stringify(fiche, null, 2)), "Site approuvé · " + d.id, quand),
+      etat === "feu_vert" ? env.DB.prepare(RT_SQL_SORTIE).bind(cheminClient(d.id) + "/mise_en_ligne.json", texteBase64(JSON.stringify(rtFicheMiseEnLigne(d.id, donnees, donnees.solde), null, 2)), "Feu vert : mise en ligne · " + d.id, quand) : null]);
+    if (r && r[0] && r[0].meta && r[0].meta.changes === 0) console.log("Approbation déjà notée (envoi simultané) : " + d.id);
+    traces.push({ type: "approbation", donnees: JSON.stringify(donnees), cree: quand, maj: quand });
+    let note = "";
+    if (solde > 0 && !soldeF && env.STRIPE_KEY) {
+      try {
+        const x = await facturer(env, cat, d, "solde", { client: (fs.find(y => y.client) || {}).client });
+        const fa = x.facture;
+        await o.enregistrerFacture(env, { id: fa.id, demande: d.id, type: "solde", statut: fa.status || "open", montant: (fa.total ?? 0) / 100, url: fa.hosted_invoice_url, numero: fa.number, client: x.client });
+        soldeF = { url: fa.hosted_invoice_url, statut: fa.status || "open", montant: (fa.total ?? 0) / 100 };
+        fs.push({ type: "solde", ...soldeF });
+        note = `Facture du solde créée et envoyée : ${fa.hosted_invoice_url}`;
+      } catch (e) { note = `Facture du solde NON créée (${e && e.message}) : /admin › Facturer le solde.`; console.log("Approbation " + d.id + " : facture du solde :", e && e.message); }
+    } else if (solde > 0 && !soldeF) note = "Stripe n'est pas branché : crée la facture du solde dans /admin.";
+    ctx.waitUntil(o.envoyerCourriel(env, { priorite: "bas", a: rtNotifier(env), nom: "LMS Digital", objet: `Site approuvé · ${d.id} · ${d.entreprise}`,
+      corps: [`${d.nom} (${d.entreprise}) a approuvé son site (aperçu : ${a.apercu}).`, solde > 0 ? `Solde : ${enDollars(solde)} taxes incluses. ${note}` : "Aucun solde à payer : feu vert de la mise en ligne envoyé à la production.",
+        `La production reçoit clients/${d.id}/approbation.json${solde > 0 ? " ; mise_en_ligne.json suivra dès que le solde est payé." : " et mise_en_ligne.json."}`].join("\n") }).catch(() => {}));
+  }
+  if (soldeF && soldeF.url && soldeF.statut !== "paid") return Response.redirect(soldeF.url, 303);
+  return rtHtml(rtPageSuivi(cat, d, { fs, traces }));
+}
+
+/* ------------------------------------------------------------------ administration */
+async function rtAdmin(req, env, o) {
+  if (!(await o.autorise(req, env))) return rtJson({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  if (req.method === "POST") {
+    let b = null; try { b = await req.json(); } catch { /* corps invalide */ }
+    if (!b || b.traiter !== true) return rtJson({ ok: false, erreur: "Corps attendu : { \"traiter\": true }." }, 400);
+    return rtJson({ ok: true, bilan: await rtTraiter(env, o, { feuVert: true }) });
+  }
+  const { results: fichiers } = await env.DB.prepare("SELECT chemin, sha, type, etat, essais, recu, maj, detail, supprime FROM rt_fichiers ORDER BY maj DESC LIMIT 60").all();
+  const { results: traces } = await env.DB.prepare("SELECT id, type, demande, site_id, service, mois, etat, donnees, cree, maj FROM rt_traces ORDER BY maj DESC LIMIT 60").all();
+  return rtJson({ ok: true, github: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), dossier: (env.GITHUB_DEPOT || "?") + "/" + RT_DOSSIER, lot: rtEntier(env.RETOURS_LOT, RT_LOT, 1, RT_LOT_MAX), types: RT_TYPES,
+    fichiers: fichiers || [], traces: (traces || []).map(t => { const x = rtLire(t.donnees); delete x.ip_hash; return { ...t, donnees: x }; }) });
+}
+
+/** Routeur du module : null si la route n'est pas à lui. */
+async function rtRouter(req, env, ctx, o) {
+  const p = new URL(req.url).pathname, m = req.method;
+  if (p === "/admin/retours" && (m === "GET" || m === "POST")) return rtAdmin(req, env, o);
+  const s = p.match(/^\/s\/([^/]+)\/suivi$/);
+  if (s && (m === "GET" || m === "POST")) return rtSuivi(req, env, ctx, o, s[1]);
+  return null;
+}
+
+/* ---- fin de retours.js ---- */
+/* ---- domaines.js (intégré) ---- */
+/**
+ * LMS Digital — Rappels de renouvellement des noms de domaine des clients (60 et 45 jours avant l'échéance).
+ *
+ * Cloudflare Registrar renouvelle les domaines et débite la carte de LMS environ 30 jours avant l'échéance. La date
+ * d'échéance vient de la surveillance (surveillance.js : lecture RDAP chez le registre, ou saisie dans /admin).
+ * Tâche quotidienne (domQuotidien, après la surveillance), pour chaque fiche de site (hors démos) dont le domaine arrive
+ * à 60 jours, puis à 45 jours de l'échéance (jamais à 30 jours ou moins : le renouvellement est fait, ou les alertes
+ * de la surveillance à 30 et 7 jours prennent le relais) :
+ *   - abonnement d'hébergement actif (forfait Hébergement ou Tranquillité de la demande liée, abonnement Stripe actif,
+ *     en essai ou en retard) : le client est avisé que le renouvellement est fait pour lui (compris pour un .ca, au prix
+ *     coûtant pour les autres extensions, comme le disent les conditions, art. 6) ; LMS reçoit le montant prévu ;
+ *   - abonnement inactif : le client est avisé que le domaine expirera sauf s'il réactive l'hébergement, le fait renouveler
+ *     au prix coûtant ou le transfère (liens de réponse) ; LMS reçoit la date où couper le renouvellement automatique ;
+ *   - statut inconnu (fiche sans demande liée) : le client n'est pas avisé ; LMS reçoit de quoi le préciser dans /admin.
+ * Un seul courriel groupé par jour à LMS ; chaque envoi est noté dans dom_rappels (site, domaine, échéance, seuil) :
+ * rien ne part deux fois ; un envoi raté repart le lendemain. Priorité « normal » du plafond commun (envois.js) : un
+ * courriel retenu par le plafond part le lendemain par la file d'attente.
+ * Admin : GET /admin/domaines (échéances, statut, rappels envoyés), POST /admin/domaines { site_id, abonnement:
+ * "actif" | "inactif" | "auto" } (forcer le statut d'une fiche sans demande liée, ou d'un abonnement payé hors Stripe).
+ * Dépendances reçues de index.js (o) : envoyerCourriel, autorise, assurerTables, catalogue, courriels.
+ * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés dom / DOM_.
+ */
+
+const DOM_SEUILS = [60, 45];              // jours avant l'échéance
+const DOM_PLANCHER = 30;                  // à 30 jours ou moins : Cloudflare a renouvelé (ou va le faire) ; plus de rappel au client
+const DOM_DEBIT_JOURS = 30;               // Cloudflare Registrar débite environ 30 jours avant l'échéance
+const DOM_LOT = 5;                        // courriels aux clients par jour au plus (3 sous-requêtes chacun ; 50 par passage), la suite le lendemain
+/** Prix coûtant indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026) ; variable DOMAINES_PRIX_USD (JSON) pour les changer. */
+const DOM_PRIX_USD = { ca: 9.19, com: 11.17 };
+const DOM_FORFAITS = ["tranquillite", "hebergement"];   // forfaits qui comprennent l'hébergement (Tranquillité d'abord : il le comprend)
+const DOM_ACTIFS = ["active", "trialing", "past_due"];  // statuts Stripe d'un abonnement encore en vigueur
+const DOM_RETENTION_JOURS = 400;
+const DOM_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
+const DOM_CONDITIONS = "https://lmsdigital.ca/conditions.html#mise-en-ligne";
+const DOM_ADMIN = "https://api.lmsdigital.ca/admin";
+
+const DOM_SQL_TABLES = [
+  "CREATE TABLE IF NOT EXISTS dom_rappels (cle TEXT PRIMARY KEY, site_id TEXT NOT NULL, domaine TEXT NOT NULL, expire TEXT NOT NULL, seuil INTEGER NOT NULL, statut TEXT NOT NULL, client TEXT, lms TEXT, quand TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS dom_reglages (site_id TEXT PRIMARY KEY, abonnement TEXT NOT NULL, maj TEXT NOT NULL)"
+];
+// Une seule requête : fiche, date d'échéance (surveillance), demande liée (id du site = code de la demande en minuscules),
+// statuts des abonnements Stripe de cette demande, statut forcé dans /admin.
+const DOM_SQL_SITES = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif, v.domaine_expire, v.domaine_expire_source, d.id AS demande, d.nom AS client_nom, d.entreprise, d.contact, d.donnees, " +
+  "(SELECT group_concat(f.statut) FROM factures f WHERE f.demande = d.id AND f.type = 'abonnement') AS abonnements, g.abonnement AS force " +
+  "FROM sites s LEFT JOIN surveillance v ON v.site_id = s.id LEFT JOIN demandes d ON lower(d.id) = s.id LEFT JOIN dom_reglages g ON g.site_id = s.id " +
+  "WHERE s.id NOT LIKE 'demo-%' ORDER BY s.id";
+const DOM_SQL_RAPPELS = "SELECT cle, site_id, domaine, expire, seuil, statut, client, lms, quand FROM dom_rappels ORDER BY quand DESC LIMIT 500";
+// client et lms : notés séparément ; une valeur déjà notée n'est jamais effacée.
+const DOM_SQL_NOTER = "INSERT INTO dom_rappels (cle, site_id, domaine, expire, seuil, statut, client, lms, quand) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
+  "ON CONFLICT(cle) DO UPDATE SET client = COALESCE(dom_rappels.client, excluded.client), lms = COALESCE(dom_rappels.lms, excluded.lms)";
+
+async function domLot(env, q) {
+  if (!q.length) return [];
+  if (typeof env.DB.batch === "function") return env.DB.batch(q);
+  const out = []; for (const x of q) out.push(await x.run()); return out;
+}
+async function domTables(env) { await domLot(env, DOM_SQL_TABLES.map(s => env.DB.prepare(s))); }
+
+/* ------------------------------------------------------------------ outils */
+const domUtc = jour => { const [y, m, d] = jour.split("-").map(Number); return Date.UTC(y, m - 1, d); };
+const domEcart = (de, a) => Math.round((domUtc(a) - domUtc(de)) / 864e5);
+const domDecale = (jour, n) => new Date(domUtc(jour) + n * 864e5).toISOString().slice(0, 10);
+let domF = null;
+const domDate = jour => (domF || (domF = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "UTC" }))).format(domUtc(jour) + 12 * 3600e3);
+const domUsd = x => new Intl.NumberFormat("fr-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x) + "\u00a0$\u00a0US";
+const domLire = s => { try { return JSON.parse(s || "null"); } catch { return null; } };
+const domPrenom = nom => String(nom || "").trim().split(/\s+/)[0] || "";
+/** Prix coûtant indicatif d'une extension (DOMAINES_PRIX_USD peut le changer), ou null. */
+function domPrix(env, tld) {
+  const x = domLire(env && env.DOMAINES_PRIX_USD), p = x && typeof x === "object" && typeof x[tld] === "number" && x[tld] > 0 ? x[tld] : DOM_PRIX_USD[tld];
+  return typeof p === "number" ? p : null;
+}
+
+/**
+ * Une fiche prête à l'emploi : domaine enregistré, échéance, jours restants, statut de l'abonnement d'hébergement.
+ * statut : "actif" | "inactif" | "inconnu" ; source : "force" (dans /admin), "abonnement" (Stripe), "sans_demande".
+ */
+function domLigne(env, x, aujourdhui, catalogue) {
+  let ds = []; try { ds = JSON.parse(x.domaines || "[]"); } catch { /* fiche abîmée */ }
+  const brut = (Array.isArray(ds) ? ds : []).find(d => typeof d === "string" && d && !/(^|\.)lmsdigital\.ca$/.test(d)) || "";
+  const domaine = svDomaineRacine(brut), tld = domaine ? domaine.split(".").pop() : "";
+  const p = domLire(x.donnees) || {};
+  const forfaits = Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : [];
+  const forfait = DOM_FORFAITS.find(f => forfaits.includes(f)) || null;
+  const abonnements = String(x.abonnements || "").split(",").filter(Boolean);
+  let statut, source;
+  if (x.force === "actif" || x.force === "inactif") { statut = x.force; source = "force"; }
+  else if (!x.demande) { statut = "inconnu"; source = "sans_demande"; }
+  else { statut = forfait && abonnements.some(s => DOM_ACTIFS.includes(s)) ? "actif" : "inactif"; source = "abonnement"; }
+  const nomForfait = forfait ? ((catalogue && catalogue.forfaits || []).find(f => f.id === forfait) || {}).nom || forfait : null;
+  const a = x.demande && DOM_COURRIEL.test(x.contact || "") ? x.contact : DOM_COURRIEL.test(x.courriel || "") ? x.courriel : "";
+  return {
+    site_id: x.id, nom: x.nom, entreprise: x.entreprise || x.nom, actif: Number(x.actif) === 1, domaine, tld,
+    expire: x.domaine_expire || null, source_date: x.domaine_expire ? (x.domaine_expire_source === "rdap" ? "rdap" : "manuel") : null,
+    jours: x.domaine_expire ? domEcart(aujourdhui, x.domaine_expire) : null, debit_prevu: x.domaine_expire ? domDecale(x.domaine_expire, -DOM_DEBIT_JOURS) : null,
+    demande: x.demande || null, client_nom: x.client_nom || "", courriel: a, statut, source, force: x.force || null, forfait, forfait_nom: nomForfait,
+    retard: abonnements.includes("past_due"), compris: statut === "actif" && tld === "ca", prix_usd: tld ? domPrix(env, tld) : null
+  };
+}
+/** Seuil du jour (60 ou 45), ou null : seulement entre 30 jours (exclus) et 60 jours (inclus). */
+function domSeuil(jours) {
+  if (jours == null || jours <= DOM_PLANCHER) return null;
+  const s = DOM_SEUILS.filter(n => jours <= n).sort((a, b) => a - b)[0];
+  return s == null ? null : s;
+}
+
+/* ------------------------------------------------------------------ courriels */
+const domMailto = (sujet) => "mailto:info@lmsdigital.ca?subject=" + encodeURIComponent(sujet);
+function domCourrielClient(l) {
+  const prix = l.prix_usd != null ? `environ ${domUsd(l.prix_usd)} par année` : "au prix du registraire";
+  const pied = ["", "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"];
+  if (l.statut === "actif") return {
+    objet: `Votre domaine ${l.domaine} sera renouvelé · rien à faire`,
+    corps: [`Bonjour${l.client_nom ? " " + domPrenom(l.client_nom) : ""},`, "",
+      `Votre nom de domaine ${l.domaine} arrive à échéance le ${domDate(l.expire)}. Nous le renouvelons pour vous, pour un an, quelques semaines avant cette date : votre site et vos adresses courriel continuent de fonctionner sans interruption.`, "",
+      l.compris ? `Ce renouvellement est compris dans votre abonnement ${l.forfait_nom || "d'hébergement"} : rien à faire, rien à payer de plus.`
+        : `Rien à faire de votre côté. Comme le prévoient nos conditions (article 6), le renouvellement d'un domaine autre que .ca est facturé au prix coûtant du registraire, sans frais ajoutés (${prix}).`, "",
+      "Le domaine reste enregistré à votre nom.", ...pied].join("\n")
+  };
+  const limite = domDate(domDecale(l.expire, -(DOM_DEBIT_JOURS + 1)));
+  return {
+    objet: `Votre domaine ${l.domaine} expire le ${domDate(l.expire)} · action requise`,
+    corps: [`Bonjour${l.client_nom ? " " + domPrenom(l.client_nom) : ""},`, "",
+      `Votre nom de domaine ${l.domaine} arrive à échéance le ${domDate(l.expire)}. Comme votre abonnement d'hébergement chez LMS Digital n'est plus actif, il ne sera pas renouvelé automatiquement : sans réponse de votre part d'ici le ${limite}, il expirera, et le site et les adresses courriel qui l'utilisent cesseront de fonctionner.`, "",
+      "Pour le garder, choisissez l'une de ces options (un clic ouvre un courriel déjà prêt) :",
+      `1. Réactiver l'hébergement${l.tld === "ca" ? " : le renouvellement du .ca est alors compris" : ""}.`, "   " + domMailto(`Domaine ${l.domaine} : réactiver l'hébergement`),
+      `2. Le faire renouveler sans hébergement, au prix coûtant du registraire (${prix}).`, "   " + domMailto(`Domaine ${l.domaine} : renouveler au prix coûtant`),
+      "3. Le transférer chez le registraire de votre choix : nous vous envoyons gratuitement le code de transfert.", "   " + domMailto(`Domaine ${l.domaine} : code de transfert`), "",
+      "Si vous avez déjà transféré ce domaine, ou si vous ne souhaitez pas le garder, vous n'avez rien à faire.",
+      `Nos conditions (article 6, nom de domaine) : ${DOM_CONDITIONS}`, ...pied].join("\n")
+  };
+}
+function domCourrielLms(items, aujourdhui) {
+  const quand = j => `dans ${j} jours`;
+  const act = items.filter(x => x.l.statut === "actif"), ina = items.filter(x => x.l.statut === "inactif"), inc = items.filter(x => x.l.statut === "inconnu");
+  const total = act.reduce((t, x) => t + (x.l.prix_usd || 0), 0), sansPrix = act.filter(x => x.l.prix_usd == null).length;
+  const client = x => x.client === "envoye" ? "client avisé" : x.client === "en_file" ? "avis au client en file (plafond), part demain" : x.client === "sans_courriel" ? "client PAS avisé : aucun courriel au dossier" : x.client === "pas_active" ? "client PAS avisé : courriels pas branchés" : "client PAS avisé";
+  const debits = items.map(x => x.l.debit_prevu).filter(Boolean).sort();
+  return {
+    objet: `Domaines : ${items.length} renouvellement${items.length > 1 ? "s" : ""} à venir${act.length ? " · environ " + domUsd(total) : ""}`,
+    corps: [
+      `Cloudflare Registrar renouvelle les domaines et débite la carte au dossier environ ${DOM_DEBIT_JOURS} jours avant l'échéance.`, "",
+      ...(act.length ? ["Abonnement actif : renouvellement fait pour le client", ...act.map(x => `- ${x.l.domaine} (${x.l.entreprise}) : échéance le ${domDate(x.l.expire)} (${quand(x.l.jours)}), débit prévu vers le ${domDate(x.l.debit_prevu)} : ${x.l.prix_usd != null ? "environ " + domUsd(x.l.prix_usd) : "montant à vérifier dans Cloudflare"}${x.l.compris ? " (compris dans l'abonnement)" : " (à refacturer au client au prix coûtant, conditions art. 6)"}${x.l.retard ? " · ATTENTION : abonnement en retard de paiement" : ""} · ${client(x)}.`),
+        `Montant prévu : environ ${domUsd(total)}${sansPrix ? ` (+ ${sansPrix} extension${sansPrix > 1 ? "s" : ""} au prix à vérifier)` : ""}.`, ""] : []),
+      ...(ina.length ? ["Abonnement inactif : le client est avisé que le domaine expirera s'il ne réactive pas, ne demande pas le renouvellement au prix coûtant ou ne le transfère pas", ...ina.map(x => `- ${x.l.domaine} (${x.l.entreprise}) : échéance le ${domDate(x.l.expire)} (${quand(x.l.jours)}) · ${client(x)}. Sans réponse d'ici le ${domDate(domDecale(x.l.expire, -(DOM_DEBIT_JOURS + 1)))}, désactive le renouvellement automatique (Cloudflare › Domaines › ${x.l.domaine} › Configuration) ; sinon ta carte sera débitée vers le ${domDate(x.l.debit_prevu)}${x.l.prix_usd != null ? " (environ " + domUsd(x.l.prix_usd) + ")" : ""}.`), ""] : []),
+      ...(inc.length ? ["Statut inconnu (fiche sans demande liée) : client PAS avisé", ...inc.map(x => `- ${x.l.domaine} (${x.l.nom}, fiche ${x.l.site_id}) : échéance le ${domDate(x.l.expire)} (${quand(x.l.jours)}). Indique son abonnement (actif ou inactif) dans /admin › Domaines : le client sera avisé au prochain seuil.`), ""] : []),
+      `Carte à jour : vérifie que la carte au dossier Cloudflare est valide${debits.length ? " au moins jusqu'au " + domDate(debits[debits.length - 1]) : ""} (Cloudflare › Gérer le compte › Facturation › Moyens de paiement).`,
+      `Échéances de tous les domaines : ${DOM_ADMIN} (section Domaines).`, "", `— Le serveur api.lmsdigital.ca (${aujourdhui})`
+    ].join("\n")
+  };
+}
+
+/* ------------------------------------------------------------------ tâche quotidienne */
+async function domEnvoyer(env, o, msg) {
+  const r = await o.envoyerCourriel(env, msg);
+  return r && r.ok ? "envoye" : r && r.differe ? "en_file" : r && r.saute ? "pas_active" : null;   // null : nouvel essai demain
+}
+
+/** Rappels du jour (après la surveillance, qui tient les dates d'échéance à jour). Rend un bilan. */
+async function domQuotidien(env, o, { maintenant = new Date() } = {}) {
+  const aujourdhui = svJour(maintenant), quand = maintenant.toISOString();
+  await env.DB.prepare("DELETE FROM dom_rappels WHERE quand < ?1").bind(new Date(+maintenant - DOM_RETENTION_JOURS * 864e5).toISOString()).run();
+  const lignes = ((await env.DB.prepare(DOM_SQL_SITES).all()).results || []).map(x => domLigne(env, x, aujourdhui, o.catalogue));
+  const cand = lignes.filter(l => l.domaine && domSeuil(l.jours) != null);
+  const bilan = { candidats: cand.length, clients: 0, lms: 0, restants: 0 };
+  if (!cand.length) return bilan;
+  const deja = new Map(((await env.DB.prepare(DOM_SQL_RAPPELS).all()).results || []).map(x => [x.cle, x]));
+  const items = [];
+  for (const l of cand) {
+    const seuil = domSeuil(l.jours), cle = `${l.site_id}|${l.domaine}|${l.expire}|${seuil}`, k = deja.get(cle) || {};
+    if (k.client && k.lms) continue;
+    items.push({ l, seuil, cle, client: k.client || null, lms: k.lms || null });
+  }
+  if (!items.length) return bilan;
+  const noter = (x, client, lms) => env.DB.prepare(DOM_SQL_NOTER).bind(x.cle, x.l.site_id, x.l.domaine, x.l.expire, x.seuil, x.l.statut, client, lms, quand);
+  let n = 0;
+  for (const x of items) {
+    if (x.client) continue;
+    if (x.l.statut === "inconnu") { x.client = "non_avise"; continue; }        // noté avec l'avis à LMS
+    if (!x.l.courriel) { x.client = "sans_courriel"; continue; }
+    if (n >= DOM_LOT) { bilan.restants++; continue; }
+    n++;
+    const c = domCourrielClient(x.l), pied = o.courriels ? paPied(o.courriels, x.l.demande || x.l.site_id) : "";
+    const etat = await domEnvoyer(env, o, { a: x.l.courriel, nom: x.l.client_nom || x.l.nom, objet: c.objet, corps: c.corps + pied, priorite: "normal" });
+    if (!etat) continue;                                                         // raté : demain
+    x.client = etat; bilan.clients++;
+    if (etat === "envoye" || etat === "en_file") await noter(x, etat, null).run();
+  }
+  // Un seul courriel groupé à LMS : les éléments dont l'avis au client est réglé (envoyé, en file, ou impossible).
+  const pourLms = items.filter(x => !x.lms && x.client);
+  if (pourLms.length) {
+    const c = domCourrielLms(pourLms, aujourdhui);
+    const etat = await domEnvoyer(env, o, { a: env.NOTIFIER || "info@lmsdigital.ca", nom: "LMS Digital", objet: c.objet, corps: c.corps, priorite: "normal" });
+    if (etat === "envoye" || etat === "en_file") { await domLot(env, pourLms.map(x => noter(x, x.client, etat))); bilan.lms = pourLms.length; }
+  }
+  return bilan;
+}
+
+/* ------------------------------------------------------------------ administration */
+const domJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+/** GET /admin/domaines : échéances de toutes les fiches ; POST { site_id, abonnement: "actif" | "inactif" | "auto" }. */
+async function domRouter(req, env, ctx, o) {
+  const p = new URL(req.url).pathname;
+  if (p !== "/admin/domaines" || (req.method !== "GET" && req.method !== "POST")) return null;
+  if (!(await o.autorise(req, env))) return domJson({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  if (req.method === "POST") {
+    let b = null; try { b = await req.json(); } catch { /* corps invalide */ }
+    const id = b && typeof b.site_id === "string" ? b.site_id.trim().toLowerCase() : "";
+    if (!ID_SITE.test(id) || /^demo-/.test(id)) return domJson({ ok: false, erreur: "Fiche de site invalide." }, 400);
+    if (!b || !["actif", "inactif", "auto"].includes(b.abonnement)) return domJson({ ok: false, erreur: "abonnement : actif, inactif ou auto." }, 400);
+    const s = await env.DB.prepare("SELECT id FROM sites WHERE id = ?1").bind(id).first();
+    if (!s) return domJson({ ok: false, erreur: "Fiche de site introuvable." }, 404);
+    await (b.abonnement === "auto" ? env.DB.prepare("DELETE FROM dom_reglages WHERE site_id = ?1").bind(id)
+      : env.DB.prepare("INSERT INTO dom_reglages (site_id, abonnement, maj) VALUES (?1, ?2, ?3) ON CONFLICT(site_id) DO UPDATE SET abonnement = excluded.abonnement, maj = excluded.maj").bind(id, b.abonnement, new Date().toISOString())).run();
+    return domJson({ ok: true, site_id: id, abonnement: b.abonnement });
+  }
+  const aujourdhui = svJour(new Date());
+  const lignes = ((await env.DB.prepare(DOM_SQL_SITES).all()).results || []).map(x => domLigne(env, x, aujourdhui, o.catalogue)).filter(l => l.domaine);
+  const rappels = (await env.DB.prepare(DOM_SQL_RAPPELS).all()).results || [];
+  lignes.sort((a, b) => (a.expire ? 0 : 1) - (b.expire ? 0 : 1) || String(a.expire).localeCompare(String(b.expire)) || a.site_id.localeCompare(b.site_id));
+  return domJson({ ok: true, aujourdhui, seuils: DOM_SEUILS, debit_jours: DOM_DEBIT_JOURS, courriel: !!env.ZEPTO_TOKEN,
+    domaines: lignes.map(l => ({ ...l, courriel: l.courriel ? "oui" : "", rappels: rappels.filter(r => r.site_id === l.site_id && r.expire === l.expire).map(r => ({ seuil: r.seuil, client: r.client, lms: r.lms, quand: r.quand })) })) });
+}
+
+/* ---- fin de domaines.js ---- */
+/* ---- figer.js (intégré) ---- */
+/**
+ * LMS Digital — prix figés : une soumission émise garde ses prix, même si le catalogue change.
+ *
+ * Au moment où la soumission est émise au client (index.js, assurerSoumission), on fige ses lignes chiffrées :
+ * articles, quantités, montants unitaires, sous-total, taxes (taux et montants), dépôt et solde, mensualités,
+ * version du catalogue et période (lancement ou régulier). Table prix_figes, une ligne par soumission (clé « <demande>|<émise le> »,
+ * comme soumission_rappels : jamais le jeton du lien), ou « d:<demande> » quand une facture est créée sans soumission
+ * (facturation directe dans /admin). Aucun renseignement personnel : des articles, des montants et des dates.
+ *
+ * Règle de validité (conditions de service, art. 2 : « Elle est valide 30 jours ») :
+ *   - une soumission garde ses prix jusqu'à son échéance (soumissions.expire, VALIDITE_JOURS = 30 jours) ;
+ *   - acceptée, ou facturée (dépôt, paiement complet ou solde), elle les garde jusqu'à la livraison (engage_le) ;
+ *   - échue sans acceptation ni facture : ses prix ne valent plus ; la nouvelle soumission est chiffrée au catalogue
+ *     du jour et dit au client qu'elle remplace l'ancienne (champ remplace).
+ * La période suit la date de réception de la demande, comme le disent les conditions (prix de lancement pour les
+ * demandes reçues jusqu'au solde.fin inclusivement), et ne change jamais après coup.
+ *
+ * Le dépôt, le solde, les factures Stripe et les mensualités de démarrage lisent d.fige (lignesProjet, option fige) ;
+ * les ajustements de /admin/ajustements s'ajoutent toujours par-dessus, au moment du calcul.
+ *
+ * Migration douce : une demande qui a une soumission ou une facture mais aucune ligne figée est figée au prochain accès
+ * (lireDemande), avec le catalogue qui était en vigueur quand on peut le retrouver (montant de la première facture,
+ * sinon total affiché par le site à la demande, comparés à la grille du jour et aux grilles d'avant, FG_HISTORIQUE),
+ * sinon avec le catalogue du jour : source « migration_jour », écrite dans le journal du Worker.
+ *
+ * Tous les noms de ce module commencent par « fg » ou « FG_ » (le Worker est assemblé en un seul fichier).
+ */
+
+const FG_COLS = "cle, demande, emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix";
+const FG_SQL = [
+  "CREATE TABLE IF NOT EXISTS prix_figes (cle TEXT PRIMARY KEY, demande TEXT NOT NULL, emise TEXT, fige_le TEXT NOT NULL, garanti_jusqu TEXT, engage_le TEXT, version TEXT NOT NULL, periode TEXT NOT NULL, source TEXT NOT NULL, prix TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_prix_figes_demande ON prix_figes (demande)"
+];
+const FG_SQL_LIRE = `SELECT ${FG_COLS} FROM prix_figes WHERE demande = ?1 ORDER BY fige_le DESC LIMIT 20`;
+const FG_SQL_TOUS = `SELECT ${FG_COLS} FROM prix_figes ORDER BY fige_le DESC LIMIT 2000`;
+const FG_SQL_INSERER = `INSERT INTO prix_figes (${FG_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(cle) DO NOTHING`;
+const FG_SQL_ENGAGER = "UPDATE prix_figes SET engage_le = ?1 WHERE cle = ?2 AND engage_le IS NULL";
+/** Étude revue avant l'acceptation : seule une ligne pas encore engagée peut être refigée. */
+const FG_SQL_REFIGER = "UPDATE prix_figes SET fige_le = ?1, version = ?2, periode = ?3, source = ?4, prix = ?5 WHERE cle = ?6 AND engage_le IS NULL";
+const FG_SQL_PURGER = "DELETE FROM prix_figes WHERE demande NOT IN (SELECT id FROM demandes)";
+/** Indices pour la migration : la dernière soumission (ou des NULL), les factures du projet et la première facturée. */
+const FG_FACT = "FROM factures f WHERE f.demande = ?1 AND f.statut != 'void' AND f.type IN ";
+const FG_SQL_INDICES = "SELECT s.cree, s.expire, s.statut, s.accepte_le, " +
+  `(SELECT COUNT(*) ${FG_FACT}('depot', 'complet', 'solde')) AS fg_nf, ` +
+  `(SELECT MIN(f.cree) ${FG_FACT}('depot', 'complet', 'solde')) AS fg_premiere, ` +
+  `(SELECT f.type ${FG_FACT}('depot', 'complet') ORDER BY f.cree LIMIT 1) AS fg_type, ` +
+  `(SELECT f.montant ${FG_FACT}('depot', 'complet') ORDER BY f.cree LIMIT 1) AS fg_montant ` +
+  "FROM (SELECT 1) AS un LEFT JOIN soumissions s ON s.demande = ?1 ORDER BY s.cree DESC LIMIT 1";
+
+/**
+ * Grilles de prix des catalogues d'avant (pour la migration seulement) : [prix, régulier] ou [prix, régulier, mensuel, mensuel régulier].
+ * 2026-12-16d à 2026-12-16g : même grille (en ligne avant la grille 2026-12-16h).
+ */
+const FG_HISTORIQUE = [{
+  version: "2026-12-16g", versions: ["2026-12-16d", "2026-12-16e", "2026-12-16f", "2026-12-16g"],
+  grille: {
+    gamme_essentiel: [79, 199], gamme_minimaliste: [199, 499], gamme_haut: [499, 1299],
+    opt_page: [39, 79], opt_anglais: [69, 149], opt_redaction: [19, 39], opt_galerie: [49, 99], opt_migration: [79, 159],
+    opt_rdv: [59, 129], opt_evenements: [69, 149], opt_soumission: [89, 179], opt_paiements: [79, 159], opt_boutique: [249, 499],
+    opt_import: [49, 99], opt_fournisseur: [79, 159], opt_anim2d: [99, 199], opt_modele3d: [249, 499], opt_config3d: [499, 999],
+    opt_chat: [99, 199, 15, 25], opt_app: [59, 119], opt_portail: [399, 799, 15, 20], opt_gestion: [799, 1599, 29, 49],
+    opt_logo: [79, 199], opt_marque: [199, 449], mel_express: [99, 249], mel_legale: [149, 349], mel_boutique: [249, 549],
+    marque_kit: [35, 79], marque_logo: [79, 199], marque_marque: [199, 449],
+    forfait_hebergement: [15, 25], forfait_courriel: [5, 8], forfait_tranquillite: [29, 59], forfait_seo: [99, 199],
+    forfait_reseaux: [149, 299], forfait_croissance: [279, 549]
+  }
+}];
+
+const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "base", "remplace"];
+const FG_PRODUIT = /_(mensuel_)?(lancement|regulier)$/;               // lms_opt_chat_mensuel_lancement → lms_opt_chat
+const fgSomme = a => a.reduce((t, x) => t + x, 0);
+const fgTaxes = (taux, cents) => taux.map(([nom, pct]) => ({ nom, pct, montant: cents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
+const fgPeriode = (cat, d) => (enSolde(cat, d.recu) ? "lancement" : "regulier");
+/** Clé des prix d'une soumission : la demande et la date d'émission (jamais le jeton du lien). */
+const fgCle = (demande, emise) => demande + "|" + emise;
+
+async function fgTables(env) { for (const q of FG_SQL) await env.DB.prepare(q).run(); }
+
+/**
+ * Les lignes chiffrées d'une demande au catalogue donné, sans les ajustements (ils s'ajoutent au calcul).
+ * Montants des lignes en dollars (comme lignesProjet) ; base : sous-total, taxes, total, premier paiement et solde, en cents.
+ */
+function fgCalculer(cat, d, periode) {
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: periode === "regulier" });
+  const taux = ((cat.taxes && cat.taxes[d.region]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]);
+  const type = calc.site ? "depot" : "complet";
+  const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant }));
+  const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant }));
+  const c = lignes.map(l => Math.round(l.montant * 100)), p = lignes.map(l => part(l.montant, type)), cm = mensuels.map(m => Math.round(m.montant * 100));
+  const tx = fgTaxes(taux, c), txP = fgTaxes(taux, p), txM = fgTaxes(taux, cm);
+  const sous = fgSomme(c), total = sous + fgSomme(tx.map(t => t.montant)), premier = fgSomme(p) + fgSomme(txP.map(t => t.montant));
+  return {
+    v: 1, site: calc.site, type, region: d.region === "ON" ? "ON" : "QC", taux, lignes, mensuels,
+    base: { sous_total: sous, taxes: tx, total, premier, solde: total - premier, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) }
+  };
+}
+
+/** Premier paiement (dépôt ou complet), taxes incluses, ajustements compris : comme soumission.js › chiffrer. */
+function fgPremier(prix, ajustements, type) {
+  const m = [...prix.lignes.map(l => l.montant), ...(validerAjustements(ajustements) || []).map(a => a.montant)].map(x => part(x, type));
+  return fgSomme(m) + fgSomme(fgTaxes(prix.taux, m).map(t => t.montant));
+}
+
+/** Catalogue d'avant : le catalogue du jour avec les prix d'une grille de FG_HISTORIQUE. */
+function fgGrille(cat, h) {
+  const g = h.grille;
+  const px = (o, k) => { const v = g[k]; if (!v) return o; const n = { ...o, prix: v[0], regulier: v[1] }; if (v.length > 2) { n.mensuel = v[2]; n.mensuel_regulier = v[3]; } return n; };
+  return {
+    ...cat, version: h.version,
+    gammes: cat.gammes.map(x => px(x, "gamme_" + x.id)),
+    options: cat.options.map(gr => ({ ...gr, items: gr.items.map(o => px(o, "opt_" + o.id)) })),
+    mise_en_ligne: { ...cat.mise_en_ligne, forfaits: cat.mise_en_ligne.forfaits.map(m => px(m, "mel_" + m.id)) },
+    createur_marque: { ...cat.createur_marque, forfaits: cat.createur_marque.forfaits.map(f => px(f, "marque_" + f.id)) },
+    forfaits: cat.forfaits.map(f => px(f, "forfait_" + f.id))
+  };
+}
+
+/**
+ * Le catalogue qui était en vigueur pour une demande sans lignes figées : celui dont la première facture (dépôt ou complet,
+ * taxes et ajustements compris) a le même montant, sinon celui qui redonne le total avant taxes affiché par le site.
+ * Le catalogue du jour d'abord : à montants égaux, c'est lui. Aucun indice concluant : catalogue du jour (source migration_jour).
+ */
+function fgEnVigueur(cat, d, periode, x = {}) {
+  const cands = [];
+  for (const c of [cat, ...FG_HISTORIQUE.map(h => fgGrille(cat, h))]) { try { cands.push({ version: c.version, prix: fgCalculer(c, d, periode) }); } catch { /* article absent de cette grille */ } }
+  if (!cands.length || cands[0].version !== cat.version) throw new Error("lignes impossibles à chiffrer au catalogue du jour");
+  if (x.fg_montant != null && (x.fg_type === "depot" || x.fg_type === "complet")) {
+    const voulu = Math.round(Number(x.fg_montant) * 100);
+    const t = cands.find(k => Math.abs(fgPremier(k.prix, d.ajustements, x.fg_type) - voulu) <= 1);
+    if (t) return { ...t, source: "migration", indice: "facture" };
+  }
+  if (typeof d.total === "number" && isFinite(d.total)) {
+    const t = cands.find(k => k.prix.base.sous_total === Math.round(d.total * 100));
+    if (t) return { ...t, source: "migration", indice: "total du site" };
+  }
+  return { ...cands[0], source: "migration_jour", indice: x.fg_montant != null ? "montant de la facture sans correspondance" : typeof d.total === "number" ? "total du site sans correspondance" : "aucun montant d'origine" };
+}
+
+/* ------------------------------------------------------------------ lecture et écriture */
+function fgDecoder(r) {
+  let p; try { p = JSON.parse(r.prix || "{}"); } catch { return null; }
+  if (!p || !Array.isArray(p.lignes)) return null;
+  return { cle: r.cle, demande: r.demande, emise: r.emise || null, fige_le: r.fige_le, garanti_jusqu: r.garanti_jusqu || null,
+    engage_le: r.engage_le || null, version: r.version, periode: r.periode, source: r.source, ...p };
+}
+async function fgInserer(env, f) {
+  const prix = {}; for (const k of FG_CHAMPS) if (f[k] !== undefined) prix[k] = f[k];
+  await env.DB.prepare(FG_SQL_INSERER).bind(f.cle, f.demande, f.emise || null, f.fige_le, f.garanti_jusqu || null, f.engage_le || null,
+    f.version, f.periode, f.source, JSON.stringify(prix)).run();
+}
+/** Une soumission échue n'est pas une garantie ; « d:<demande> » est toujours engagée. */
+function fgChoisir(rows, maintenant = new Date()) {
+  const eng = rows.filter(r => r.engage_le).sort((a, b) => String(a.engage_le).localeCompare(String(b.engage_le)))[0];
+  if (eng) return eng;
+  return rows.filter(r => r.garanti_jusqu && new Date(r.garanti_jusqu) > maintenant).sort((a, b) => String(b.fige_le).localeCompare(String(a.fige_le)))[0] || null;
+}
+/** Toutes les lignes figées (FG_SQL_TOUS), par demande : pour la liste de /admin. */
+function fgParDemande(results) {
+  const out = {};
+  for (const r of results || []) { const f = fgDecoder(r); if (f) (out[f.demande] = out[f.demande] || []).push(f); }
+  return out;
+}
+/** Résumé lisible (liste /admin, fiche de commande de la production). */
+const fgResume = f => (f ? { version: f.version, periode: f.periode, source: f.source, emise: f.emise, fige_le: f.fige_le, garanti_jusqu: f.garanti_jusqu,
+  engage_le: f.engage_le, sous_total: f.base ? f.base.sous_total / 100 : null, total_taxes_incluses: f.base ? f.base.total / 100 : null } : null);
+
+/**
+ * Lit les lignes figées d'une demande : d.figes (toutes), d.fige (celles qui comptent : engagées, sinon encore garanties, sinon null).
+ * Sans aucune ligne figée mais avec une soumission ou une facture : migration douce (fgMigrer).
+ */
+async function fgAttacher(env, cat, d, maintenant = new Date()) {
+  if (!d) return d;
+  const { results } = await env.DB.prepare(FG_SQL_LIRE).bind(d.id).all();
+  let rows = (results || []).map(fgDecoder).filter(Boolean);
+  if (!rows.length) { const m = await fgMigrer(env, cat, d, maintenant); if (m) rows = [m]; }
+  d.figes = rows; d.fige = fgChoisir(rows, maintenant);
+  return d;
+}
+
+async function fgMigrer(env, cat, d, maintenant) {
+  const x = await env.DB.prepare(FG_SQL_INDICES).bind(d.id).first();
+  if (!x || (!x.cree && !Number(x.fg_nf))) return null;                 // ni soumission ni facture : rien n'a encore été promis
+  const periode = fgPeriode(cat, d);
+  let choix; try { choix = fgEnVigueur(cat, d, periode, x); } catch (e) { console.log(`Prix figés : migration impossible pour ${d.id} (${e && e.message}).`); return null; }
+  const engage = x.cree && x.statut === "acceptee" ? x.accepte_le || x.cree : Number(x.fg_nf) ? x.fg_premiere || maintenant.toISOString() : null;
+  const f = { cle: x.cree ? fgCle(d.id, x.cree) : "d:" + d.id, demande: d.id, emise: x.cree || null, fige_le: maintenant.toISOString(),
+    garanti_jusqu: x.cree ? x.expire : null, engage_le: engage, version: choix.version, periode, source: choix.source, ...choix.prix };
+  await fgInserer(env, f);
+  console.log(choix.source === "migration_jour"
+    ? `Prix figés (migration) : ${d.id} figée au catalogue du jour ${cat.version} (${choix.indice}).`
+    : `Prix figés (migration) : ${d.id} figée au catalogue ${choix.version} en vigueur (indice : ${choix.indice}).`);
+  return f;
+}
+
+/** Page /s/<jeton> : les prix engagés de la demande, sinon ceux de cette soumission (même échue : ce qu'elle disait). */
+function fgSoumission(d, so) {
+  const rows = d.figes || [];
+  d.fige = fgChoisir(rows.filter(r => r.engage_le)) || rows.find(r => r.cle === fgCle(d.id, so.cree)) || d.fige || null;
+  return d.fige;
+}
+
+/**
+ * Nouvelle soumission émise (index.js, assurerSoumission) : on fige ses lignes au catalogue du jour, garanties jusqu'à son échéance.
+ * Des prix déjà engagés (acceptés ou facturés) restent ceux du projet. Une soumission échue remplacée est notée (remplace).
+ */
+async function fgEmettre(env, cat, d, so) {
+  if (d.fige && d.fige.engage_le) return d.fige;
+  const periode = fgPeriode(cat, d);
+  let prix; try { prix = fgCalculer(cat, d, periode); } catch (e) { console.log(`Prix figés : soumission de ${d.id} impossible à chiffrer (${e && e.message}).`); return null; }
+  const cle = fgCle(d.id, so.cree);
+  const prec = (d.figes || []).filter(r => r.emise && r.cle !== cle).sort((a, b) => String(b.emise).localeCompare(String(a.emise)))[0];
+  if (prec) prix.remplace = { emise: prec.emise, expiree: prec.garanti_jusqu, version: prec.version, total: prec.base ? prec.base.total : null };
+  const f = { cle, demande: d.id, emise: so.cree, fige_le: so.cree, garanti_jusqu: so.expire, engage_le: null,
+    version: cat.version, periode, source: "emission", ...prix };
+  await fgInserer(env, f);
+  d.figes = [f, ...(d.figes || [])]; d.fige = f;
+  return f;
+}
+
+/**
+ * Nouvelle étude reçue de la production avant l'acceptation (retours.js, etude_soumission) : la même soumission
+ * reprend les lignes revues. Ses prix sont refigés au catalogue du jour ; une ligne déjà engagée ne bouge jamais.
+ */
+async function fgRefiger(env, cat, d, so, quand = new Date().toISOString()) {
+  const cle = fgCle(d.id, so.cree), ex = (d.figes || []).find(r => r.cle === cle);
+  if (ex && ex.engage_le) return ex;
+  if (!ex) return fgEmettre(env, cat, d, so);
+  const periode = fgPeriode(cat, d);
+  let prix; try { prix = fgCalculer(cat, d, periode); } catch (e) { console.log(`Prix figés : étude de ${d.id} impossible à chiffrer (${e && e.message}).`); return ex; }
+  const f = { ...ex, fige_le: quand, version: cat.version, periode, source: "etude", ...prix }, p = {};
+  for (const k of FG_CHAMPS) if (f[k] !== undefined) p[k] = f[k];
+  await env.DB.prepare(FG_SQL_REFIGER).bind(quand, f.version, periode, "etude", JSON.stringify(p), cle).run();
+  d.figes = [f, ...(d.figes || []).filter(r => r.cle !== cle)]; d.fige = f;
+  return f;
+}
+
+/**
+ * Acceptation de la soumission, ou première facture (dépôt, complet, solde) : les prix comptent jusqu'à la livraison.
+ * Rien de figé (facture directe dans /admin, soumission échue) : figés maintenant, au catalogue du jour.
+ */
+async function fgEngager(env, cat, d, { so = null, quand = new Date().toISOString() } = {}) {
+  const f = d.fige;
+  if (f && f.engage_le) return f;
+  if (f) { await env.DB.prepare(FG_SQL_ENGAGER).bind(quand, f.cle).run(); f.engage_le = quand; return f; }
+  const periode = fgPeriode(cat, d);
+  const n = { cle: so ? fgCle(d.id, so.cree) : "d:" + d.id, demande: d.id, emise: so ? so.cree : null, fige_le: quand, garanti_jusqu: null, engage_le: quand,
+    version: cat.version, periode, source: so ? "acceptation" : "facture", ...fgCalculer(cat, d, periode) };
+  await fgInserer(env, n);
+  d.figes = [n, ...(d.figes || [])]; d.fige = n;
+  return n;
+}
+
+/** Tâche quotidienne : les lignes figées partent avec leur demande (purge de 12 mois, index.js). */
+async function fgPurger(env) { await env.DB.prepare(FG_SQL_PURGER).run(); }
+
+/* ---- fin de figer.js ---- */
+/* ---- fiabilite.js (intégré) ---- */
+/**
+ * LMS Digital — fiabilité de la commande : garde du schéma D1 (démarrage à froid) et demandes reçues en double.
+ *
+ * 1. Garde VERSION_SCHEMA. Avant, chaque nouvel isolat du Worker refaisait toutes les créations de tables, d'index et de
+ *    colonnes (une quarantaine d'allers-retours D1, avant même de répondre au client). Maintenant, assurerTables (index.js)
+ *    lit la version notée dans la petite table « meta » en UNE requête : à jour, rien d'autre ; sinon (table meta absente,
+ *    ancienne version) il fait toutes les créations de tous les modules, puis note la version. La tâche aux 5 minutes la fait
+ *    en premier après chaque déploiement : une vraie demande ne la paie presque jamais (seulement si elle arrive entre le
+ *    déploiement et le passage suivant de la tâche, et alors tout se crée quand même : repli sûr).
+ *    Une version plus récente déjà notée (Worker plus neuf pendant un déploiement) n'est jamais remplacée par une plus vieille.
+ *    Les colonnes ajoutées après coup (ALTER TABLE … ADD COLUMN) restent essayées à chaque migration ; l'erreur
+ *    « duplicate column » est ignorée par chaque module, comme avant.
+ *
+ *    RÈGLE : toute nouvelle table, colonne, index ou rangée de démonstration créée par assurerTables demande de monter
+ *    VERSION_SCHEMA (sinon les bases déjà à jour ne la verraient jamais). Le test « empreinte du schéma » (worker/test.mjs,
+ *    FI_EMPREINTE) échoue tant que ce n'est pas fait et donne les deux valeurs à recopier.
+ *
+ * 2. Demandes en double. Le site renvoie la même référence (projet.ref) à chaque essai d'une même demande. Une demande
+ *    déjà reçue avec cette référence, du même appareil (empreinte d'IP salée, ip_hash), depuis moins de FI_DOUBLON_MIN
+ *    minutes : rien n'est recréé, aucun courriel ne repart, la réponse est la même (même code, même lien de soumission).
+ *    La vérification et la limite anti-abus se font dans la même requête, sur l'index idx_demandes_ip (ip_hash, recu) :
+ *    la référence envoyée par le site est lue dans donnees ($.ref, gardée telle quelle), ce qui couvre aussi une demande
+ *    qui a reçu une nouvelle référence du serveur (référence déjà prise par un autre appareil, ou reçue il y a plus de 30 minutes).
+ *
+ * Tous les noms de ce module commencent par « fi » ou « FI_ » (le Worker est assemblé en un seul fichier), sauf VERSION_SCHEMA.
+ */
+
+/** Version du schéma D1. À monter (AAAA-MM-JJ-n) à chaque création ajoutée ou changée dans assurerTables (index.js et modules). */
+const VERSION_SCHEMA = "2026-12-16-2";
+
+const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
+const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)
+
+const FI_SQL_META = "CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL, maj TEXT NOT NULL)";
+const FI_SQL_LIRE = "SELECT valeur FROM meta WHERE cle = 'schema'";
+const FI_SQL_NOTER = "INSERT INTO meta (cle, valeur, maj) VALUES ('schema', ?1, ?2) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur, maj = excluded.maj";
+// La table des demandes vient de schema.sql ; le Worker la crée aussi (sans rien écraser) avec ses index : il se suffit à lui-même.
+const FI_SQL_DEMANDES = [
+  "CREATE TABLE IF NOT EXISTS demandes (id TEXT PRIMARY KEY, recu TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'nouvelle', entreprise TEXT, nom TEXT, contact TEXT, region TEXT, total REAL, mensuel REAL, donnees TEXT NOT NULL, ip_hash TEXT)",
+  "CREATE INDEX IF NOT EXISTS idx_demandes_recu ON demandes (recu)",
+  "CREATE INDEX IF NOT EXISTS idx_demandes_ip ON demandes (ip_hash, recu)"
+];
+// Une seule requête, sur idx_demandes_ip : demandes de cet appareil depuis 10 minutes (limite) et la même demande depuis 30 minutes (doublon).
+const FI_SQL_VERIFIER = "SELECT (SELECT COUNT(*) FROM demandes WHERE ip_hash = ?1 AND recu > ?2) AS n, " +
+  "(SELECT id FROM demandes WHERE ip_hash = ?1 AND recu > ?3 AND (CASE WHEN json_valid(donnees) THEN json_extract(donnees, '$.ref') END) = ?4 ORDER BY recu DESC LIMIT 1) AS deja";
+const FI_SQL_PROPRIO = "SELECT ip_hash, recu FROM demandes WHERE id = ?1";
+
+/** Compare deux versions « AAAA-MM-JJ-n » (n numérique : 2026-12-16-10 vient après 2026-12-16-9). */
+const fiComparer = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
+
+/** Version notée dans la base, ou null (table meta absente : base d'avant la garde, ou première fois). Une seule requête. */
+async function fiLireVersion(env) {
+  try { const r = await env.DB.prepare(FI_SQL_LIRE).first(); return r && typeof r.valeur === "string" ? r.valeur : null; }
+  catch { return null; }                          // « no such table: meta » : repli sûr, on migre
+}
+
+/**
+ * Garde du schéma. creer(env) : toutes les créations des modules (index.js, creerTables). o.forcer : migrer même si à jour.
+ * Rend { a_jour: true, version } (une lecture) ou { migre: true, avant, version }.
+ */
+async function fiAssurerSchema(env, creer, o = {}) {
+  const avant = await fiLireVersion(env);
+  if (!o.forcer && avant && fiComparer(avant, VERSION_SCHEMA) >= 0) return { a_jour: true, version: avant };
+  await env.DB.prepare(FI_SQL_META).run();
+  for (const q of FI_SQL_DEMANDES) await env.DB.prepare(q).run();
+  await creer(env);
+  // Notée seulement après toutes les créations : une migration interrompue recommence au prochain isolat.
+  if (!avant || fiComparer(avant, VERSION_SCHEMA) <= 0) await env.DB.prepare(FI_SQL_NOTER).bind(VERSION_SCHEMA, new Date().toISOString()).run();
+  return { migre: true, avant, version: VERSION_SCHEMA };
+}
+
+/**
+ * Limite anti-abus et doublon, en une requête. ref : référence envoyée par le site (déjà validée) ou null.
+ * Rend { n, deja } : n demandes de cet appareil depuis 10 minutes ; deja = code de la même demande reçue depuis 30 minutes, ou null.
+ */
+async function fiVerifier(env, ipHash, ref, maintenant = Date.now()) {
+  const x = await env.DB.prepare(FI_SQL_VERIFIER).bind(ipHash, new Date(maintenant - FI_LIMITE_MIN * 60e3).toISOString(),
+    new Date(maintenant - FI_DOUBLON_MIN * 60e3).toISOString(), ref || null).first();
+  return { n: Number(x && x.n) || 0, deja: ref && x && typeof x.deja === "string" ? x.deja : null };
+}
+
+/** La référence déjà prise l'a été par ce même appareil, il y a moins de 30 minutes (deux envois simultanés de la même demande). */
+async function fiMemeAppareil(env, ref, ipHash, maintenant = Date.now()) {
+  const p = await env.DB.prepare(FI_SQL_PROPRIO).bind(ref).first();
+  return !!(p && p.ip_hash === ipHash && typeof p.recu === "string" && p.recu > new Date(maintenant - FI_DOUBLON_MIN * 60e3).toISOString());
+}
+
+/* ---- fin de fiabilite.js ---- */
+/* ---- conservation.js (intégré) ---- */
+/**
+ * LMS Digital — Conservation et destruction des renseignements personnels (Loi 25).
+ *
+ * Applique chaque jour (tâche 17 7 * * *, index.js) les durées promises par la politique de confidentialité
+ * (src/legal/confidentialite.html, sections 8 et 9), en lots bornés : le plan gratuit de Cloudflare ne permet que 50 sous-requêtes
+ * par passage, D1 comprise, et la même tâche fait aussi les autres purges, la surveillance, Stripe et la file de production.
+ * Coût d'un passage : 2 allers-retours D1 (une lecture groupée, une écriture groupée) les jours sans ménage GitHub ; au plus
+ * CS_BUDGET avec le ménage du dépôt de production. Le reste attend le passage suivant (bilan.restant).
+ *
+ * Règles (durées en jours, constantes CS_*) :
+ *  1. Demande qui ne devient pas un projet (aucune facture payée, statut autre que « client ») : détruite 365 jours après sa réception.
+ *  2. Dossier client (statut « client » ou facture payée) : fermé automatiquement (statut « fermee ») quand aucun abonnement Stripe
+ *     n'est actif et qu'il est livré (approbation avec feu vert, solde payé, ou marque payée au complet) sans activité depuis 90 jours,
+ *     ou qu'il est sans activité depuis 365 jours (projet abandonné). Activité : réception, factures (mensualités comprises),
+ *     acceptation, questionnaire, aperçus et livraisons, demandes de modifications, messages du formulaire du site, réouverture.
+ *  3. Dossier fermé (automatiquement, ou à la main dans /admin : la date est notée au passage suivant) : détruit 30 jours après
+ *     sa fermeture. Rouvert entre-temps (statut changé dans /admin) : rien n'est détruit, et la réouverture compte comme une activité.
+ *  4. Exception légale : une demande détruite qui a des factures numérotées garde seulement ce qu'exigent les lois fiscales
+ *     (Loi sur l'administration fiscale, art. 35.2 ; Loi de l'impôt sur le revenu, art. 230) : ses factures (table factures : numéro,
+ *     date, montant, statut, lien Stripe) et, dans cs_archives, la date, le nom de l'entreprise, la province (taxes) et les montants ;
+ *     ni coordonnées, ni questionnaire, ni empreinte d'IP. Gardés 6 ans après la fin de l'exercice financier de la dernière facture
+ *     (CONSERVATION_FIN_EXERCICE, « MM-JJ », « 12-31 » par défaut), puis détruits.
+ *  5. Tables liées : soumissions (avec l'empreinte d'IP de l'acceptation), ajustements, questionnaire, photos, prix figés, accès aux
+ *     comptes, rappels, traces de production et file de production partent avec la demande, de même que toute ligne déjà orpheline
+ *     (demandes détruites par l'ancienne purge). Le site du dossier (id = la demande en minuscules) et ses tables (formulaire,
+ *     surveillance, domaine, modifications, rendez-vous, assistant, portail, boutique) partent avec lui ; les commandes de boutique
+ *     gardent leurs 13 mois (boutique.js).
+ *  6. Dépôt GitHub de production (GITHUB_DEPOT, branche GITHUB_BRANCHE ou « main ») : clients/<demande>/ et clients/<site>/ sans
+ *     dossier vivant dans D1 sont retirés (réconciliation : couvre aussi les dossiers laissés par l'ancienne purge) ;
+ *     clients/<site>/modifications/<n>/ 365 jours après la fermeture de la demande de modification (même durée que modif.js),
+ *     par la file cs_github remplie avant que modif.js n'efface la demande. Un seul commit par passage (API Git Data : l'arbre
+ *     clients/ est reconstruit sans ces dossiers), au plus CS_GH_LOT dossiers. Garde-fou : rien n'est retiré si D1 n'a aucune
+ *     demande, ou si plus de CS_GH_GARDE dossiers ET plus de la moitié paraissent orphelins.
+ *     Limite : l'historique Git garde les anciennes versions (voir worker/README.md).
+ *
+ * Simulation (CONSERVATION_SIMULATION, « 1 » dans wrangler.toml ; seul « 0 » l'arrête) : la nouvelle conservation ne détruit rien,
+ * ne ferme rien et n'écrit rien dans GitHub ; elle écrit son bilan (ce qui serait détruit) dans etat.conservation_bilan (/admin) et
+ * dans le journal du Worker. L'ancienne purge (lignes de demandes non retenues de plus de 12 mois) continue telle quelle, pour ne
+ * rien garder plus longtemps qu'avant. Seule autre écriture : la file cs_github des dossiers de modifications (sinon perdus quand
+ * modif.js efface les demandes de modifications de 12 mois).
+ *
+ * Routes : GET /admin/conservation (règles, dernier bilan) ; POST /admin/conservation { "passer": true } (un passage tout de suite).
+ * Dépendances reçues de index.js (o) : autorise, assurerTables.
+ * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés cs / CS_.
+ */
+
+const CS_DEMANDE_JOURS = 365;         // demande qui ne devient pas un projet : après sa réception
+const CS_FERMETURE_JOURS = 90;        // dossier livré, sans abonnement actif ni activité : fermé
+const CS_ABANDON_JOURS = 365;         // dossier sans abonnement actif ni activité (projet abandonné) : fermé
+const CS_DESTRUCTION_JOURS = 30;      // dossier fermé : détruit
+const CS_MODIF_JOURS = MODIF_RETENTION_JOURS;   // dossier GitHub d'une demande de modification, après sa fermeture
+const CS_MODIF_AVANCE_JOURS = 7;             // notée dans cs_github 7 jours avant que modif.js n'efface la demande (passages manqués)
+const CS_FISCAL_ANS = 6;              // factures et pièces comptables, après la fin de l'exercice
+const CS_FIN_EXERCICE = "12-31";
+const CS_LOT = 10;                    // demandes détruites, fermées ou archives échues, par passage et par règle
+const CS_GH_LOT = 20;                 // dossiers retirés du dépôt par commit
+const CS_GH_GARDE = 25;               // garde-fou du dépôt (voir plus haut)
+const CS_GH_JOURS = 7;                       // réconciliation du dépôt au moins une fois par semaine
+const CS_GH_APPELS = 12;                     // pire cas du ménage GitHub (3 lectures, 1 D1, un site de modifications : 4, écriture : 4)
+const CS_BUDGET = 16;                 // sous-requêtes de ce module par passage, au plus
+const CS_ABONNEMENTS_ACTIFS = "('active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused')";
+const CS_ID = /^LMS-\d{6}-[A-Z0-9]{4}$/;
+const CS_ID_SITE = /^lms-\d{6}-[a-z0-9]{4}$/;
+const CS_SHA = /^[0-9a-f]{40,64}$/;
+const CS_DEPOT = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+const CS_BRANCHE = /^[A-Za-z0-9._-]{1,100}(\/[A-Za-z0-9._-]{1,100}){0,4}$/;
+const CS_CHEMIN_MODIF = /^clients\/([a-z0-9][a-z0-9-]{1,40})\/modifications\/(\d{4}-\d{2}-\d{2}-\d{1,3})$/;
+
+const CS_SQL_TABLES = [
+  "CREATE TABLE IF NOT EXISTS cs_dossiers (demande TEXT PRIMARY KEY, ferme_le TEXT, motif TEXT, rouvert_le TEXT, maj TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS cs_archives (demande TEXT PRIMARY KEY, recu TEXT, entreprise TEXT, region TEXT, total REAL, mensuel REAL, archive_le TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS cs_github (chemin TEXT PRIMARY KEY, du TEXT NOT NULL, raison TEXT NOT NULL, cree TEXT NOT NULL)"
+];
+
+/* ------------------------------------------------------------------ lecture groupée (un seul aller-retour) */
+const CS_IDS = "(SELECT value FROM json_each(?1))";
+const CS_NB_FACTURES = "(SELECT COUNT(*) FROM factures f WHERE f.demande = d.id AND f.numero IS NOT NULL) AS factures";
+// ?1 reçue avant, ?2 lot
+const CS_SQL_NON_PROJETS = "SELECT d.id, d.statut, " + CS_NB_FACTURES + " FROM demandes d WHERE d.recu < ?1 AND d.statut <> 'client' " +
+  "AND NOT EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.statut = 'paid') ORDER BY d.recu, d.id LIMIT ?2";
+// ?1 fermé avant, ?2 lot
+const CS_SQL_FERMES_DUS = "SELECT d.id, c.ferme_le, c.motif, " + CS_NB_FACTURES + " FROM cs_dossiers c JOIN demandes d ON d.id = c.demande " +
+  "WHERE d.statut = 'fermee' AND c.ferme_le IS NOT NULL AND c.ferme_le < ?1 ORDER BY c.ferme_le, d.id LIMIT ?2";
+// Dossiers clients à fermer. ?1 dernière activité avant (livré), ?2 dernière activité avant (abandon), ?3 lot.
+// max() de SQLite rend NULL dès qu'un argument est NULL : chaque date absente vaut '' (plus petite que toute date ISO).
+// Un dossier rouvert dans /admin (statut changé, fermeture encore notée) compte comme actif depuis sa fermeture, puis depuis sa réouverture.
+const CS_SQL_A_FERMER = "SELECT id, motif, derniere FROM (SELECT d.id, " +
+  "CASE WHEN EXISTS (SELECT 1 FROM rt_traces t WHERE t.demande = d.id AND t.type = 'approbation' AND t.etat = 'feu_vert') " +
+  "OR EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.type IN ('solde', 'complet') AND f.statut = 'paid') THEN 'livre' ELSE 'inactif' END AS motif, " +
+  "max(d.recu, COALESCE((SELECT MAX(f.cree) FROM factures f WHERE f.demande = d.id), ''), " +
+  "COALESCE((SELECT MAX(s.accepte_le) FROM soumissions s WHERE s.demande = d.id), ''), " +
+  "COALESCE((SELECT p.maj FROM departs p WHERE p.demande = d.id), ''), " +
+  "COALESCE((SELECT MAX(t.maj) FROM rt_traces t WHERE t.demande = d.id OR t.site_id = lower(d.id)), ''), " +
+  "COALESCE((SELECT MAX(m.maj) FROM modif_demandes m WHERE m.site_id = lower(d.id)), ''), " +
+  "COALESCE((SELECT MAX(g.recu) FROM messages g WHERE g.site = lower(d.id)), ''), " +
+  "COALESCE((SELECT max(COALESCE(c.rouvert_le, ''), COALESCE(c.ferme_le, '')) FROM cs_dossiers c WHERE c.demande = d.id), '')) AS derniere " +
+  "FROM demandes d WHERE d.statut <> 'fermee' AND d.recu < ?1 " +
+  "AND (d.statut = 'client' OR EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.statut = 'paid')) " +
+  "AND NOT EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.type = 'abonnement' AND f.statut IN " + CS_ABONNEMENTS_ACTIFS + ")) " +
+  "WHERE derniere < ?1 AND (motif = 'livre' OR derniere < ?2) ORDER BY derniere, id LIMIT ?3";
+// Fermées à la main (/admin) dont la date n'est pas encore notée ; rouvertes depuis leur fermeture. ?1 lot
+const CS_SQL_MANUELLES = "SELECT d.id FROM demandes d WHERE d.statut = 'fermee' AND NOT EXISTS (SELECT 1 FROM cs_dossiers c WHERE c.demande = d.id AND c.ferme_le IS NOT NULL) ORDER BY d.recu LIMIT ?1";
+const CS_SQL_ROUVERTS = "SELECT c.demande AS id FROM cs_dossiers c JOIN demandes d ON d.id = c.demande WHERE c.ferme_le IS NOT NULL AND d.statut <> 'fermee' LIMIT ?1";
+// Archives comptables dont la dernière facture a passé la limite fiscale. ?1 limite fiscale, ?2 lot
+const CS_SQL_ARCHIVES_ECHUES = "SELECT a.demande AS id FROM cs_archives a WHERE COALESCE((SELECT MAX(f.cree) FROM factures f WHERE f.demande = a.demande AND f.numero IS NOT NULL), '') < ?1 ORDER BY a.archive_le LIMIT ?2";
+// Sites d'un dossier déjà détruit (id lms-aammjj-xxxx sans demande). ?1 lot
+const CS_GLOB_SITE = "lms-[0-9][0-9][0-9][0-9][0-9][0-9]-[a-z0-9][a-z0-9][a-z0-9][a-z0-9]";
+const CS_GLOB_DEMANDE = "LMS-[0-9][0-9][0-9][0-9][0-9][0-9]-[A-Z0-9][A-Z0-9][A-Z0-9][A-Z0-9]";
+const CS_SQL_SITES_ORPHELINS = "SELECT id FROM sites WHERE id GLOB '" + CS_GLOB_SITE + "' AND upper(id) NOT IN (SELECT id FROM demandes) ORDER BY id LIMIT ?1";
+/** Lignes liées à une demande (ou à un site) qui n'existe plus : détruites à chaque passage. factures : voir la règle 4 (?1 limite fiscale). */
+const CS_VIVANTES = "(SELECT id FROM demandes WHERE id IS NOT NULL)";      // NOT IN sûr même avec une valeur NULL
+const CS_ORPHELINS = [
+  ...["soumissions", "ajustements", "departs", "fichiers", "prix_figes", "acces_comptes", "soumission_rappels", "cs_dossiers"].map(t => [t, "demande NOT IN " + CS_VIVANTES]),
+  ["rt_traces", "demande IS NOT NULL AND demande NOT IN " + CS_VIVANTES],
+  ["sortie", "(chemin GLOB 'clients/" + CS_GLOB_DEMANDE + "/*' AND substr(chemin, 9, 15) NOT IN " + CS_VIVANTES + ") " +
+    "OR (chemin GLOB 'clients/" + CS_GLOB_SITE + "/*' AND substr(chemin, 9, 15) NOT IN (SELECT id FROM sites WHERE id IS NOT NULL) AND upper(substr(chemin, 9, 15)) NOT IN " + CS_VIVANTES + ")"],
+  ["factures", "demande NOT IN " + CS_VIVANTES + " AND (numero IS NULL OR (cree < ?1 AND demande NOT IN (SELECT demande FROM cs_archives WHERE demande IS NOT NULL)))"]
+];
+const CS_SQL_ORPHELINS_COMPTE = "SELECT " + CS_ORPHELINS.map(([t, w]) => `(SELECT COUNT(*) FROM ${t} WHERE ${w}) AS ${t}`).join(", ");
+// Demandes de modifications dont le dossier GitHub arrive à échéance (notées d'avance). ?1 fermées avant, ?2 maintenant
+const CS_SQL_MODIF_CHEMIN = "'clients/' || m.site_id || '/modifications/' || m.jour || '-' || m.n";
+const CS_SQL_MODIFS_A_NOTER = "SELECT COUNT(*) AS n FROM modif_demandes m WHERE m.ferme IS NOT NULL AND m.ferme < ?1 AND " + CS_SQL_MODIF_CHEMIN + " NOT IN (SELECT chemin FROM cs_github)";
+const CS_SQL_FILE_DUE = "SELECT chemin FROM cs_github WHERE du <= ?1 ORDER BY chemin LIMIT ?2";
+const CS_SQL_ETAT = "SELECT cle, valeur FROM etat WHERE cle = 'conservation_github'";
+const CS_SQL_STATS = "SELECT (SELECT COUNT(*) FROM demandes) AS demandes, (SELECT COUNT(*) FROM cs_archives) AS archives, (SELECT COUNT(*) FROM cs_dossiers WHERE ferme_le IS NOT NULL) AS fermes, " +
+  "(SELECT MIN(ferme_le) FROM cs_dossiers WHERE ferme_le IS NOT NULL) AS plus_ancienne_fermeture, (SELECT COUNT(*) FROM cs_github) AS file_github";
+const CS_SQL_BILAN = "SELECT valeur FROM etat WHERE cle = 'conservation_bilan'";
+
+/* ------------------------------------------------------------------ écritures (un seul lot, tout ou rien) */
+// ?1 maintenant
+const CS_SQL_ROUVRIR = "UPDATE cs_dossiers SET ferme_le = NULL, rouvert_le = ?1, maj = ?1 WHERE ferme_le IS NOT NULL " +
+  "AND EXISTS (SELECT 1 FROM demandes d WHERE d.id = cs_dossiers.demande AND d.statut <> 'fermee')";
+const CS_SQL_NOTER_MANUELLES = "INSERT INTO cs_dossiers (demande, ferme_le, motif, rouvert_le, maj) SELECT d.id, ?1, 'manuelle', NULL, ?1 FROM demandes d " +
+  "WHERE d.statut = 'fermee' AND NOT EXISTS (SELECT 1 FROM cs_dossiers c WHERE c.demande = d.id AND c.ferme_le IS NOT NULL) " +
+  "ON CONFLICT(demande) DO UPDATE SET ferme_le = excluded.ferme_le, motif = excluded.motif, maj = excluded.maj";
+// ?1 JSON [{ id, motif }], ?2 maintenant
+const CS_SQL_FERMER = "UPDATE demandes SET statut = 'fermee' WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?1)) AND statut <> 'fermee'";
+const CS_SQL_NOTER_FERMETURES = "INSERT INTO cs_dossiers (demande, ferme_le, motif, rouvert_le, maj) SELECT json_extract(value, '$.id'), ?2, 'auto:' || json_extract(value, '$.motif'), NULL, ?2 " +
+  "FROM json_each(?1) WHERE true ON CONFLICT(demande) DO UPDATE SET ferme_le = excluded.ferme_le, motif = excluded.motif, maj = excluded.maj";
+// Destruction. ?1 JSON des demandes, ?2 maintenant. Les tables liées partent ensuite par CS_ORPHELINS (même lot).
+const CS_SQL_ARCHIVER = "INSERT INTO cs_archives (demande, recu, entreprise, region, total, mensuel, archive_le) " +
+  "SELECT d.id, d.recu, d.entreprise, d.region, d.total, d.mensuel, ?2 FROM demandes d WHERE d.id IN " + CS_IDS + " " +
+  "AND EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.numero IS NOT NULL) ON CONFLICT(demande) DO NOTHING";
+const CS_SQL_DETRUIRE = [
+  "DELETE FROM factures WHERE demande IN " + CS_IDS + " AND numero IS NULL",     // brouillons et abonnements : pas des pièces comptables
+  "DELETE FROM demandes WHERE id IN " + CS_IDS
+];
+// Site d'un dossier détruit et toutes ses tables. ?1 JSON des sites (jamais une démo). Commandes de boutique : 13 mois (boutique.js).
+const CS_S = "(SELECT value FROM json_each(?1))";
+const CS_SQL_SITE = [
+  ["messages", "site"], ["modif_demandes"], ["modif_liens"], ["modif_temps"],
+  ["surveillance"], ["surveillance_jours"], ["surveillance_pannes"], ["surveillance_envois"], ["dom_rappels"], ["dom_reglages"],
+  ["rdv"], ["rdv_reglages"], ["chat_conversations"], ["chat_compteurs"], ["chat_reglages"]
+].map(([t, c = "site_id"]) => `DELETE FROM ${t} WHERE ${c} IN ${CS_S}`).concat([
+  "DELETE FROM portail_morceaux WHERE document_id IN (SELECT id FROM portail_documents WHERE site_id IN " + CS_S + ")",
+  ...["portail_documents", "portail_factures", "portail_messages", "portail_liens", "portail_sessions", "portail_demandes", "portail_clients", "portail_reglages",
+    "bq_paniers", "bq_produits", "bq_boutiques", "rt_traces"].map(t => `DELETE FROM ${t} WHERE site_id IN ${CS_S}`),
+  "DELETE FROM sites WHERE id IN " + CS_S + " AND id NOT LIKE 'demo-%'"
+]);
+// Archives échues : factures et archive. ?1 JSON des demandes
+const CS_SQL_ARCHIVES_FIN = ["DELETE FROM factures WHERE demande IN " + CS_IDS, "DELETE FROM cs_archives WHERE demande IN " + CS_IDS];
+// ?1 fermées avant (échéance moins CS_MODIF_AVANCE_JOURS), ?2 maintenant
+const CS_SQL_NOTER_MODIFS = "INSERT OR IGNORE INTO cs_github (chemin, du, raison, cree) SELECT " + CS_SQL_MODIF_CHEMIN + ", " +
+  "strftime('%Y-%m-%dT%H:%M:%fZ', m.ferme, '+" + CS_MODIF_JOURS + " days'), 'modification', ?2 FROM modif_demandes m WHERE m.ferme IS NOT NULL AND m.ferme < ?1";
+const CS_SQL_FILE_FAITE = "DELETE FROM cs_github WHERE chemin IN " + CS_IDS;
+const CS_SQL_ECRIRE_BILAN = "INSERT INTO etat (cle, valeur) VALUES ('conservation_bilan', ?1) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
+const CS_SQL_ECRIRE_GITHUB = "INSERT INTO etat (cle, valeur) VALUES ('conservation_github', ?1) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
+// Ancienne purge (index.js d'avant ce module), gardée telle quelle pendant la simulation. ?1 reçue avant
+const CS_SQL_ANCIENNE_PURGE = "DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'etude', 'maquette', 'soumission', 'fermee')";
+// Réconciliation du dépôt : noms de dossiers qui ont encore un dossier vivant. ?1 JSON des noms
+const CS_SQL_VIVANTS = "SELECT j.value AS nom FROM json_each(?1) j WHERE EXISTS (SELECT 1 FROM demandes d WHERE d.id = j.value OR d.id = upper(j.value)) " +
+  "OR EXISTS (SELECT 1 FROM sites s WHERE s.id = j.value)";
+const CS_SQL_NB_DEMANDES = "SELECT COUNT(*) AS n FROM demandes";
+
+/** Toutes les requêtes du module (les tests reconnaissent ainsi le SQL de ce module dans la base simulée). */
+const CS_SQL_TOUTES = new Set([CS_SQL_NON_PROJETS, CS_SQL_FERMES_DUS, CS_SQL_A_FERMER, CS_SQL_MANUELLES, CS_SQL_ROUVERTS, CS_SQL_ARCHIVES_ECHUES,
+  CS_SQL_SITES_ORPHELINS, CS_SQL_ORPHELINS_COMPTE, CS_SQL_MODIFS_A_NOTER, CS_SQL_FILE_DUE, CS_SQL_ETAT, CS_SQL_STATS, CS_SQL_BILAN, CS_SQL_ROUVRIR,
+  CS_SQL_NOTER_MANUELLES, CS_SQL_FERMER, CS_SQL_NOTER_FERMETURES, CS_SQL_ARCHIVER, ...CS_SQL_DETRUIRE, ...CS_SQL_SITE, ...CS_SQL_ARCHIVES_FIN,
+  ...CS_ORPHELINS.map(([t, w]) => `DELETE FROM ${t} WHERE ${w}`), CS_SQL_NOTER_MODIFS, CS_SQL_FILE_FAITE, CS_SQL_ECRIRE_BILAN, CS_SQL_ECRIRE_GITHUB,
+  CS_SQL_VIVANTS, CS_SQL_NB_DEMANDES]);
+
+/* ------------------------------------------------------------------ outils */
+/** Plusieurs requêtes en un seul aller-retour (D1 batch : tout ou rien) ; compte les sous-requêtes. */
+async function csLot(env, qs, budget) {
+  qs = qs.filter(Boolean);
+  if (!qs.length) return [];
+  if (typeof env.DB.batch === "function") { budget.n++; return env.DB.batch(qs); }
+  const out = [];
+  for (const q of qs) { budget.n++; out.push(await q.run()); }
+  return out;
+}
+async function csTables(env) { await csLot(env, CS_SQL_TABLES.map(s => env.DB.prepare(s)), { n: 0 }); }
+const csIso = t => new Date(t).toISOString();
+const csAvant = (maintenant, jours) => new Date(+maintenant - jours * 864e5).toISOString();
+const csLire = s => { try { const x = JSON.parse(s || "null"); return x && typeof x === "object" ? x : null; } catch { return null; } };
+const csLignes = r => (r && Array.isArray(r.results) ? r.results : []);
+
+/** Simulation, sauf si CONSERVATION_SIMULATION vaut « 0 » (ou false, non, off). Absente : simulation (rien n'est détruit sans un choix exprès). */
+const csSimulation = env => !/^(0|false|non|off)$/i.test(String(env.CONSERVATION_SIMULATION ?? "1").trim());
+
+/** Fin de l'exercice financier (« MM-JJ ») : CONSERVATION_FIN_EXERCICE, sinon le 31 décembre. Un 29 février est refusé. */
+function csFinExercice(env) {
+  const s = String((env && env.CONSERVATION_FIN_EXERCICE) || "").trim(), m = s.match(/^(\d{2})-(\d{2})$/);
+  if (m) { const mm = Number(m[1]), jj = Number(m[2]), d = new Date(Date.UTC(2001, mm - 1, jj)); if (mm >= 1 && mm <= 12 && d.getUTCMonth() === mm - 1 && d.getUTCDate() === jj) return s; }
+  return CS_FIN_EXERCICE;
+}
+/**
+ * Limite fiscale : une pièce datée avant cette date (ISO) a passé ses 6 ans après la fin de son exercice ; à partir de cette date, gardée.
+ * Ex. exercice au 31 décembre, le 5 janvier 2033 : limite 2027-01-01 (les pièces de 2026 sont gardées jusqu'au 31 décembre 2032 inclus).
+ */
+function csLimiteFiscale(maintenant, fin = CS_FIN_EXERCICE) {
+  const [mm, jj] = fin.split("-").map(Number), L = new Date(maintenant);
+  L.setUTCFullYear(L.getUTCFullYear() - CS_FISCAL_ANS);
+  let f = Date.UTC(L.getUTCFullYear(), mm - 1, jj, 23, 59, 59, 999);
+  if (f >= +L) f = Date.UTC(L.getUTCFullYear() - 1, mm - 1, jj, 23, 59, 59, 999);
+  return csIso(f + 1);
+}
+/** Durées appliquées (affichées dans /admin et dans le bilan). */
+function csRegles(env, maintenant = new Date()) {
+  const fin = csFinExercice(env);
+  return { demande_jours: CS_DEMANDE_JOURS, fermeture_jours: CS_FERMETURE_JOURS, abandon_jours: CS_ABANDON_JOURS, destruction_jours: CS_DESTRUCTION_JOURS,
+    modification_jours: CS_MODIF_JOURS, fiscal_ans: CS_FISCAL_ANS, fin_exercice: fin, limite_fiscale: csLimiteFiscale(maintenant, fin), lot: CS_LOT, lot_github: CS_GH_LOT };
+}
+
+/* ------------------------------------------------------------------ passage quotidien */
+/**
+ * Un passage. o.maintenant : l'heure du passage ; o.manuel : passage demandé dans /admin (le ménage GitHub se fait toujours).
+ * Rend le bilan (aussi écrit dans etat.conservation_bilan) : ce qui a été détruit, ou ce qui le serait en simulation.
+ */
+async function csQuotidien(env, { maintenant = new Date(), manuel = false } = {}) {
+  const simulation = csSimulation(env), budget = { n: 0 }, quand = csIso(maintenant), regles = csRegles(env, maintenant);
+  const P = s => env.DB.prepare(s), lot = CS_LOT + 1;   // un de plus : savoir s'il en reste pour le passage suivant
+  const avance = csAvant(maintenant, CS_MODIF_JOURS - CS_MODIF_AVANCE_JOURS);
+  const lu = await csLot(env, [
+    P(CS_SQL_NON_PROJETS).bind(csAvant(maintenant, CS_DEMANDE_JOURS), lot),
+    P(CS_SQL_FERMES_DUS).bind(csAvant(maintenant, CS_DESTRUCTION_JOURS), lot),
+    P(CS_SQL_A_FERMER).bind(csAvant(maintenant, CS_FERMETURE_JOURS), csAvant(maintenant, CS_ABANDON_JOURS), lot),
+    P(CS_SQL_MANUELLES).bind(lot),
+    P(CS_SQL_ROUVERTS).bind(lot),
+    P(CS_SQL_ARCHIVES_ECHUES).bind(regles.limite_fiscale, lot),
+    P(CS_SQL_SITES_ORPHELINS).bind(lot),
+    P(CS_SQL_ORPHELINS_COMPTE).bind(regles.limite_fiscale),
+    P(CS_SQL_MODIFS_A_NOTER).bind(avance),
+    P(CS_SQL_FILE_DUE).bind(quand, 50),
+    P(CS_SQL_ETAT),
+    P(CS_SQL_STATS)
+  ], budget);
+  const [nonProjets, fermesDus, aFermer, manuelles, rouverts, archivesEchues, sitesOrphelins, orph, modifs, fileDue, et, stats] = lu.map(csLignes);
+  let restant = [nonProjets, fermesDus, aFermer, archivesEchues, sitesOrphelins].some(l => l.length > CS_LOT);
+
+  // Demandes à détruire : non retenues (12 mois) et dossiers fermés depuis 30 jours ; au plus CS_LOT par passage.
+  const vus = new Set(), detruites = [];
+  for (const [l, raison] of [[nonProjets, "non_retenue"], [fermesDus, "fermee"]]) for (const x of l.slice(0, CS_LOT)) {
+    if (vus.has(x.id) || !CS_ID.test(String(x.id))) continue;
+    if (detruites.length >= CS_LOT) { restant = true; break; }
+    vus.add(x.id); detruites.push({ id: x.id, raison, comptable: Number(x.factures) > 0 });
+  }
+  const ids = detruites.map(x => x.id);
+  const sites = [...new Set([...ids.map(id => id.toLowerCase()), ...sitesOrphelins.slice(0, CS_LOT).map(x => x.id).filter(s => CS_ID_SITE.test(s))])];
+  const fermetures = aFermer.slice(0, CS_LOT).map(x => ({ id: x.id, motif: x.motif === "livre" ? "livre" : "inactif", derniere: x.derniere }));
+  const archives = archivesEchues.slice(0, CS_LOT).map(x => x.id);
+  const s0 = stats[0] || {}, o0 = Number(s0.demandes) > 0 ? orph[0] || {} : {};
+  const orphelins = Object.fromEntries(CS_ORPHELINS.map(([t]) => [t, Number(o0[t]) || 0]).filter(([, n]) => n > 0));
+  const gh0 = csLire((et.find(x => x.cle === "conservation_github") || {}).valeur) || {};
+  const bilan = {
+    quand, simulation, regles, detruites, sites, fermetures,
+    fermetures_manuelles: manuelles.slice(0, CS_LOT).map(x => x.id), rouverts: rouverts.slice(0, CS_LOT).map(x => x.id),
+    archives_echues: archives, orphelins, modifications_notees: Number((modifs[0] || {}).n) || 0,
+    stats: { archives: Number(s0.archives) || 0, dossiers_fermes: Number(s0.fermes) || 0, plus_ancienne_fermeture: s0.plus_ancienne_fermeture || null, file_github: Number(s0.file_github) || 0 },
+    github: null, restant, sous_requetes: 0,
+    ...(simulation ? { ancienne_purge: "lignes de demandes non retenues de plus de 12 mois effacées comme avant (sans leurs tables liées)" } : {})
+  };
+
+  const ecrire = [];
+  if (simulation) {
+    ecrire.push(P(CS_SQL_ANCIENNE_PURGE).bind(csAvant(maintenant, CS_DEMANDE_JOURS)));
+  } else {
+    ecrire.push(P(CS_SQL_ROUVRIR).bind(quand), P(CS_SQL_NOTER_MANUELLES).bind(quand));
+    if (fermetures.length) { const j = JSON.stringify(fermetures.map(({ id, motif }) => ({ id, motif }))); ecrire.push(P(CS_SQL_FERMER).bind(j), P(CS_SQL_NOTER_FERMETURES).bind(j, quand)); }
+    if (ids.length) { const j = JSON.stringify(ids); ecrire.push(P(CS_SQL_ARCHIVER).bind(j, quand), ...CS_SQL_DETRUIRE.map(s => P(s).bind(j))); }
+    if (sites.length) { const j = JSON.stringify(sites); ecrire.push(...CS_SQL_SITE.map(s => P(s).bind(j))); }
+    if (archives.length) { const j = JSON.stringify(archives); ecrire.push(...CS_SQL_ARCHIVES_FIN.map(s => P(s).bind(j))); }
+    // Garde-fou : table des demandes vide (base perdue ou remplacée) → toutes les lignes liées paraîtraient orphelines : on n'y touche pas.
+    if (Number(s0.demandes) > 0) for (const [t, w] of CS_ORPHELINS) { const q = P(`DELETE FROM ${t} WHERE ${w}`); ecrire.push(w.includes("?1") ? q.bind(regles.limite_fiscale) : q); }
+  }
+  ecrire.push(P(CS_SQL_NOTER_MODIFS).bind(avance, quand));
+
+  // Ménage du dépôt de production : s'il y a du travail, ou une fois par semaine (réconciliation) ; pas le 1er du mois
+  // (les rapports mensuels de la surveillance passent dans la même tâche), sauf passage manuel.
+  const jeton = !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT);
+  // En simulation : lecture seule, au premier passage puis une fois par semaine (et au passage en mode réel).
+  const due = manuel || !gh0.quand || gh0.quand < csAvant(maintenant, CS_GH_JOURS) || gh0.simulation !== simulation ||
+    (!simulation && (ids.length > 0 || sites.length > 0 || fileDue.length > 0));
+  const premier = new Date(maintenant).getUTCDate() === 1 && !manuel;
+  const github = jeton && due && !premier;
+  if (!github) {
+    bilan.github = { etat: !jeton ? "pas_branche" : premier && due ? "reporte" : "rien_a_faire", derniere: gh0.quand || null };
+    bilan.sous_requetes = budget.n + 1;
+    ecrire.push(P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan)));
+  }
+  await csLot(env, ecrire, budget);
+
+  if (github) {
+    let r;
+    if (budget.n + CS_GH_APPELS + 1 > CS_BUDGET) r = { etat: "reporte", erreur: "budget de sous-requêtes" };
+    else r = await csGithub(env, { simulation, file: fileDue.map(x => x.chemin), budget, verifier: async noms => {
+      const [v, n] = await csLot(env, [P(CS_SQL_VIVANTS).bind(JSON.stringify(noms)), P(CS_SQL_NB_DEMANDES)], budget);
+      return { vivants: new Set(csLignes(v).map(x => x.nom)), total: Number((csLignes(n)[0] || {}).n) || 0 };
+    } });
+    const faite = simulation || r.etat === "erreur" ? [] : r.file_faite || [];
+    delete r.file_faite;
+    bilan.github = { ...r, derniere: quand };
+    if (r.restant) bilan.restant = true;
+    bilan.sous_requetes = budget.n + 1;
+    await csLot(env, [faite.length ? P(CS_SQL_FILE_FAITE).bind(JSON.stringify(faite)) : null,
+      r.etat === "erreur" || r.etat === "reporte" ? null : P(CS_SQL_ECRIRE_GITHUB).bind(JSON.stringify({ quand, etat: r.etat, simulation })),
+      P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan))], budget);
+  }
+  bilan.sous_requetes = budget.n;
+  console.log("Conservation" + (simulation ? " (simulation, rien n'est détruit)" : "") + " : " + csResume(bilan));
+  return bilan;
+}
+
+/** Une ligne pour le journal du Worker (aucun renseignement personnel : des codes de demande et des nombres). */
+function csResume(b) {
+  const n = Object.values(b.orphelins || {}).reduce((a, x) => a + x, 0), g = b.github || {};
+  const verbe = b.simulation ? "à détruire" : "détruites";
+  return [`${b.detruites.length} demande(s) ${verbe}${b.detruites.length ? " (" + b.detruites.map(x => x.id + (x.comptable ? " : factures gardées" : "")).join(", ") + ")" : ""}`,
+    `${b.fermetures.length} dossier(s) ${b.simulation ? "à fermer" : "fermé(s)"}`, `${b.archives_echues.length} archive(s) comptable(s) échue(s)`,
+    `${n} ligne(s) orpheline(s)`, `GitHub : ${g.etat || "—"}${g.dossiers && g.dossiers.length ? " (" + g.dossiers.length + " dossier(s))" : ""}${g.modifications && g.modifications.length ? " (" + g.modifications.length + " modification(s))" : ""}${g.erreur ? " · " + g.erreur : ""}`,
+    `${b.sous_requetes} sous-requêtes${b.restant ? ", la suite au prochain passage" : ""}`].join(" · ");
+}
+
+/* ------------------------------------------------------------------ dépôt GitHub de production */
+const csEntree = e => ({ path: e.path, mode: e.mode, type: e.type, sha: e.sha });
+
+/**
+ * Ménage du dépôt : un seul commit, par l'API Git Data. On lit la branche, la racine et clients/ (3 lectures), on reconstruit
+ * l'arbre clients/ SANS base (liste complète des entrées gardées : comportement documenté, aucune suppression par « sha: null »),
+ * puis la racine (base_tree : seule l'entrée clients change), le commit et la référence (avance rapide seulement : si la production
+ * a poussé entre-temps, GitHub refuse et le passage suivant recommence). Coût : 3 lectures + 1 D1 + 4 écritures, plus 2 lectures
+ * et 2 écritures pour un site dont on retire des demandes de modifications (un site par passage). L'API Contents coûterait une
+ * requête par FICHIER (photos en parties comprises), sans commit unique.
+ * o : { simulation, file (chemins clients/<site>/modifications/<n> échus), budget, verifier(noms) → { vivants: Set, total } }.
+ */
+async function csGithub(env, o) {
+  const depot = String(env.GITHUB_DEPOT || "").trim(), branche = String(env.GITHUB_BRANCHE || "main").trim();
+  const res = { etat: "rien", dossiers: [], modifications: [], file_faite: [], appels: 0, restant: false };
+  if (!CS_DEPOT.test(depot) || !CS_BRANCHE.test(branche)) return { ...res, etat: "erreur", erreur: "GITHUB_DEPOT ou GITHUB_BRANCHE invalide" };
+  const h = { "Authorization": "Bearer " + String(env.GITHUB_TOKEN).trim(), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lms-demandes", "Content-Type": "application/json" };
+  const base = "https://api.github.com/repos/" + depot, br = branche.split("/").map(encodeURIComponent).join("/");
+  const appel = async (methode, chemin, corps) => {
+    o.budget.n++; res.appels++;
+    const r = await fetch(base + chemin, { method: methode, headers: h, body: corps ? JSON.stringify(corps) : undefined });
+    if (!r.ok) throw new Error("GitHub " + r.status + " (" + methode + " " + chemin.replace(/[0-9a-f]{40,64}/g, "…") + ")");
+    return r.json();
+  };
+  const arbre = async sha => {
+    if (!CS_SHA.test(String(sha))) throw new Error("arbre illisible");
+    const t = await appel("GET", "/git/trees/" + sha);
+    if (!t || !Array.isArray(t.tree) || t.truncated) throw new Error("arbre tronqué ou illisible");
+    return t.tree;
+  };
+  try {
+    const b = await appel("GET", "/branches/" + br);
+    const tete = b && b.commit && b.commit.sha, racine = b && b.commit && b.commit.commit && b.commit.commit.tree && b.commit.commit.tree.sha;
+    if (!CS_SHA.test(String(tete)) || !CS_SHA.test(String(racine))) throw new Error("branche illisible");
+    const R = await arbre(racine), cl = R.find(e => e.path === "clients" && e.type === "tree");
+    if (!cl) return { ...res, file_faite: o.file.slice() };                 // pas de dossier clients/ : rien à retirer
+    const C = await arbre(cl.sha);
+    const candidats = C.filter(e => e.type === "tree" && (CS_ID.test(e.path) || CS_ID_SITE.test(e.path))).map(e => e.path);
+    const v = candidats.length ? await o.verifier(candidats) : { vivants: new Set(), total: 0 };
+    const orphelins = candidats.filter(n => !v.vivants.has(n));
+    if (orphelins.length && (v.total === 0 || (orphelins.length > CS_GH_GARDE && orphelins.length * 2 > candidats.length)))
+      return { ...res, etat: "garde_fou", erreur: `${orphelins.length} dossier(s) sur ${candidats.length} sans dossier dans D1 (demandes : ${v.total}) : rien retiré, à vérifier` };
+    const retirer = new Set(orphelins.slice(0, CS_GH_LOT));
+    res.dossiers = [...retirer]; res.restant = orphelins.length > CS_GH_LOT;
+
+    // Demandes de modifications échues, un site par passage.
+    const parSite = new Map();
+    for (const chemin of o.file) { const m = chemin.match(CS_CHEMIN_MODIF); if (!m) { res.file_faite.push(chemin); continue; } (parSite.get(m[1]) || parSite.set(m[1], []).get(m[1])).push({ chemin, n: m[2] }); }
+    const remplacer = new Map();       // site → nouveau sha de son dossier (null : dossier retiré, il ne contenait que ses modifications)
+    let traite = false;
+    for (const [site, l] of [...parSite].sort((x, y) => x[0].localeCompare(y[0]))) {
+      const e = C.find(x => x.path === site && x.type === "tree");
+      if (!e || retirer.has(site)) { res.file_faite.push(...l.map(x => x.chemin)); continue; }   // déjà absent, ou retiré en entier
+      if (traite || o.budget.n + 2 + 2 + 4 + 1 > CS_BUDGET) { res.restant = true; continue; }
+      traite = true;
+      const S = await arbre(e.sha), m = S.find(x => x.path === "modifications" && x.type === "tree");
+      res.file_faite.push(...l.map(x => x.chemin));
+      if (!m) continue;
+      const M = await arbre(m.sha), viser = new Set(l.map(x => x.n));
+      const enleves = M.filter(x => x.type === "tree" && viser.has(x.path)), garder = M.filter(x => !enleves.includes(x));
+      if (!enleves.length) continue;
+      res.modifications.push(...enleves.map(x => "clients/" + site + "/modifications/" + x.path));
+      if (o.simulation) continue;
+      let sNouveau;
+      if (garder.length) { const mt = await appel("POST", "/git/trees", { tree: garder.map(csEntree) }); sNouveau = S.map(x => x === m ? { ...csEntree(x), sha: mt.sha } : csEntree(x)); }
+      else sNouveau = S.filter(x => x !== m).map(csEntree);
+      remplacer.set(site, sNouveau.length ? (await appel("POST", "/git/trees", { tree: sNouveau })).sha : null);
+    }
+    if (!retirer.size && !res.modifications.length) return res;
+    if (o.simulation) return { ...res, etat: "simulation" };
+
+    const nouveau = C.filter(e => !retirer.has(e.path) && remplacer.get(e.path) !== null)
+      .map(e => remplacer.has(e.path) ? { ...csEntree(e), sha: remplacer.get(e.path) } : csEntree(e));
+    if (!nouveau.length) return { ...res, etat: "garde_fou", erreur: "clients/ deviendrait vide : rien retiré", file_faite: [] };
+    const nc = await appel("POST", "/git/trees", { tree: nouveau });
+    const nr = await appel("POST", "/git/trees", { base_tree: racine, tree: [{ path: "clients", mode: cl.mode || "040000", type: "tree", sha: nc.sha }] });
+    const quoi = [retirer.size ? retirer.size + " dossier(s) de client" : "", res.modifications.length ? res.modifications.length + " demande(s) de modifications" : ""].filter(Boolean).join(" et ");
+    const co = await appel("POST", "/git/commits", { message: "Conservation (Loi 25) : " + quoi + " retiré(s) à l'échéance de la politique de confidentialité", tree: nr.sha, parents: [tete] });
+    await appel("PATCH", "/git/refs/heads/" + br, { sha: co.sha, force: false });
+    return { ...res, etat: "fait", commit: String(co.sha).slice(0, 7) };
+  } catch (e) {
+    return { ...res, etat: "erreur", erreur: String(e && e.message || e).slice(0, 200), file_faite: [] };
+  }
+}
+
+/* ------------------------------------------------------------------ administration */
+const csJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+
+/** GET /admin/conservation : règles et dernier bilan. POST { passer: true } : un passage tout de suite (ménage GitHub compris). */
+async function csRouter(req, env, ctx, o) {
+  const url = new URL(req.url);
+  if (url.pathname !== "/admin/conservation") return null;
+  if (req.method !== "GET" && req.method !== "POST") return csJson({ ok: false, erreur: "Méthode non permise." }, 405);
+  if (!(await o.autorise(req, env))) return csJson({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  if (req.method === "POST") {
+    let b = null; try { b = await req.json(); } catch { /* corps invalide */ }
+    if (!b || b.passer !== true) return csJson({ ok: false, erreur: "Envoie { \"passer\": true } pour faire un passage." }, 400);
+    try { return csJson({ ok: true, bilan: await csQuotidien(env, { manuel: true }) }); }
+    catch (e) { return csJson({ ok: false, erreur: "Passage impossible : " + String(e && e.message || e).slice(0, 200) }, 500); }
+  }
+  const x = await env.DB.prepare(CS_SQL_BILAN).first();
+  return csJson({ ok: true, simulation: csSimulation(env), github: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), regles: csRegles(env), bilan: csLire(x && x.valeur) });
+}
+
+/* ---- fin de conservation.js ---- */
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -5179,33 +8631,44 @@ async function recevoir(req, env, ctx) {
   let d; try { d = JSON.parse(brut); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400, h); }
   const { demande, erreur } = valider(d);
   if (erreur) return json({ ok: false, erreur }, 400, h);
-  const ref = demande.ref || nouvelleRef();
+  let ref = demande.ref || nouvelleRef();
   if (demande.piege) return json({ ok: true, ref }, 200, h);       // robot : on fait semblant
 
   const ip = req.headers.get("CF-Connecting-IP") || "inconnue";
   const ipHash = await hacher(ip, env.SEL_IP);
-  const depuis = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM demandes WHERE ip_hash = ?1 AND recu > ?2").bind(ipHash, depuis).first();
-  if (n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes. Réessayez dans quelques minutes." }, 429, h);
+  // Une seule requête (fiabilite.js) : limite anti-abus et même demande (même référence, même appareil) reçue depuis 30 minutes.
+  // Un nouvel essai du site (délai dépassé, réseau coupé) reçoit la même réponse : rien n'est recréé, aucun courriel ne repart.
+  const v = await fiVerifier(env, ipHash, demande.ref);
+  let doublon = !!v.deja;
+  if (doublon) ref = v.deja;
+  else if (v.n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes. Réessayez dans quelques minutes." }, 429, h);
 
-  const recu = new Date().toISOString();
-  const res = await env.DB.prepare(
+  const donnees = JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options });   // $.ref : la référence envoyée par le site
+  const inserer = id => env.DB.prepare(
     "INSERT OR IGNORE INTO demandes (id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees, ip_hash) VALUES (?1, ?2, 'nouvelle', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
-  ).bind(ref, recu, demande.entreprise, demande.nom, demande.contact, demande.region, demande.total, demande.mensuel,
-    JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options }), ipHash).run();
+  ).bind(id, new Date().toISOString(), demande.entreprise, demande.nom, demande.contact, demande.region, demande.total, demande.mensuel, donnees, ipHash).run();
+  for (let essai = 0; !doublon; essai++) {
+    const res = await inserer(ref);
+    if (!(res.meta && res.meta.changes === 0)) break;
+    // Référence déjà prise : même appareil depuis moins de 30 minutes (deux envois simultanés) → la même demande ;
+    // sinon (autre appareil, ou plus de 30 minutes) → nouvelle demande, sous une nouvelle référence du serveur.
+    if (essai === 0 && await fiMemeAppareil(env, ref, ipHash)) doublon = true;
+    else if (essai < 3) ref = nouvelleRef();
+    else return json({ ok: false, erreur: "Envoi impossible pour le moment. Réessayez dans un instant." }, 503, h);
+  }
   // Parcours (parcours.js) : panier standard (Kit de marque compris) → soumission tout de suite, le client paie sans attendre ;
-  // option « sur étude » → demande à l'étude, soumission envoyée après l'étude. Même appareil seulement :
-  // une référence devinée ne donne jamais accès à la soumission d'un autre.
+  // option « sur étude » → demande à l'étude, soumission envoyée après l'étude. Même appareil seulement : la demande « ref »
+  // vient d'être enregistrée pour cet appareil, ou a été retrouvée avec son empreinte d'IP ; une référence devinée ne donne
+  // jamais accès à la soumission d'un autre.
   let soumission, dd = null, c = null, so = null, etude = [];
   try {
-    const proprio = await env.DB.prepare("SELECT ip_hash FROM demandes WHERE id = ?1").bind(ref).first();
-    dd = proprio && proprio.ip_hash === ipHash ? await lireDemande(env, ref) : null;
+    dd = await lireDemande(env, ref);
     etude = dd ? paEtude(catalogue, dd.donnees) : [];
     c = dd && !etude.length && env.STRIPE_KEY ? paCommandeValide(catalogue, dd) : null;
     if (c) { so = await assurerSoumission(env, dd); if (so.statut !== "acceptee") soumission = new URL(req.url).origin + "/s/" + so.jeton; }
   } catch (e) { console.log("Parcours de la demande :", e && e.message); }
   const suite = { ...(soumission ? { soumission } : {}), ...(etude.length ? { etude: true } : {}) };
-  if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true, ...suite }, 200, h);
+  if (doublon) return json({ ok: true, ref, doublon: true, ...suite }, 200, h);
 
   if (etude.length) await paMettreAlEtude(env, dd, etude, OUTILS_PA, ctx);
   else ctx.waitUntil(notifier(env, { ...demande, ref }, soumission ? { url: soumission, d: dd, so, c } : null).catch(() => {}));
@@ -5221,8 +8684,17 @@ async function autorise(req, env) {
   return x === y;
 }
 let tablesPretes = false;
-async function assurerTables(env) {
-  if (tablesPretes) return;
+/** Garde du schéma (fiabilite.js) : une seule lecture si VERSION_SCHEMA est déjà notée dans la base, sinon creerTables puis la version.
+ *  La tâche aux 5 minutes la fait en premier après un déploiement. Rend null (isolat déjà prêt) ou { a_jour } / { migre }. */
+async function assurerTables(env, o) {
+  if (tablesPretes) return null;
+  const r = await fiAssurerSchema(env, creerTables, o);
+  tablesPretes = true;
+  return r;
+}
+/** Toutes les créations (tables, index, colonnes, rangées de démonstration) de tous les modules : seulement quand VERSION_SCHEMA change.
+ *  Une création ajoutée ou changée ici (ou dans un xxTables) : monte VERSION_SCHEMA (fiabilite.js) ; le test « empreinte du schéma » le rappelle. */
+async function creerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS factures (id TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, statut TEXT NOT NULL, montant REAL, url TEXT, numero TEXT, client TEXT, cree TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_factures_demande ON factures (demande)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS etat (cle TEXT PRIMARY KEY, valeur TEXT)").run();
@@ -5240,6 +8712,11 @@ async function assurerTables(env) {
   await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
   for (const q of PA_SQL) await env.DB.prepare(q).run();   // parcours (parcours.js) : rappels des soumissions
   await envoisTables(env);                               // courriels : compteur commun du jour et file d'attente (envois.js)
+  await accTables(env);                                  // accès aux comptes des clients : suivi et rappels J+3, J+7 (acces.js)
+  await bqTables(env);                                   // boutique en ligne (boutique.js) : comptes Stripe Connect, produits, paniers, commandes
+  await rtTables(env); await domTables(env);             // retours de la production (retours.js), rappels de domaines (domaines.js)
+  await fgTables(env);                                   // prix figés à l'émission de la soumission (figer.js)
+  await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -5251,7 +8728,7 @@ async function lireDemande(env, id) {
   if (!r) return null;
   await assurerTables(env);
   const a = await env.DB.prepare("SELECT lignes FROM ajustements WHERE demande = ?1").bind(id).first();
-  return { ...r, donnees: JSON.parse(r.donnees || "{}"), ajustements: a ? JSON.parse(a.lignes || "[]") : [] };
+  return fgAttacher(env, catalogue, { ...r, donnees: JSON.parse(r.donnees || "{}"), ajustements: a ? JSON.parse(a.lignes || "[]") : [] });   // d.fige : prix figés (figer.js)
 }
 async function facturesDe(env, id) {
   const { results } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, client, cree FROM factures WHERE demande = ?1 ORDER BY cree").bind(id).all();
@@ -5276,6 +8753,7 @@ async function liste(req, env) {
   const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
   const { results: ss } = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions ORDER BY cree").all();
   const { results: aj } = await env.DB.prepare("SELECT demande, lignes FROM ajustements").all();
+  const figesDe = fgParDemande((await env.DB.prepare(FG_SQL_TOUS).all()).results);   // prix figés (figer.js)
   const { results: dps } = await env.DB.prepare("SELECT demande, maj, soumis FROM departs").all();
   const { results: nfs } = await env.DB.prepare("SELECT demande, COUNT(*) AS n FROM fichiers WHERE role = 'photo' GROUP BY demande").all();
   const { results: srt } = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(pousse) AS p FROM sortie").all();
@@ -5288,9 +8766,9 @@ async function liste(req, env) {
   const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
   return json({ ok: true, courriels: courrielsJour, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
-    let serveur = null;
-    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
+    let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
+    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
+    return { ...r, donnees, prix_figes: fgResume(fige), etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
   }) });
 }
 async function statut(req, env) {
@@ -5317,6 +8795,7 @@ async function adminFacturer(req, env) {
   const deja = fs.find(f => f.type === b.type && f.statut !== "void");
   if (deja) return json({ ok: false, erreur: "Cette facture existe déjà.", facture: deja }, 409);
   try {
+    await fgEngager(env, catalogue, d);                  // facturée : les prix figés valent jusqu'à la livraison (figés maintenant s'il n'y en a pas)
     const r = await facturer(env, catalogue, d, b.type, { client: (fs.find(f => f.client) || {}).client, note: await lienKit(env, d, new URL(req.url).origin) });
     const f = r.facture;
     await enregistrerFacture(env, { id: f.id, demande: d.id, type: b.type, statut: f.status || "open", montant: (f.total ?? f.amount_due ?? 0) / 100, url: f.hosted_invoice_url, numero: f.number, client: r.client });
@@ -5376,7 +8855,7 @@ async function adminAjustements(req, env) {
   if (fs.some(f => f.type !== "abonnement" && f.type !== "mensuel" && f.statut !== "void")) return json({ ok: false, erreur: "Une facture existe déjà : le prix ne peut plus changer (annule-la dans Stripe d'abord)." }, 409);
   const so = await env.DB.prepare("SELECT statut FROM soumissions WHERE demande = ?1 AND statut = 'acceptee' LIMIT 1").bind(d.id).first();
   if (so) return json({ ok: false, erreur: "La soumission est déjà acceptée : le prix ne peut plus changer." }, 409);
-  let calc; try { calc = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: lignes }); } catch (e) { return erreur(e); }
+  let calc; try { calc = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: lignes, fige: d.fige }); } catch (e) { return erreur(e); }
   if (calc.total <= 0) return json({ ok: false, erreur: "Le total après ajustements doit être positif." }, 400);
   await env.DB.prepare("INSERT INTO ajustements (demande, lignes, maj) VALUES (?1, ?2, ?3) ON CONFLICT(demande) DO UPDATE SET lignes = excluded.lignes, maj = excluded.maj")
     .bind(d.id, JSON.stringify(lignes), new Date().toISOString()).run();
@@ -5392,6 +8871,7 @@ async function assurerSoumission(env, d) {
   if (!so) {
     so = { jeton: nouveauJeton(), cree: maintenant.toISOString(), expire: new Date(+maintenant + VALIDITE_JOURS * 864e5).toISOString(), statut: "envoyee", accepte_le: null };
     await env.DB.prepare("INSERT INTO soumissions (jeton, demande, cree, expire, statut) VALUES (?1, ?2, ?3, ?4, 'envoyee')").bind(so.jeton, d.id, so.cree, so.expire).run();
+    await fgEmettre(env, catalogue, d, so);              // ses prix sont figés, garantis jusqu'à son échéance (figer.js)
     if (d.statut === "nouvelle" || d.statut === "maquette" || d.statut === "etude") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
   }
   return so;
@@ -5441,9 +8921,9 @@ async function kitClient(req, env, jeton) {
 /* ------------------------------------------------------------------ questionnaire de démarrage */
 const enFile = (env, chemin, contenuB64, message) => env.DB.prepare(SQL_SORTIE).bind(chemin, contenuB64, message, new Date().toISOString()).run();
 async function fileCommande(env, d, origine) {
-  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
+  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
-  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul,
+  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul, prix_figes: fgResume(d.fige),
     factures: await facturesDe(env, d.id), questionnaire: so ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString() };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
 }
@@ -5462,7 +8942,7 @@ async function departClient(req, env, ctx, jeton, action) {
   const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree, parties FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
   if (req.method === "GET" && !action) {
     const dep = await env.DB.prepare("SELECT donnees, soumis FROM departs WHERE demande = ?1").bind(d.id).first();
-    return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers()));
+    return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers(), await accPourDepart(env, d, catalogue)));
   }
   if (req.method !== "POST") return json({ ok: false, erreur: "Méthode non permise." }, 405);
   if (action === "fichier") {
@@ -5497,7 +8977,7 @@ async function departClient(req, env, ctx, jeton, action) {
   const { donnees, erreur: er } = validerDepart(b.donnees);
   if (er) return json({ ok: false, erreur: er }, 400);
   const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
-  if (b.final) { const m = manquants(donnees, photos.length); if (m.length) return json({ ok: false, erreur: "Il manque : " + m.join(", ") + ".", manquants: m }, 400); }
+  if (b.final) { const m = manquants(donnees, photos.length, d); if (m.length) return json({ ok: false, erreur: "Il manque : " + m.join(", ") + ".", manquants: m }, 400); }
   const quand = new Date().toISOString();
   await env.DB.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(demande) DO UPDATE SET donnees = excluded.donnees, maj = excluded.maj, soumis = COALESCE(excluded.soumis, departs.soumis)")
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
@@ -5525,6 +9005,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
   if (!so) return introuvable();
   const d = await lireDemande(env, so.demande);
   if (!d) return introuvable();
+  fgSoumission(d, so);                                   // les prix figés de cette soumission (figer.js)
   let c; try { c = chiffrer(catalogue, d); } catch (e) { return pageHtml(pageMessage("Soumission indisponible", "Nous corrigeons un détail de votre soumission. Écrivez-nous et nous vous la renvoyons."), 500); }
   const fs = await facturesDe(env, d.id);
   let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
@@ -5541,6 +9022,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
     const quand = new Date().toISOString();
     const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
     await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
+    await fgEngager(env, catalogue, d, { so, quand });     // acceptée : ses prix valent jusqu'à la livraison (figer.js)
     so.statut = "acceptee"; so.accepte_le = quand;
     ctx.waitUntil(envoyerCourriel(env, {
       a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
@@ -5704,6 +9186,10 @@ async function adminSites(req, env) {
 const OUTILS_RDV = { envoyerCourriel, hacher, autorise, assurerTables };
 /** Ce dont le parcours d'achat (parcours.js) a besoin. */
 const OUTILS_PA = { envoyerCourriel, assurerTables, catalogue, courriels };
+/** Ce dont l'accès aux comptes des clients (acces.js) a besoin. */
+const OUTILS_ACC = { envoyerCourriel, autorise, assurerTables, lireDemande, facturesDe, catalogue, courriels };
+/** Ce dont les retours de la production (retours.js) et les rappels de domaines (domaines.js) ont besoin. */
+const OUTILS_RT = { envoyerCourriel, assurerTables, autorise, hacher, lireDemande, facturesDe, assurerSoumission, enregistrerFacture, catalogue, courriels };
 
 async function router(req, env, ctx) {
     const url = new URL(req.url);
@@ -5730,18 +9216,22 @@ async function router(req, env, ctx) {
       return si ? pageHtml(pageMerci(si)) : json({ ok: false, erreur: "Introuvable." }, 404);
     }
     if (mf && !mf[2] && (req.method === "POST" || req.method === "OPTIONS")) return contactSite(req, env, ctx, mf[1]);
+    if (/^\/s\/[^/]+\/suivi$|^\/admin\/(retours|domaines)$/.test(url.pathname)) { const x = (await rtRouter(req, env, ctx, OUTILS_RT)) || (await domRouter(req, env, ctx, OUTILS_RT)); if (x) return x; }
     const md = url.pathname.match(/^\/s\/([^/]+)\/depart(?:\/(fichier|retirer))?$/);
     if (md && (req.method === "GET" || req.method === "POST")) return departClient(req, env, ctx, md[1], md[2] || "");
+    if (url.pathname === "/admin/acces" || /^\/s\/[^/]+\/acces$/.test(url.pathname)) { const ac = await accRouter(req, env, ctx, OUTILS_ACC); if (ac) return ac; }
     const mk = url.pathname.match(/^\/s\/([^/]+)\/kit$/);
     if (req.method === "GET" && mk) return kitClient(req, env, mk[1]);
     if (req.method === "GET" && url.pathname === "/kit/exemple") return pageHtml(pageKit(catalogue, DESIGN_EXEMPLE, { exemple: true }));
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
+    if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables }); if (cs) return cs; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
     if (url.pathname.startsWith("/c/") || url.pathname === "/admin/chat") { const ia = await iaRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (ia) return ia; }
     if (url.pathname.startsWith("/p/") || url.pathname === "/admin/portail") { const pc = await pcRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (pc) return pc; }
+    if (url.pathname === "/boutique.js" || url.pathname.startsWith("/boutique/") || url.pathname.startsWith("/admin/boutique") || url.pathname === "/stripe/connect/webhook") { const bq = await bqRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (bq) return bq; }
     if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     return json({ ok: false, erreur: "Introuvable." }, 404);
 }
@@ -5754,27 +9244,41 @@ export default {
     return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
   },
   async scheduled(evt, env) {
+    // Garde du schéma (fiabilite.js) en premier : après un déploiement, c'est la tâche qui fait la migration, pas une vraie demande.
+    // Une migration prend une quarantaine de requêtes : aux 5 minutes, le reste attend le passage suivant (plafond de 50 sous-requêtes).
+    try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *") return; } }
+    catch (e) { console.log("Schéma D1 :", e && e.message); }
     if (evt.cron === "17 7 * * *") {
-      const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
-      await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'etude', 'maquette', 'soumission', 'fermee')").bind(limite).run();
       await assurerTables(env);
+      // Conservation (conservation.js) : chaque durée de la politique, tables liées et dépôt de production compris, en lots bornés.
+      // Simulation tant que CONSERVATION_SIMULATION ne vaut pas « 0 » : bilan seulement (/admin), et l'ancienne purge des demandes continue.
+      try { await csQuotidien(env, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Conservation :", e && e.message); }
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
       await rvPurger(env);                               // rendez-vous : 90 jours après leur date
       try { await modifPurger(env); } catch (e) { console.log("Modifications (purge) :", e && e.message); }   // demandes fermées depuis 12 mois, fichiers poussés
       try { await iaPurger(env); } catch (e) { console.log("Assistant IA (purge) :", e && e.message); }   // assistant IA : compteurs et conversations gardées
       try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
       try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
+      try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
+      try { await fgPurger(env); } catch (e) { console.log("Prix figés (purge) :", e && e.message); }   // lignes figées des demandes détruites
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
+      try { await domQuotidien(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Domaines (rappels) :", e && e.message); } try { await rtPurger(env); } catch (e) { console.log("Retours (purge) :", e && e.message); }
     }
     try { await rvRappels(env, OUTILS_RDV); } catch (e) { console.log("Rappels de rendez-vous :", e && e.message); }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
     try { await paTache(env, OUTILS_PA, evt.cron); } catch (e) { console.log("Parcours (rappels des soumissions) :", e && e.message); }
+    try { await accTache(env, OUTILS_ACC, evt.cron, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Accès aux comptes (suivi, rappels J+3 et J+7) :", e && e.message); }
     // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
+    // Retours de la production (retours.js) : un fichier par passage (RETOURS_LOT), après la file de production et avant la surveillance.
+    let rtBilan = null;
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); rtBilan = await rtTraiter(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Retours de production :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
-    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
+    // Un fichier de retour traité (une étude crée une soumission, fige ses prix et envoie des courriels) : la surveillance attend le
+    // passage suivant (5 minutes plus tard) pour que le total reste sous les 50 sous-requêtes du plan gratuit.
+    if (evt.cron === "*/5 * * * *" && !(rtBilan && rtBilan.traites > 0)) try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }
 };
