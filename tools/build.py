@@ -759,6 +759,9 @@ def rendre(p, contenu, legal=False):
         "CATALOGUE_BLOC": f'<script type="application/json" id="catalogue">{catjson}</script>' if ("site" in scripts or "marque" in scripts) else "",
         "SCRIPTS": js, "STATS": "" if legal else R["STATS"],
     }
+    # pages légales : les deux polices principales préchargées aussi. Sans script, le navigateur y rétablit seul la position au
+    # rechargement ; une police arrivée après la première image décalait le texte pendant une ou deux images.
+    if legal: V["PRECHARGE"] = "\n".join(f'<link rel="preload" href="{RR}assets/fonts/{x}.woff" as="font" type="font/woff" crossorigin>' for x in ("bricolage-grotesque", "instrument-sans"))
     page = GAB
     for k in ("CONTENU", "TETE_PAGE", "FAQ", "SUITE", "ENTETE", "DOCK", "PIED"):    # les morceaux d'abord : ils contiennent des {{…}}
         page = page.replace("{{" + k + "}}", V.pop(k))

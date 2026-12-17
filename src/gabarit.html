@@ -25,7 +25,7 @@
 <style>@view-transition{navigation:auto}@media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}</style>
 <link rel="stylesheet" href="{{R}}assets/css/polices.css?v={{BUILD}}">
 {{CSS}}
-<script>document.documentElement.classList.add("js");if(matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("rm");addEventListener("pagereveal",function(e){if(e.viewTransition)document.documentElement.classList.add("vt")})</script>
+<script>document.documentElement.classList.add("js");if(matchMedia("(prefers-reduced-motion: reduce)").matches)document.documentElement.classList.add("rm");addEventListener("pagereveal",function(e){if(e.viewTransition){if(document.documentElement.classList.contains("rt")){e.viewTransition.ready.catch(function(){});e.viewTransition.skipTransition()}else document.documentElement.classList.add("vt")}});try{var s=history.state,n=performance.getEntriesByType("navigation")[0],d=s&&n&&n.type!="navigate"&&JSON.parse(sessionStorage.getItem("lms-defil")||"{}")[s.lmsDefil];if(d&&d.p==location.pathname+location.search&&d.y>0){document.documentElement.classList.add("rt");setTimeout(function(){document.documentElement.classList.remove("rt")},1500)}}catch(e){}</script>
 {{REDIRECTION}}
 <script type="application/ld+json">{{JSONLD}}</script>
 </head>

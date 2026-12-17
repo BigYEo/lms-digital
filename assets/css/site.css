@@ -10,7 +10,10 @@
 }
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
-html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+/* Défilement doux seulement après un clic (lien vers une ancre, focus dans la page) : à l'arrivée sur une ancre, au rechargement
+   ou au retour, la page est tout de suite à sa place, sans défiler depuis le haut (voir nav.js › defilement). */
+html{-webkit-text-size-adjust:100%}
+html:focus-within{scroll-behavior:smooth}
 html.rm{scroll-behavior:auto}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.55 var(--fs);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow-x:clip}
 img,svg{max-width:100%}

@@ -7,6 +7,7 @@
 import json, os, pathlib, sys
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright
+import e2e_defilement      # position de défilement : rechargement, retour, nouvelle visite (tools/e2e_defilement.py)
 PORT = os.environ.get("E2E_PORT", "8765")
 DOSSIER = os.environ.get("E2E_DIR", "/tmp/e2e")
 BASE = f"http://127.0.0.1:{PORT}/"
@@ -499,6 +500,7 @@ with sync_playwright() as p:
     coherence(b)
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
+    if os.environ.get("E2E_DEFILEMENT", "1") != "0": e2e_defilement.verifier(p, errs, echecs)
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)
 print("charges capturées :", len(captures), "| erreurs :", errs[:5], "| échecs :", echecs)
 sys.exit(1 if errs or echecs or len(captures) != 8 else 0)
