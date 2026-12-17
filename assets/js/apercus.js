@@ -310,7 +310,8 @@
     const fb = POLICES[(m.polices && m.polices[1]) || a.polices[1]];
     const c = { nom: m.nom || a.marque, logo: m.logo || "" };
     Q = opts.q || 1;
-    const corps = MISES[a.mise](t, c, a.photos);
+    // Titres des mini-sites en <div class="hN"> : ce sont des maquettes, pas des titres de LMS Digital (un seul h1 par page).
+    const corps = MISES[a.mise](t, c, a.photos).replace(/<h([1-6])>/g, '<div class="h$1">').replace(/<\/h[1-6]>/g, "</div>");
     const style = `--bg:${pal[0]};--ink:${pal[1]};--ac:${pal[2]};--mu:${pal[3]};--aci:${surAccent(pal[2])};--fd:${fd};--fb:${fb}`;
     return `<div class="ms ms-${a.mise}" data-fd="${(m.polices && m.polices[0]) || a.polices[0]}" style="${style}">${corps}</div>`;
   }
