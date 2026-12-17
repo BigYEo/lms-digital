@@ -41,7 +41,7 @@
       "declencheur": "Site terminé, avant mise en ligne",
       "delai": "À la fin de la production",
       "objet": "Votre site est prêt : dernière étape avant la mise en ligne",
-      "texte": "Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Approuvez votre site sur votre page de suivi :\n{lien_approbation}\nEnsuite, vous payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine}.\n\nIl reste une correction ? Répondez à ce courriel avec la liste, en une seule fois. Il vous reste {rondes_restantes} ronde(s) de corrections incluse(s).\n\nL'équipe LMS Digital"
+      "texte": "Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Approuvez votre site sur votre page de suivi :\n{lien_approbation}\nEnsuite, vous payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine}.\n\nIl reste une correction ? Répondez à ce courriel avec la liste, en une seule fois. Il vous reste {rondes_restantes} série(s) de corrections incluse(s).\n\nL'équipe LMS Digital"
     },
     {
       "id": "site_en_ligne",
@@ -52,10 +52,10 @@
     },
     {
       "id": "kit_marque_livre",
-      "declencheur": "Achat du Kit de marque payé",
+      "declencheur": "Achat de la Trousse de marque payé",
       "delai": "Immédiat",
       "objet": "Vos fichiers de marque {nom_marque} sont prêts",
-      "texte": "Bonjour {prenom},\n\nMerci pour votre achat ! Votre Kit de marque, sans filigrane, se télécharge tout de suite sur la page de votre commande :\n{lien_telechargement}\n(Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicon\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"
+      "texte": "Bonjour {prenom},\n\nMerci pour votre achat ! Votre Trousse de marque, sans filigrane, se télécharge tout de suite sur la page de votre commande :\n{lien_telechargement}\n(Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicône\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"
     },
     {
       "id": "rappel_renouvellement",

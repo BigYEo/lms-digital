@@ -51,8 +51,8 @@
         "1 page complète, en sections",
         "Adapté au cellulaire",
         "Formulaire de contact et carte",
-        "Fiche Google Business optimisée",
-        "SEO de base"
+        "Profil d'entreprise Google optimisé",
+        "Référencement de base"
       ],
       "regulier": 259
     },
@@ -66,7 +66,7 @@
       "inclus": [
         "Jusqu'à 5 pages",
         "Design sur mesure, épuré",
-        "SEO local page par page",
+        "Référencement local page par page",
         "Statistiques de visite sans témoins",
         "Liens vers vos réseaux sociaux"
       ],
@@ -176,14 +176,14 @@
         },
         {
           "id": "import",
-          "nom": "Import de produits (jusqu'à 50)",
+          "nom": "Importation de produits (jusqu'à 50)",
           "prix": 79,
           "regulier": 159,
           "desc": "On ajoute jusqu'à 50 produits : photos, prix et descriptions."
         },
         {
           "id": "fournisseur",
-          "nom": "Connexion fournisseur dropshipping",
+          "nom": "Connexion fournisseur en livraison directe",
           "prix": 149,
           "regulier": 299,
           "desc": "Produits, stocks et commandes synchronisés avec votre fournisseur.",
@@ -221,7 +221,7 @@
       ]
     },
     {
-      "groupe": "Apps intégrées",
+      "groupe": "Applications intégrées",
       "items": [
         {
           "id": "chat",
@@ -234,10 +234,10 @@
         },
         {
           "id": "app",
-          "nom": "Intégration d'une app",
+          "nom": "Intégration d'une application",
           "prix": 99,
           "regulier": 199,
-          "desc": "On branche votre outil : agenda, CRM, infolettre, comptabilité."
+          "desc": "On branche votre outil : agenda, gestion de la relation client, infolettre, comptabilité."
         },
         {
           "id": "portail",
@@ -251,13 +251,13 @@
         },
         {
           "id": "gestion",
-          "nom": "App de gestion sur mesure",
+          "nom": "Application de gestion sur mesure",
           "prix": 1299,
           "des": true,
           "mensuel": 49,
           "regulier": 2599,
           "mensuel_regulier": 99,
-          "desc": "Une app faite pour vos opérations, comme LMStrack pour le déneigement.",
+          "desc": "Une application faite pour vos opérations, comme LMStrack pour le déneigement.",
           "etude": true
         }
       ]
@@ -270,7 +270,7 @@
           "nom": "Logo express",
           "prix": 129,
           "regulier": 259,
-          "desc": "Nous peaufinons votre logo : 3 propositions, 2 rondes de corrections."
+          "desc": "Nous peaufinons votre logo : 3 propositions, 2 séries de corrections."
         },
         {
           "id": "marque",
@@ -306,7 +306,7 @@
     },
     {
       "id": "seo",
-      "nom": "SEO local",
+      "nom": "Référencement local",
       "prix": 149,
       "texte": "Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.",
       "regulier": 299
@@ -322,7 +322,7 @@
       "id": "croissance",
       "nom": "Croissance",
       "prix": 349,
-      "texte": "SEO local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.",
+      "texte": "Référencement local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.",
       "regulier": 699
     }
   ],
@@ -331,13 +331,13 @@
     "forfaits": [
       {
         "id": "kit",
-        "nom": "Kit autonome",
+        "nom": "Trousse autonome",
         "prix": 35,
         "delai": "Téléchargé tout de suite après le paiement",
         "texte": "Les fichiers de la marque que vous avez créée, sans filigrane.",
         "inclus": [
           "Logo en SVG, PNG et PDF (clair et foncé)",
-          "Icône pour Facebook, Instagram et favicon",
+          "Icône pour Facebook, Instagram et favicône",
           "Fiche couleurs et polices"
         ],
         "regulier": 79
@@ -351,8 +351,8 @@
         "texte": "Nous partons de votre création et la peaufinons.",
         "inclus": [
           "3 propositions à partir de votre création",
-          "2 rondes de corrections",
-          "Tous les fichiers du kit autonome"
+          "2 séries de corrections",
+          "Tous les fichiers de la trousse autonome"
         ],
         "regulier": 259
       },
@@ -574,7 +574,7 @@
       "id": "electricite-local",
       "categorie": "services",
       "metier": "Électricité",
-      "type": "Site local optimisé Google",
+      "type": "Site local optimisé pour Google",
       "accroche": "Quand ça saute, c'est vous qu'on trouve.",
       "texte": "Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.",
       "objectifs": [
@@ -586,8 +586,8 @@
         "Bouton d'appel toujours visible",
         "Une page par service",
         "Une page par secteur desservi",
-        "Fiche Google Business optimisée",
-        "Service d'urgence 24/7",
+        "Profil d'entreprise Google optimisé",
+        "Service d'urgence 24 h/24, 7 j/7",
         "Licences et certifications"
       ],
       "gamme": "minimaliste",
@@ -621,7 +621,7 @@
       "id": "plomberie-urgence",
       "categorie": "services",
       "metier": "Plomberie",
-      "type": "Landing page d'urgence",
+      "type": "Page d'urgence pour vos annonces",
       "accroche": "Une fuite à 22 h ? On vous appelle en un clic.",
       "texte": "Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.",
       "objectifs": [
@@ -882,7 +882,7 @@
         "Contrat signé en ligne",
         "Paiement en 1, 2 ou 3 versements",
         "Places limitées par secteur",
-        "Suivi des passages (app)",
+        "Suivi des passages (application)",
         "Rappels automatiques"
       ],
       "gamme": "essentiel",
@@ -1024,7 +1024,7 @@
     {
       "id": "boutique-dropshipping",
       "categorie": "commerce",
-      "metier": "Boutique en ligne (dropshipping)",
+      "metier": "Boutique en ligne (livraison directe)",
       "vedette": true,
       "type": "Boutique 1 produit",
       "accroche": "Un produit, une page, des ventes.",
@@ -1160,7 +1160,7 @@
           "Certificat SSL (cadenas HTTPS)",
           "Hébergement et DNS configurés",
           "1 adresse courriel pro configurée",
-          "Google : Search Console, plan du site, fiche Google Business"
+          "Google : Search Console, plan du site, profil d'entreprise Google"
         ]
       },
       {
@@ -1221,14 +1221,14 @@
       {
         "id": "google",
         "nom": "Être trouvé sur Google",
-        "texte": "SEO local : fiche Google suivie, une page ou un article par mois, rapport mensuel.",
+        "texte": "Référencement local : fiche Google suivie, une page ou un article par mois, rapport mensuel.",
         "mise_en_ligne": "express",
         "forfaits": [
           "hebergement",
           "seo"
         ],
         "note": "Pour ajouter une page ou un article à votre site chaque mois, on l'héberge chez nous : c'est le forfait Hébergement.",
-        "ailleurs": "Le SEO local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."
+        "ailleurs": "Le référencement local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."
       },
       {
         "id": "entretenir",
@@ -1274,7 +1274,7 @@
       "Votre domaine transféré à votre nom (.ca ou .com : 1re année incluse)",
       "Cadenas HTTPS (certificat SSL)",
       "1 adresse courriel pro configurée",
-      "Google Search Console et fiche Google Business"
+      "Google Search Console et profil d'entreprise Google"
     ],
     "verification": "Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.",
     "etude": "On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."

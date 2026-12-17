@@ -489,9 +489,9 @@ def coherence(b):
 with sync_playwright() as p:
     b = p.chromium.launch()
     parcours(b, "site-bureau", 1280, "soumission/", site, "Voir ma soumission et payer le dépôt")
-    parcours(b, "kit-bureau", 1280, "marque/", kit, "Payer et télécharger mon kit")
+    parcours(b, "kit-bureau", 1280, "marque/", kit, "Payer et télécharger ma trousse")
     parcours(b, "site-cell", 390, "soumission/", site, "Voir ma soumission et payer le dépôt")
-    parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger mon kit")
+    parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger ma trousse")
     parcours(b, "existant-cell", 390, "forfaits/", existant, "Voir ma soumission et payer")
     liens(b)
     apercu(b)

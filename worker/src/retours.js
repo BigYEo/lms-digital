@@ -234,7 +234,7 @@ export function rtValider(o, cat, nom = "", maintenant = new Date()) {
     const u = rtUrl(o.apercu), pre = APERCU + "/" + idSiteDe(o.demande || "") + "/";
     if (!u || !u.startsWith(pre)) erreurs.push(`« apercu » : adresse https qui commence par ${APERCU}/<id du site>/ (ici ${pre})`);
     const ronde = o.ronde === undefined ? 0 : o.ronde;
-    if (!Number.isInteger(ronde) || ronde < 0 || ronde > 10) erreurs.push("« ronde » : 0 pour le premier aperçu, sinon le numéro de la ronde de corrections faite (1 à 10)");
+    if (!Number.isInteger(ronde) || ronde < 0 || ronde > 10) erreurs.push("« ronde » : 0 pour le premier aperçu, sinon le numéro de la série de corrections faite (1 à 10)");
     Object.assign(v, { demande: o.demande, apercu: u, ronde, message: rtChaine(o.message, "message", 1, RT_MAX_TEXTE, erreurs) });
     ident = String(o.demande || "");
   } else if (o.type === "mise_en_ligne_faite") {
@@ -416,13 +416,13 @@ function rtSuite(cat, d, fs, ronde) {
 export function rtCourrielApercu(cat, d, v, fs, lien) {
   const { reste, solde } = rtSuite(cat, d, fs, v.ronde);
   const corr = reste == null ? "- Des changements ? Répondez simplement à ce courriel avec votre liste, en une seule fois."
-    : reste > 0 ? `- Des changements ? Répondez simplement à ce courriel avec votre liste, en une seule fois : c'est une ronde de corrections (il vous en reste ${reste} incluse${reste > 1 ? "s" : ""}).`
-      : "- Des changements ? Répondez à ce courriel avec votre liste : vos rondes de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail (rien sans votre accord).";
+    : reste > 0 ? `- Des changements ? Répondez simplement à ce courriel avec votre liste, en une seule fois : c'est une série de corrections (il vous en reste ${reste} incluse${reste > 1 ? "s" : ""}).`
+      : "- Des changements ? Répondez à ce courriel avec votre liste : vos séries de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail (rien sans votre accord).";
   return {
     objet: v.ronde ? `Vos corrections sont faites : votre site à jour · ${d.entreprise}` : `L'aperçu de votre site est prêt · ${d.entreprise}`,
     corps: [
       `Bonjour ${rtPrenom(d.nom)},`, "",
-      v.ronde ? `Vos corrections (ronde ${v.ronde}) sont faites : voici le site de ${d.entreprise} à jour.` : `Bonne nouvelle : l'aperçu du site de ${d.entreprise} est prêt.`,
+      v.ronde ? `Vos corrections (série ${v.ronde}) sont faites : voici le site de ${d.entreprise} à jour.` : `Bonne nouvelle : l'aperçu du site de ${d.entreprise} est prêt.`,
       v.apercu, "",
       ...(v.message ? ["Un mot de notre équipe :", v.message, ""] : []),
       "Prochaine étape :", corr,
@@ -450,7 +450,7 @@ async function rtSitePret(env, o, v, f) {
     await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_ETAT).bind(idt, courriel, quand), f.noter({ courriel })]);
     if (!rtParti(courriel)) await rtAvisNonParti(env, o, d, courriel, m.objet, m.corps);
   }
-  return { resume: `aperçu ${v.ronde ? "après la ronde " + v.ronde : "initial"} · courriel ${f.etapes.courriel}` };
+  return { resume: `aperçu ${v.ronde ? "après la série " + v.ronde : "initial"} · courriel ${f.etapes.courriel}` };
 }
 
 /** livraison_mensuelle : trace (une par client, service et mois ; une nouvelle livraison du même mois la remplace) et courriel. */
@@ -616,7 +616,7 @@ async function rtAcces(env, o, v, f) {
     const r = await accMarquer(env, d, d.id, v.plateforme, etat, quand, avant => [
       env.DB.prepare(RT_SQL_TRACE).bind(idt, "acces", d.id, idSiteDe(d.id), v.plateforme, null, JSON.stringify({ plateforme: v.plateforme, statut: v.statut, note: v.note || null, avant }), v.statut, quand),
       f.noter({ maj: { avant, etat } })]);
-    if (r.erreur) return { rejet: [`aucun suivi de l'accès ${v.plateforme} pour ${d.id} : le forfait n'en demande pas (SEO local : google ; Réseaux sociaux : meta ; Croissance : les deux) ou la commande n'est pas encore payée (pas d'acces.json)`] };
+    if (r.erreur) return { rejet: [`aucun suivi de l'accès ${v.plateforme} pour ${d.id} : le forfait n'en demande pas (Référencement local : google ; Réseaux sociaux : meta ; Croissance : les deux) ou la commande n'est pas encore payée (pas d'acces.json)`] };
     if (v.statut === "refuse") await o.envoyerCourriel(env, { priorite: "bas", a: rtNotifier(env), nom: "LMS Digital", objet: `Accès ${v.plateforme === "google" ? "Google" : "Meta"} à refaire · ${d.id} · ${d.entreprise}`, corps: [
       `La production n'a pas pu accepter l'invitation ${v.plateforme === "google" ? "à la fiche Google" : "Meta (Page Facebook, Instagram)"} de ${d.entreprise} (${d.id}).`,
       v.note ? "Note : " + v.note : "", "",
@@ -788,7 +788,7 @@ export function rtPageSuivi(cat, d, e) {
   } else if (!a) bloc = `<p>Nous produisons votre site. Vous recevez un courriel dès que l'aperçu est prêt ; il s'affichera aussi ici.</p>`;
   else {
     bloc = `<h2>Aperçu de votre site</h2><p><a class="btn2" href="${rtEsc(a.apercu)}" target="_blank" rel="noopener">Voir l'aperçu de votre site</a></p>
-<p class="mut small">Mis à jour le ${rtEsc(rtDate(ap.maj))}${a.ronde ? ` · après la ronde ${rtEsc(a.ronde)} de corrections` : ""}.</p>${a.message ? `<p class="note small">${rtEsc(a.message)}</p>` : ""}`;
+<p class="mut small">Mis à jour le ${rtEsc(rtDate(ap.maj))}${a.ronde ? ` · après la série ${rtEsc(a.ronde)} de corrections` : ""}.</p>${a.message ? `<p class="note small">${rtEsc(a.message)}</p>` : ""}`;
     if (appr) {
       const ad = rtLire(appr.donnees), ouvert = soldeF && soldeF.url && soldeF.statut !== "paid";
       bloc += `<div class="etat">Site approuvé le ${rtEsc(rtDate(ad.approuve_le || appr.cree))}. Merci !</div>` +
@@ -796,7 +796,7 @@ export function rtPageSuivi(cat, d, e) {
           : solde > 0 ? `<p>Votre facture du solde vous est envoyée par courriel sous peu ; nous mettons ensuite votre site en ligne.</p>` : `<p>Nous mettons votre site en ligne et vous écrivons dès que c'est fait.</p>`);
     } else {
       bloc += `<h2>Approuver votre site</h2>
-<p>${reste == null || reste > 0 ? `Des changements ? Répondez au courriel de l'aperçu avec votre liste, en une seule fois${reste ? ` (il vous reste ${rtEsc(reste)} ronde${reste > 1 ? "s" : ""} de corrections incluse${reste > 1 ? "s" : ""})` : ""}.` : "Des changements ? Répondez au courriel de l'aperçu : vos rondes de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail."}</p>
+<p>${reste == null || reste > 0 ? `Des changements ? Répondez au courriel de l'aperçu avec votre liste, en une seule fois${reste ? ` (il vous reste ${rtEsc(reste)} série${reste > 1 ? "s" : ""} de corrections incluse${reste > 1 ? "s" : ""})` : ""}.` : "Des changements ? Répondez au courriel de l'aperçu : vos séries de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail."}</p>
 <form method="post">${e.erreur ? `<div class="err" role="alert">${rtEsc(e.erreur)}</div>` : ""}<label class="ok"><input type="checkbox" name="approuve" value="1" required> <span>J'ai vérifié l'aperçu et j'approuve mon site pour la mise en ligne.</span></label>
 <button class="btn">${solde > 0 ? `Approuver et payer le solde · ${rtEsc(enDollars(solde))}` : "Approuver mon site"}</button></form>
 <p class="small mut">${solde > 0 ? `Après l'approbation, vous payez le solde (${rtEsc(enDollars(solde))} taxes incluses) par carte, sur la page sécurisée de Stripe ; nous mettons ensuite votre site en ligne.` : "Après l'approbation, nous mettons votre site en ligne."}</p>`;

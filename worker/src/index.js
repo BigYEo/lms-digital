@@ -15,8 +15,8 @@
  * POST /admin/ajustements    supplément ou rabais sur une demande (options « dès »), avant l'acceptation.
  * GET  /s/<jeton>            soumission en ligne pour le client, en 4 étapes ; POST : acceptation, facture du dépôt, paiement Stripe.
  * Parcours (src/parcours.js) : panier standard → soumission créée dès la demande ; option « etude » → demande à l'étude.
- * GET  /s/<jeton>/kit        Kit de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
- * GET  /kit/exemple          exemple public du Kit de marque (marque fictive).
+ * GET  /s/<jeton>/kit        Trousse de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
+ * GET  /kit/exemple          exemple public de la Trousse de marque (marque fictive).
  * GET/POST /s/<jeton>/depart questionnaire de démarrage du client (après le dépôt) : textes, services, photos, domaine.
  * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
  * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
@@ -205,7 +205,7 @@ async function recevoir(req, env, ctx) {
     else if (essai < 3) ref = nouvelleRef();
     else return json({ ok: false, erreur: "Envoi impossible pour le moment. Réessayez dans un instant." }, 503, h);
   }
-  // Parcours (parcours.js) : panier standard (Kit de marque compris) → soumission tout de suite, le client paie sans attendre ;
+  // Parcours (parcours.js) : panier standard (Trousse de marque comprise) → soumission tout de suite, le client paie sans attendre ;
   // option « sur étude » → demande à l'étude, soumission envoyée après l'étude. Même appareil seulement : la demande « ref »
   // vient d'être enregistrée pour cet appareil, ou a été retrouvée avec son empreinte d'IP ; une référence devinée ne donne
   // jamais accès à la soumission d'un autre.
@@ -453,7 +453,7 @@ async function lienKit(env, d, origine) {
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
   if (!so) return "";
   const u = origine + "/s/" + so.jeton;
-  return [avecKit(d) ? "téléchargez votre Kit de marque ici : " + u + "/kit" : "", projetSite(d) ? "remplissez le questionnaire de démarrage de votre site ici : " + u + "/depart" : ""].filter(Boolean).join(" ; ");
+  return [avecKit(d) ? "téléchargez votre Trousse de marque ici : " + u + "/kit" : "", projetSite(d) ? "remplissez le questionnaire de démarrage de votre site ici : " + u + "/depart" : ""].filter(Boolean).join(" ; ");
 }
 
 async function adminSoumission(req, env) {
@@ -469,7 +469,7 @@ async function adminSoumission(req, env) {
   return json({ ok: true, url, ...envoi, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
 }
 
-/** Le kit est livrable si la demande comprend le Kit de marque et qu'un premier paiement (dépôt ou complet) est reçu. */
+/** Le kit est livrable si la demande comprend la Trousse de marque et qu'un premier paiement (dépôt ou complet) est reçu. */
 const avecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.forfait === "kit" && d.donnees.marque.design && typeof d.donnees.marque.design === "object");
 const kitPaye = fs => fs.some(f => (f.type === "depot" || f.type === "complet") && f.statut === "paid");
 
@@ -477,7 +477,7 @@ const ENTETES_PAGE = { "Content-Type": "text/html; charset=utf-8", "Cache-Contro
 const pageHtml = (html, status = 200) => new Response(html, { status, headers: ENTETES_PAGE });
 
 async function kitClient(req, env, jeton) {
-  const introuvable = () => pageHtml(pageMessage("Kit introuvable", "Ce lien n'est pas valide."), 404);
+  const introuvable = () => pageHtml(pageMessage("Trousse introuvable", "Ce lien n'est pas valide."), 404);
   if (!jetonValide(jeton)) return introuvable();
   await assurerTables(env);
   const so = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions WHERE jeton = ?1").bind(jeton).first();

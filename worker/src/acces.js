@@ -9,8 +9,8 @@
  *    numéros de TPS et de TVQ si le marchand est inscrit (TPS/TVH seulement en Ontario). Ailleurs, les numéros sont facultatifs.
  *    Le format est vérifié à chaque enregistrement ; ce qui manque, seulement à l'envoi final. Tout part dans questionnaire.json.
  *
- * 2. Accès aux comptes des clients (forfaits SEO local, Réseaux sociaux, Croissance) : étape guidée « Donnez-nous accès ».
- *    SEO local → fiche Google (le client ajoute le compte Google de LMS comme administrateur) ;
+ * 2. Accès aux comptes des clients (forfaits Référencement local, Réseaux sociaux, Croissance) : étape guidée « Donnez-nous accès ».
+ *    Référencement local → fiche Google (le client ajoute le compte Google de LMS comme administrateur) ;
  *    Réseaux sociaux → Meta (accès partenaire à sa Page Facebook et à son compte Instagram, avec l'ID d'entreprise de LMS) ;
  *    Croissance → les deux. Jamais de mot de passe : le client invite LMS depuis son compte et peut retirer l'accès à tout moment.
  *    GET  /s/<jeton>/acces   l'étape seule (lien des rappels) ; elle est aussi dans le questionnaire (section « Donnez-nous accès »).

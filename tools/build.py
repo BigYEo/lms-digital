@@ -170,7 +170,7 @@ bout = []
 for k, t in enumerate(shops):
     p, r = tpl_prix(t)
     feats = "".join(f"<li>{CHK}{E(s)}</li>" for s in t["sections"])
-    tag = "Dropshipping" if t["apercu"]["mise"] == "dropship" else "Commerce local"
+    tag = "Livraison directe" if t["apercu"]["mise"] == "dropship" else "Commerce local"
     bout.append(f'''<div class="panel p-shop" data-id="{t["id"]}">
   <div class="shop-card">
     <span class="shop-tag">{tag}</span>
@@ -212,7 +212,7 @@ for g in cat["gammes"]:
   <h3>{E(g["nom"])}</h3>{solde(g["prix"], g["regulier"], g.get("plus"), "px g-px")}
   {"" if TERMINE else f'<span class="g-l">Prix de lancement jusqu&#39;au {E(SOLDE["fin_texte"])}</span>'}
   <p>{E(g["pour"])}</p><ul>{"".join(f"<li>{CHK}{E(x)}</li>" for x in g["inclus"])}</ul>
-  <span class="g-d">{E(g["delai"])} · {g["corrections"]} ronde{"s" if g["corrections"] > 1 else ""} de corrections · mise en ligne en sus</span>
+  <span class="g-d">{E(g["delai"])} · {g["corrections"]} série{"s" if g["corrections"] > 1 else ""} de corrections · mise en ligne en sus</span>
   <a class="btn{"" if pop else " btn-o"}" href="{RR}soumission/?gamme={g["id"]}" data-gamme="{g["id"]}">Choisir {E(g["nom"])}</a>
 </article>''')
 
@@ -767,7 +767,7 @@ for cle, p in PAGES.items():
     print(f"{f.relative_to(ROOT)} :", len(page), "octets")
 
 # Pages légales : src/legal/<page>.html, même gabarit (en-tête, menu, pied), sans script
-delais = "<ul>" + "".join(f'<li><b>{E(g["nom"])}</b> : {E(g["delai"])}, {g["corrections"]} ronde{"s" if g["corrections"] > 1 else ""} de corrections incluse{"s" if g["corrections"] > 1 else ""}.</li>' for g in cat["gammes"]) + "</ul>"
+delais = "<ul>" + "".join(f'<li><b>{E(g["nom"])}</b> : {E(g["delai"])}, {g["corrections"]} série{"s" if g["corrections"] > 1 else ""} de corrections incluse{"s" if g["corrections"] > 1 else ""}.</li>' for g in cat["gammes"]) + "</ul>"
 LEGAL = {
     "confidentialite": ("Politique de confidentialité", "Renseignements personnels",
                         "Quels renseignements LMS Digital recueille, pourquoi, avec qui ils sont partagés et comment exercer vos droits (Loi 25)."),

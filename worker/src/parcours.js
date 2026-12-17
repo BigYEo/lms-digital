@@ -3,7 +3,7 @@
  *
  * - Panier standard (aucune option « etude » du catalogue) : la soumission est créée dès la demande (index.js, recevoir) ;
  *   le navigateur reçoit { soumission: <lien> } et le client reçoit le même lien par courriel, en 4 étapes.
- * - Panier sur mesure (au moins une option « etude » : app de gestion, configurateur 3D, dropshipping…) : pas de soumission
+ * - Panier sur mesure (au moins une option « etude » : application de gestion, configurateur 3D, livraison directe…) : pas de soumission
  *   tout de suite ; la demande passe « à l'étude », le client reçoit un accusé (soumission d'ici 24 h), LMS un avis,
  *   et clients/<demande>/etude.json part dans la file de production (table sortie, comme depart.js).
  *   Après l'étude : /admin › Ajuster le prix, puis « Envoyer la soumission » (POST /admin/soumission { id, envoyer: true }).
@@ -70,7 +70,7 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
       : `Merci pour votre demande ! La soumission de ${d.entreprise} est prête : ${total} taxes incluses.`;
   const sa = site ? null : paSiteActuel(cat, d.donnees);
   const quatre = site ? "4. Remplir le questionnaire de démarrage : textes, services, photos et domaine (environ 15 minutes)."
-    : et[3] === "Télécharger" ? "4. Télécharger votre Kit de marque, sur la même page, tout de suite après le paiement."
+    : et[3] === "Télécharger" ? "4. Télécharger votre Trousse de marque, sur la même page, tout de suite après le paiement."
       : sa ? `4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (${sa.domaine || "site actuel"}), puis nous le mettons en ligne chez nous. Les mensualités commencent à la mise en ligne.`
         : "4. Démarrage : nous commençons votre projet et vous écrivons pour la suite.";
   const corps = [
@@ -83,7 +83,7 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
     quatre, "",
     "Votre soumission :", url, "",
     [site ? `Le solde (${enDollars(c.reste)}) est payable seulement quand vous approuvez le site, avant la mise en ligne.` : "",
-      g ? `Production : ${g.delai} après le questionnaire, ${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}.` : "",
+      g ? `Production : ${g.delai} après le questionnaire, ${g.corrections} série${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}.` : "",
       acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)} : ses prix sont garantis jusqu'à cette date.`,
       // prix figés (figer.js) : une soumission qui en remplace une échue le dit
       quand !== "rappel" && d.fige && d.fige.remplace && d.fige.remplace.emise && d.fige.remplace.expiree ? `Elle remplace la soumission du ${dateLongue(d.fige.remplace.emise)}, expirée le ${dateLongue(d.fige.remplace.expiree)} : elle est calculée aux prix en vigueur aujourd'hui.` : ""].filter(Boolean).join("\n"), "",

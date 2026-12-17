@@ -31,7 +31,7 @@ Décision : **paiement immédiat, sauf le sur mesure.** Est « sur mesure » un 
 `"etude": true` dans `data/catalogue.json` (aujourd'hui : `gestion`, `config3d`, `fournisseur`). Le Worker lit le catalogue intégré
 au déploiement : changer un drapeau `etude` demande un nouveau déploiement (automatique à la poussée sur `main`).
 
-**Panier standard** (Kit de marque compris), avec `STRIPE_KEY` et une commande valide (articles connus, total positif) :
+**Panier standard** (Trousse de marque comprise), avec `STRIPE_KEY` et une commande valide (articles connus, total positif) :
 - `POST /demande` crée la soumission tout de suite et répond `201 { ok, ref, soumission: "https://api.lmsdigital.ca/s/<jeton>" }` ;
 - même protection que pour le kit : le lien n'est renvoyé qu'au même appareil (empreinte d'IP salée de la demande). Un renvoi du même
   appareil dans les 30 minutes donne `200 { ok, ref, doublon: true, soumission }` (voir « Fiabilité de la commande ») ; la même référence
@@ -54,7 +54,7 @@ au déploiement : changer un drapeau `etude` demande un nouveau déploiement (au
    /admin › la demande › « Ajuster le prix », ou
    ```
    curl -X POST https://api.lmsdigital.ca/admin/ajustements -H "Authorization: Bearer $ADMIN_KEY" -H "Content-Type: application/json" \
-     -d '{"id":"LMS-261216-AB12","lignes":[{"nom":"App de gestion : routes et suivi des passages","montant":400}]}'
+     -d '{"id":"LMS-261216-AB12","lignes":[{"nom":"Application de gestion : routes et suivi des passages","montant":400}]}'
    ```
 3. Envoyer la soumission : /admin › « Envoyer la soumission » (bouton des demandes sur mesure), ou
    ```
@@ -65,18 +65,18 @@ au déploiement : changer un drapeau `etude` demande un nouveau déploiement (au
    soumission déjà acceptée) : envoyer alors le lien soi-même. La demande passe à « soumission » ; le courriel reprend les 4 étapes.
 
 **Page de soumission** `/s/<jeton>` : indicateur « 1 Vérifier · 2 Accepter · 3 Payer le dépôt · 4 Questionnaire » (marque seule :
-« 3 Payer · 4 Télécharger » pour le Kit, « 4 Démarrage » sinon) et un seul gros bouton par état :
+« 3 Payer · 4 Télécharger » pour la Trousse de marque, « 4 Démarrage » sinon) et un seul gros bouton par état :
 
 | État | Étape mise en évidence | Bouton |
 |---|---|---|
 | Pas acceptée | 1 Vérifier | « Accepter et payer le dépôt » (case des conditions, puis Stripe en un geste) |
 | Acceptée, pas payée | 3 Payer le dépôt | « Payer le dépôt maintenant » (page de la facture Stripe ; créée au besoin) |
-| Dépôt payé | 4 Questionnaire (ou Télécharger) | « Remplir le questionnaire de démarrage » (ou « Télécharger votre Kit de marque ») |
+| Dépôt payé | 4 Questionnaire (ou Télécharger) | « Remplir le questionnaire de démarrage » (ou « Télécharger votre Trousse de marque ») |
 | Questionnaire reçu | tout est fait | aucun, sauf « Payer le solde » quand la facture du solde est ouverte |
 | Expirée | aucune | « Demander une nouvelle soumission » (courriel) |
 
 Près du bouton : paiement par Stripe (carte ; Apple Pay et Google Pay si l'appareil les offre), solde seulement à l'approbation,
-délai et rondes de corrections de la gamme, numéros de TPS et TVQ, date de validité. Aucun script ; lisible au cellulaire ; imprimable.
+délai et séries de corrections de la gamme, numéros de TPS et TVQ, date de validité. Aucun script ; lisible au cellulaire ; imprimable.
 Le paiement reste la facture Stripe (`hosted_invoice_url`) : Stripe n'y renvoie pas le client, d'où la phrase « rechargez cette page »
 et le courriel du questionnaire envoyé par le webhook.
 
@@ -106,7 +106,7 @@ sans option qui vend devient la **légale**. Le configurateur n'offre que les mi
 est corrigée (jamais refusée : la demande n'est pas perdue) et signalée. Pas de changement après l'étude de la production (`panier_client`).
 
 **Alertes** (`stripe.js › alertesCommande`) : bloc « À vérifier » de l'avis à `NOTIFIER`, `alertes: [...]` dans `commande.json` et `etude.json`
-(liste vide : rien à signaler) : option requise ou mise en ligne corrigée d'office ; forfait SEO local, Réseaux sociaux ou Croissance sans
+(liste vide : rien à signaler) : option requise ou mise en ligne corrigée d'office ; forfait Référencement local, Réseaux sociaux ou Croissance sans
 forfait qui héberge le site (Hébergement ou Tranquillité) : pas une erreur, le client garde son hébergeur, mais la production lui demande
 l'accès à son site ; site sans aucun forfait qui l'héberge (qui paiera l'hébergement et le domaine ?).
 
@@ -116,7 +116,7 @@ Le serveur chiffre seulement avec des articles existants, selon `stripe.js › m
 | Mode | Quand | Lignes | Paiement |
 |---|---|---|---|
 | `refaire` | une gamme est choisie (but « refaire », ou « le refaire » proposé à la recommandation) | gamme + option **Migration** (ajoutée par le serveur si elle manque, jamais deux fois) + mise en ligne ; forfaits choisis | dépôt de 50 %, questionnaire (textes et photos facultatifs : repris de l'ancien site) |
-| `demenager` | site en **fichiers HTML**, sans gamme, avec une mise en ligne | mise en ligne (Express) ; par mois : Hébergement, ou Hébergement + SEO local, ou Tranquillité (un forfait qui héberge est **obligatoire**, sinon 400) | complet ; pas de questionnaire : `commande.json` (avec `site_actuel` et `a_faire`) part à la production et le client reçoit « Prochaine étape » (accès au domaine et aux fichiers) |
+| `demenager` | site en **fichiers HTML**, sans gamme, avec une mise en ligne | mise en ligne (Express) ; par mois : Hébergement, ou Hébergement + Référencement local, ou Tranquillité (un forfait qui héberge est **obligatoire**, sinon 400) | complet ; pas de questionnaire : `commande.json` (avec `site_actuel` et `a_faire`) part à la production et le client reçoit « Prochaine étape » (accès au domaine et aux fichiers) |
 | `etude` | WordPress, Wix/Squarespace/GoDaddy/Shopify, « je ne sais pas », ou étude demandée | aucune | aucun : « Étude de votre site actuel » (`paEtude`), soumission en 24 h ; `etude.json` contient `site_actuel` |
 
 Jamais de promesse impossible : le Worker ne sert que des fichiers statiques, donc un WordPress ou un Wix n'est jamais « déménagé tel quel »
@@ -317,7 +317,7 @@ Un seul relais pour tous les sites livrés. Le formulaire du site client envoie 
 
 ## Surveillance des sites clients et rapport mensuel (`src/surveillance.js`)
 
-Pour les forfaits Hébergement, Tranquillité et SEO local. Rien à faire : tout part des fiches `/admin/sites`.
+Pour les forfaits Hébergement, Tranquillité et Référencement local. Rien à faire : tout part des fiches `/admin/sites`.
 
 - **Sites surveillés** : fiches actives (`actif = 1`) avec un vrai domaine (pas `*.lmsdigital.ca`), sauf les démos (`demo-…`) et les sites où la surveillance est coupée. Tant que son domaine n'a jamais répondu, un site reste « Pas encore en ligne » : aucune alerte, et rien ne compte dans la disponibilité. Une fiche créée par le questionnaire de démarrage passe donc en surveillance toute seule le jour de la mise en ligne.
 - **Aux 5 minutes** : 8 sites au plus par passage, en rotation (le plus ancien d'abord ; un site qui vient d'échouer est revérifié au passage suivant). `HEAD https://<domaine>/` (GET si HEAD est refusé, retenu pour la suite), délai de 8 s, redirections non suivies. Réponse 2xx, 3xx ou 429 : en ligne ; 4xx, 5xx, délai dépassé ou aucune réponse : échec. Avec N sites, chacun est vérifié environ aux ⌈N/8⌉ × 5 minutes.
@@ -583,7 +583,7 @@ Ailleurs, les numéros de taxes sont facultatifs, mais vérifiés s'ils sont don
            "rp_courriel": "lea@exemple.ca", "taxes": "inscrit", "tps": "123456789 RT0001", "tvq": "1234567890 TQ0001" }
 ```
 
-### Accès aux comptes (forfaits SEO local, Réseaux sociaux, Croissance)
+### Accès aux comptes (forfaits Référencement local, Réseaux sociaux, Croissance)
 
 | Forfait | Accès demandé au client |
 |---|---|
@@ -698,7 +698,7 @@ La production quotidienne (Claude, tâche planifiée) n'a **pas** l'`ADMIN_KEY`.
 |---|---|
 | `modif_statut` | Comme `POST /admin/modif-statut` : statut, minutes (ajoutées une seule fois), note ; courriel au client si « faite » ou « hors_forfait ». |
 | `etude_soumission` | Soumission d'un projet sur mesure : lignes du catalogue (prix du catalogue) + lignes sur mesure (montant et description, gardées comme ajustements). La demande passe « soumission », le client reçoit le lien pour accepter et payer le dépôt (courriel « critique », avec le mot de l'étude) ; copie à LMS. Refusé si une facture existe ou si la soumission est acceptée. Le panier d'origine du client est gardé (`donnees.panier_client`). |
-| `site_pret` | Aperçu prêt (`https://apercu.lmsdigital.ca/<id du site>/…`) : courriel au client avec le lien, les rondes de corrections qui restent (gamme) et le lien d'approbation ; le solde annoncé est calculé comme la facture Stripe du solde (au cent près). |
+| `site_pret` | Aperçu prêt (`https://apercu.lmsdigital.ca/<id du site>/…`) : courriel au client avec le lien, les séries de corrections qui restent (gamme) et le lien d'approbation ; le solde annoncé est calculé comme la facture Stripe du solde (au cent près). |
 | `livraison_mensuelle` | Livraison d'un forfait mensuel (service, mois, résumé, liens) : courriel au client et trace en D1 (une par client, service et mois), visible dans /admin et sur la page de suivi du client. |
 | `mise_en_ligne_faite` | Site en ligne (`url`, `domaine`, `domaine_expire_le`, `message` facultatif). Refusé sans le feu vert de `mise_en_ligne.json` (approbation `feu_vert` ; seule autre voie : site actuel déménagé tel quel, payé comptant) ou si `domaine` n'est pas le domaine enregistré de la fiche du site. Trace `en_ligne` (statut « En ligne » dans /admin et sur la page de suivi) ; échéance inscrite comme « Domaine expire le » de /admin (`surveillance.js › svSqlEcheance` : source `manuel`, rappels de l'ancienne échéance effacés si elle recule ; `domaines.js` en tire les rappels J-60 et J-45) ; forfaits mensuels démarrés par `demarrerForfaits` (index.js), la fonction du bouton « Démarrer les forfaits mensuels » : un abonnement déjà noté (même annulé) est laissé tel quel, clé d'idempotence Stripe `lms-abonnement-<demande>` ; courriel « `<domaine>` est en ligne ! » (modèle `site_en_ligne` de `data/courriels.json`, priorité « normal », une seule fois par demande ; lien d'avis Google seulement si la variable `AVIS_GOOGLE` est une adresse https) ; avis à LMS (forfaits démarrés, déjà démarrés, aucun, ou NON démarrés et pourquoi). Un nouveau fichier pour la même demande ne met à jour que l'échéance et l'adresse. |
 | `acces_recu` | Accès aux comptes (`plateforme` : `google` ou `meta`, `statut` : `recu` ou `refuse`, `note` facultative) : même effet que « Reçu » ou « Remettre à faire » de /admin (`acces.js › accMarquer` : état, `acces.json` en file, un seul lot D1) ; `recu` arrête les rappels J+3 et J+7 ; `refuse` remet l'accès à `attente` et avise LMS. La note paraît sur la carte du client dans /admin › Accès aux comptes (alerte pour `refuse`). |

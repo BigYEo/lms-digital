@@ -137,7 +137,7 @@
     },
 
     local(t, c, p) {
-      return `<div class="topbar">${ico("bolt", 16)} Urgence 24/7 · Sur place en 2 h · <b>819 555-0142</b></div>
+      return `<div class="topbar">${ico("bolt", 16)} Urgence 24 h/24, 7 j/7 · Sur place en 2 h · <b>819 555-0142</b></div>
       ${nav(c, ["Services", "Secteurs", "Avis", "Contact"], "", btn("Appeler", "sm", "phone"))}
       <section class="w split hero-split">
         <div><span class="badge-g">${stars()} 4,9 · 318 avis Google</span><h1>Électricien à ${ici(c)}, sur place en 2 heures.</h1>
@@ -146,16 +146,16 @@
         <div class="hero-img">${img(p[0], 900, "", true)}<div class="float card"><b>Maître électricien</b><span>${ico("shield", 16)} Licence CMEQ · Assuré</span></div></div>
       </section>
       <section class="soft"><div class="w"><span class="eb">Services</span><h2>Tout ce qui est électrique, au même endroit.</h2>
-        <div class="grid3 svc">${[["bolt", "Panneau 200 A", "Remplacement et mise aux normes."], ["spark", "Borne de recharge", "Installation et subvention."], ["home", "Rénovation", "Câblage complet, cuisine, sous-sol."], ["clock", "Urgence 24/7", "Panne, odeur de brûlé, disjoncteur."], ["search", "Inspection", "Rapport pour assureur ou achat."], ["spark", "Éclairage", "Encastrés, extérieur, paysager."]].map(([i, h, d]) => `<div class="card"><span class="ic-b">${ico(i)}</span><h4>${h}</h4><p>${d}</p></div>`).join("")}</div></div></section>
+        <div class="grid3 svc">${[["bolt", "Panneau 200 A", "Remplacement et mise aux normes."], ["spark", "Borne de recharge", "Installation et subvention."], ["home", "Rénovation", "Câblage complet, cuisine, sous-sol."], ["clock", "Urgence 24 h/24, 7 j/7", "Panne, odeur de brûlé, disjoncteur."], ["search", "Inspection", "Rapport pour assureur ou achat."], ["spark", "Éclairage", "Encastrés, extérieur, paysager."]].map(([i, h, d]) => `<div class="card"><span class="ic-b">${ico(i)}</span><h4>${h}</h4><p>${d}</p></div>`).join("")}</div></div></section>
       <section class="w split zone-map"><div class="map"><svg viewBox="0 0 400 260" aria-hidden="true"><path d="M20 150C60 90 120 70 180 90s110-10 150-40 60 40 50 90-80 90-160 80S40 220 20 150z" fill="var(--soft2)"/><path d="M0 170C90 150 160 190 240 160s120-40 160-30" stroke="var(--ac)" stroke-opacity=".35" stroke-width="10" fill="none"/>${[[120, 120], [200, 100], [260, 150], [170, 180], [320, 110]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7" fill="var(--ac)"/><circle cx="${x}" cy="${y}" r="16" fill="var(--ac)" opacity=".18"/>`).join("")}</svg></div>
         <div><span class="eb">Secteurs desservis</span><h2>Une page pour chaque secteur.</h2><p class="lead">Vos clients de Hull, d'Aylmer ou d'Ottawa tombent sur une page faite pour eux.</p>${chips(zone(c), -1)}</div></section>
-      <section class="w grid3">${avis("Nathalie G.", "Panne un vendredi soir, il était chez nous en 1 h 30. Merci!")}${avis("Pierre-Luc M.", "Borne installée en une journée, subvention réglée.")}${avis("Amira K.", "Clair, propre, prix juste.")}</section>
+      <section class="w grid3">${avis("Nathalie G.", "Panne un vendredi soir, il était chez nous en 1 h 30. Merci !")}${avis("Pierre-Luc M.", "Borne installée en une journée, subvention réglée.")}${avis("Amira K.", "Clair, propre, prix juste.")}</section>
       <div class="callbar">${btn("Appeler maintenant", "full", "phone")}</div>
       ${pied(c, ["819 555-0142", "Licence CMEQ 0000", "Gatineau et Ottawa"])}`;
     },
 
     urgence(t, c, p) {
-      return `<div class="topbar alert">${ico("drop", 16)} Fuite? Refoulement? On répond 24/7, même les jours fériés.</div>
+      return `<div class="topbar alert">${ico("drop", 16)} Fuite ? Refoulement ? On répond 24 h/24, 7 j/7, même les jours fériés.</div>
       ${nav(c, ["Services", "Prix", "Secteurs"], "", btn("819 555-0177", "sm", "phone"))}
       <section class="w split hero-split">
         <div><span class="live"><i></i>Plombier disponible dans votre secteur : <b>42 min</b></span>
@@ -167,7 +167,7 @@
       <section class="w price-strip"><span>${ico("truck")}Déplacement <b>89 $</b></span><span>${ico("shield")}Garantie <b>1 an</b></span><span>${ico("clock")}Moyenne d'arrivée <b>47 min</b></span><span>${ico("check")}Aucun frais caché</span></section>
       <section class="w"><h2>On règle ça ce soir.</h2><div class="grid3">${[["drop", "Fuite d'eau", p[1]], ["bolt", "Chauffe-eau", p[2]], ["home", "Drain bouché", p[0]]].map(([i, h, x]) => `<div class="card prob">${img(x, 600)}<div><h4>${ico(i)}${h}</h4><p>Intervention le jour même, pièces dans le camion.</p></div></div>`).join("")}</div></section>
       <section class="soft"><div class="w split"><div><span class="eb">Zone desservie</span><h2>${c.ville ? `${esc(c.ville)} et les environs.` : "Gatineau, Ottawa et les environs."}</h2>${chips(zone(c), -1)}</div>
-        <div class="card bot"><div class="bot-h"><b>${esc(c.nom)}</b><span>Assistant · répond en 5 s</span></div><p class="msg in">Bonjour! Décrivez votre problème, je vous trouve un plombier.</p><p class="msg out">Il y a de l'eau sous mon évier.</p><p class="msg in">Fermez la valve sous l'évier. Un plombier peut être chez vous à 22 h 40. Je confirme?</p></div></div></section>
+        <div class="card bot"><div class="bot-h"><b>${esc(c.nom)}</b><span>Assistant · répond en 5 s</span></div><p class="msg in">Bonjour ! Décrivez votre problème, je vous trouve un plombier.</p><p class="msg out">Il y a de l'eau sous mon évier.</p><p class="msg in">Fermez la valve sous l'évier. Un plombier peut être chez vous à 22 h 40. Je confirme ?</p></div></div></section>
       <div class="callbar">${btn("Appeler maintenant", "full", "phone")}</div>
       ${pied(c, ["819 555-0177", "Licence RBQ · CMMTQ", "24 h sur 24"])}`;
     },
@@ -241,7 +241,7 @@
           <div class="result"><span>Saison complète</span><b>449 $</b><small>ou 3 versements de 149,67 $</small></div>${btn("Signer et payer en ligne", "full", "arrow")}</div>
       </div></section>
       <section class="w"><span class="eb">Comment ça marche</span><div class="steps">${["Choisissez votre entrée", "Signez en ligne", "Dormez tranquille"].map((s, i) => `<div class="step"><b>0${i + 1}</b><h4>${s}</h4><p>${["Prix affiché selon la taille.", "Contrat et paiement en 2 minutes.", "On passe dès 5 cm, jour et nuit."][i]}</p></div>`).join("")}</div></section>
-      <section class="soft"><div class="w split"><div><span class="eb">Suivi en temps réel</span><h2>Sachez quand on est passé.</h2><p class="lead">Nos opérateurs suivent leur route sur l'app. Vous recevez un avis à chaque passage.</p></div>
+      <section class="soft"><div class="w split"><div><span class="eb">Suivi en temps réel</span><h2>Sachez quand on est passé.</h2><p class="lead">Nos opérateurs suivent leur route sur l'application. Vous recevez un avis à chaque passage.</p></div>
         <div class="card track"><div class="track-map"><svg viewBox="0 0 300 160" aria-hidden="true"><path d="M10 140C60 120 70 60 130 70s90 50 160-50" stroke="var(--ac)" stroke-width="4" fill="none" stroke-dasharray="7 7"/>${[[10, 140], [130, 70], [210, 90], [290, 20]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6" fill="var(--ink)"/>`).join("")}</svg></div><div class="kv"><span>${ico("check", 16)} Passé chez vous</span><b>5 h 42</b></div><div class="kv"><span>Accumulation</span><b>12 cm</b></div></div></div></section>
       <section class="w"><h3>Places par secteur</h3><div class="bars">${zone(c, ["Aylmer", "Hull", "Gatineau", "Chelsea"]).map((v, i) => [v, [62, 81, 47, 90][i]]).map(([v, n]) => `<div class="mbar"><span>${v}</span><i><b style="width:${n}%"></b></i><em>${n} %</em></div>`).join("")}</div></section>
       ${pied(c, ["819 555-0164", "Novembre à avril", "Opérateurs suivis par GPS"])}`;

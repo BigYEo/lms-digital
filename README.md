@@ -7,7 +7,7 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 | `/` | Accueil : héros court, « Que voulez-vous faire ? », 2 réalisations, appel final | Création de sites web à Gatineau |
 | `/sites/` | Modèles par métier (une fiche à la fois), modèle ou sur mesure, 3 gammes | Sites web pour les entreprises d'ici |
 | `/boutique/` | Les 2 boutiques en exemple, ce qui est inclus | Boutiques en ligne pour les commerces d'ici |
-| `/marque/` | Créateur de logo et forfaits (Kit autonome) | Logo et image de marque |
+| `/marque/` | Créateur de logo et forfaits (Trousse autonome) | Logo et image de marque |
 | `/mise-en-ligne/` | Vérification du domaine, 3 forfaits | Mise en ligne de votre site |
 | `/forfaits/` | Forfaits mensuels | Forfaits mensuels, sans engagement |
 | `/realisations/` | Jessiclean, Scellant XTRA, LMStrack | Nos réalisations |
@@ -48,7 +48,7 @@ Images faites en code (favicon, icône Apple, logo 512 px, image de partage 1200
 Captures des réalisations (`assets/img/realisations/`) : tailles de 480 et 800 px (WebP et JPEG) pour `srcset`, faites avec Pillow : `python3 tools/realisations.py` après avoir changé un original de 1200 px.
 
 ## Vérifier
-- `python3 -m http.server 8765`, puis `python3 tools/e2e_site.py` (parcours du configurateur, Kit acheté depuis `/marque/`, « J'ai déjà un site » depuis `/forfaits/`, liens entre les pages, lien de prospection, options d'un modèle décochées et lien d'aperçu qui l'emporte sur un ancien projet, cohérence d'une commande (Boutique requise du dropshipping, mise en ligne qui suit la vente, captures à 390 px), fiabilité de l'envoi ; 8 demandes capturées), puis `E2E_DIR=/tmp/e2e node worker/test.mjs`.
+- `python3 -m http.server 8765`, puis `python3 tools/e2e_site.py` (parcours du configurateur, Trousse de marque achetée depuis `/marque/`, « J'ai déjà un site » depuis `/forfaits/`, liens entre les pages, lien de prospection, options d'un modèle décochées et lien d'aperçu qui l'emporte sur un ancien projet, cohérence d'une commande (Boutique requise du dropshipping, mise en ligne qui suit la vente, captures à 390 px), fiabilité de l'envoi ; 8 demandes capturées), puis `E2E_DIR=/tmp/e2e node worker/test.mjs`.
 - Liens de prospection (la liste reste privée, hors du dépôt) : `python3 tools/verif_liens.py <liens.csv> . --sortie <dossier hors du dépôt> [--prospects <liste d'origine.csv>]`. Le script sert le dossier lui-même (port 8771, `--port 8781` pour une deuxième copie) et ouvre chaque lien sur cellulaire (390 × 844) et sur bureau (1280 × 800) : modèle affiché, nom et ville (accents, apostrophes, &, nom hostile), console, débordement, puis le bouton vers `/soumission/` (modèle présélectionné, gamme, options cochées décochables, total et dépôt recalculés du catalogue) ; aussi un visiteur qui garde le projet d'un autre modèle. Données : modèle au catalogue, nom et ville décodés, modèle et métier de la liste d'origine. Rapport JSON et Markdown, code de sortie 1 si un lien ou une donnée échoue (`--help` pour les options).
 
 ## Sécurité et vie privée

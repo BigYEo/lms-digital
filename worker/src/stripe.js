@@ -196,7 +196,7 @@ const optionsDeGamme = g => (typeof g === "string" && Object.prototype.hasOwnPro
 /** Options qui vendent ou encaissent en ligne (même liste que site.js › VENTE et acces.js › ACC_OPTIONS_VENTE). */
 export const OPTIONS_VENTE = Object.freeze(["boutique", "paiements"]);
 const modeleDe = (cat, p) => (p && typeof p.depart === "string" ? (cat.templates || []).find(x => x.id === p.depart) || null : null);
-/** Options sans lesquelles le modèle n'a plus de sens (catalogue : templates[].requises, ex. la Boutique du dropshipping). */
+/** Options sans lesquelles le modèle n'a plus de sens (catalogue : templates[].requises, ex. la Boutique de la boutique en livraison directe). */
 const requisesDe = (cat, p) => { const t = modeleDe(cat, p); return t && t.requises && typeof t.requises === "object" ? Object.keys(t.requises) : []; };
 /** Site produit par LMS (gamme, options, mise en ligne) : ni marque seule, ni site actuel déménagé tel quel ou à l'étude. */
 const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude"); };
@@ -205,7 +205,7 @@ const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.
  * Options facturées d'une demande : exactement celles que le client a gardées, sans doublon. Celles d'un modèle (inclus) sont des
  * recommandations cochées d'avance sur le site, que le client peut décocher : jamais rajoutées. Exceptions, les mêmes que le site :
  *  - option déjà comprise dans la gamme (OPTIONS_DE_GAMME, ex. Rédaction en Haut de gamme) : jamais facturée deux fois ;
- *  - option requise par le modèle (templates[].requises, ex. Boutique du dropshipping) : toujours là (site.js › requises) ;
+ *  - option requise par le modèle (templates[].requises, ex. Boutique de la boutique en livraison directe) : toujours là (site.js › requises) ;
  *  - site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise.
  * Rend { opts, ajoutees } : ajoutees = options requises ou Migration absentes de la demande (ajoutées d'office).
  */
