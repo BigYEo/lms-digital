@@ -44,14 +44,7 @@ h2 em,h3 em{font:400 italic 1.04em/1 var(--fi);letter-spacing:-.01em}
 .btn-ghost{--bg:transparent;--fg:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.3)}
 .btn-sm{height:44px;padding:0 18px;font-size:15px}
 
-/* rideau d'entrée */
-.curtain{position:fixed;inset:0;z-index:120;background:var(--ink);display:grid;place-items:center;clip-path:inset(0 0 0 0);transition:clip-path 1.05s var(--inout) .05s}
-.curtain.done{clip-path:inset(0 0 100% 0);pointer-events:none}
-.curtain-in{display:flex;align-items:center;gap:14px;color:var(--paper);font:700 26px var(--fd);letter-spacing:-.02em;animation:cIn .8s var(--out) both}
-.curtain.done .curtain-in{opacity:0;transform:translateY(-24px);transition:opacity .4s,transform .6s var(--in)}
 .lms-mark{width:54px;height:54px}
-@keyframes cIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
-html:not(.js) .curtain,.rm .curtain{display:none}
 
 /* en-tête */
 .hd{position:fixed;inset:0 0 auto;z-index:60;display:flex;align-items:center;gap:24px;height:72px;padding-inline:var(--gut);transition:transform .7s var(--out),background-color .35s,box-shadow .35s}
@@ -223,7 +216,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
   .stage-prog i{position:relative;width:140px;height:2px;background:var(--line);overflow:hidden}
   .stage-prog b{position:absolute;inset:0;background:var(--ink);transform-origin:0 50%;transform:scaleX(var(--sp,0));transition:transform .4s var(--out)}
   .chap{min-height:100vh;min-height:100svh;padding-block:16vh;border:0;display:flex;flex-direction:column;justify-content:center}
-  .js .chap{opacity:.18;transition:opacity .7s var(--out)}
+  .js .chap{opacity:.6;transition:opacity .7s var(--out)}
   .js .chap.on{opacity:1}
   .chap-mob{display:none}
 }
