@@ -113,8 +113,7 @@ export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     panier, calcul,
     a_faire: [
       `Rédiger le cadrage dans clients/${d.id}/cadrage.md : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.`,
-      `Ajuster le prix (avant taxes) : /admin › Ajuster le prix, ou POST ${PA_ORIGINE}/admin/ajustements { "id": "${d.id}", "lignes": [{ "nom": "…", "montant": 0 }] } (supplément positif, rabais négatif).`,
-      `Envoyer la soumission : /admin › Envoyer la soumission, ou POST ${PA_ORIGINE}/admin/soumission { "id": "${d.id}", "envoyer": true } (clé ADMIN_KEY) : le client reçoit le lien par courriel.`,
+      `Envoyer la soumission par un fichier retours/<AAAA-MM-JJ>-etude_soumission-${d.id}.json dans le dépôt lms-production (README de lms-production, section Retours ; jamais de route /admin) : { "demande": "${d.id}", "lignes": [articles du catalogue SANS prix, et lignes sur mesure { "description", "montant" } avant taxes], "message" }. Le serveur crée la soumission et envoie le lien au client.`,
       `Échéance promise au client : ${PA_ETUDE_H} h après la demande.`
     ]
   };

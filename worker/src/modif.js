@@ -267,7 +267,7 @@ function modifCourrielAvis(site, dem, utilisees) {
     `Elle est dans la file de production : ${dem.dossier}/demande.json (poussée aux 5 minutes).`,
     "Suivi : section « Demandes de modifications » de https://api.lmsdigital.ca/admin, ou POST /admin/modif-statut.", "Répondre à ce courriel écrit directement au client."]) };
 }
-function modifCourrielSuivi(d, statut, note, minutesDemande, utilisees) {
+export function modifCourrielSuivi(d, statut, note, minutesDemande, utilisees) {
   const r = modifRestantes(utilisees), quand = modifDateLongue(d.recue), num = d.jour + "-" + d.n;
   const temps = `Temps utilisé pour cette demande : ${minutesDemande} min. Ce mois-ci : ${utilisees} min sur ${MODIF_MINUTES_MOIS} (${r} min restante${r > 1 ? "s" : ""}).`;
   if (statut === "faite") return { objet: `Modification faite · ${d.nom} · ${num}`, corps: modifLignes([
@@ -403,9 +403,9 @@ export function modifFiche(site, dem, { quand, mois, utilisees, restantes }) {
     restantes > 0
       ? `Il reste ${restantes} minute${restantes > 1 ? "s" : ""} ce mois-ci (au moment de la demande). Si la demande entre dans ce temps, fais-la au complet. Si elle le dépasse, fais seulement la partie qui entre dans le temps restant (la plus utile d'abord) et décris le reste dans la note en proposant une soumission ; ou, si elle ne se découpe pas (nouvelle page, refonte, nouvelle fonction), ne commence rien et propose une soumission (statut hors_forfait). `
       : "Il ne reste aucune minute ce mois-ci (au moment de la demande) : ne fais pas la modification, propose une soumission (statut hors_forfait), sauf si le mois a changé depuis. ",
-    "Ne dépasse jamais le temps restant sans l'accord du client. Le temps compte dans le mois où tu fais le travail ; si tu as déjà travaillé pour ce site aujourd'hui ou si le mois a changé, lis le temps à jour avec GET /admin/modif. ",
+    "Ne dépasse jamais le temps restant sans l'accord du client. Le temps compte dans le mois où tu fais le travail ; si tu as déjà travaillé pour ce site aujourd'hui ou si le mois a changé, compte aussi les minutes des retours modif_statut déjà envoyés pour ce site ce mois-ci ; dans le doute, ne fais que ce qui entre sûrement dans le temps restant. ",
     "Soumission : prix fixe d'après data/catalogue.json (ex. une page de plus = l'option « Page »), avec le travail prévu, dans la note. ",
-    "Quand c'est fini (ou hors forfait), signale-le avec POST /admin/modif-statut (voir « suivi ») : statut, minutes réellement utilisées, et une note en français pour le client ; elle lui est envoyée par courriel.",
+    "Quand c'est commencé, fini ou hors forfait, signale-le par un fichier retours/<AAAA-MM-JJ>-modif_statut-<id>.json dans le dépôt lms-production (voir « suivi » et le README de lms-production, section Retours ; jamais de route /admin) : statut, minutes réellement utilisées, et une note en français pour le client ; elle lui est envoyée par courriel.",
     morceaux ? " " + CONSIGNE_PARTIES : ""
   ].join("");
   return {
@@ -416,7 +416,7 @@ export function modifFiche(site, dem, { quand, mois, utilisees, restantes }) {
     forfait: { nom: "Tranquillité", minutes_par_mois: MODIF_MINUTES_MOIS, mois, minutes_utilisees: utilisees, minutes_restantes: restantes },
     consigne,
     suivi: {
-      requete: "POST https://api.lmsdigital.ca/admin/modif-statut", entete: "Authorization: Bearer <ADMIN_KEY>",
+      fichier: "retours/<AAAA-MM-JJ>-modif_statut-<id>.json (dépôt lms-production, un fichier par changement de statut, poussé par la production)",
       corps: { id: dem.id, statut: "faite", minutes: 0, note: "Ce qui a été fait, en français, pour le client." },
       statuts: { en_cours: "commencée (aucun courriel)", faite: "terminée : courriel au client avec la note", hors_forfait: "dépasse le forfait : courriel au client avec la note (soumission)" },
       minutes: "minutes ajoutées à la demande et au mois en cours, de 0 à 600 par appel ; un seul appel par séance de travail"

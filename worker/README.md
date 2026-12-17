@@ -585,3 +585,57 @@ compte (en-tête `Stripe-Account`) : l'argent va directement au marchand, **LMS 
 Le panier (tiroir accessible au clavier, `role="dialog"`, Échap, focus gardé, quantités, sous-total) reprend la police du site et la couleur
 `--lms-boutique-accent` (sinon `--accent`, `--couleur-accent`, `--primaire` ou `--primary`). Il est gardé dans `localStorage`
 (clé `lms-panier-<site>`, codes et quantités seulement), en mémoire si le navigateur refuse le stockage.
+
+## Retours de la production (`retours/` de lms-production, `src/retours.js`)
+
+La production quotidienne (Claude, tâche planifiée) n'a **pas** l'`ADMIN_KEY`. Pour dire au serveur ce qui est fait, elle écrit **un fichier JSON par événement** dans `retours/` du dépôt privé `lms-production`, nommé `<AAAA-MM-JJ>-<type>-<id>.json` (`AAAA-MM-JJTHHMM` permis pour ordonner plusieurs événements du même jour ; `<id>` commence par l'identifiant de l'événement). Le Worker lit ce dossier avec le même secret `GITHUB_TOKEN` que la file de production (permission Contents, lecture et écriture), applique chaque fichier, puis le **supprime** du dépôt. Rien à configurer de plus.
+
+| Type | Effet |
+|---|---|
+| `modif_statut` | Comme `POST /admin/modif-statut` : statut, minutes (ajoutées une seule fois), note ; courriel au client si « faite » ou « hors_forfait ». |
+| `etude_soumission` | Soumission d'un projet sur mesure : lignes du catalogue (prix du catalogue) + lignes sur mesure (montant et description, gardées comme ajustements). La demande passe « soumission », le client reçoit le lien pour accepter et payer le dépôt (courriel « critique », avec le mot de l'étude) ; copie à LMS. Refusé si une facture existe ou si la soumission est acceptée. Le panier d'origine du client est gardé (`donnees.panier_client`). |
+| `site_pret` | Aperçu prêt (`https://apercu.lmsdigital.ca/<id du site>/…`) : courriel au client avec le lien, les rondes de corrections qui restent (gamme) et le lien d'approbation ; le solde annoncé est calculé comme la facture Stripe du solde (au cent près). |
+| `livraison_mensuelle` | Livraison d'un forfait mensuel (service, mois, résumé, liens) : courriel au client et trace en D1 (une par client, service et mois), visible dans /admin et sur la page de suivi du client. |
+
+Formats complets, avec un exemple par type : `README.md` du dépôt `lms-production`.
+
+**Fonctionnement** (tâche aux 5 minutes, après la file de production et avant la surveillance) :
+- 1 requête GitHub par passage pour lister `retours/` (aucune requête D1 si le dossier est vide ou absent).
+- Au plus **1 nouveau fichier par passage** (variable `RETOURS_LOT`, de 1 à 3), par ordre de nom ; jusqu'à 2 suppressions ratées reprises. Mesuré dans les tests : 13 à 20 sous-requêtes par fichier (étude, le plus lourd : 16 D1 + 5 réseau), et 47 pour un passage complet aux 5 minutes avec une étude (file de production qui pousse, Stripe, parcours, courriels, surveillance de 8 sites) : sous les 50 du plan gratuit. Pourquoi aux 5 minutes et pas chaque jour : la soumission sur mesure est promise en 24 h et l'aperçu doit partir dès qu'il est prêt ; un passage vide ne coûte qu'une requête. 12 fichiers par heure suffisent largement à la production quotidienne.
+- **Idempotent** : table `rt_fichiers` (chemin + sha du blob). Le contenu est lu par `git/blobs/<sha>` (exactement la version listée). Prise atomique avec un bail de 10 minutes ; chaque étape (base, courriel au client) est notée dès qu'elle est faite : un passage interrompu (limite de sous-requêtes) ou une erreur passagère (ZeptoMail 5xx, GitHub) reprend 10 minutes plus tard sans rien refaire, et les fichiers suivants passent d'ici là. Abandon après 12 prises : état `erreur`, LMS avisée. Le même fichier redéposé (même sha) n'est jamais réappliqué ; un nouveau contenu (nouveau sha) est un nouvel événement.
+- **Validation stricte** : nom, JSON, champs inconnus refusés, types, bornes ; plus les règles d'affaires (demande introuvable, prix figé, aperçu d'un autre site…). Un fichier rejeté n'est jamais appliqué : il est noté (`rejete` + raison), la réponse va dans `retours/rejets/<nom>-<sha7>.json` (erreurs, contenu, consigne) par la file `sortie`, puis l'original est supprimé.
+- Courriel au client impossible (contact par téléphone, courriels non branchés) : LMS reçoit « À transmettre au client · … » avec le message prévu.
+
+**Page de suivi du client** `GET/POST /s/<jeton>/suivi` (jeton de la soumission ; ouverte après le dépôt) : aperçu le plus récent, approbation (case à cocher), livraisons mensuelles. Approuver : trace `approbation` (date, empreinte salée de l'IP comme l'acceptation de la soumission), `clients/<demande>/approbation.json` dans la file de production, facture Stripe du solde créée (une seule fois) et redirection vers sa page de paiement ; avis à LMS. Solde payé (webhook) : la tâche aux 5 minutes, à la première minute de chaque heure, pousse `clients/<demande>/mise_en_ligne.json` (feu vert de la mise en ligne), une seule fois. Rien à payer : feu vert tout de suite. Page sans script, CSP stricte, Origin vérifiée au POST, tout échappé.
+
+**Routes d'administration** (clé `ADMIN_KEY`) :
+- `GET /admin/retours` : 60 derniers fichiers (état `fait`, `rejete`, `erreur`, `en_cours`, détail, essais) et 60 dernières traces (aperçus, approbations, livraisons ; jamais l'empreinte de l'IP).
+- `POST /admin/retours` `{ "traiter": true }` : un passage tout de suite (bouton « Traiter un passage maintenant » de /admin).
+
+**Conservation** (purge quotidienne) : journal des fichiers 90 jours ; traces 400 jours ; réponses de rejet et fiches d'approbation effacées du serveur dès qu'elles sont poussées.
+
+Tables (créées toutes seules par `assurerTables`) : `rt_fichiers` (chemin, sha, type, etat, etapes, essais, pris, recu, maj, detail, supprime), `rt_traces` (id, type, demande, site_id, service, mois, donnees, etat, cree, maj).
+
+Intégration (déjà faite dans `index.js`) :
+
+```js
+import { rtTables, rtTraiter, rtRouter, rtPurger } from "./retours.js";
+// assurerTables : await rtTables(env);   routeur : rtRouter(req, env, ctx, OUTILS_RT) pour /s/<jeton>/suivi et /admin/retours
+// aux 5 minutes : await rtTraiter(env, OUTILS_RT, { maintenant });   chaque jour : await rtPurger(env);
+```
+
+## Rappels de renouvellement des domaines (`src/domaines.js`)
+
+Cloudflare Registrar renouvelle les domaines et débite la carte de LMS environ 30 jours avant l'échéance. La date d'échéance vient de la surveillance (lecture RDAP ou saisie dans /admin). Chaque jour, après la surveillance, à **60 puis 45 jours** de l'échéance (jamais à 30 jours ou moins : les alertes de la surveillance prennent le relais) :
+
+- **Abonnement d'hébergement actif** (demande liée à la fiche, forfait Hébergement ou Tranquillité, abonnement Stripe `active`, `trialing` ou `past_due`) : le client apprend que le renouvellement est fait pour lui, « compris dans votre abonnement » pour un .ca, au prix coûtant pour les autres extensions (conditions, art. 6) ; LMS reçoit le montant prévu (prix coûtants indicatifs de Cloudflare : .ca 9,19 $ US, .com 11,17 $ US, variable `DOMAINES_PRIX_USD`, ex. `{"ca":9.5}`), la date du débit et le rappel de vérifier la carte.
+- **Abonnement inactif** : le client apprend que le domaine expirera sauf s'il réactive l'hébergement, le fait renouveler au prix coûtant ou le transfère (code gratuit), avec un lien de réponse prêt pour chaque choix et le lien des conditions ; LMS reçoit la date où couper le renouvellement automatique dans Cloudflare.
+- **Statut inconnu** (fiche sans demande liée) : le client n'est pas avisé ; LMS est avisée et peut forcer le statut dans /admin › Domaines.
+
+Un seul courriel groupé par jour à LMS. Priorité « normal » du plafond commun (un courriel retenu par le plafond part le lendemain par la file d'attente). Au plus 5 courriels aux clients par jour (la suite le lendemain : les seuils sont des fenêtres). Chaque avis est noté dans `dom_rappels` (fiche, domaine, échéance, seuil ; client et LMS séparément) dès qu'il part : **aucun doublon**, un envoi raté repart le lendemain. Domaine renouvelé (date repoussée) : les seuils repartent pour la nouvelle échéance. Rappels gardés 400 jours.
+
+Routes (clé `ADMIN_KEY` ; aussi la section « Domaines » de /admin) :
+- `GET /admin/domaines` : chaque domaine de client, par échéance : jours restants, débit prévu, statut de l'abonnement et sa source (`abonnement`, `force`, `sans_demande`), prix coûtant, rappels envoyés.
+- `POST /admin/domaines` `{ "site_id": "toitures-gagnon", "abonnement": "actif" | "inactif" | "auto" }` : forcer le statut (fiche sans demande liée, abonnement payé hors Stripe) ; `auto` revient au calcul.
+
+Tables (créées toutes seules) : `dom_rappels` (cle, site_id, domaine, expire, seuil, statut, client, lms, quand), `dom_reglages` (site_id, abonnement, maj).

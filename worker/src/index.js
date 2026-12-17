@@ -49,6 +49,8 @@ import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtud
 import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
 import { accTables, accRouter, accTache, accPourDepart } from "./acces.js";
 import { bqRouter, bqTables, bqPurger } from "./boutique.js";
+import { rtTables, rtTraiter, rtRouter, rtPurger } from "./retours.js";
+import { domTables, domQuotidien, domRouter } from "./domaines.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -232,6 +234,7 @@ async function assurerTables(env) {
   await envoisTables(env);                               // courriels : compteur commun du jour et file d'attente (envois.js)
   await accTables(env);                                  // accès aux comptes des clients : suivi et rappels J+3, J+7 (acces.js)
   await bqTables(env);                                   // boutique en ligne (boutique.js) : comptes Stripe Connect, produits, paniers, commandes
+  await rtTables(env); await domTables(env);             // retours de la production (retours.js), rappels de domaines (domaines.js)
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -698,6 +701,8 @@ const OUTILS_RDV = { envoyerCourriel, hacher, autorise, assurerTables };
 const OUTILS_PA = { envoyerCourriel, assurerTables, catalogue, courriels };
 /** Ce dont l'accès aux comptes des clients (acces.js) a besoin. */
 const OUTILS_ACC = { envoyerCourriel, autorise, assurerTables, lireDemande, facturesDe, catalogue, courriels };
+/** Ce dont les retours de la production (retours.js) et les rappels de domaines (domaines.js) ont besoin. */
+const OUTILS_RT = { envoyerCourriel, assurerTables, autorise, hacher, lireDemande, facturesDe, assurerSoumission, enregistrerFacture, catalogue, courriels };
 
 async function router(req, env, ctx) {
     const url = new URL(req.url);
@@ -724,6 +729,7 @@ async function router(req, env, ctx) {
       return si ? pageHtml(pageMerci(si)) : json({ ok: false, erreur: "Introuvable." }, 404);
     }
     if (mf && !mf[2] && (req.method === "POST" || req.method === "OPTIONS")) return contactSite(req, env, ctx, mf[1]);
+    if (/^\/s\/[^/]+\/suivi$|^\/admin\/(retours|domaines)$/.test(url.pathname)) { const x = (await rtRouter(req, env, ctx, OUTILS_RT)) || (await domRouter(req, env, ctx, OUTILS_RT)); if (x) return x; }
     const md = url.pathname.match(/^\/s\/([^/]+)\/depart(?:\/(fichier|retirer))?$/);
     if (md && (req.method === "GET" || req.method === "POST")) return departClient(req, env, ctx, md[1], md[2] || "");
     if (url.pathname === "/admin/acces" || /^\/s\/[^/]+\/acces$/.test(url.pathname)) { const ac = await accRouter(req, env, ctx, OUTILS_ACC); if (ac) return ac; }
@@ -763,6 +769,7 @@ export default {
       try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
+      try { await domQuotidien(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Domaines (rappels) :", e && e.message); } try { await rtPurger(env); } catch (e) { console.log("Retours (purge) :", e && e.message); }
     }
     try { await rvRappels(env, OUTILS_RDV); } catch (e) { console.log("Rappels de rendez-vous :", e && e.message); }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
@@ -772,6 +779,8 @@ export default {
     try { await accTache(env, OUTILS_ACC, evt.cron, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Accès aux comptes (suivi, rappels J+3 et J+7) :", e && e.message); }
     // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
+    // Retours de la production (retours.js) : un fichier par passage (RETOURS_LOT), après la file de production et avant la surveillance.
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await rtTraiter(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Retours de production :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }
