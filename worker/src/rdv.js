@@ -530,7 +530,7 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
   const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString()).first();
   if (lim && lim.par_courriel >= RV_MAX_PAR_COURRIEL) return echec(429, `Vous avez déjà ${RV_MAX_PAR_COURRIEL} rendez-vous à venir avec ${site.nom}. Annulez-en un ou communiquez directement avec le commerce.`, date);
-  if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, "Trop de réservations depuis cet appareil. Réessayez dans une heure.", date);
+  if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, `Trop de réservations depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${site.nom}.`, date);
   const jeton = [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, "0")).join("");
   const id = "rv_" + [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, "0")).join("");
   const rappel = t - maintenant >= RV_RAPPEL_MIN_H * 3600e3;          // pris moins de 30 h d'avance : la confirmation suffit

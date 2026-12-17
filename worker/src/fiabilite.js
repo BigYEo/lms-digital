@@ -26,7 +26,7 @@
  */
 
 /** Version du schéma D1. À monter (AAAA-MM-JJ-n) à chaque création ajoutée ou changée dans assurerTables (index.js et modules). */
-export const VERSION_SCHEMA = "2026-12-16-2";
+export const VERSION_SCHEMA = "2026-12-17-1";
 
 export const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
 export const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)

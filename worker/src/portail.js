@@ -505,7 +505,7 @@ async function pcDemanderLien(req, env, ctx, o, site, admin) {
   const maintenant = Date.now(), ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
   const cle = await o.hacher(site.id + "|" + (admin ? "admin|" : "client|") + courriel, "portail-demande");
   const lim = await env.DB.prepare(PC_SQL_LIMITES).bind(ipHash, pcIso(maintenant - 3600e3), cle, pcIso(maintenant - 15 * 60e3)).first() || {};
-  if (lim.par_ip >= PC_LIENS_IP_HEURE) return pcMessage(site, "Trop de demandes", "Trop de demandes de lien depuis cet appareil. Réessayez dans une heure.", 429);
+  if (lim.par_ip >= PC_LIENS_IP_HEURE) return pcMessage(site, "Trop de demandes", `Trop de demandes de lien depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${pcNom(site)}.`, 429);
   // Plafond de courriels du jour atteint : erreur claire (même réponse que le courriel soit inscrit ou non), jamais de lien différé.
   if (!(await pcLienPossible(env))) return pcPageConnexion(site, admin, { erreur: `Nous ne pouvons pas envoyer de lien de connexion pour le moment : la limite quotidienne de courriels est atteinte. Réessayez demain${admin ? "" : `, ou communiquez directement avec ${pcNom(site)}`}.`, valeur: courriel }, 503);
   await env.DB.prepare(PC_SQL_NOTER).bind(site.id, cle, ipHash, pcIso(maintenant)).run();

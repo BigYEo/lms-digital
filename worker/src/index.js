@@ -54,6 +54,7 @@ import { domTables, domQuotidien, domRouter } from "./domaines.js";
 import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger } from "./figer.js";
 import { fiAssurerSchema, fiVerifier, fiMemeAppareil } from "./fiabilite.js";
 import { csTables, csQuotidien, csRouter } from "./conservation.js";
+import { vpRouter } from "./vieprivee.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -185,7 +186,7 @@ async function recevoir(req, env, ctx) {
   const v = await fiVerifier(env, ipHash, demande.ref);
   let doublon = !!v.deja;
   if (doublon) ref = v.deja;
-  else if (v.n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes. Réessayez dans quelques minutes." }, 429, h);
+  else if (v.n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes depuis cet appareil. Réessayez dans quelques minutes, ou écrivez à info@lmsdigital.ca : une personne vous répondra." }, 429, h);
 
   const donnees = JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options });   // $.ref : la référence envoyée par le site
   const inserer = id => env.DB.prepare(
@@ -708,7 +709,7 @@ async function contactSite(req, env, ctx, id) {
   const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
   const depuis = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?3").bind(id, ipHash, depuis).first();
-  if (n >= LIMITE_MESSAGES) return repondre(429, { ok: false, erreur: "Trop de messages. Réessayez dans quelques minutes." });
+  if (n >= LIMITE_MESSAGES) return repondre(429, { ok: false, erreur: `Trop de messages depuis cet appareil. Réessayez dans quelques minutes, ou communiquez directement avec ${site.nom}.` });
   const quand = new Date();
   const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
   const idm = res.meta && res.meta.last_row_id;
@@ -789,7 +790,8 @@ async function router(req, env, ctx) {
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
-    if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables }); if (cs) return cs; }
+    if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables, envoyerCourriel }); if (cs) return cs; }
+    if (url.pathname === "/admin/export" || url.pathname === "/admin/detruire") { const vp = await vpRouter(req, env, ctx, { autorise, assurerTables }); if (vp) return vp; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
     if (url.pathname.startsWith("/c/") || url.pathname === "/admin/chat") { const ia = await iaRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (ia) return ia; }
@@ -815,7 +817,7 @@ export default {
       await assurerTables(env);
       // Conservation (conservation.js) : chaque durée de la politique, tables liées et dépôt de production compris, en lots bornés.
       // Simulation tant que CONSERVATION_SIMULATION ne vaut pas « 0 » : bilan seulement (/admin), et l'ancienne purge des demandes continue.
-      try { await csQuotidien(env, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Conservation :", e && e.message); }
+      try { await csQuotidien(env, { maintenant: new Date(evt.scheduledTime || Date.now()), envoyer: envoyerCourriel }); } catch (e) { console.log("Conservation :", e && e.message); }
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
       await rvPurger(env);                               // rendez-vous : 90 jours après leur date
       try { await modifPurger(env); } catch (e) { console.log("Modifications (purge) :", e && e.message); }   // demandes fermées depuis 12 mois, fichiers poussés
