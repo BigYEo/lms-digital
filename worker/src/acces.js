@@ -10,7 +10,7 @@
  *    Le format est vérifié à chaque enregistrement ; ce qui manque, seulement à l'envoi final. Tout part dans questionnaire.json.
  *
  * 2. Accès aux comptes des clients (forfaits SEO local, Réseaux sociaux, Croissance) : étape guidée « Donnez-nous accès ».
- *    SEO local → fiche Google (le client ajoute le compte Google de LMS comme gestionnaire) ;
+ *    SEO local → fiche Google (le client ajoute le compte Google de LMS comme administrateur) ;
  *    Réseaux sociaux → Meta (accès partenaire à sa Page Facebook et à son compte Instagram, avec l'ID d'entreprise de LMS) ;
  *    Croissance → les deux. Jamais de mot de passe : le client invite LMS depuis son compte et peut retirer l'accès à tout moment.
  *    GET  /s/<jeton>/acces   l'étape seule (lien des rappels) ; elle est aussi dans le questionnaire (section « Donnez-nous accès »).
@@ -244,7 +244,7 @@ function accEtapes(t, R) {
   if (t === "google") return R.google ? [
     "Ouvrez <b>business.google.com</b>, connecté avec le compte Google de votre fiche, et choisissez votre fiche.",
     "Allez dans <b>Paramètres de la fiche › Personnes et accès › Ajouter</b>.",
-    `Entrez <b>${accEsc(R.google)}</b>, choisissez le rôle <b>Gestionnaire</b>, puis <b>Inviter</b>.`
+    `Entrez <b>${accEsc(R.google)}</b>, choisissez le rôle <b>Administrateur</b>, puis <b>Inviter</b>.`
   ] : null;
   return R.meta ? [
     "Ouvrez <b>business.facebook.com</b> › <b>Paramètres</b> (votre portefeuille d'entreprise). Pas encore de portefeuille ? Créez-le gratuitement à la même adresse, puis ajoutez-y votre Page Facebook et votre compte Instagram.",

@@ -34,7 +34,7 @@
  * Plafond commun des courriels (src/envois.js) : COURRIELS_JOUR (100 par défaut), seuils COURRIELS_SEUIL_BAS / _NORMAL / _ALERTE (%).
  */
 const courriels = {"version":"2026-12-16","note":"Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).","expediteur":{"nom":"LMS Digital","adresse":"info@lmsdigital.ca","repondre_a":"info@lmsdigital.ca"},"pied":"—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html","modeles":[{"id":"accuse_reception","declencheur":"Demande reçue par le configurateur","delai":"Immédiat","objet":"Demande {code} reçue : votre soumission arrive d'ici 24 h","texte":"Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (le prix exact est celui de votre soumission)\n\nLa suite :\n1. On vérifie votre projet.\n2. Vous recevez votre soumission écrite d'ici 24 h, avec un lien pour l'accepter.\n3. Vous l'acceptez et payez en ligne le dépôt de 50 % (le montant complet pour une commande de marque seule). Pour un site, vous remplissez ensuite le questionnaire de démarrage : la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"},{"id":"maquette_prete","declencheur":"Maquette publiée","delai":"48 h maximum après la demande","objet":"Votre maquette {entreprise} est prête","texte":"Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix : {total_avant_taxes} avant taxes, garanti jusqu'au {date_validite}.\n\nElle vous plaît ? Acceptez-la et payez le dépôt de 50 % ({montant_depot} taxes incluses), et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"},{"id":"relance_maquette","declencheur":"Maquette sans réponse","delai":"3 jours après « maquette_prete », une seule fois","objet":"Votre maquette vous attend toujours","texte":"Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"},{"id":"recu_depot","declencheur":"Paiement du dépôt confirmé","delai":"Immédiat","objet":"Reçu : dépôt de {montant_paye} pour {entreprise}","texte":"Bonjour {prenom},\n\nMerci, votre dépôt est reçu. Prochaine étape : le questionnaire de démarrage. La production de votre site commence dès qu'on le reçoit.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nLe délai de {delai} compte à partir de la réception du questionnaire. Remplissez-le dès que possible :\n{lien_questionnaire}\nVous y donnez vos textes (ou dites-nous si on les rédige), vos photos, votre logo et les accès dont on a besoin, s'il y a lieu.\n\nL'équipe LMS Digital"},{"id":"site_pret","declencheur":"Site terminé, avant mise en ligne","delai":"À la fin de la production","objet":"Votre site est prêt : dernière étape avant la mise en ligne","texte":"Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Approuvez votre site sur votre page de suivi :\n{lien_approbation}\nEnsuite, vous payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine}.\n\nIl reste une correction ? Répondez à ce courriel avec la liste, en une seule fois. Il vous reste {rondes_restantes} ronde(s) de corrections incluse(s).\n\nL'équipe LMS Digital"},{"id":"site_en_ligne","declencheur":"Mise en ligne terminée","delai":"Immédiat","objet":"{domaine} est en ligne !","texte":"Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"},{"id":"kit_marque_livre","declencheur":"Achat du Kit de marque payé","delai":"Immédiat","objet":"Vos fichiers de marque {nom_marque} sont prêts","texte":"Bonjour {prenom},\n\nMerci pour votre achat ! Votre Kit de marque, sans filigrane, se télécharge tout de suite sur la page de votre commande :\n{lien_telechargement}\n(Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicon\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"},{"id":"rappel_renouvellement","declencheur":"Renouvellement annuel à venir (domaine ou abonnement annuel)","delai":"60 jours, puis 45 jours avant l'échéance (domaines : worker/src/domaines.js)","objet":"Renouvellement de {element} le {date_renouvellement}","texte":"Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"},{"id":"echec_paiement","declencheur":"Paiement d'abonnement refusé","delai":"Immédiat, puis 3 et 7 jours après","objet":"Paiement refusé pour {element}","texte":"Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"}]};
-const catalogue = {"version":"2026-12-16h","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-16","legal_maj_texte":"16 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":129,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Fiche Google Business optimisée","SEO de base"],"regulier":259},{"id":"minimaliste","nom":"Minimaliste","prix":349,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","SEO local page par page","Google Analytics","Liens vers vos réseaux sociaux"],"regulier":699},{"id":"haut","nom":"Haut de gamme","prix":999,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée : 3D, réservation ou portail"],"regulier":1999}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":59,"regulier":119,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":119,"regulier":239,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":29,"regulier":59,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":79,"regulier":159,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":119,"regulier":239,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":89,"regulier":179,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":109,"regulier":219,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":149,"regulier":299,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":129,"regulier":259,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":399,"regulier":799,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Import de produits (jusqu'à 50)","prix":79,"regulier":159,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur dropshipping","prix":149,"regulier":299,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":149,"regulier":299,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":399,"des":true,"regulier":799,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":799,"des":true,"regulier":1599,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true}]},{"groupe":"Apps intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":149,"mensuel":19,"regulier":299,"mensuel_regulier":39,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une app","prix":99,"regulier":199,"desc":"On branche votre outil : agenda, CRM, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":599,"des":true,"mensuel":19,"regulier":1199,"mensuel_regulier":39,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"App de gestion sur mesure","prix":1299,"des":true,"mensuel":49,"regulier":2599,"mensuel_regulier":99,"desc":"Une app faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":129,"regulier":259,"desc":"Nous peaufinons votre logo : 3 propositions, 2 rondes de corrections."},{"id":"marque","nom":"Image de marque complète","prix":349,"regulier":699,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":19,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca (autres extensions au prix coûtant), surveillance.","regulier":39},{"id":"courriel","nom":"Courriel pro","prix":9,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":15},{"id":"tranquillite","nom":"Tranquillité","prix":39,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":79},{"id":"seo","nom":"SEO local","prix":149,"texte":"Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.","regulier":299},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).","regulier":299},{"id":"croissance","nom":"Croissance","prix":349,"texte":"SEO local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.","regulier":699}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Kit autonome","prix":35,"delai":"Téléchargé tout de suite après le paiement","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicon","Fiche couleurs et polices"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":129,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 rondes de corrections","Tous les fichiers du kit autonome"],"regulier":259},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":349,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule (fichier prêt à imprimer)"],"regulier":699}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Fiche Google Business optimisée","Service d'urgence 24/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Landing page d'urgence","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (app)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (dropshipping)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":149,"regulier":299,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, fiche Google Business"]},{"id":"legale","nom":"Mise en ligne légale","prix":199,"regulier":399,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité et responsable des renseignements personnels (Loi 25)","Bandeau de consentement aux témoins, désactivés par défaut","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":349,"regulier":699,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]},"existant":{"titre":"J'ai déjà un site","texte":"Le refaire sur un modèle, le déménager chez nous, le faire trouver sur Google ou le faire entretenir.","buts":[{"id":"refaire","nom":"Le refaire, plus moderne","texte":"Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel.","option":"migration"},{"id":"heberger","nom":"Le déménager chez nous","texte":"Tel quel, à votre nom : hébergement, cadenas HTTPS et surveillance.","mise_en_ligne":"express","forfaits":["hebergement"]},{"id":"google","nom":"Être trouvé sur Google","texte":"SEO local : fiche Google suivie, une page ou un article par mois, rapport mensuel.","mise_en_ligne":"express","forfaits":["hebergement","seo"],"note":"Pour ajouter une page ou un article à votre site chaque mois, on l'héberge chez nous : c'est le forfait Hébergement.","ailleurs":"Le SEO local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."},{"id":"entretenir","nom":"Le faire entretenir","texte":"Tranquillité : hébergement, sauvegardes et 30 minutes de modifications par mois.","mise_en_ligne":"express","forfaits":["tranquillite"]}],"plateformes":[{"id":"html","nom":"Des fichiers HTML","texte":"Codé à la main, sans tableau de bord pour le modifier."},{"id":"wordpress","nom":"WordPress","texte":"Avec un tableau de bord WordPress.","pourquoi":"WordPress a besoin d'un serveur PHP et d'une base de données. Nos sites tournent sur une plateforme statique, plus rapide et plus sûre, qui ne fait pas tourner WordPress : on ne peut pas l'héberger tel quel."},{"id":"constructeur","nom":"Wix, Squarespace, GoDaddy ou Shopify","texte":"Un constructeur de site en ligne, avec abonnement.","pourquoi":"Ces plateformes ne laissent pas emporter un site : il ne fonctionne que chez elles. On ne peut donc pas le déménager tel quel."},{"id":"inconnu","nom":"Je ne sais pas","texte":"Aucun problème : on regarde pour vous.","pourquoi":"Sans savoir comment votre site est fait, on ne peut pas vous promettre de le déménager tel quel."}],"hebergent":["hebergement","tranquillite"],"demenagement":["Votre site copié tel quel, sans rien changer","Votre domaine transféré à votre nom (.ca ou .com : 1re année incluse)","Cadenas HTTPS (certificat SSL)","1 adresse courriel pro configurée","Google Search Console et fiche Google Business"],"verification":"Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.","etude":"On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."}};
+const catalogue = {"version":"2026-12-16h","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-17","legal_maj_texte":"16 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":129,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Fiche Google Business optimisée","SEO de base"],"regulier":259},{"id":"minimaliste","nom":"Minimaliste","prix":349,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","SEO local page par page","Google Analytics","Liens vers vos réseaux sociaux"],"regulier":699},{"id":"haut","nom":"Haut de gamme","prix":999,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée : 3D, réservation ou portail"],"regulier":1999}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":59,"regulier":119,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":119,"regulier":239,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":29,"regulier":59,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":79,"regulier":159,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":119,"regulier":239,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":89,"regulier":179,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":109,"regulier":219,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":149,"regulier":299,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":129,"regulier":259,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":399,"regulier":799,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Import de produits (jusqu'à 50)","prix":79,"regulier":159,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur dropshipping","prix":149,"regulier":299,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":149,"regulier":299,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":399,"des":true,"regulier":799,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":799,"des":true,"regulier":1599,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true}]},{"groupe":"Apps intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":149,"mensuel":19,"regulier":299,"mensuel_regulier":39,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une app","prix":99,"regulier":199,"desc":"On branche votre outil : agenda, CRM, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":599,"des":true,"mensuel":19,"regulier":1199,"mensuel_regulier":39,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"App de gestion sur mesure","prix":1299,"des":true,"mensuel":49,"regulier":2599,"mensuel_regulier":99,"desc":"Une app faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":129,"regulier":259,"desc":"Nous peaufinons votre logo : 3 propositions, 2 rondes de corrections."},{"id":"marque","nom":"Image de marque complète","prix":349,"regulier":699,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":19,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca (autres extensions au prix coûtant), surveillance.","regulier":39},{"id":"courriel","nom":"Courriel pro","prix":9,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":15},{"id":"tranquillite","nom":"Tranquillité","prix":39,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":79},{"id":"seo","nom":"SEO local","prix":149,"texte":"Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.","regulier":299},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).","regulier":299},{"id":"croissance","nom":"Croissance","prix":349,"texte":"SEO local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.","regulier":699}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Kit autonome","prix":35,"delai":"Téléchargé tout de suite après le paiement","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicon","Fiche couleurs et polices"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":129,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 rondes de corrections","Tous les fichiers du kit autonome"],"regulier":259},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":349,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule (fichier prêt à imprimer)"],"regulier":699}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Fiche Google Business optimisée","Service d'urgence 24/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Landing page d'urgence","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (app)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (dropshipping)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":149,"regulier":299,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, fiche Google Business"]},{"id":"legale","nom":"Mise en ligne légale","prix":199,"regulier":399,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité et responsable des renseignements personnels (Loi 25)","Bandeau de consentement aux témoins, désactivés par défaut","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":349,"regulier":699,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]},"existant":{"titre":"J'ai déjà un site","texte":"Le refaire sur un modèle, le déménager chez nous, le faire trouver sur Google ou le faire entretenir.","buts":[{"id":"refaire","nom":"Le refaire, plus moderne","texte":"Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel.","option":"migration"},{"id":"heberger","nom":"Le déménager chez nous","texte":"Tel quel, à votre nom : hébergement, cadenas HTTPS et surveillance.","mise_en_ligne":"express","forfaits":["hebergement"]},{"id":"google","nom":"Être trouvé sur Google","texte":"SEO local : fiche Google suivie, une page ou un article par mois, rapport mensuel.","mise_en_ligne":"express","forfaits":["hebergement","seo"],"note":"Pour ajouter une page ou un article à votre site chaque mois, on l'héberge chez nous : c'est le forfait Hébergement.","ailleurs":"Le SEO local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."},{"id":"entretenir","nom":"Le faire entretenir","texte":"Tranquillité : hébergement, sauvegardes et 30 minutes de modifications par mois.","mise_en_ligne":"express","forfaits":["tranquillite"]}],"plateformes":[{"id":"html","nom":"Des fichiers HTML","texte":"Codé à la main, sans tableau de bord pour le modifier."},{"id":"wordpress","nom":"WordPress","texte":"Avec un tableau de bord WordPress.","pourquoi":"WordPress a besoin d'un serveur PHP et d'une base de données. Nos sites tournent sur une plateforme statique, plus rapide et plus sûre, qui ne fait pas tourner WordPress : on ne peut pas l'héberger tel quel."},{"id":"constructeur","nom":"Wix, Squarespace, GoDaddy ou Shopify","texte":"Un constructeur de site en ligne, avec abonnement.","pourquoi":"Ces plateformes ne laissent pas emporter un site : il ne fonctionne que chez elles. On ne peut donc pas le déménager tel quel."},{"id":"inconnu","nom":"Je ne sais pas","texte":"Aucun problème : on regarde pour vous.","pourquoi":"Sans savoir comment votre site est fait, on ne peut pas vous promettre de le déménager tel quel."}],"hebergent":["hebergement","tranquillite"],"demenagement":["Votre site copié tel quel, sans rien changer","Votre domaine transféré à votre nom (.ca ou .com : 1re année incluse)","Cadenas HTTPS (certificat SSL)","1 adresse courriel pro configurée","Google Search Console et fiche Google Business"],"verification":"Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.","etude":"On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."}};
 /* ---- stripe.js (intégré) ---- */
 /**
  * LMS Digital — Stripe : catalogue, factures, abonnements et webhook.
@@ -523,6 +523,9 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <section id="cs" hidden style="margin-top:34px">
 <style>#cs h2{font-size:22px;margin:0 0 4px}#cs .cs-b{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 12px}#cs .cs-b h3{font-size:15px;margin:0 0 6px}#cs ul{margin:4px 0 0;padding-left:20px}#cs li{margin:2px 0}#cs code{font-size:12.5px;overflow-wrap:anywhere}</style>
 <h2>Conservation des renseignements (Loi 25)</h2><p class="sub" id="cs-maj">Chargement…</p><div class="a" style="margin:0 0 10px"><button class="btn" id="cs-go">Faire un passage maintenant</button></div><div id="cs-l"></div>
+<!-- Accès, portabilité et destruction sur demande (vieprivee.js) -->
+<div class="cs-b" id="vp"><h3>Demande d'une personne : copie ou destruction</h3><p class="m" style="margin:0 0 6px">Exporter : tout ce que le serveur garde sur une demande, en JSON (accès, portabilité ; à relire avant de le remettre). Détruire maintenant : la demande, son questionnaire, ses photos, son site et son dossier de production, tout de suite ; seules les factures restent (lois fiscales).</p>
+<div class="a" style="margin:0"><input id="vp-id" placeholder="LMS-AAMMJJ-XXXX" maxlength="15" autocomplete="off" spellcheck="false" aria-label="Code de la demande" style="height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:15px;width:190px"><button class="btn" id="vp-exp">Exporter (JSON)</button><button class="btn" id="vp-det">Détruire maintenant…</button></div></div>
 </section>
 </div>
 <div id="toast" role="status"></div>
@@ -865,6 +868,7 @@ const dt=x=>x?new Date(x).toLocaleString("fr-CA",{timeZone:"America/Toronto",dat
 const jr=x=>x?new Date(x).toLocaleDateString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium"}):"";
 const GH={fait:"retirés du dépôt",simulation:"seraient retirés (simulation)",rien:"rien à retirer",rien_a_faire:"pas de ménage aujourd'hui",pas_branche:"GITHUB_TOKEN pas branché",reporte:"reporté au prochain passage",erreur:"erreur",garde_fou:"garde-fou : rien retiré"};
 const RA={non_retenue:"demande non retenue, 12 mois",fermee:"dossier fermé depuis 30 jours"};
+const AV={simulation:"avis qui serait envoyé (simulation : rien n'est envoyé)",envoye:"avis envoyé",en_file:"avis en file (plafond du jour) : part demain",echec:"courriel refusé par ZeptoMail",erreur:"erreur : nouvel essai au prochain passage",sans_courriel:"contact sans courriel : aucun avis possible",pas_active:"courriels pas branchés : nouvel essai au prochain passage",deja_pris:"déjà pris par un autre passage"};
 const liste=(t,l,f)=>'<div class="cs-b"><h3>'+e(t)+' ('+l.length+')</h3>'+(l.length?'<ul>'+l.map(x=>'<li>'+f(x)+'</li>').join("")+'</ul>':'<p class="m" style="margin:0">Aucun.</p>')+'</div>';
 let SIM=true;
 function rendre(j){SIM=j.simulation;const r=j.regles||{},b=j.bilan;
@@ -874,7 +878,8 @@ if(!b){$("cs-l").innerHTML=regles;return}
 const v=b.simulation?"à détruire":"détruites",o=Object.entries(b.orphelins||{}),g=b.github||{};
 $("cs-l").innerHTML=(b.restant?'<p class="m">Il en reste : la suite au prochain passage (lots bornés, plafond de 50 sous-requêtes).</p>':'')+
 liste("Demandes "+v,b.detruites||[],x=>'<b>'+e(x.id)+'</b> · '+e(RA[x.raison]||x.raison)+(x.comptable?' · <span class="p paid">factures gardées '+e(r.fiscal_ans)+' ans</span>':''))+
-liste(b.simulation?"Dossiers à fermer automatiquement":"Dossiers fermés automatiquement",b.fermetures||[],x=>'<b>'+e(x.id)+'</b> · '+(x.motif==="livre"?"livré":"sans activité")+' · dernière activité '+e(jr(x.derniere))+' · destruction '+e(r.destruction_jours)+' jours après la fermeture')+
+liste(b.simulation?"Dossiers à fermer automatiquement":"Dossiers fermés automatiquement",b.fermetures||[],x=>'<b>'+e(x.id)+'</b> · '+(x.motif==="livre"?"livré":"sans activité")+' · dernière activité '+e(jr(x.derniere))+' · destruction '+e(r.destruction_jours)+' jours après la fermeture, avis au client '+e(r.avis_jours)+' jours avant')+
+liste(b.simulation?"Avis de destruction qui seraient envoyés (14 jours avant)":"Avis de destruction au client (14 jours avant)",b.avis||[],x=>'<b>'+e(x.id)+'</b> · fermé le '+e(jr(x.ferme_le))+' · destruction à partir du '+e(jr(x.destruction))+' · '+e(AV[x.etat]||x.etat))+
 liste(b.simulation?"Fermetures à la main à noter":"Fermetures à la main notées",b.fermetures_manuelles||[],x=>'<b>'+e(x)+'</b>')+
 (b.rouverts&&b.rouverts.length?liste("Dossiers rouverts (rien n'est détruit)",b.rouverts,x=>'<b>'+e(x)+'</b>'):'')+
 liste("Sites de dossiers "+v,b.sites||[],x=>'<code>'+e(x)+'</code>')+
@@ -885,6 +890,16 @@ liste("Archives comptables échues ("+v+")",b.archives_echues||[],x=>'<b>'+e(x)+
 (b.ancienne_purge?'<p class="m">Pendant la simulation, l\'ancienne purge continue : '+e(b.ancienne_purge)+'.</p>':'')+
 '<p class="m">'+e((b.stats||{}).archives||0)+' archive(s) comptable(s) · '+e((b.stats||{}).dossiers_fermes||0)+' dossier(s) fermé(s) en attente de destruction · '+e((b.stats||{}).file_github||0)+' modification(s) en file pour le dépôt · '+e(b.sous_requetes)+' sous-requêtes au dernier passage.</p>'+regles}
 async function charger(){if($("app").hidden||!cle()){$("cs").hidden=true;return}const j=await api("/admin/conservation");$("cs").hidden=false;if(!j.ok){$("cs-maj").textContent=j.erreur||"Conservation indisponible.";return}rendre(j)}
+const VPID=/^LMS-\d{6}-[A-Z0-9]{4}$/,vpId=()=>($("vp-id").value||"").trim().toUpperCase();
+$("vp-exp").addEventListener("click",async()=>{const id=vpId();if(!VPID.test(id)){msg("Code de demande invalide (LMS-AAMMJJ-XXXX).");return}
+const r=await fetch("/admin/export?demande="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+cle()}});
+if(!r.ok){let j={};try{j=await r.json()}catch(x){}msg(j.erreur||"Exportation impossible.");return}
+const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=u;a.download="export-"+id+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);msg("Exportation de "+id+" téléchargée : à relire avant de la remettre.")});
+$("vp-det").addEventListener("click",async()=>{const id=vpId();if(!VPID.test(id)){msg("Code de demande invalide (LMS-AAMMJJ-XXXX).");return}
+const t=prompt("Détruire TOUT DE SUITE la demande "+id+" et tout ce qui s'y rattache (soumission, questionnaire, photos, site et ses fonctions, dossier de production) ? Seules les factures restent (lois fiscales). C'est définitif.\n\nPour confirmer, retapez le code de la demande :");
+if(t===null)return;if(t.trim().toUpperCase()!==id){msg("Code différent : rien n'est détruit.");return}
+const b=$("vp-det");b.disabled=true;const j=await api("/admin/detruire",{demande:id,confirmation:t.trim().toUpperCase()});b.disabled=false;
+msg(j.ok?"Demande "+id+" détruite"+(j.garde&&j.garde.factures?" ; "+j.garde.factures+" facture(s) gardée(s) (lois fiscales)":"")+(j.github&&j.github.file?" ; dépôt de production : au prochain passage de la conservation.":"."):(j.erreur||"Erreur."));if(j.ok){$("vp-id").value="";charger()}});
 $("cs-go").addEventListener("click",async()=>{if(!SIM&&!confirm("Mode réel : ce passage détruit pour de vrai ce qui est arrivé à échéance. Continuer ?"))return;const b=$("cs-go");b.disabled=true;const j=await api("/admin/conservation",{passer:true});b.disabled=false;msg(j.ok?"Passage fait"+(j.bilan&&j.bilan.simulation?" (simulation : rien n'est détruit).":"."):(j.erreur||"Erreur."));charger()});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setTimeout(charger,50);
@@ -941,6 +956,21 @@ function chiffrer(cat, d) {
   const sousM = mensuels.reduce((t, m) => t + m.cents, 0);
   const txM = taxes(T, d.region, mensuels.map(m => m.cents));
   return { calc, type, lignes, sous, tx, total, premier, reste: total - premier, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
+}
+
+/**
+ * Loi 25, art. 12.1 (dossier de conformité, pièce 06, section 3) : comment le prix est établi, et qui peut revoir la soumission.
+ * Étude sur mesure chiffrée par l'outil de production (retours.js : donnees.panier_client) ou soumission calculée par le catalogue.
+ * Texte brut (courriels de parcours.js) ; la page l'échappe. acceptee : sans « Rien n'est à payer avant votre acceptation ».
+ */
+function soTexteCalcul(cat, d, acceptee = false) {
+  const p = (d && d.donnees) || {}, courriel = (cat.contact && cat.contact.courriel) || "info@lmsdigital.ca", nom = (cat.entreprise && cat.entreprise.nom_commercial) || "LMS Digital";
+  const revoir = `écrivez à ${courriel} (objet : « Revoir ma soumission »)`;
+  if (p.panier_client && typeof p.panier_client === "object") return { titre: "Comment cette soumission a été préparée.",
+    texte: `Votre projet sur mesure a été étudié et chiffré par notre outil d'intelligence artificielle, à partir de votre message et de votre panier${p.depart === "existant" && p.existant ? " et de votre site actuel" : ""}, sans intervention humaine. Sur demande, on vous dit quels renseignements ont servi et les principaux facteurs du prix, vous pouvez faire corriger ces renseignements, et le président de ${nom} revoit votre soumission : ${revoir}.${acceptee ? "" : " Rien n'est à payer avant votre acceptation."}` };
+  const lancement = d.fige && d.fige.periode ? d.fige.periode === "lancement" : enSolde(cat, d.recu);
+  return { titre: "Comment ce prix est calculé.",
+    texte: `Ce prix est calculé automatiquement à partir des choix de votre panier${(d.ajustements || []).length ? " et des ajustements indiqués" : ""}, aux ${lancement ? "prix de lancement" : "prix réguliers"} de notre catalogue (selon la date de réception de votre demande), plus les taxes ${d.region === "ON" ? "de l'Ontario" : "du Québec"}. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : ${revoir}.` };
 }
 
 /** Kit de marque fabriqué dans le navigateur (design enregistré avec la commande). */
@@ -1000,6 +1030,7 @@ label.ok{display:flex;gap:12px;align-items:flex-start;font-size:15px;cursor:poin
 .lien2{display:inline-block;margin-top:12px;font-size:14.5px}
 .suite{margin:6px 0 0;padding-left:22px;color:var(--ink2)}.suite li{margin:5px 0;padding-left:2px}
 ul.bon{padding-left:20px;margin:6px 0;font-size:14px;color:var(--ink2)}ul.bon li{margin:4px 0}
+.calcul{margin:16px 0 0;font-size:13.5px;color:var(--ink2)}
 .parties{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin:30px 0 0;padding-top:20px;border-top:1px solid var(--line);font-size:14px}
 .parties h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 6px}.parties p{margin:0}
 footer{margin-top:20px;text-align:center;font-size:12.5px;color:var(--mut)}
@@ -1064,6 +1095,8 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
     <tr class="tot"><td>Total mensuel, taxes incluses</td><td>${enDollars(c.totalM)} /mois</td></tr></table>` : "";
   const des = c.lignes.some(l => / \(prix de départ\)$/.test(l.nom)) ? `<li>Les options marquées « prix de départ » sont au prix minimum ; si votre projet demande plus, nous vous écrivons avant tout travail supplémentaire.</li>` : "";
   const numeros = [env.TPS_NO ? `TPS ${escS(env.TPS_NO)}` : "", env.TVQ_NO ? `TVQ ${escS(env.TVQ_NO)}` : ""].filter(Boolean).join(" · ");
+  const tc = soTexteCalcul(cat, d, acceptee), courrielC = escS(cat.contact.courriel);
+  const calcul = `<p class="calcul"><b>${escS(tc.titre)}</b> ${escS(tc.texte).replace(courrielC, `<a href="mailto:${courrielC}?subject=${encodeURIComponent("Revoir ma soumission " + no)}">${courrielC}</a>`)}</p>`;
 
   const rassure = `<ul class="rassure">
     <li>${ICO.cadenas}<span>Paiement sécurisé par Stripe : carte de crédit ou de débit, ou Apple Pay et Google Pay si votre appareil les offre. Nous ne voyons jamais votre numéro de carte.</span></li>
@@ -1136,6 +1169,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   <table>${lignes}<tr class="st st1"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
   ${paie}
   ${mens}
+  ${calcul}
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
@@ -2700,7 +2734,7 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
   const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString()).first();
   if (lim && lim.par_courriel >= RV_MAX_PAR_COURRIEL) return echec(429, `Vous avez déjà ${RV_MAX_PAR_COURRIEL} rendez-vous à venir avec ${site.nom}. Annulez-en un ou communiquez directement avec le commerce.`, date);
-  if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, "Trop de réservations depuis cet appareil. Réessayez dans une heure.", date);
+  if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, `Trop de réservations depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${site.nom}.`, date);
   const jeton = [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, "0")).join("");
   const id = "rv_" + [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, "0")).join("");
   const rappel = t - maintenant >= RV_RAPPEL_MIN_H * 3600e3;          // pris moins de 30 h d'avance : la confirmation suffit
@@ -3037,7 +3071,7 @@ function modifPage(site, jeton, v) {
   const temps = `<h2>Temps de modification · ${modifEsc(modifNomMois(v.maintenant))}</h2>
 <div class="jauge${restantes ? "" : " plein"}" role="img" aria-label="${utilisees} minutes utilisées sur ${MODIF_MINUTES_MOIS}"><i style="width:${pct}%"></i></div>
 <p><b>${utilisees} min</b> utilisée${utilisees > 1 ? "s" : ""} sur ${MODIF_MINUTES_MOIS} ce mois-ci · <b>${restantes} min</b> restante${restantes > 1 ? "s" : ""}.</p>
-<p class="small mut">Votre forfait Tranquillité comprend ${MODIF_MINUTES_MOIS} minutes de modifications par mois ; le compteur repart à zéro le 1er. Si une demande dépasse le temps restant, nous faisons ce qui entre, ou nous vous proposons une soumission pour le reste. Rien n'est facturé sans votre accord.</p>`;
+<p class="small mut">Votre forfait Tranquillité comprend ${MODIF_MINUTES_MOIS} minutes de modifications par mois ; le compteur repart à zéro le 1er. Si une demande dépasse le temps restant, nous faisons ce qui entre, ou nous vous proposons une soumission pour le reste. Rien n'est facturé sans votre accord. Le temps de chaque demande est estimé par notre outil de production : si vous n'êtes pas d'accord avec une estimation ou avec le classement « hors forfait », écrivez à <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> et le président de LMS Digital la revoit.</p>`;
   const urgences = Object.entries(MODIF_URGENCES).map(([k, u]) => `<label class="choix"><input type="radio" name="urgence" value="${k}"${k === urg ? " checked" : ""}><span><b>${u.nom}</b><br><span class="small mut">${modifEsc(u.texte)}</span></span></label>`).join("");
   const form = `<form id="mo-form" method="post" action="/m/${modifEsc(jeton)}" enctype="multipart/form-data"><h2>Nouvelle demande</h2>
 <label for="mo-desc">Que voulez-vous changer ?</label><p class="small mut" id="mo-desc-aide">Soyez précis : le texte à remplacer et le nouveau texte, la photo à changer, le prix, les heures… Une demande par sujet, c'est plus simple à suivre.</p>
@@ -3129,6 +3163,7 @@ function modifCourrielSuivi(d, statut, note, minutesDemande, utilisees) {
   return { objet: `Votre demande de modification · hors forfait · ${d.nom} · ${num}`, corps: modifLignes([
     "Bonjour,", "", `Votre demande de modification du ${quand} (${num}) dépasse ce qui est inclus dans votre forfait Tranquillité (${MODIF_MINUTES_MOIS} minutes de modifications par mois).`, "",
     note ? "Précisions et soumission :\n" + note : "Nous vous proposons une soumission pour ce travail.", "", minutesDemande ? temps : null, minutesDemande ? "" : null,
+    "Le temps de chaque demande est estimé par notre outil de production. Si vous n'êtes pas d'accord avec cette estimation ou avec le classement « hors forfait », répondez à ce courriel : le président de LMS Digital la revoit.",
     "Rien n'est facturé sans votre accord. Répondez à ce courriel pour accepter la soumission, la modifier ou en discuter.", "", ...MODIF_SIGNATURE]) };
 }
 
@@ -3208,7 +3243,7 @@ async function modifRecevoir(req, env, ctx, o, site, jeton) {
 
   const maintenant = new Date(), jour = modifJour(maintenant), mois = jour.slice(0, 7);
   const lim = (await env.DB.prepare(MODIF_SQL_LIMITES).bind(site.id, mois, jour).first()) || {};
-  if ((lim.ouvertes || 0) >= MODIF_MAX_OUVERTES) return echec(429, `Vous avez déjà ${MODIF_MAX_OUVERTES} demandes en attente. Attendez qu'elles soient faites, ou regroupez vos changements dans une demande existante en nous écrivant.`, d, fichiers.length > 0);
+  if ((lim.ouvertes || 0) >= MODIF_MAX_OUVERTES) return echec(429, `Vous avez déjà ${MODIF_MAX_OUVERTES} demandes en attente. Attendez qu'elles soient faites, ou regroupez vos changements dans une demande existante en nous écrivant à info@lmsdigital.ca.`, d, fichiers.length > 0);
   if ((lim.ce_mois || 0) >= MODIF_MAX_MOIS) return echec(429, `Limite de ${MODIF_MAX_MOIS} demandes par mois atteinte. Écrivez-nous à info@lmsdigital.ca pour la suite.`, d, fichiers.length > 0);
 
   // Fichiers : vrai type lu dans les octets, nom simplifié, encodés une seule fois (morceaux de PARTIE_OCTETS octets au plus, depart.js).
@@ -3523,7 +3558,7 @@ const IA_TXT = {
     bientot: "Assistant bientôt disponible : écrivez-nous par le formulaire.",
     indispo: "Assistant momentanément indisponible. Réessayez un peu plus tard ou écrivez-nous par le formulaire.",
     pause: "L'assistant a répondu à beaucoup de questions ce mois-ci et prend une pause. Écrivez-nous par le formulaire : on vous répond rapidement.",
-    vite: "Vous écrivez très vite : attendez une minute avant votre prochaine question.",
+    vite: "Vous écrivez très vite : attendez une minute avant votre prochaine question, ou écrivez-nous par le formulaire.",
     jour: "Vous avez atteint la limite de questions pour aujourd'hui. Écrivez-nous par le formulaire : on vous répond rapidement.",
     vide: "Écrivez votre question.",
     long: `Votre message est trop long : ${IA_MAX_CARS} caractères au plus.`,
@@ -3533,7 +3568,7 @@ const IA_TXT = {
     bientot: "Assistant coming soon: please write to us using the contact form.",
     indispo: "The assistant is temporarily unavailable. Please try again later or write to us using the contact form.",
     pause: "The assistant has answered many questions this month and is taking a break. Please write to us using the contact form.",
-    vite: "You are typing very fast: please wait a minute before your next question.",
+    vite: "You are typing very fast: please wait a minute before your next question, or write to us using the contact form.",
     jour: "You have reached today's question limit. Please write to us using the contact form.",
     vide: "Please type your question.",
     long: `Your message is too long: ${IA_MAX_CARS} characters at most.`,
@@ -4547,7 +4582,7 @@ async function pcDemanderLien(req, env, ctx, o, site, admin) {
   const maintenant = Date.now(), ipHash = await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
   const cle = await o.hacher(site.id + "|" + (admin ? "admin|" : "client|") + courriel, "portail-demande");
   const lim = await env.DB.prepare(PC_SQL_LIMITES).bind(ipHash, pcIso(maintenant - 3600e3), cle, pcIso(maintenant - 15 * 60e3)).first() || {};
-  if (lim.par_ip >= PC_LIENS_IP_HEURE) return pcMessage(site, "Trop de demandes", "Trop de demandes de lien depuis cet appareil. Réessayez dans une heure.", 429);
+  if (lim.par_ip >= PC_LIENS_IP_HEURE) return pcMessage(site, "Trop de demandes", `Trop de demandes de lien depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${pcNom(site)}.`, 429);
   // Plafond de courriels du jour atteint : erreur claire (même réponse que le courriel soit inscrit ou non), jamais de lien différé.
   if (!(await pcLienPossible(env))) return pcPageConnexion(site, admin, { erreur: `Nous ne pouvons pas envoyer de lien de connexion pour le moment : la limite quotidienne de courriels est atteinte. Réessayez demain${admin ? "" : `, ou communiquez directement avec ${pcNom(site)}`}.`, valeur: courriel }, 503);
   await env.DB.prepare(PC_SQL_NOTER).bind(site.id, cle, ipHash, pcIso(maintenant)).run();
@@ -4992,6 +5027,8 @@ function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
       acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)} : ses prix sont garantis jusqu'à cette date.`,
       // prix figés (figer.js) : une soumission qui en remplace une échue le dit
       quand !== "rappel" && d.fige && d.fige.remplace && d.fige.remplace.emise && d.fige.remplace.expiree ? `Elle remplace la soumission du ${dateLongue(d.fige.remplace.emise)}, expirée le ${dateLongue(d.fige.remplace.expiree)} : elle est calculée aux prix en vigueur aujourd'hui.` : ""].filter(Boolean).join("\n"), "",
+    // Loi 25, art. 12.1 : comment le prix est établi et qui peut le revoir (pas dans le rappel : déjà dit à l'envoi).
+    quand === "rappel" ? "" : (t => t.titre + " " + t.texte + "\n")(soTexteCalcul(cat, d, acceptee)),
     quand === "rappel" ? "Si le projet n'est plus d'actualité, aucun problème : c'est le seul rappel que vous recevrez.\n" : "",
     "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
     "L'équipe LMS Digital"
@@ -5366,7 +5403,7 @@ function envoisCourrielAlerte(lim, n, jour) {
  *    Le format est vérifié à chaque enregistrement ; ce qui manque, seulement à l'envoi final. Tout part dans questionnaire.json.
  *
  * 2. Accès aux comptes des clients (forfaits SEO local, Réseaux sociaux, Croissance) : étape guidée « Donnez-nous accès ».
- *    SEO local → fiche Google (le client ajoute le compte Google de LMS comme gestionnaire) ;
+ *    SEO local → fiche Google (le client ajoute le compte Google de LMS comme administrateur) ;
  *    Réseaux sociaux → Meta (accès partenaire à sa Page Facebook et à son compte Instagram, avec l'ID d'entreprise de LMS) ;
  *    Croissance → les deux. Jamais de mot de passe : le client invite LMS depuis son compte et peut retirer l'accès à tout moment.
  *    GET  /s/<jeton>/acces   l'étape seule (lien des rappels) ; elle est aussi dans le questionnaire (section « Donnez-nous accès »).
@@ -5598,7 +5635,7 @@ function accEtapes(t, R) {
   if (t === "google") return R.google ? [
     "Ouvrez <b>business.google.com</b>, connecté avec le compte Google de votre fiche, et choisissez votre fiche.",
     "Allez dans <b>Paramètres de la fiche › Personnes et accès › Ajouter</b>.",
-    `Entrez <b>${accEsc(R.google)}</b>, choisissez le rôle <b>Gestionnaire</b>, puis <b>Inviter</b>.`
+    `Entrez <b>${accEsc(R.google)}</b>, choisissez le rôle <b>Administrateur</b>, puis <b>Inviter</b>.`
   ] : null;
   return R.meta ? [
     "Ouvrez <b>business.facebook.com</b> › <b>Paramètres</b> (votre portefeuille d'entreprise). Pas encore de portefeuille ? Créez-le gratuitement à la même adresse, puis ajoutez-y votre Page Facebook et votre compte Instagram.",
@@ -6266,7 +6303,7 @@ async function bqPanier(req, env, ctx, o, id) {
   const ip = (await o.hacher("boutique|" + (req.headers.get("CF-Connecting-IP") || "inconnue"), env.SEL_IP)).slice(0, 32);
   const maintenant = new Date(), jour = maintenant.toISOString().slice(0, 10), tranche = Math.floor(+maintenant / 600e3);
   const ecrire = await bqLimites(env, ["p|" + id + "|" + ip + "|" + tranche, "j|" + id + "|" + jour], [BQ_PANIERS_IP, BQ_PANIERS_JOUR], [1200e3, 2 * 864e5]);
-  if (!ecrire) return bqJson({ ok: false, code: "limite", erreur: "Trop de tentatives de paiement. Réessayez dans quelques minutes." }, 429, { ...h, "Retry-After": "600" });
+  if (!ecrire) return bqJson({ ok: false, code: "limite", erreur: "Trop de tentatives de paiement. Réessayez dans quelques minutes, ou communiquez directement avec le commerce." }, 429, { ...h, "Retry-After": "600" });
 
   const panier = nouveauJeton(), frais = Math.round(sousTotal * (v.reg.frais_pct || 0) / 100);
   await bqLot(env, [env.DB.prepare(BQ_SQL.panier).bind(panier, id, JSON.stringify(lignes.map(({ sku, qte, prix, nom }) => ({ sku, qte, prix, nom }))), sousTotal, frais, v.test ? 1 : 0, maintenant.toISOString()), ...ecrire]);
@@ -6339,7 +6376,7 @@ async function bqIntegration(req, env, ctx, o, id, jeton) {
   }
   if (req.method !== "POST") return bqJson({ ok: false, erreur: "Méthode non permise." }, 405);
   const ecrire = await bqLimites(env, ["i|" + id + "|" + Math.floor(Date.now() / 3600e3)], [BQ_LIENS_HEURE], [7200e3]);
-  if (!ecrire) return bqPage("Trop d'essais", "<h1>Trop d'essais</h1><p>Attendez une heure, puis rouvrez le lien reçu par courriel.</p>", 429);
+  if (!ecrire) return bqPage("Trop d'essais", "<h1>Trop d'essais</h1><p>Attendez une heure, puis rouvrez le lien reçu par courriel. Besoin d'aide ? Écrivez à info@lmsdigital.ca.</p>", 429);
   await bqLot(env, ecrire);
   const origine = new URL(req.url).origin, chemin = origine + "/boutique/" + id;
   try {
@@ -6614,14 +6651,14 @@ var T = EN ? {
   payer: "Checkout", attente: "Redirecting to payment…", securite: "Secure payment by Stripe: you will be redirected to its payment page.",
   ajoute: " added to the cart.", retire: " removed from the cart.", moins: "Decrease the quantity of ", plus: "Increase the quantity of ", qte: "Quantity of ",
   retirer: "Remove", retirerLong: "Remove from the cart: ", max: "Maximum quantity reached.", indisponible: "This product is no longer available.",
-  bientot: "Online ordering opens soon.", reseau: "Connection failed. Please try again in a moment.", limite: "Too many attempts. Please try again in a few minutes."
+  bientot: "Online ordering opens soon.", reseau: "Connection failed. Please try again in a moment.", limite: "Too many attempts. Please try again in a few minutes, or contact the business directly."
 } : {
   panier: "Panier", ouvrir: "Ouvrir le panier", art1: " article", artN: " articles", titre: "Votre panier", fermer: "Fermer le panier", vide: "Votre panier est vide.",
   sousTotal: "Sous-total", tl: "Taxes et livraison calculées à l'étape suivante.", t: "Taxes calculées à l'étape suivante.", l: "Livraison calculée à l'étape suivante.",
   payer: "Passer au paiement", attente: "Redirection vers le paiement…", securite: "Paiement sécurisé par Stripe : vous serez dirigé vers sa page de paiement.",
   ajoute: " ajouté au panier.", retire: " retiré du panier.", moins: "Diminuer la quantité de ", plus: "Augmenter la quantité de ", qte: "Quantité de ",
   retirer: "Retirer", retirerLong: "Retirer du panier : ", max: "Quantité maximale atteinte.", indisponible: "Ce produit n'est plus disponible.",
-  bientot: "La boutique en ligne ouvre bientôt.", reseau: "Connexion impossible. Réessayez dans un instant.", limite: "Trop de tentatives. Réessayez dans quelques minutes."
+  bientot: "La boutique en ligne ouvre bientôt.", reseau: "Connexion impossible. Réessayez dans un instant.", limite: "Trop de tentatives. Réessayez dans quelques minutes, ou communiquez directement avec le commerce."
 };
 var fmt = null;
 try { fmt = new Intl.NumberFormat(EN ? "en-CA" : "fr-CA", { style: "currency", currency: "CAD" }); } catch (e) {}
@@ -8100,7 +8137,7 @@ async function fgPurger(env) { await env.DB.prepare(FG_SQL_PURGER).run(); }
  */
 
 /** Version du schéma D1. À monter (AAAA-MM-JJ-n) à chaque création ajoutée ou changée dans assurerTables (index.js et modules). */
-const VERSION_SCHEMA = "2026-12-16-2";
+const VERSION_SCHEMA = "2026-12-17-1";
 
 const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
 const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)
@@ -8196,14 +8233,21 @@ async function fiMemeAppareil(env, ref, ipHash, maintenant = Date.now()) {
  *     demande, ou si plus de CS_GH_GARDE dossiers ET plus de la moitié paraissent orphelins.
  *     Limite : l'historique Git garde les anciennes versions (voir worker/README.md).
  *
+ *  7. Avis au client (Loi 25, art. 12.1) : un dossier fermé AUTOMATIQUEMENT reçoit un courriel CS_AVIS_JOURS (14) jours avant sa
+ *     destruction (fermé depuis 16 jours), avec le moyen de demander une copie, de rouvrir le dossier ou de présenter ses
+ *     observations. Plafond commun des courriels (envois.js), priorité « normal », au plus CS_AVIS_LOT par passage ; un seul avis
+ *     par fermeture (table cs_avis, prise atomique avant l'envoi : deux passages simultanés n'envoient jamais deux avis).
+ *     Contact sans courriel : noté « sans_courriel » (bilan). Courriels pas branchés, ou erreur passagère : nouvel essai au passage
+ *     suivant. Le bilan (avis) donne le code et les dates, jamais les coordonnées.
+ *
  * Simulation (CONSERVATION_SIMULATION, « 1 » dans wrangler.toml ; seul « 0 » l'arrête) : la nouvelle conservation ne détruit rien,
- * ne ferme rien et n'écrit rien dans GitHub ; elle écrit son bilan (ce qui serait détruit) dans etat.conservation_bilan (/admin) et
- * dans le journal du Worker. L'ancienne purge (lignes de demandes non retenues de plus de 12 mois) continue telle quelle, pour ne
- * rien garder plus longtemps qu'avant. Seule autre écriture : la file cs_github des dossiers de modifications (sinon perdus quand
- * modif.js efface les demandes de modifications de 12 mois).
+ * ne ferme rien, n'envoie aucun avis et n'écrit rien dans GitHub ; elle écrit son bilan (ce qui serait détruit, les avis qui seraient
+ * envoyés) dans etat.conservation_bilan (/admin) et dans le journal du Worker. L'ancienne purge (lignes de demandes non retenues de
+ * plus de 12 mois) continue telle quelle, pour ne rien garder plus longtemps qu'avant. Seule autre écriture : la file cs_github des
+ * dossiers de modifications (sinon perdus quand modif.js efface les demandes de modifications de 12 mois).
  *
  * Routes : GET /admin/conservation (règles, dernier bilan) ; POST /admin/conservation { "passer": true } (un passage tout de suite).
- * Dépendances reçues de index.js (o) : autorise, assurerTables.
+ * Dépendances reçues de index.js (o) : autorise, assurerTables, envoyerCourriel (avis de 14 jours).
  * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés cs / CS_.
  */
 
@@ -8211,6 +8255,8 @@ const CS_DEMANDE_JOURS = 365;         // demande qui ne devient pas un projet : 
 const CS_FERMETURE_JOURS = 90;        // dossier livré, sans abonnement actif ni activité : fermé
 const CS_ABANDON_JOURS = 365;         // dossier sans abonnement actif ni activité (projet abandonné) : fermé
 const CS_DESTRUCTION_JOURS = 30;      // dossier fermé : détruit
+const CS_AVIS_JOURS = 14;             // dossier fermé automatiquement : avis au client 14 jours avant la destruction
+const CS_AVIS_LOT = 3;                // avis par passage (2 sous-requêtes chacun : plafond commun et ZeptoMail)
 const CS_MODIF_JOURS = MODIF_RETENTION_JOURS;   // dossier GitHub d'une demande de modification, après sa fermeture
 const CS_MODIF_AVANCE_JOURS = 7;             // notée dans cs_github 7 jours avant que modif.js n'efface la demande (passages manqués)
 const CS_FISCAL_ANS = 6;              // factures et pièces comptables, après la fin de l'exercice
@@ -8232,8 +8278,10 @@ const CS_CHEMIN_MODIF = /^clients\/([a-z0-9][a-z0-9-]{1,40})\/modifications\/(\d
 const CS_SQL_TABLES = [
   "CREATE TABLE IF NOT EXISTS cs_dossiers (demande TEXT PRIMARY KEY, ferme_le TEXT, motif TEXT, rouvert_le TEXT, maj TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS cs_archives (demande TEXT PRIMARY KEY, recu TEXT, entreprise TEXT, region TEXT, total REAL, mensuel REAL, archive_le TEXT NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS cs_github (chemin TEXT PRIMARY KEY, du TEXT NOT NULL, raison TEXT NOT NULL, cree TEXT NOT NULL)"
+  "CREATE TABLE IF NOT EXISTS cs_github (chemin TEXT PRIMARY KEY, du TEXT NOT NULL, raison TEXT NOT NULL, cree TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS cs_avis (demande TEXT PRIMARY KEY, ferme_le TEXT NOT NULL, envoye TEXT NOT NULL, etat TEXT NOT NULL)"
 ];
+const CS_COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;
 
 /* ------------------------------------------------------------------ lecture groupée (un seul aller-retour) */
 const CS_IDS = "(SELECT value FROM json_each(?1))";
@@ -8261,6 +8309,11 @@ const CS_SQL_A_FERMER = "SELECT id, motif, derniere FROM (SELECT d.id, " +
   "AND (d.statut = 'client' OR EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.statut = 'paid')) " +
   "AND NOT EXISTS (SELECT 1 FROM factures f WHERE f.demande = d.id AND f.type = 'abonnement' AND f.statut IN " + CS_ABONNEMENTS_ACTIFS + ")) " +
   "WHERE derniere < ?1 AND (motif = 'livre' OR derniere < ?2) ORDER BY derniere, id LIMIT ?3";
+// Fermés automatiquement, destruction dans CS_AVIS_JOURS jours au plus, avis pas encore envoyé pour CETTE fermeture.
+// ?1 fermé avant (maintenant - (30 - 14) jours), ?2 fermé depuis (maintenant - 30 jours : pas encore dû), ?3 lot
+const CS_SQL_AVIS_DUS = "SELECT d.id, d.nom, d.contact, d.entreprise, c.ferme_le, c.motif FROM cs_dossiers c JOIN demandes d ON d.id = c.demande " +
+  "WHERE d.statut = 'fermee' AND c.motif LIKE 'auto:%' AND c.ferme_le IS NOT NULL AND c.ferme_le < ?1 AND c.ferme_le >= ?2 " +
+  "AND NOT EXISTS (SELECT 1 FROM cs_avis a WHERE a.demande = c.demande AND a.ferme_le = c.ferme_le) ORDER BY c.ferme_le, d.id LIMIT ?3";
 // Fermées à la main (/admin) dont la date n'est pas encore notée ; rouvertes depuis leur fermeture. ?1 lot
 const CS_SQL_MANUELLES = "SELECT d.id FROM demandes d WHERE d.statut = 'fermee' AND NOT EXISTS (SELECT 1 FROM cs_dossiers c WHERE c.demande = d.id AND c.ferme_le IS NOT NULL) ORDER BY d.recu LIMIT ?1";
 const CS_SQL_ROUVERTS = "SELECT c.demande AS id FROM cs_dossiers c JOIN demandes d ON d.id = c.demande WHERE c.ferme_le IS NOT NULL AND d.statut <> 'fermee' LIMIT ?1";
@@ -8273,7 +8326,7 @@ const CS_SQL_SITES_ORPHELINS = "SELECT id FROM sites WHERE id GLOB '" + CS_GLOB_
 /** Lignes liées à une demande (ou à un site) qui n'existe plus : détruites à chaque passage. factures : voir la règle 4 (?1 limite fiscale). */
 const CS_VIVANTES = "(SELECT id FROM demandes WHERE id IS NOT NULL)";      // NOT IN sûr même avec une valeur NULL
 const CS_ORPHELINS = [
-  ...["soumissions", "ajustements", "departs", "fichiers", "prix_figes", "acces_comptes", "soumission_rappels", "cs_dossiers"].map(t => [t, "demande NOT IN " + CS_VIVANTES]),
+  ...["soumissions", "ajustements", "departs", "fichiers", "prix_figes", "acces_comptes", "soumission_rappels", "cs_dossiers", "cs_avis"].map(t => [t, "demande NOT IN " + CS_VIVANTES]),
   ["rt_traces", "demande IS NOT NULL AND demande NOT IN " + CS_VIVANTES],
   ["sortie", "(chemin GLOB 'clients/" + CS_GLOB_DEMANDE + "/*' AND substr(chemin, 9, 15) NOT IN " + CS_VIVANTES + ") " +
     "OR (chemin GLOB 'clients/" + CS_GLOB_SITE + "/*' AND substr(chemin, 9, 15) NOT IN (SELECT id FROM sites WHERE id IS NOT NULL) AND upper(substr(chemin, 9, 15)) NOT IN " + CS_VIVANTES + ")"],
@@ -8326,6 +8379,12 @@ const CS_SQL_ARCHIVES_FIN = ["DELETE FROM factures WHERE demande IN " + CS_IDS, 
 const CS_SQL_NOTER_MODIFS = "INSERT OR IGNORE INTO cs_github (chemin, du, raison, cree) SELECT " + CS_SQL_MODIF_CHEMIN + ", " +
   "strftime('%Y-%m-%dT%H:%M:%fZ', m.ferme, '+" + CS_MODIF_JOURS + " days'), 'modification', ?2 FROM modif_demandes m WHERE m.ferme IS NOT NULL AND m.ferme < ?1";
 const CS_SQL_FILE_FAITE = "DELETE FROM cs_github WHERE chemin IN " + CS_IDS;
+// Avis de 14 jours. Prise atomique : une ligne revient seulement si cet avis n'était pas déjà pris pour cette fermeture.
+// ?1 demande, ?2 fermée le, ?3 maintenant, ?4 état (en_cours, sans_courriel)
+const CS_SQL_AVIS_PRENDRE = "INSERT INTO cs_avis (demande, ferme_le, envoye, etat) VALUES (?1, ?2, ?3, ?4) " +
+  "ON CONFLICT(demande) DO UPDATE SET ferme_le = excluded.ferme_le, envoye = excluded.envoye, etat = excluded.etat WHERE cs_avis.ferme_le <> excluded.ferme_le RETURNING demande";
+const CS_SQL_AVIS_ETAT = "UPDATE cs_avis SET etat = ?2 WHERE demande = ?1";                    // ?1 demande, ?2 envoye, en_file, echec
+const CS_SQL_AVIS_RELACHER = "DELETE FROM cs_avis WHERE demande = ?1 AND ferme_le = ?2 AND etat = 'en_cours'";   // erreur passagère : nouvel essai
 const CS_SQL_ECRIRE_BILAN = "INSERT INTO etat (cle, valeur) VALUES ('conservation_bilan', ?1) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
 const CS_SQL_ECRIRE_GITHUB = "INSERT INTO etat (cle, valeur) VALUES ('conservation_github', ?1) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
 // Ancienne purge (index.js d'avant ce module), gardée telle quelle pendant la simulation. ?1 reçue avant
@@ -8340,7 +8399,7 @@ const CS_SQL_TOUTES = new Set([CS_SQL_NON_PROJETS, CS_SQL_FERMES_DUS, CS_SQL_A_F
   CS_SQL_SITES_ORPHELINS, CS_SQL_ORPHELINS_COMPTE, CS_SQL_MODIFS_A_NOTER, CS_SQL_FILE_DUE, CS_SQL_ETAT, CS_SQL_STATS, CS_SQL_BILAN, CS_SQL_ROUVRIR,
   CS_SQL_NOTER_MANUELLES, CS_SQL_FERMER, CS_SQL_NOTER_FERMETURES, CS_SQL_ARCHIVER, ...CS_SQL_DETRUIRE, ...CS_SQL_SITE, ...CS_SQL_ARCHIVES_FIN,
   ...CS_ORPHELINS.map(([t, w]) => `DELETE FROM ${t} WHERE ${w}`), CS_SQL_NOTER_MODIFS, CS_SQL_FILE_FAITE, CS_SQL_ECRIRE_BILAN, CS_SQL_ECRIRE_GITHUB,
-  CS_SQL_VIVANTS, CS_SQL_NB_DEMANDES]);
+  CS_SQL_VIVANTS, CS_SQL_NB_DEMANDES, CS_SQL_AVIS_DUS, CS_SQL_AVIS_PRENDRE, CS_SQL_AVIS_ETAT, CS_SQL_AVIS_RELACHER]);
 
 /* ------------------------------------------------------------------ outils */
 /** Plusieurs requêtes en un seul aller-retour (D1 batch : tout ou rien) ; compte les sous-requêtes. */
@@ -8381,16 +8440,17 @@ function csLimiteFiscale(maintenant, fin = CS_FIN_EXERCICE) {
 /** Durées appliquées (affichées dans /admin et dans le bilan). */
 function csRegles(env, maintenant = new Date()) {
   const fin = csFinExercice(env);
-  return { demande_jours: CS_DEMANDE_JOURS, fermeture_jours: CS_FERMETURE_JOURS, abandon_jours: CS_ABANDON_JOURS, destruction_jours: CS_DESTRUCTION_JOURS,
+  return { demande_jours: CS_DEMANDE_JOURS, fermeture_jours: CS_FERMETURE_JOURS, abandon_jours: CS_ABANDON_JOURS, destruction_jours: CS_DESTRUCTION_JOURS, avis_jours: CS_AVIS_JOURS,
     modification_jours: CS_MODIF_JOURS, fiscal_ans: CS_FISCAL_ANS, fin_exercice: fin, limite_fiscale: csLimiteFiscale(maintenant, fin), lot: CS_LOT, lot_github: CS_GH_LOT };
 }
 
 /* ------------------------------------------------------------------ passage quotidien */
 /**
- * Un passage. o.maintenant : l'heure du passage ; o.manuel : passage demandé dans /admin (le ménage GitHub se fait toujours).
+ * Un passage. o.maintenant : l'heure du passage ; o.manuel : passage demandé dans /admin (le ménage GitHub se fait toujours) ;
+ * o.envoyer : envoyerCourriel (index.js), pour les avis de 14 jours (sans lui, ou sans ZEPTO_TOKEN : avis « pas_active », retentés).
  * Rend le bilan (aussi écrit dans etat.conservation_bilan) : ce qui a été détruit, ou ce qui le serait en simulation.
  */
-async function csQuotidien(env, { maintenant = new Date(), manuel = false } = {}) {
+async function csQuotidien(env, { maintenant = new Date(), manuel = false, envoyer = null } = {}) {
   const simulation = csSimulation(env), budget = { n: 0 }, quand = csIso(maintenant), regles = csRegles(env, maintenant);
   const P = s => env.DB.prepare(s), lot = CS_LOT + 1;   // un de plus : savoir s'il en reste pour le passage suivant
   const avance = csAvant(maintenant, CS_MODIF_JOURS - CS_MODIF_AVANCE_JOURS);
@@ -8406,10 +8466,11 @@ async function csQuotidien(env, { maintenant = new Date(), manuel = false } = {}
     P(CS_SQL_MODIFS_A_NOTER).bind(avance),
     P(CS_SQL_FILE_DUE).bind(quand, 50),
     P(CS_SQL_ETAT),
-    P(CS_SQL_STATS)
+    P(CS_SQL_STATS),
+    P(CS_SQL_AVIS_DUS).bind(csAvant(maintenant, CS_DESTRUCTION_JOURS - CS_AVIS_JOURS), csAvant(maintenant, CS_DESTRUCTION_JOURS), CS_AVIS_LOT + 1)
   ], budget);
-  const [nonProjets, fermesDus, aFermer, manuelles, rouverts, archivesEchues, sitesOrphelins, orph, modifs, fileDue, et, stats] = lu.map(csLignes);
-  let restant = [nonProjets, fermesDus, aFermer, archivesEchues, sitesOrphelins].some(l => l.length > CS_LOT);
+  const [nonProjets, fermesDus, aFermer, manuelles, rouverts, archivesEchues, sitesOrphelins, orph, modifs, fileDue, et, stats, avisDus] = lu.map(csLignes);
+  let restant = [nonProjets, fermesDus, aFermer, archivesEchues, sitesOrphelins].some(l => l.length > CS_LOT) || avisDus.length > CS_AVIS_LOT;
 
   // Demandes à détruire : non retenues (12 mois) et dossiers fermés depuis 30 jours ; au plus CS_LOT par passage.
   const vus = new Set(), detruites = [];
@@ -8425,8 +8486,16 @@ async function csQuotidien(env, { maintenant = new Date(), manuel = false } = {}
   const s0 = stats[0] || {}, o0 = Number(s0.demandes) > 0 ? orph[0] || {} : {};
   const orphelins = Object.fromEntries(CS_ORPHELINS.map(([t]) => [t, Number(o0[t]) || 0]).filter(([, n]) => n > 0));
   const gh0 = csLire((et.find(x => x.cle === "conservation_github") || {}).valeur) || {};
+  // Avis de 14 jours : dans le bilan, le code et les dates seulement ; les coordonnées restent dans contacts (jamais écrites).
+  const contacts = new Map(), avis = [];
+  for (const x of avisDus.slice(0, CS_AVIS_LOT)) {
+    if (!CS_ID.test(String(x.id)) || !x.ferme_le) continue;
+    contacts.set(x.id, { nom: x.nom, contact: x.contact, entreprise: x.entreprise });
+    avis.push({ id: x.id, motif: String(x.motif || "").replace(/^auto:/, ""), ferme_le: x.ferme_le,
+      destruction: csIso(Date.parse(x.ferme_le) + CS_DESTRUCTION_JOURS * 864e5), etat: simulation ? "simulation" : null });
+  }
   const bilan = {
-    quand, simulation, regles, detruites, sites, fermetures,
+    quand, simulation, regles, detruites, sites, fermetures, avis,
     fermetures_manuelles: manuelles.slice(0, CS_LOT).map(x => x.id), rouverts: rouverts.slice(0, CS_LOT).map(x => x.id),
     archives_echues: archives, orphelins, modifications_notees: Number((modifs[0] || {}).n) || 0,
     stats: { archives: Number(s0.archives) || 0, dossiers_fermes: Number(s0.fermes) || 0, plus_ancienne_fermeture: s0.plus_ancienne_fermeture || null, file_github: Number(s0.file_github) || 0 },
@@ -8447,6 +8516,14 @@ async function csQuotidien(env, { maintenant = new Date(), manuel = false } = {}
     if (Number(s0.demandes) > 0) for (const [t, w] of CS_ORPHELINS) { const q = P(`DELETE FROM ${t} WHERE ${w}`); ecrire.push(w.includes("?1") ? q.bind(regles.limite_fiscale) : q); }
   }
   ecrire.push(P(CS_SQL_NOTER_MODIFS).bind(avance, quand));
+  // Avis de 14 jours (mode réel) : pris dans ce lot (une ligne revient si c'est à nous de l'envoyer), envoyés après le lot.
+  const prises = [], peutEnvoyer = typeof envoyer === "function" && !!env.ZEPTO_TOKEN;
+  if (!simulation) for (const a of avis) {
+    const c = contacts.get(a.id);
+    if (!CS_COURRIEL.test(String(c.contact || "").trim())) { a.etat = "sans_courriel"; ecrire.push(P(CS_SQL_AVIS_PRENDRE).bind(a.id, a.ferme_le, quand, "sans_courriel")); }
+    else if (!peutEnvoyer) a.etat = "pas_active";
+    else { prises.push([ecrire.length, a]); ecrire.push(P(CS_SQL_AVIS_PRENDRE).bind(a.id, a.ferme_le, quand, "en_cours")); }
+  }
 
   // Ménage du dépôt de production : s'il y a du travail, ou une fois par semaine (réconciliation) ; pas le 1er du mois
   // (les rapports mensuels de la surveillance passent dans la même tâche), sauf passage manuel.
@@ -8459,9 +8536,26 @@ async function csQuotidien(env, { maintenant = new Date(), manuel = false } = {}
   if (!github) {
     bilan.github = { etat: !jeton ? "pas_branche" : premier && due ? "reporte" : "rien_a_faire", derniere: gh0.quand || null };
     bilan.sous_requetes = budget.n + 1;
-    ecrire.push(P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan)));
+    if (!prises.length) ecrire.push(P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan)));
   }
-  await csLot(env, ecrire, budget);
+  const ecrit = await csLot(env, ecrire, budget);
+
+  // Avis de 14 jours pris dans ce lot : envoyés un à un (plafond commun), état noté avec le bilan.
+  const finAvis = [];
+  for (const [i, a] of prises) {
+    if (!csLignes(ecrit[i]).length) { a.etat = "deja_pris"; continue; }                      // un autre passage simultané s'en occupe
+    const c = contacts.get(a.id), m = csCourrielAvis(c, a);
+    let r = null;
+    budget.n += 2;                                                                            // compteur du plafond commun, ZeptoMail
+    try { r = await envoyer(env, { a: String(c.contact).trim(), nom: c.nom || "", objet: m.objet, corps: m.corps, priorite: "normal" }); }
+    catch (e) { console.log("Conservation : avis " + a.id + " :", e && e.message); }
+    a.etat = r && r.ok ? "envoye" : r && r.differe ? "en_file" : r && !r.plafond && r.status >= 400 && r.status < 500 ? "echec" : "erreur";
+    finAvis.push(a.etat === "erreur" ? P(CS_SQL_AVIS_RELACHER).bind(a.id, a.ferme_le) : P(CS_SQL_AVIS_ETAT).bind(a.id, a.etat));
+  }
+  if (!github && prises.length) {
+    bilan.sous_requetes = budget.n + 1;
+    await csLot(env, [...finAvis, P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan))], budget);
+  }
 
   if (github) {
     let r;
@@ -8475,7 +8569,7 @@ async function csQuotidien(env, { maintenant = new Date(), manuel = false } = {}
     bilan.github = { ...r, derniere: quand };
     if (r.restant) bilan.restant = true;
     bilan.sous_requetes = budget.n + 1;
-    await csLot(env, [faite.length ? P(CS_SQL_FILE_FAITE).bind(JSON.stringify(faite)) : null,
+    await csLot(env, [...finAvis, faite.length ? P(CS_SQL_FILE_FAITE).bind(JSON.stringify(faite)) : null,
       r.etat === "erreur" || r.etat === "reporte" ? null : P(CS_SQL_ECRIRE_GITHUB).bind(JSON.stringify({ quand, etat: r.etat, simulation })),
       P(CS_SQL_ECRIRE_BILAN).bind(JSON.stringify(bilan))], budget);
   }
@@ -8489,9 +8583,37 @@ function csResume(b) {
   const n = Object.values(b.orphelins || {}).reduce((a, x) => a + x, 0), g = b.github || {};
   const verbe = b.simulation ? "à détruire" : "détruites";
   return [`${b.detruites.length} demande(s) ${verbe}${b.detruites.length ? " (" + b.detruites.map(x => x.id + (x.comptable ? " : factures gardées" : "")).join(", ") + ")" : ""}`,
-    `${b.fermetures.length} dossier(s) ${b.simulation ? "à fermer" : "fermé(s)"}`, `${b.archives_echues.length} archive(s) comptable(s) échue(s)`,
+    `${b.fermetures.length} dossier(s) ${b.simulation ? "à fermer" : "fermé(s)"}`,
+    ...((b.avis || []).length ? [`${b.avis.length} avis de destruction ${b.simulation ? "qui seraient envoyés" : "(" + b.avis.map(x => x.id + " : " + x.etat).join(", ") + ")"}`] : []),
+    `${b.archives_echues.length} archive(s) comptable(s) échue(s)`,
     `${n} ligne(s) orpheline(s)`, `GitHub : ${g.etat || "—"}${g.dossiers && g.dossiers.length ? " (" + g.dossiers.length + " dossier(s))" : ""}${g.modifications && g.modifications.length ? " (" + g.modifications.length + " modification(s))" : ""}${g.erreur ? " · " + g.erreur : ""}`,
     `${b.sous_requetes} sous-requêtes${b.restant ? ", la suite au prochain passage" : ""}`].join(" · ");
+}
+
+/** Date longue, heure du Québec (« 15 juin 2028 »). */
+const csDate = iso => new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "America/Toronto" }).format(new Date(iso));
+/**
+ * Avis au client, 14 jours avant la destruction d'un dossier fermé automatiquement (Loi 25, art. 12.1 : décision automatisée,
+ * occasion de présenter ses observations à une personne). c = { nom, entreprise } ; a = { id, motif, ferme_le, destruction }.
+ */
+function csCourrielAvis(c, a) {
+  const prenom = String((c && c.nom) || "").trim().split(/\s+/)[0] || "";
+  const raison = a.motif === "livre" ? "votre projet est livré, aucun abonnement n'est actif et le dossier était sans activité depuis 90 jours"
+    : "aucun abonnement n'est actif et le dossier était sans activité depuis 12 mois";
+  return {
+    objet: `Votre dossier ${a.id} sera détruit à partir du ${csDate(a.destruction)} · LMS Digital`,
+    corps: [
+      `Bonjour${prenom ? " " + prenom : ""},`, "",
+      `Votre dossier chez LMS Digital (${c && c.entreprise ? c.entreprise + ", " : ""}référence ${a.id}) a été fermé automatiquement le ${csDate(a.ferme_le)} : ${raison}.`, "",
+      `Comme le prévoit notre politique de confidentialité, il sera détruit à partir du ${csDate(a.destruction)} : votre demande, votre soumission, votre questionnaire, vos photos, votre logo et les autres documents de production. Seules vos factures sont gardées, comme l'exigent les lois fiscales.`, "",
+      "Avant cette date, vous pouvez :",
+      "- demander une copie de vos renseignements, dans un format structuré ;",
+      "- rouvrir votre dossier, si votre projet continue ;",
+      "- nous faire part de vos observations : une personne de notre équipe revoit la fermeture.", "",
+      "Pour cela, répondez simplement à ce courriel, ou écrivez à info@lmsdigital.ca (819 921-2085). Sinon, vous n'avez rien à faire.", "",
+      "L'équipe LMS Digital"
+    ].join("\n")
+  };
 }
 
 /* ------------------------------------------------------------------ dépôt GitHub de production */
@@ -8504,7 +8626,8 @@ const csEntree = e => ({ path: e.path, mode: e.mode, type: e.type, sha: e.sha })
  * a poussé entre-temps, GitHub refuse et le passage suivant recommence). Coût : 3 lectures + 1 D1 + 4 écritures, plus 2 lectures
  * et 2 écritures pour un site dont on retire des demandes de modifications (un site par passage). L'API Contents coûterait une
  * requête par FICHIER (photos en parties comprises), sans commit unique.
- * o : { simulation, file (chemins clients/<site>/modifications/<n> échus), budget, verifier(noms) → { vivants: Set, total } }.
+ * o : { simulation, file (chemins clients/<site>/modifications/<n> échus), budget, verifier(noms) → { vivants: Set, total },
+ *       motif (facultatif : début du message du commit, ex. destruction sur demande, vieprivee.js) }.
  */
 async function csGithub(env, o) {
   const depot = String(env.GITHUB_DEPOT || "").trim(), branche = String(env.GITHUB_BRANCHE || "main").trim();
@@ -8571,7 +8694,7 @@ async function csGithub(env, o) {
     const nc = await appel("POST", "/git/trees", { tree: nouveau });
     const nr = await appel("POST", "/git/trees", { base_tree: racine, tree: [{ path: "clients", mode: cl.mode || "040000", type: "tree", sha: nc.sha }] });
     const quoi = [retirer.size ? retirer.size + " dossier(s) de client" : "", res.modifications.length ? res.modifications.length + " demande(s) de modifications" : ""].filter(Boolean).join(" et ");
-    const co = await appel("POST", "/git/commits", { message: "Conservation (Loi 25) : " + quoi + " retiré(s) à l'échéance de la politique de confidentialité", tree: nr.sha, parents: [tete] });
+    const co = await appel("POST", "/git/commits", { message: (o.motif || "Conservation (Loi 25)") + " : " + quoi + " retiré(s)" + (o.motif ? "" : " à l'échéance de la politique de confidentialité"), tree: nr.sha, parents: [tete] });
     await appel("PATCH", "/git/refs/heads/" + br, { sha: co.sha, force: false });
     return { ...res, etat: "fait", commit: String(co.sha).slice(0, 7) };
   } catch (e) {
@@ -8592,7 +8715,7 @@ async function csRouter(req, env, ctx, o) {
   if (req.method === "POST") {
     let b = null; try { b = await req.json(); } catch { /* corps invalide */ }
     if (!b || b.passer !== true) return csJson({ ok: false, erreur: "Envoie { \"passer\": true } pour faire un passage." }, 400);
-    try { return csJson({ ok: true, bilan: await csQuotidien(env, { manuel: true }) }); }
+    try { return csJson({ ok: true, bilan: await csQuotidien(env, { manuel: true, envoyer: o.envoyerCourriel || null }) }); }
     catch (e) { return csJson({ ok: false, erreur: "Passage impossible : " + String(e && e.message || e).slice(0, 200) }, 500); }
   }
   const x = await env.DB.prepare(CS_SQL_BILAN).first();
@@ -8600,6 +8723,227 @@ async function csRouter(req, env, ctx, o) {
 }
 
 /* ---- fin de conservation.js ---- */
+/* ---- vieprivee.js (intégré) ---- */
+/**
+ * LMS Digital — accès, portabilité et destruction sur demande (Loi 25, art. 27 à 30 ; dossier de conformité, pièce 05, étape 4).
+ *
+ * GET  /admin/export?demande=LMS-AAMMJJ-XXXX   (clé ADMIN_KEY)
+ *      Tout ce que le serveur garde sur une demande, en JSON structuré (fichier à télécharger) : la demande et ses tables liées,
+ *      ce qui reste après une destruction (factures, archive comptable), et son site (id = la demande en minuscules) avec les tables
+ *      de ses fonctions (formulaire, modifications, surveillance, domaine, rendez-vous, assistant, portail, boutique).
+ *      Jamais copiés : jetons des liens privés (soumission, questionnaire, modifications, portail, boutique), jetons et sessions
+ *      hachés, empreintes d'adresse IP (leur présence est décrite), liens privés des factures Stripe et du portail, contenu des
+ *      fichiers (dans le dépôt de production : la liste des chemins seulement). Un seul aller-retour D1 (lot de lectures).
+ *      Document interne : à relire avant de le remettre (les tables du site contiennent des renseignements des clients du commerce).
+ *
+ * POST /admin/detruire { demande, confirmation: "<demande>" }   (clé ADMIN_KEY)
+ *      Destruction immédiate, comme conservation.js à l'échéance (mêmes requêtes : CS_SQL_ARCHIVER, CS_SQL_DETRUIRE, CS_SQL_SITE),
+ *      en un seul lot D1 (tout ou rien) : la demande, ses tables liées, sa file de production et son site avec toutes ses tables.
+ *      Seule exception, les lois fiscales : factures numérotées et archive comptable (cs_archives : date, entreprise, province,
+ *      montants), gardées 6 ans après la fin de l'exercice puis détruites par conservation.js ; les commandes de boutique gardent
+ *      leurs 13 mois (boutique.js). Refusée si un abonnement Stripe est encore actif (l'annuler d'abord : le service s'arrête).
+ *      Fonctionne aussi pendant la simulation de conservation.js : c'est une décision expresse, confirmée en retapant le code.
+ *      Dépôt de production : clients/<demande>/ et clients/<site>/ retirés tout de suite (un commit, csGithub limité à ces deux
+ *      dossiers) ; GitHub pas branché ou en erreur : le dossier va dans la file cs_github, et la réconciliation de conservation.js
+ *      le retire au passage suivant (mode réel).
+ *
+ * Dépendances reçues de index.js (o) : autorise, assurerTables.
+ * Tous les noms de ce module commencent par « vp » ou « VP_ » (le Worker est assemblé en un seul fichier).
+ */
+
+const VP_ID = /^LMS-\d{6}-[A-Z0-9]{4}$/;
+const VP_MAX = 1000;                              // lignes par table dans l'exportation (au-delà : « tronques »)
+const VP_L = " LIMIT " + VP_MAX;
+const VP_EMPREINTE = "présente : empreinte non réversible de l'adresse IP, calculée avec une clé secrète (non communiquée)";
+
+/** Lectures de l'exportation : [clé, SQL, paramètres] ; d = demande, s = site, ds = les deux, c = dossiers du dépôt. Colonnes choisies : jamais de jeton. */
+const VP_SQL_EXPORT = [
+  ["demande", "SELECT id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees, ip_hash IS NOT NULL AS empreinte_ip FROM demandes WHERE id = ?1", "d"],
+  ["soumissions", "SELECT cree, expire, statut, accepte_le, accepte_ip IS NOT NULL AS empreinte_ip FROM soumissions WHERE demande = ?1 ORDER BY cree" + VP_L, "d"],
+  ["ajustements", "SELECT lignes, maj FROM ajustements WHERE demande = ?1", "d"],
+  ["prix_figes", "SELECT emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix FROM prix_figes WHERE demande = ?1 ORDER BY fige_le" + VP_L, "d"],
+  ["rappels_soumission", "SELECT envoye, ok FROM soumission_rappels WHERE demande = ?1 ORDER BY envoye" + VP_L, "d"],
+  ["questionnaire", "SELECT donnees, cree, maj, soumis FROM departs WHERE demande = ?1", "d"],
+  ["fichiers", "SELECT role, nom, type, taille, chemin, cree, parties FROM fichiers WHERE demande = ?1 ORDER BY cree" + VP_L, "d"],
+  ["acces_comptes", "SELECT google, google_maj, meta, meta_maj, debut, rappel3, rappel7, maj FROM acces_comptes WHERE demande = ?1", "d"],
+  ["factures", "SELECT id, type, statut, montant, numero, client, cree, url IS NOT NULL AS lien_stripe FROM factures WHERE demande = ?1 ORDER BY cree" + VP_L, "d"],
+  ["traces_production", "SELECT id, type, service, mois, donnees, etat, cree, maj FROM rt_traces WHERE demande = ?1 OR site_id = ?2 ORDER BY cree" + VP_L, "ds"],
+  ["dossier_conservation", "SELECT ferme_le, motif, rouvert_le, maj FROM cs_dossiers WHERE demande = ?1", "d"],
+  ["avis_destruction", "SELECT ferme_le, envoye, etat FROM cs_avis WHERE demande = ?1", "d"],
+  ["archive_comptable", "SELECT recu, entreprise, region, total, mensuel, archive_le FROM cs_archives WHERE demande = ?1", "d"],
+  ["file_production", "SELECT chemin, message, cree, pousse, length(contenu) AS octets_en_attente FROM sortie WHERE substr(chemin, 1, 24) IN (?1, ?2) ORDER BY id" + VP_L, "c"],
+  ["site", "SELECT id, nom, domaines, courriel, actif, cree, maj FROM sites WHERE id = ?1", "s"],
+  ["formulaire_messages", "SELECT recu, donnees, envoye FROM messages WHERE site = ?1 ORDER BY recu" + VP_L, "s"],
+  ["modifications", "SELECT id, jour, n, mois, recue, statut, urgence, page, description, fichiers, minutes, note, maj, ferme FROM modif_demandes WHERE site_id = ?1 ORDER BY recue" + VP_L, "s"],
+  ["modifications_temps", "SELECT mois, minutes FROM modif_temps WHERE site_id = ?1 ORDER BY mois" + VP_L, "s"],
+  ["modifications_lien", "SELECT cree, envoye FROM modif_liens WHERE site_id = ?1", "s"],
+  ["surveillance", "SELECT url, etat, depuis, en_ligne, derniere_verif, surveiller, rapport, domaine_expire, domaine_expire_source, domaine_verifie, maj FROM surveillance WHERE site_id = ?1", "s"],
+  ["surveillance_pannes", "SELECT debut, fin FROM surveillance_pannes WHERE site_id = ?1 ORDER BY debut" + VP_L, "s"],
+  ["surveillance_envois", "SELECT type, periode, quand FROM surveillance_envois WHERE site_id = ?1 ORDER BY quand" + VP_L, "s"],
+  ["surveillance_jours", "SELECT jour, verifs, reussites FROM surveillance_jours WHERE site_id = ?1 ORDER BY jour" + VP_L, "s"],
+  ["domaine_reglages", "SELECT abonnement, maj FROM dom_reglages WHERE site_id = ?1", "s"],
+  ["domaine_rappels", "SELECT domaine, expire, seuil, statut, client, lms, quand FROM dom_rappels WHERE site_id = ?1 ORDER BY quand" + VP_L, "s"],
+  ["rendez_vous_reglages", "SELECT actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, feries, feries_26dec, maj FROM rdv_reglages WHERE site_id = ?1", "s"],
+  ["rendez_vous", "SELECT service, debut, fin, nom, courriel, telephone, note, statut, rappel_envoye, cree FROM rdv WHERE site_id = ?1 ORDER BY debut" + VP_L, "s"],
+  ["assistant_reglages", "SELECT actif, nom_assistant, ton, fiche, accueil, couleur, lien_contact, telephone, plafond_mois, garder_jours, maj FROM chat_reglages WHERE site_id = ?1", "s"],
+  ["assistant_compteurs", "SELECT jour, messages, erreurs FROM chat_compteurs WHERE site_id = ?1 ORDER BY jour" + VP_L, "s"],
+  ["assistant_conversations", "SELECT quand, question, reponse, expire FROM chat_conversations WHERE site_id = ?1 ORDER BY quand" + VP_L, "s"],
+  ["portail_reglages", "SELECT actif, nom_affiche, couleur, maj FROM portail_reglages WHERE site_id = ?1", "s"],
+  ["portail_clients", "SELECT id, nom, courriel, cree, retire, avise_le FROM portail_clients WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"],
+  ["portail_documents", "SELECT id, client_id, nom, type, taille, cree FROM portail_documents WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"],
+  ["portail_factures", "SELECT id, client_id, titre, date, montant, statut, cree, maj, lien IS NOT NULL AS lien_paiement FROM portail_factures WHERE site_id = ?1 ORDER BY date" + VP_L, "s"],
+  ["portail_messages", "SELECT id, client_id, corps, cree, envoye FROM portail_messages WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"],
+  ["boutique", "SELECT acct, statut, taxes, statut_test, courriel, reglages, lien_envoye, cree, maj FROM bq_boutiques WHERE site_id = ?1", "s"],
+  ["boutique_produits", "SELECT sku, nom, description, prix, image, actif, stock, ordre, maj FROM bq_produits WHERE site_id = ?1 ORDER BY ordre, sku" + VP_L, "s"],
+  ["boutique_commandes", "SELECT statut, lignes, sous_total, livraison, taxes, total, frais, test, cree, maj FROM bq_commandes WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"]
+];
+/** Tables à une seule ligne (objet ou null) ; les autres sont des listes. Les clés de VP_SITE vont sous « site ». */
+const VP_UN = new Set(["demande", "ajustements", "questionnaire", "acces_comptes", "dossier_conservation", "avis_destruction", "archive_comptable", "site",
+  "modifications_lien", "surveillance", "domaine_reglages", "rendez_vous_reglages", "assistant_reglages", "portail_reglages", "boutique"]);
+const VP_SITE = new Set(VP_SQL_EXPORT.filter(([, , p]) => p === "s").map(([k]) => k));
+/** Dans les colonnes JSON (donnees, panier, questionnaire…), ces clés ne sont jamais copiées. */
+const VP_CLE_SECRETE = /^(ip_hash|ip|jeton|jeton_hash|id_hash|hash|token|secret)$|_hash$/i;
+const VP_OMIS = [
+  "Jetons des liens privés (soumission, questionnaire, modifications, portail, boutique) et jetons de session : jamais copiés.",
+  "Empreintes d'adresse IP (demande, acceptation de la soumission, approbation du site, formulaire, rendez-vous) : leur présence est indiquée, la valeur n'est pas copiée.",
+  "Liens privés des factures Stripe et des factures du portail : indiqués (vrai ou faux), pas copiés.",
+  "Contenu des fichiers (photos, logo, pièces jointes, documents du portail) : la liste et les chemins seulement ; les fichiers sont dans le dépôt privé de production."
+];
+const VP_AILLEURS = [
+  "Dépôt privé de production (GitHub, BigYEo/lms-production) : clients/<demande>/ et clients/<site>/ (commande, questionnaire, photos, logo, étude, cadrage, demandes de modifications).",
+  "Stripe : client, factures et abonnements (tableau de bord Stripe, exportation CSV).",
+  "Boîte info@lmsdigital.ca (Zoho Mail) : correspondance et copies des avis.",
+  "Logiciel comptable : factures.",
+  "Journaux techniques du serveur (Cloudflare Workers Logs) : 7 jours au plus, adresse IP et adresse demandée.",
+  "Navigateur de la personne : stockage local « lms-projet » (LMS n'y a pas accès)."
+];
+
+const vpJson = (data, status = 200, extra = {}) => new Response(JSON.stringify(data, null, status === 200 && extra["Content-Disposition"] ? 2 : 0), {
+  status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+const vpLignes = r => (r && Array.isArray(r.results) ? r.results : []);
+async function vpLot(env, qs) {
+  if (typeof env.DB.batch === "function") return env.DB.batch(qs);
+  const out = []; for (const q of qs) out.push(await q.all()); return out;
+}
+
+/** Valeur exportée : colonne JSON lue, clés secrètes retirées (récursif) ; indicateurs 0/1 rendus lisibles. */
+function vpNettoyer(v) {
+  if (Array.isArray(v)) return v.map(vpNettoyer);
+  if (v && typeof v === "object") { const o = {}; for (const [k, x] of Object.entries(v)) if (!VP_CLE_SECRETE.test(k)) o[k] = vpNettoyer(x); return o; }
+  if (typeof v === "string" && /^\s*[[{]/.test(v)) { try { return vpNettoyer(JSON.parse(v)); } catch { return v; } }
+  return v;
+}
+function vpLigne(r) {
+  const o = vpNettoyer({ ...r });
+  if ("empreinte_ip" in o) o.empreinte_ip = Number(o.empreinte_ip) ? VP_EMPREINTE : null;
+  for (const k of ["lien_stripe", "lien_paiement"]) if (k in o) o[k] = !!Number(o[k]);
+  return o;
+}
+
+/**
+ * Tout ce que le serveur garde sur une demande. Rend null si rien n'est gardé (demande inconnue ou déjà détruite sans factures).
+ * Un seul aller-retour D1.
+ */
+async function vpExporter(env, id, maintenant = new Date()) {
+  const site = id.toLowerCase(), args = { d: [id], s: [site], ds: [id, site], c: ["clients/" + id + "/", "clients/" + site + "/"] };
+  const res = await vpLot(env, VP_SQL_EXPORT.map(([, sql, p]) => env.DB.prepare(sql).bind(...args[p])));
+  const renseignements = {}, duSite = {}, tronques = [];
+  let rien = true;
+  VP_SQL_EXPORT.forEach(([k], i) => {
+    const l = vpLignes(res[i]).map(vpLigne);
+    if (l.length) rien = false;
+    if (l.length >= VP_MAX) tronques.push(k);
+    (VP_SITE.has(k) ? duSite : renseignements)[k] = VP_UN.has(k) ? l[0] || null : l;
+  });
+  if (rien) return null;
+  return {
+    format: "lms-digital/export-1", genere_le: maintenant.toISOString(), demande: id, id_site: site,
+    avertissement: "Document interne : à relire avant de le remettre. Les tables du site (« site ») contiennent aussi des renseignements des clients du commerce (messages, rendez-vous, portail, assistant) : à masquer dans une réponse à une demande d'accès personnelle.",
+    portabilite: "Portabilité (art. 27) : remettre les renseignements fournis par la personne (demande : coordonnées, message et panier ; questionnaire ; fichiers ; demandes de modifications), dans ce format JSON ou en CSV.",
+    renseignements, site: duSite, tronques, omis: VP_OMIS, ailleurs: VP_AILLEURS
+  };
+}
+
+/* ------------------------------------------------------------------ destruction sur demande */
+const VP_SQL_DEMANDE = "SELECT id, statut FROM demandes WHERE id = ?1";
+const VP_SQL_ABONNEMENT = "SELECT COUNT(*) AS n FROM factures WHERE demande = ?1 AND type = 'abonnement' AND statut IN " + CS_ABONNEMENTS_ACTIFS;
+const VP_SQL_GARDE = "SELECT (SELECT COUNT(*) FROM factures WHERE demande = ?1) AS factures, (SELECT COUNT(*) FROM cs_archives WHERE demande = ?1) AS archive";
+/** Tables liées à la demande (conservation.js les détruit comme orphelines ; ici, seulement celles de cette demande). ?1 demande */
+const VP_LIEES = ["soumissions", "ajustements", "departs", "fichiers", "prix_figes", "acces_comptes", "soumission_rappels", "rt_traces", "cs_dossiers", "cs_avis"];
+const VP_SQL_SORTIE = "DELETE FROM sortie WHERE substr(chemin, 1, 24) IN (?1, ?2)";          // file de production pas encore poussée, et déjà poussée
+const VP_SQL_FILE_GITHUB = "INSERT OR IGNORE INTO cs_github (chemin, du, raison, cree) VALUES (?1, ?2, 'destruction', ?2)";
+
+/**
+ * Détruit tout de suite une demande et ce qui s'y rattache, sauf les pièces comptables. Rend { erreur, status } ou le bilan
+ * { demande, detruit (lignes par table), garde { factures, archive_comptable }, github, quand }. Aucune coordonnée dans le journal.
+ */
+async function vpDetruire(env, id, maintenant = new Date()) {
+  const site = id.toLowerCase(), quand = maintenant.toISOString(), J = JSON.stringify([id]), S = JSON.stringify([site]), P = s => env.DB.prepare(s);
+  const [d, ab] = await vpLot(env, [P(VP_SQL_DEMANDE).bind(id), P(VP_SQL_ABONNEMENT).bind(id)]);
+  if (!vpLignes(d).length) return { status: 404, erreur: "Demande introuvable (déjà détruite ?). Rien n'a été détruit." };
+  if (Number((vpLignes(ab)[0] || {}).n) > 0) return { status: 409, erreur: "Un abonnement Stripe est encore actif pour cette demande : annulez-le d'abord dans Stripe (le service s'arrête), puis recommencez. Rien n'a été détruit." };
+  // Un seul lot (tout ou rien), dans l'ordre de conservation.js : archive comptable, factures sans numéro, demande, tables liées, site.
+  const q = [
+    ["archive_comptable", P(CS_SQL_ARCHIVER).bind(J, quand)],
+    ["factures_sans_numero", P(CS_SQL_DETRUIRE[0]).bind(J)],
+    ["demandes", P(CS_SQL_DETRUIRE[1]).bind(J)],
+    ...VP_LIEES.map(t => [t, P(`DELETE FROM ${t} WHERE demande = ?1`).bind(id)]),
+    ["file_production", P(VP_SQL_SORTIE).bind("clients/" + id + "/", "clients/" + site + "/")],
+    ...CS_SQL_SITE.map(s => [/DELETE FROM (\w+)/.exec(s)[1], P(s).bind(S)]),
+    ["garde", P(VP_SQL_GARDE).bind(id)]
+  ];
+  const r = await vpLot(env, q.map(x => x[1]));
+  const detruit = {};
+  q.forEach(([t], i) => { if (t === "garde" || t === "archive_comptable") return; const n = Number(r[i] && r[i].meta && r[i].meta.changes) || 0; if (n) detruit[t] = (detruit[t] || 0) + n; });
+  const g = vpLignes(r[q.length - 1])[0] || {};
+  const garde = { factures: Number(g.factures) || 0, archive_comptable: Number(g.archive) > 0 };
+
+  // Dépôt de production : ces deux dossiers seulement, tout de suite ; sinon la file de conservation.js.
+  let github = { etat: "pas_branche" };
+  if (env.GITHUB_TOKEN && env.GITHUB_DEPOT) {
+    const cibles = new Set([id, site]);
+    github = await csGithub(env, { simulation: false, file: [], budget: { n: 0 }, motif: "Destruction sur demande (Loi 25)",
+      verifier: async noms => ({ vivants: new Set(noms.filter(n => !cibles.has(n))), total: 1 }) });
+    delete github.file_faite; delete github.modifications; delete github.restant;
+  }
+  if (github.etat !== "fait" && github.etat !== "rien") {
+    await P(VP_SQL_FILE_GITHUB).bind("clients/" + id, quand).run();
+    github.file = true;
+  }
+  console.log(`Destruction sur demande : ${id} · ${Object.values(detruit).reduce((a, n) => a + n, 0)} ligne(s) · factures gardées : ${garde.factures} · dépôt : ${github.etat}`);
+  return { demande: id, detruit, garde, github, quand };
+}
+
+/* ------------------------------------------------------------------ routes */
+async function vpRouter(req, env, ctx, o) {
+  const url = new URL(req.url);
+  if (url.pathname === "/admin/export") {
+    if (req.method !== "GET") return vpJson({ ok: false, erreur: "Méthode non permise." }, 405);
+    if (!(await o.autorise(req, env))) return vpJson({ ok: false, erreur: "Clé invalide." }, 401);
+    const id = String(url.searchParams.get("demande") || "").trim().toUpperCase();
+    if (!VP_ID.test(id)) return vpJson({ ok: false, erreur: "Code de demande invalide (LMS-AAMMJJ-XXXX)." }, 400);
+    await o.assurerTables(env);
+    const x = await vpExporter(env, id);
+    if (!x) return vpJson({ ok: false, erreur: "Aucun renseignement gardé pour cette demande." }, 404);
+    return vpJson({ ok: true, ...x }, 200, { "Content-Disposition": `attachment; filename="export-${id}.json"` });
+  }
+  if (url.pathname === "/admin/detruire") {
+    if (req.method !== "POST") return vpJson({ ok: false, erreur: "Méthode non permise." }, 405);
+    if (!(await o.autorise(req, env))) return vpJson({ ok: false, erreur: "Clé invalide." }, 401);
+    let b = null; try { b = await req.json(); } catch { /* corps invalide */ }
+    const id = b && typeof b.demande === "string" ? b.demande.trim() : "";
+    if (!VP_ID.test(id)) return vpJson({ ok: false, erreur: "Code de demande invalide (LMS-AAMMJJ-XXXX)." }, 400);
+    if (typeof b.confirmation !== "string" || b.confirmation.trim() !== id) return vpJson({ ok: false, erreur: "Confirmation exigée : retapez le code de la demande (« confirmation »). Rien n'a été détruit." }, 400);
+    await o.assurerTables(env);
+    try {
+      const r = await vpDetruire(env, id);
+      return r.erreur ? vpJson({ ok: false, erreur: r.erreur }, r.status) : vpJson({ ok: true, ...r });
+    } catch (e) { return vpJson({ ok: false, erreur: "Destruction impossible (rien n'a été détruit si l'erreur vient de la base) : " + String(e && e.message || e).slice(0, 200) }, 500); }
+  }
+  return null;
+}
+
+/* ---- fin de vieprivee.js ---- */
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -8731,7 +9075,7 @@ async function recevoir(req, env, ctx) {
   const v = await fiVerifier(env, ipHash, demande.ref);
   let doublon = !!v.deja;
   if (doublon) ref = v.deja;
-  else if (v.n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes. Réessayez dans quelques minutes." }, 429, h);
+  else if (v.n >= LIMITE_PAR_IP) return json({ ok: false, erreur: "Trop de demandes depuis cet appareil. Réessayez dans quelques minutes, ou écrivez à info@lmsdigital.ca : une personne vous répondra." }, 429, h);
 
   const donnees = JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options });   // $.ref : la référence envoyée par le site
   const inserer = id => env.DB.prepare(
@@ -9254,7 +9598,7 @@ async function contactSite(req, env, ctx, id) {
   const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
   const depuis = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE site = ?1 AND ip_hash = ?2 AND recu > ?3").bind(id, ipHash, depuis).first();
-  if (n >= LIMITE_MESSAGES) return repondre(429, { ok: false, erreur: "Trop de messages. Réessayez dans quelques minutes." });
+  if (n >= LIMITE_MESSAGES) return repondre(429, { ok: false, erreur: `Trop de messages depuis cet appareil. Réessayez dans quelques minutes, ou communiquez directement avec ${site.nom}.` });
   const quand = new Date();
   const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
   const idm = res.meta && res.meta.last_row_id;
@@ -9335,7 +9679,8 @@ async function router(req, env, ctx) {
     if ((req.method === "GET" || req.method === "POST") && url.pathname.startsWith("/s/")) return soumissionPublique(req, env, ctx, url.pathname.slice(3));
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
-    if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables }); if (cs) return cs; }
+    if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables, envoyerCourriel }); if (cs) return cs; }
+    if (url.pathname === "/admin/export" || url.pathname === "/admin/detruire") { const vp = await vpRouter(req, env, ctx, { autorise, assurerTables }); if (vp) return vp; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
     if (url.pathname.startsWith("/c/") || url.pathname === "/admin/chat") { const ia = await iaRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (ia) return ia; }
@@ -9361,7 +9706,7 @@ export default {
       await assurerTables(env);
       // Conservation (conservation.js) : chaque durée de la politique, tables liées et dépôt de production compris, en lots bornés.
       // Simulation tant que CONSERVATION_SIMULATION ne vaut pas « 0 » : bilan seulement (/admin), et l'ancienne purge des demandes continue.
-      try { await csQuotidien(env, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Conservation :", e && e.message); }
+      try { await csQuotidien(env, { maintenant: new Date(evt.scheduledTime || Date.now()), envoyer: envoyerCourriel }); } catch (e) { console.log("Conservation :", e && e.message); }
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
       await rvPurger(env);                               // rendez-vous : 90 jours après leur date
       try { await modifPurger(env); } catch (e) { console.log("Modifications (purge) :", e && e.message); }   // demandes fermées depuis 12 mois, fichiers poussés

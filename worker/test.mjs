@@ -2943,7 +2943,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   // avec les identifiants de LMS (variables) ; un ID Meta invalide n'est jamais affiché
   const envA = { ...envSZ, ACCES_GOOGLE_COURRIEL: "lms.gestion@exemple.ca", ACCES_META_ID: "1234 5678 9012 3456" };
   html = await (await depA(null, envA)).text();
-  assert.match(html, /<b>lms\.gestion@exemple\.ca<\/b>, choisissez le rôle <b>Gestionnaire<\/b>/); assert.match(html, /ID d'entreprise de LMS Digital : <b>1234567890123456<\/b>/);
+  assert.match(html, /<b>lms\.gestion@exemple\.ca<\/b>, choisissez le rôle <b>Administrateur<\/b>/); assert.match(html, /ID d'entreprise de LMS Digital : <b>1234567890123456<\/b>/);
   assert.match(html, /data-acces="google" data-v="envoye"/); assert.match(html, /Je n'ai pas encore de Page Facebook ou de compte Instagram/);
   html = await (await depA(null, { ...envA, ACCES_META_ID: "abc" })).text();
   assert.ok(!/ID d'entreprise de LMS Digital : <b>/.test(html) && /Nous vous envoyons les instructions par courriel/.test(html), "ID Meta invalide : instructions par courriel"); assert.match(html, /lms\.gestion@exemple\.ca/);
@@ -3013,7 +3013,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.equal((await passe(3 * J + 12 * 3600e3)).length, 0, "J+3 à 22 h : la nuit, rien");
   recus = await passe(3 * J + 3600e3); assert.equal(recus.length, 1, "J+3 : un rappel");
   assert.match(recus[0].subject, /^Rappel : donnez-nous accès à vos comptes · Plomberie Rivière$/); const c3 = recus[0].textbody;
-  assert.ok(c3.includes("https://api.lmsdigital.ca/s/" + j2 + "/acces"), "lien vers l'étape"); assert.match(c3, /Bonjour Paul/); assert.match(c3, /forfait SEO local/); assert.match(c3, /lms\.gestion@exemple\.ca/); assert.match(c3, /Gestionnaire/);
+  assert.ok(c3.includes("https://api.lmsdigital.ca/s/" + j2 + "/acces"), "lien vers l'étape"); assert.match(c3, /Bonjour Paul/); assert.match(c3, /forfait SEO local/); assert.match(c3, /lms\.gestion@exemple\.ca/); assert.match(c3, /Administrateur/);
   assert.match(c3, /jamais votre mot de passe/); assert.ok(!/Facebook et Instagram :/.test(c3), "SEO local : pas d'étapes Meta"); assert.ok(!/<b>/.test(c3), "texte brut"); assert.match(c3, /NEQ 1177624757/, "pied légal");
   assert.equal((await passe(3 * J + 3600e3 + 300e3)).length, 0, "pas de doublon");
   assert.equal((await passe(5 * J)).length, 0, "J+5 : rien");
