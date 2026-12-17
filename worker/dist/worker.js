@@ -227,23 +227,49 @@ function validerExistant(cat, p) {
   if (e.voie != null && e.voie !== "refaire" && e.voie !== "etude") non("voie inconnue « " + String(e.voie).slice(0, 40) + " »");
 }
 
+/** Options comprises dans une gamme, sans coût (même règle que le site : site.js › INCL_GAMME) : jamais facturées en plus. */
+const OPTIONS_DE_GAMME = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
+const optionsDeGamme = g => (typeof g === "string" && Object.prototype.hasOwnProperty.call(OPTIONS_DE_GAMME, g) ? OPTIONS_DE_GAMME[g] : []);     // « toString » n'est pas une gamme
+
+/**
+ * Modèle choisi et ses options recommandées (inclus) : celles que le client a gardées, celles qu'il a retirées. null hors modèle.
+ * Pour la production (commande.json) et l'avis à LMS : le modèle est produit sans les sections des options retirées.
+ */
+function optionsModele(cat, p) {
+  const t = p && typeof p.depart === "string" ? (cat.templates || []).find(x => x.id === p.depart) : null;
+  if (!t) return null;
+  const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+  const choisies = Array.isArray(p.options) ? p.options : [], deGamme = optionsDeGamme(p.gamme);
+  const inclus = (t.inclus || []).filter(id => OPT[id]);
+  const retirees = inclus.filter(id => !choisies.includes(id) && !deGamme.includes(id));
+  return { id: t.id, nom: `${t.metier} : ${t.type}`, recommandees: inclus, gardees: inclus.filter(id => !retirees.includes(id)), retirees,
+    retirees_noms: retirees.map(id => OPT[id].nom) };
+}
+
 function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
   const p = projet || {};
-  const GAM = Object.fromEntries(cat.gammes.map(g => [g.id, g]));
-  const OPT = {}; cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
-  const MEL = Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f]));
-  const FM = Object.fromEntries(cat.createur_marque.forfaits.map(f => [f.id, f]));
-  const PL = Object.fromEntries(cat.forfaits.map(f => [f.id, f]));
+  // dictionnaires sans prototype : « toString » ou « __proto__ » envoyés comme article sont inconnus (400), pas une ligne sans prix
+  const sansProto = o => Object.assign(Object.create(null), o);
+  const GAM = sansProto(Object.fromEntries(cat.gammes.map(g => [g.id, g])));
+  const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+  const MEL = sansProto(Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f])));
+  const FM = sansProto(Object.fromEntries(cat.createur_marque.forfaits.map(f => [f.id, f])));
+  const PL = sansProto(Object.fromEntries(cat.forfaits.map(f => [f.id, f])));
   const px = o => (prixRegulier && nombre(o.regulier) ? o.regulier : o.prix);
   const inconnu = quoi => { throw new ErreurStripe("Article inconnu dans la demande : " + quoi, 400, "article_inconnu"); };
   const lignes = [], mensuels = [];
   const ex = modeExistant(p);
   if (ex) validerExistant(cat, p);
   const site = p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude";
-  // Site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise.
+  // Options : exactement celles que le client a gardées. Celles d'un modèle (inclus) sont des recommandations cochées d'avance
+  // sur le site, que le client peut décocher : le serveur ne les rajoute jamais. Deux exceptions, les mêmes que le site :
+  //  - site actuel refait : l'option Migration (reprise des textes et des photos) est toujours comprise ;
+  //  - option déjà comprise dans la gamme (OPTIONS_DE_GAMME, ex. Rédaction en Haut de gamme) : jamais facturée deux fois.
+  // Une option envoyée deux fois n'est comptée qu'une fois.
   const mig = ex === "refaire" ? (((cat.existant || {}).buts || []).find(b => b.id === "refaire") || {}).option || "migration" : null;
-  const opts0 = Array.isArray(p.options) ? p.options : [], opts = mig && !opts0.includes(mig) ? [...opts0, mig] : opts0;
+  const deGamme = optionsDeGamme(p.gamme);
+  const opts0 = [...new Set(Array.isArray(p.options) ? p.options : [])].filter(id => !deGamme.includes(id)), opts = mig && !opts0.includes(mig) ? [...opts0, mig] : opts0;
   const options = () => {
     for (const id of opts) {
       const o = OPT[id] || inconnu("option " + id);
@@ -1407,6 +1433,8 @@ function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
   const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
+  // rédaction commandée (option ou Haut de gamme) : « Écrivez-les pour moi » est coché d'avance, comme la commande ; la réponse gardée l'emporte
+  const redacChoix = x.redaction === "nous" || x.redaction === "moi" ? x.redaction : redac ? "nous" : "moi";
   // Site actuel (« J'ai déjà un site ») : son adresse, et la migration de ses textes et photos.
   let actuel = ""; try { const u = p.depart === "existant" && p.existant && typeof p.existant.url === "string" ? p.existant.url.trim() : ""; actuel = u ? new URL(/^https?:\/\//i.test(u) ? u : "https://" + u).hostname.replace(/^www\./, "") : ""; } catch { actuel = ""; }
   if (!/^[a-z0-9.-]+\.[a-z]{2,24}$/.test(actuel)) actuel = "";
@@ -1475,7 +1503,7 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <label>Vous avez déjà un domaine ?<span>Indiquez-le : on vous guidera pour le brancher.</span><input type="text" name="domaine_existant" maxlength="120" value="${val("domaine_existant", actuel)}"></label></div>
 
 <h2>6. Les textes</h2>
-<div class="choix"><label><input type="radio" name="redaction" value="moi"${x.redaction !== "nous" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${x.redaction === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>
+<div class="choix"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>
 <label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>
 <label>Autre chose à nous dire ?<textarea name="remarques" maxlength="2000">${val("remarques")}</textarea></label>
 ${secLegal}
@@ -9048,6 +9076,7 @@ async function notifier(env, d, lien = null) {
     `Nouvelle demande ${d.ref}`, "",
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${d.metier || "—"}`, `Options : ${d.options || "—"}`,
+    ...((mo => mo && mo.retirees.length ? [`Options du modèle retirées par le client : ${mo.retirees_noms.join(", ")}`] : [])(optionsModele(catalogue, d.projet))),
     ...((sa => sa ? [`Site actuel : ${sa.url || "adresse invalide"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`] : [])(paSiteActuel(catalogue, d.projet))),
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
@@ -9363,6 +9392,7 @@ async function fileCommande(env, d, origine) {
   const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul, prix_figes: fgResume(d.fige),
     factures: await facturesDe(env, d.id), questionnaire: so && projetSite(d) ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString(),
     ...(sa ? { site_actuel: sa } : {}),
+    ...((mo => mo ? { modele: mo } : {})(optionsModele(catalogue, d.donnees))),     // options du modèle gardées et retirées : produire sans les sections retirées
     ...(sa && sa.mode === "demenager" ? { a_faire: [
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
       `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,
