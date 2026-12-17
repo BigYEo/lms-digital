@@ -41,6 +41,7 @@ import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGE
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 import { modifTables, modifRouter, modifPurger, modifAbonnement } from "./modif.js";
 import { iaRouter, iaTables, iaPurger } from "./chat.js";
+import { pcRouter, pcTables, pcPurger } from "./portail.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -212,6 +213,7 @@ async function assurerTables(env) {
   await rvTables(env);                                   // rendez-vous en ligne (rdv.js) : tables et réglages de la démo
   await modifTables(env);                                // demandes de modifications des forfaits (modif.js)
   await iaTables(env);                                   // assistant de clavardage IA (chat.js) : tables et réglages de la démo
+  await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -704,6 +706,7 @@ async function router(req, env, ctx) {
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
     if (url.pathname.startsWith("/c/") || url.pathname === "/admin/chat") { const ia = await iaRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (ia) return ia; }
+    if (url.pathname.startsWith("/p/") || url.pathname === "/admin/portail") { const pc = await pcRouter(req, env, ctx, { envoyerCourriel, hacher, autorise, assurerTables }); if (pc) return pc; }
     if (req.method === "GET" && url.pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
     return json({ ok: false, erreur: "Introuvable." }, 404);
 }
@@ -724,6 +727,7 @@ export default {
       await rvPurger(env);                               // rendez-vous : 90 jours après leur date
       try { await modifPurger(env); } catch (e) { console.log("Modifications (purge) :", e && e.message); }   // demandes fermées depuis 12 mois, fichiers poussés
       try { await iaPurger(env); } catch (e) { console.log("Assistant IA (purge) :", e && e.message); }   // assistant IA : compteurs et conversations gardées
+      try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
     }

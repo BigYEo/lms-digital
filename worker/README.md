@@ -257,3 +257,61 @@ Rien à ajouter dans `style-src` : le widget vit dans un Shadow DOM, construit s
 **Activer à la première vente** : ouvrir un compte sur la console Anthropic (console.anthropic.com, devenue platform.claude.com), ajouter un moyen de paiement (Billing), créer une clé (API keys › Create key, expiration « Never »), puis la coller comme secret `ANTHROPIC_API_KEY` du Worker dans Cloudflare (Workers › lms-demandes › Paramètres › Variables et secrets). Rien d'autre : les widgets passent à « actif » au prochain chargement (cache de 10 minutes).
 
 Tables (créées toutes seules) : `chat_reglages`, `chat_compteurs`, `chat_limites`, `chat_avis`, `chat_conversations` (voir `schema.sql`).
+
+## Portail client (`/p/<site>`)
+
+Option à 399 $ des sites clients : « Un espace client sécurisé : factures, historique, documents ». Un seul module (`src/portail.js`) pour tous les sites qui l'achètent. Un commerce client de LMS (ex. un couvreur) offre à **ses** clients un espace sécurisé, accessible depuis son site. Démo vivante : <https://api.lmsdigital.ca/p/demo-toiture> (administration : <https://api.lmsdigital.ca/p/demo-toiture/admin>, lien envoyé à info@lmsdigital.ca).
+
+**Client final** (le client du commerce) :
+
+| Route | Rôle |
+|---|---|
+| `GET /p/<site>` | Connexion **sans mot de passe** : le client entre son courriel. Ne marche que si le portail est activé pour ce site. |
+| `POST /p/<site>/connexion` | Envoie un lien magique (20 minutes, une seule fois). **Réponse toujours identique**, courriel inscrit ou non : le travail se fait après la réponse. |
+| `GET /p/<site>/connexion/<jeton>` | Page « Me connecter » : ouvrir le lien ne consomme rien (les antivirus de courriel ouvrent les liens). `POST` à la même adresse : ouvre la session (témoin `__Secure-lms-portail`, 30 jours, `HttpOnly; Secure; SameSite=Lax; Path=/p/<site>`, strictement nécessaire : aucun consentement à demander). |
+| `GET /p/<site>/espace` | Documents, factures (avec « Payer en ligne » si le commerce a fourni son lien https), historique des rendez-vous (si la prise de rendez-vous `rdv.js` est active pour ce site : table `rdv` lue par le courriel, en lecture seulement), messages. |
+| `GET /p/<site>/document/<id>` | Téléchargement : session du bon client seulement, `Content-Disposition: attachment`. |
+| `POST /p/<site>/message` | Message au commerce, relayé par courriel à `sites.courriel` (« Répondre » écrit au client) ; une copie reste dans le portail. 5 par heure, 20 par jour. |
+| `POST /p/<site>/deconnexion` | Détruit la session. |
+
+**Commerce** (administration de son portail, à `/p/<site>/admin`) : connexion par lien magique envoyé au courriel de la fiche (`sites.courriel`, session de 7 jours) ou par la clé `ADMIN_KEY` de LMS (formulaire « Équipe LMS Digital », 5 essais par heure et par IP). Pages sans JavaScript : ajouter ou retirer un client (nom, courriel), déposer ou retirer des documents, ajouter, modifier ou retirer une facture, lire les messages. L'ajout d'un document ou d'une facture avise le client par courriel (au plus un avis aux 10 minutes par client, pour les dépôts en série).
+
+Toutes les routes `/p/<site>/admin…` acceptent aussi `Authorization: Bearer <ADMIN_KEY>` et répondent en JSON : Claude gère un portail sans navigateur.
+
+```
+GET  /p/<site>/admin                     → { ok, site, clients: [{ id, nom, courriel, documents, a_payer, messages, retire }] }
+GET  /p/<site>/admin?client=<id>         → { ok, client, documents, factures, messages }   (jamais le contenu des fichiers)
+POST /p/<site>/admin/client              { "nom": "Julie Tremblay", "courriel": "julie@exemple.ca" }
+POST /p/<site>/admin/client/retirer      { "client": "c_…", "confirme": true }
+POST /p/<site>/admin/document            { "client": "c_…", "nom": "Soumission.pdf", "contenu": "<base64>" }   (ou multipart : client, fichier)
+POST /p/<site>/admin/document/retirer    { "document": "d_…" }
+POST /p/<site>/admin/facture             { "client": "c_…", "titre": "Facture 2026-014", "date": "2026-12-16", "montant": 1234.56,
+                                           "statut": "a_payer", "lien": "https://buy.stripe.com/…" }   (avec "facture": "f_…" pour modifier)
+POST /p/<site>/admin/facture/retirer     { "client": "c_…", "facture": "f_…" }
+GET  /p/<site>/admin/document/<id>       → le fichier
+```
+
+Erreurs : `{ ok: false, erreur, code }` (ex. `client-existe`, `fichier-type`, `client-plein`, `facture-lien`).
+
+**Activation par LMS** (clé d'administration ; aussi dans la section « Portail client » de /admin) :
+- `POST /admin/portail` avec `{ "site_id": "toitures-gagnon", "actif": true, "nom_affiche": "Toitures Gagnon", "couleur": "#0B5FFF" }` (`nom_affiche` et `couleur` facultatifs : absents, ils restent tels quels ; `null` ou `""` les efface). La fiche du site doit exister (`POST /admin/sites`). Désactiver (`"actif": false`) ferme l'accès sans rien effacer.
+- `GET /admin/portail` : chaque site, son portail (actif, clients, stockage), les liens, et les courriels du portail envoyés aujourd'hui.
+
+**Règles** :
+- Documents : PDF, JPG, PNG ou WebP (type réel vérifié par les premiers octets ; SVG refusé), 2 Mo au plus par fichier, 20 Mo par client, 100 documents par client. Gardés en base64 dans D1, en morceaux de 1,5 million de caractères (D1 refuse toute valeur de plus de 2 Mo). Plafond pour tous les portails : 250 Mo (variable `PORTAIL_MAX_MO`), car la base D1 gratuite fait 500 Mo **pour tout le serveur** (le base64 ajoute un tiers).
+- Factures : titre, date, montant (taxes incluses), statut « à payer » ou « payée », lien de paiement https facultatif. **LMS ne touche jamais à l'argent du client final** : le lien mène à la page de paiement du commerce.
+- Sécurité : chaque requête vérifie que la session appartient au bon site **et** au bon client ; jetons (liens, sessions) gardés hachés ; POST : même origine (`Origin`) **et** jeton de formulaire lié à la session ; CSP stricte (`default-src 'none'`, style par nonce, aucun script, aucune ressource externe), `frame-ancestors 'none'`. `Referrer-Policy: same-origin` (et non `no-referrer`, qui ferait envoyer `Origin: null` par les navigateurs).
+- Anti-abus : 10 demandes de lien par heure et par IP (empreinte), 3 liens par 15 minutes pour un même courriel (au-delà, même réponse et rien n'est envoyé) ; 5 essais de clé par heure et par IP ; 1 000 clients par site, 200 factures par client.
+- Courriels (ZeptoMail) : liens de connexion, avis de document ou de facture, messages au commerce. Plafond : 30 par jour pour le portail (variable `PORTAIL_COURRIELS_JOUR`) ; les avis s'arrêtent 10 avant et les messages 5 avant, pour garder la place des liens de connexion.
+- **Conservation** (purge quotidienne) : liens et sessions expirés ; demandes de lien après 1 jour ; client retiré : il ne peut plus se connecter tout de suite, et ses documents, factures et messages sont effacés 30 jours plus tard (d'ici là, l'ajouter de nouveau avec le même courriel le rétablit) ; messages de plus de 12 mois.
+
+**Mise en place pour un client** (une fois l'option payée) :
+1. `POST /admin/portail` `{ "site_id": "<site>", "actif": true }` (ou « Activer le portail client » dans /admin).
+2. Donner au commerce son lien d'administration `https://api.lmsdigital.ca/p/<site>/admin` (il reçoit le lien de connexion à `sites.courriel`).
+3. Dans le menu du site client :
+
+```html
+<a href="https://api.lmsdigital.ca/p/toitures-gagnon">Espace client</a>
+```
+
+4. La politique de confidentialité du site client doit mentionner l'espace client (même gabarit que les formulaires et les rendez-vous).

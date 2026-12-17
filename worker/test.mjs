@@ -170,6 +170,98 @@ function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this
     throw new Error("SQL non simulé (surveillance, all) : " + sql);
   } }; }
 
+/* ------------------------------------------------------------------ D1 simulée : portail client (src/portail.js) */
+const pcReg = new Map(), pcCli = [], pcLiens = [], pcSess = [], pcDem = [], pcDocs = [], pcMorc = [], pcFact = [], pcMsg = [], pcEnv = new Map();
+const PC_MOCK = /portail_|FROM rdv_reglages g LEFT JOIN rdv r/;
+{ const avant = DB.prepare; DB.prepare = sql => PC_MOCK.test(sql) ? pcRequete(sql) : avant.call(DB, sql); }
+const pcEnlever = (t, f) => { let n = 0; for (let i = t.length - 1; i >= 0; i--) if (f(t[i])) { t.splice(i, 1); n++; } return n; };
+function pcRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() { const r = pcSim(sql, this._a); return Array.isArray(r) ? r[0] || null : r; },
+  async all() { return { results: pcSim(sql, this._a) }; },
+  async run() { const r = pcSim(sql, this._a); return Array.isArray(r) ? { results: r, meta: {} } : r; } }; }
+/** Rangées (tableau) pour un SELECT, { meta } pour une écriture. */
+function pcSim(sql, a) {
+  const S = x => sql.startsWith(x), ok = (n = 1) => ({ meta: { changes: n } });
+  const vieux = id => pcCli.some(c => c.id === id && c.retire && c.retire < a[0]);
+  const parSite = (t, site, client) => t.filter(x => x.site_id === site && x.client_id === client);
+  if (S("CREATE")) return { meta: {} };
+  if (S("INSERT OR IGNORE INTO portail_reglages")) { if (!pcReg.has(a[0])) pcReg.set(a[0], { site_id: a[0], actif: 1, nom_affiche: null, couleur: null, maj: a[1] }); return ok(); }
+  if (S("INSERT INTO portail_reglages")) {
+    assert.match(sql, /nom_affiche = CASE WHEN \?6 = 1 THEN excluded\.nom_affiche ELSE portail_reglages\.nom_affiche END/);
+    const [site_id, actif, nom_affiche, couleur, maj, nc, cc] = a, x = pcReg.get(site_id);
+    pcReg.set(site_id, x ? { ...x, actif, nom_affiche: nc ? nom_affiche : x.nom_affiche, couleur: cc ? couleur : x.couleur, maj } : { site_id, actif, nom_affiche, couleur, maj }); return ok();
+  }
+  if (/FROM sites s LEFT JOIN portail_reglages g/.test(sql)) return [...sitesT.values()].sort((x, y) => x.nom.localeCompare(y.nom)).map(s => { const g = pcReg.get(s.id) || {};
+    return { id: s.id, nom: s.nom, courriel: s.courriel, site_actif: s.actif, actif: g.actif ?? null, nom_affiche: g.nom_affiche ?? null, couleur: g.couleur ?? null, maj: g.maj ?? null,
+      clients: pcCli.filter(c => c.site_id === s.id && !c.retire).length, octets: pcDocs.filter(d => d.site_id === s.id).reduce((t, d) => t + d.taille, 0) }; });
+  if (/FROM sites s JOIN portail_reglages g ON g\.site_id = s\.id WHERE s\.id = \?1$/.test(sql)) { const s = sitesT.get(a[0]), g = pcReg.get(a[0]); return s && g ? [{ id: s.id, nom: s.nom, courriel: s.courriel, site_actif: s.actif, pc_actif: g.actif, nom_affiche: g.nom_affiche, couleur: g.couleur }] : []; }
+  if (S("SELECT (SELECT COUNT(*) FROM portail_demandes WHERE ip_hash = ?1")) return [{ par_ip: pcDem.filter(d => d.ip_hash === a[0] && d.quand > a[1]).length, par_cle: pcDem.filter(d => d.cle === a[2] && d.quand > a[3]).length }];
+  if (S("SELECT COUNT(*) AS n FROM portail_demandes WHERE cle = 'admin-cle'")) return [{ n: pcDem.filter(d => d.cle === "admin-cle" && d.ip_hash === a[0] && d.quand > a[1]).length }];
+  if (S("INSERT INTO portail_demandes")) { pcDem.push({ site_id: a[0], cle: a[1], ip_hash: a[2], quand: a[3] }); return ok(); }
+  if (S("INSERT INTO portail_liens")) { pcLiens.push({ jeton_hash: a[0], site_id: a[1], client_id: a[2], admin: a[3], expire: a[4], utilise: null }); return ok(); }
+  if (S("SELECT client_id, expire, utilise FROM portail_liens")) return pcLiens.filter(l => l.jeton_hash === a[0] && l.site_id === a[1] && l.admin === a[2]);
+  if (S("UPDATE portail_liens SET utilise")) { assert.match(sql, /WHERE jeton_hash = \?2 AND site_id = \?3 AND admin = \?4 AND utilise IS NULL AND expire > \?1$/, "lien : une seule fois, avant l'expiration"); const l = pcLiens.find(x => x.jeton_hash === a[1] && x.site_id === a[2] && x.admin === a[3] && !x.utilise && x.expire > a[0]); if (l) l.utilise = a[0]; return ok(l ? 1 : 0); }
+  if (S("INSERT INTO portail_sessions")) { pcSess.push({ id_hash: a[0], site_id: a[1], client_id: a[2], admin: a[3], expire: a[4], cree: a[5] }); return ok(); }
+  if (/FROM portail_sessions s JOIN portail_clients c ON c\.id = s\.client_id AND c\.site_id = s\.site_id/.test(sql)) {
+    assert.match(sql, /WHERE s\.id_hash = \?1 AND s\.site_id = \?2 AND s\.admin = 0 AND s\.expire > \?3 AND c\.retire IS NULL$/, "session : bon site, bon client, non expirée");
+    const s = pcSess.find(x => x.id_hash === a[0] && x.site_id === a[1] && x.admin === 0 && x.expire > a[2]), c = s && pcCli.find(y => y.id === s.client_id && y.site_id === s.site_id && !y.retire);
+    return c ? [{ client_id: c.id, nom: c.nom, courriel: c.courriel }] : [];
+  }
+  if (S("SELECT site_id FROM portail_sessions")) assert.match(sql, /WHERE id_hash = \?1 AND site_id = \?2 AND admin = 1 AND expire > \?3$/);
+  if (S("SELECT site_id FROM portail_sessions")) return pcSess.filter(x => x.id_hash === a[0] && x.site_id === a[1] && x.admin === 1 && x.expire > a[2]).map(x => ({ site_id: x.site_id }));
+  if (S("DELETE FROM portail_sessions WHERE id_hash")) return ok(pcEnlever(pcSess, x => x.id_hash === a[0] && x.site_id === a[1]));
+  if (S("DELETE FROM portail_sessions WHERE client_id")) return ok(pcEnlever(pcSess, x => x.client_id === a[0] && x.site_id === a[1]));
+  if (S("DELETE FROM portail_liens WHERE client_id")) return ok(pcEnlever(pcLiens, x => x.client_id === a[0] && x.site_id === a[1]));
+  if (S("SELECT id, nom, courriel, retire FROM portail_clients WHERE site_id = ?1 AND courriel = ?2")) return pcCli.filter(c => c.site_id === a[0] && c.courriel === a[1]);
+  if (S("SELECT id, nom, courriel, cree, retire FROM portail_clients WHERE id = ?1 AND site_id = ?2")) return pcCli.filter(c => c.id === a[0] && c.site_id === a[1]);
+  if (S("SELECT c.id, c.nom, c.courriel, c.cree, c.retire, (SELECT COUNT(*) FROM portail_documents d")) return pcCli.filter(c => c.site_id === a[0]).sort((x, y) => x.nom.localeCompare(y.nom)).map(c => ({
+    id: c.id, nom: c.nom, courriel: c.courriel, cree: c.cree, retire: c.retire, documents: parSite(pcDocs, c.site_id, c.id).length,
+    a_payer: parSite(pcFact, c.site_id, c.id).filter(f => f.statut === "a_payer").length, messages: parSite(pcMsg, c.site_id, c.id).length }));
+  if (S("SELECT COUNT(*) AS n FROM portail_clients")) return [{ n: pcCli.filter(c => c.site_id === a[0]).length }];
+  if (S("INSERT INTO portail_clients")) { if (pcCli.some(c => c.site_id === a[1] && c.courriel === a[3])) throw new Error("UNIQUE constraint failed: portail_clients.site_id, portail_clients.courriel");
+    pcCli.push({ id: a[0], site_id: a[1], nom: a[2], courriel: a[3], cree: a[4], retire: null, avise_le: null }); return ok(); }
+  if (S("UPDATE portail_clients SET nom = ?1, retire = NULL")) { const c = pcCli.find(x => x.id === a[1] && x.site_id === a[2]); if (c) Object.assign(c, { nom: a[0], retire: null }); return ok(c ? 1 : 0); }
+  if (S("UPDATE portail_clients SET retire")) { const c = pcCli.find(x => x.id === a[1] && x.site_id === a[2] && !x.retire); if (c) c.retire = a[0]; return ok(c ? 1 : 0); }
+  if (S("UPDATE portail_clients SET avise_le")) { const c = pcCli.find(x => x.id === a[1] && x.site_id === a[2] && !x.retire && (!x.avise_le || x.avise_le < a[3])); if (c) c.avise_le = a[0]; return ok(c ? 1 : 0); }
+  if (S("SELECT id, nom, type, taille, cree FROM portail_documents WHERE site_id = ?1 AND client_id = ?2")) return parSite(pcDocs, a[0], a[1]).sort((x, y) => y.cree.localeCompare(x.cree)).map(({ id, nom, type, taille, cree }) => ({ id, nom, type, taille, cree }));
+  if (S("SELECT id, nom, type, taille FROM portail_documents WHERE id = ?1 AND site_id = ?2 AND client_id = ?3")) return pcDocs.filter(d => d.id === a[0] && d.site_id === a[1] && d.client_id === a[2]);
+  if (S("SELECT id, nom, type, taille, client_id FROM portail_documents WHERE id = ?1 AND site_id = ?2")) return pcDocs.filter(d => d.id === a[0] && d.site_id === a[1]);
+  if (S("SELECT contenu FROM portail_morceaux WHERE document_id = ?1 ORDER BY n")) return pcMorc.filter(m => m.document_id === a[0]).sort((x, y) => x.n - y.n).map(m => ({ contenu: m.contenu }));
+  if (S("SELECT (SELECT COUNT(*) FROM portail_documents WHERE site_id = ?1 AND client_id = ?2) AS n")) { const l = parSite(pcDocs, a[0], a[1]); return [{ n: l.length, client: l.reduce((t, d) => t + d.taille, 0), total: pcDocs.reduce((t, d) => t + d.taille, 0) }]; }
+  if (S("INSERT INTO portail_documents")) { const [id, site_id, client_id, nom, type, taille, morceaux, cree] = a; pcDocs.push({ id, site_id, client_id, nom, type, taille, morceaux, cree }); return ok(); }
+  if (S("INSERT INTO portail_morceaux")) { assert.ok(a[2].length <= 1_500_000 && a[2].length > 0, "chaque morceau reste sous la limite de D1 (2 Mo par valeur)"); pcMorc.push({ document_id: a[0], n: a[1], contenu: a[2] }); return ok(); }
+  if (S("DELETE FROM portail_morceaux WHERE document_id = ?1")) return ok(pcEnlever(pcMorc, m => m.document_id === a[0]));
+  if (S("DELETE FROM portail_documents WHERE id = ?1 AND site_id = ?2")) return ok(pcEnlever(pcDocs, d => d.id === a[0] && d.site_id === a[1]));
+  if (S("SELECT id, titre, date, montant, statut, lien, cree FROM portail_factures")) return parSite(pcFact, a[0], a[1]).sort((x, y) => y.date.localeCompare(x.date) || y.cree.localeCompare(x.cree));
+  if (S("SELECT COUNT(*) AS n FROM portail_factures")) return [{ n: parSite(pcFact, a[0], a[1]).length }];
+  if (S("INSERT INTO portail_factures")) { const [id, site_id, client_id, titre, date, montant, statut, lien, cree] = a; pcFact.push({ id, site_id, client_id, titre, date, montant, statut, lien, cree, maj: cree }); return ok(); }
+  if (S("UPDATE portail_factures SET")) { const f = pcFact.find(x => x.id === a[6] && x.site_id === a[7] && x.client_id === a[8]); if (f) Object.assign(f, { titre: a[0], date: a[1], montant: a[2], statut: a[3], lien: a[4], maj: a[5] }); return ok(f ? 1 : 0); }
+  if (S("DELETE FROM portail_factures WHERE id = ?1")) return ok(pcEnlever(pcFact, f => f.id === a[0] && f.site_id === a[1] && f.client_id === a[2]));
+  if (S("SELECT id, corps, cree FROM portail_messages")) return parSite(pcMsg, a[0], a[1]).sort((x, y) => y.cree.localeCompare(x.cree)).slice(0, 100).map(({ id, corps, cree }) => ({ id, corps, cree }));
+  if (S("SELECT (SELECT COUNT(*) FROM portail_messages")) { const l = parSite(pcMsg, a[0], a[1]); return [{ heure: l.filter(m => m.cree > a[2]).length, jour: l.filter(m => m.cree > a[3]).length }]; }
+  if (S("INSERT INTO portail_messages")) { pcMsg.push({ id: a[0], site_id: a[1], client_id: a[2], corps: a[3], cree: a[4], envoye: 0 }); return ok(); }
+  if (S("UPDATE portail_messages SET envoye = 1")) { const m = pcMsg.find(x => x.id === a[0]); if (m) m.envoye = 1; return ok(m ? 1 : 0); }
+  if (/FROM rdv_reglages g LEFT JOIN rdv r ON r\.site_id = g\.site_id AND r\.courriel = \?2 WHERE g\.site_id = \?1/.test(sql)) {
+    const g = rvReg.get(a[0]); if (!g) return [];
+    const rs = rvRows.filter(r => r.site_id === a[0] && r.courriel === a[1]).sort((x, y) => y.debut.localeCompare(x.debut)).slice(0, 60);
+    return rs.length ? rs.map(r => ({ actif: g.actif, fuseau: g.fuseau, service: r.service, debut: r.debut, fin: r.fin, statut: r.statut })) : [{ actif: g.actif, fuseau: g.fuseau, service: null, debut: null, fin: null, statut: null }];
+  }
+  if (S("INSERT INTO portail_envois")) { const n = pcEnv.get(a[0]); if (n !== undefined && n >= a[1]) return ok(0); pcEnv.set(a[0], (n || 0) + 1); return ok(); }
+  if (S("SELECT n FROM portail_envois")) return pcEnv.has(a[0]) ? [{ n: pcEnv.get(a[0]) }] : [];
+  // purge quotidienne
+  if (S("DELETE FROM portail_liens WHERE expire < ?1")) return ok(pcEnlever(pcLiens, l => l.expire < a[0]));
+  if (S("DELETE FROM portail_sessions WHERE expire < ?1")) return ok(pcEnlever(pcSess, x => x.expire < a[0]));
+  if (S("DELETE FROM portail_demandes WHERE quand < ?1")) return ok(pcEnlever(pcDem, d => d.quand < a[0]));
+  if (S("DELETE FROM portail_morceaux WHERE document_id IN (SELECT id FROM portail_documents WHERE client_id IN (SELECT id FROM portail_clients WHERE retire IS NOT NULL AND retire < ?1))"))
+    return ok(pcEnlever(pcMorc, m => pcDocs.some(d => d.id === m.document_id && vieux(d.client_id))));
+  if (S("DELETE FROM portail_documents WHERE client_id IN (SELECT id FROM portail_clients WHERE retire IS NOT NULL AND retire < ?1)")) return ok(pcEnlever(pcDocs, d => vieux(d.client_id)));
+  if (S("DELETE FROM portail_factures WHERE client_id IN (SELECT id FROM portail_clients WHERE retire IS NOT NULL AND retire < ?1)")) return ok(pcEnlever(pcFact, f => vieux(f.client_id)));
+  if (S("DELETE FROM portail_messages WHERE client_id IN (SELECT id FROM portail_clients WHERE retire IS NOT NULL AND retire < ?1) OR cree < ?2")) return ok(pcEnlever(pcMsg, m => vieux(m.client_id) || m.cree < a[1]));
+  if (S("DELETE FROM portail_clients WHERE retire IS NOT NULL AND retire < ?1")) return ok(pcEnlever(pcCli, c => c.retire && c.retire < a[0]));
+  if (S("DELETE FROM portail_envois WHERE jour < ?1")) return ok(pcEnlever([...pcEnv.keys()], k => k < a[0] && pcEnv.delete(k)));
+  throw new Error("SQL du portail client non simulé : " + sql);
+}
+
 /* ------------------------------------------------------------------ Stripe simulé */
 const st = { products: new Map(), prices: [], customers: [], invoices: new Map(), items: [], subs: [], appels: 0,
   taxes: [{ id: "txr_tps", display_name: "TPS", percentage: 5, inclusive: false, active: true },
@@ -1723,6 +1815,374 @@ const iaAppels = []; let iaRep = null;
   assert.equal((await admin("/admin/chat", null, env)).status, 200); assert.equal((await (await admin("/admin/chat", null, env)).json()).cle_api, false, "sans la clé : signalé");
   const page = await (await W.fetch(new Request(API + "/admin"), envC, ctx)).text(); assert.match(page, /id="ia-l"/); assert.match(page, /\/admin\/chat/);
   for (const s of page.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
+}
+/* ------------------------------------------------------------------ portail client (portail.js) */
+const PC = await import(new URL("./src/portail.js", import.meta.url).href);
+{ // fonctions pures : montants, liens de paiement, types réels, noms de fichiers, base64, couleurs, réglages
+  assert.equal(PC.pcMontant("1 234,56"), 123456); assert.equal(PC.pcMontant("12.5"), 1250); assert.equal(PC.pcMontant(80), 8000);
+  for (const x of ["-3", "abc", "1,2,3", "", "2000000", 2e6, NaN]) assert.equal(PC.pcMontant(x), null, "montant refusé : " + x);
+  assert.deepEqual(PC.pcLienPaiement("https://buy.stripe.com/test_123"), { lien: "https://buy.stripe.com/test_123" }); assert.deepEqual(PC.pcLienPaiement(""), { lien: null });
+  for (const x of ["http://buy.stripe.com/x", "javascript:alert(1)", "https://a:b@stripe.com/", "https://localhost/", "pas un lien"]) assert.ok(PC.pcLienPaiement(x).erreur, "lien refusé : " + x);
+  const oct = (...b) => new Uint8Array([...b, ...new Array(20).fill(0)]);
+  assert.equal(PC.pcTypeReel(oct(0x25, 0x50, 0x44, 0x46, 0x2D)), "application/pdf"); assert.equal(PC.pcTypeReel(oct(0xFF, 0xD8, 0xFF, 0xE0)), "image/jpeg");
+  assert.equal(PC.pcTypeReel(oct(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)), "image/png"); assert.equal(PC.pcTypeReel(oct(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50)), "image/webp");
+  assert.equal(PC.pcTypeReel(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>")), null, "SVG refusé (scripts possibles)"); assert.equal(PC.pcTypeReel(new Uint8Array(0)), null);
+  assert.equal(PC.pcNomFichier("../../Facture Été.PDF", "application/pdf"), "Facture Été.pdf"); assert.equal(PC.pcNomFichier("", "image/png"), "document.png"); assert.equal(PC.pcNomFichier("a<b>\"c.jpeg", "image/jpeg"), "a b c.jpg");
+  for (const n of [0, 1, 2, 3, 4, 5, 1000, 70001]) { const u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = (i * 31 + 7) & 255;
+    assert.equal(PC.pcVersBase64(u), Buffer.from(u).toString("base64"), "base64 de " + n + " octets"); assert.deepEqual(Buffer.from(PC.pcDeBase64(Buffer.from(u).toString("base64"))), Buffer.from(u)); }
+  assert.equal(PC.pcDeBase64("pas du base64 !"), null);
+  assert.deepEqual(PC.pcTeintes("#0B5FFF"), { ac: "#0B5FFF", sur: "#FFFFFF", lien: "#0B5FFF" }); assert.deepEqual(PC.pcTeintes("#FFE14D"), { ac: "#FFE14D", sur: "#18181B", lien: "#18181B" }, "couleur pâle : texte foncé");
+  assert.deepEqual(PC.pcTeintes("rouge"), { ac: "#18181B", sur: "#FFFFFF", lien: "#18181B" }, "couleur invalide : couleurs sobres par défaut");
+  assert.deepEqual(PC.pcValiderReglages({ site_id: "Salon-X", actif: true }).reglages, { site_id: "salon-x", actif: 1, nom_change: 0, couleur_change: 0, nom_affiche: null, couleur: null });
+  assert.match(PC.pcValiderReglages({ site_id: "salon-x", actif: "oui" }).erreur, /actif/); assert.match(PC.pcValiderReglages({ site_id: "salon-x", actif: true, couleur: "#12345" }).erreur, /Couleur/);
+  assert.match(PC.pcValiderReglages({ site_id: "x", actif: true }).erreur, /Identifiant/);
+  assert.equal(PC.pcChampsFacture({ titre: "A", montant: "10", statut: "rembourse" }).code, "facture-statut"); assert.equal(PC.pcChampsFacture({ titre: "A", montant: "10" }).facture.statut, "a_payer");
+  const lots = []; await PC.pcTables({ DB: { prepare: q => ({ q, bind() { return this; } }), batch: async l => lots.push(l) } });
+  assert.equal(lots.length, 1, "tables : un seul aller-retour"); assert.ok(lots[0].some(x => x.q.startsWith("INSERT OR IGNORE INTO portail_reglages")), "démo créée sans écraser ses réglages");
+  assert.ok(!lots[0].some(x => /INSERT[^]*portail_clients/.test(x.q)), "aucun client créé automatiquement");
+}
+{ // bout en bout : activation, connexion par lien magique, espace, documents, factures, messages, isolement, CSRF, limites, purge
+  const API = "https://api.lmsdigital.ca", CLE = "cle-test-123456", envP = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const go = (m, chemin, o = {}) => {
+    const h = { "CF-Connecting-IP": o.ip || "6.6.6.6", ...(o.cookie ? { Cookie: o.cookie } : {}), ...(o.cle ? { Authorization: "Bearer " + o.cle } : {}) };
+    let body;
+    if (m === "POST") {
+      if (o.origin !== null) h.Origin = o.origin ?? API;
+      if (o.form) body = o.form;
+      else if (o.json) { h["Content-Type"] = "application/json"; body = JSON.stringify(o.json); }
+      else { h["Content-Type"] = "application/x-www-form-urlencoded"; body = new URLSearchParams(o.champs || {}).toString(); }
+    }
+    return W.fetch(new Request(chemin.startsWith("http") ? chemin : API + chemin, { method: m, headers: h, body }), o.env || envP, ctx);
+  };
+  const get = (c, o) => go("GET", c, o), post = (c, o) => go("POST", c, o);
+  const temoin = r => (r.headers.getSetCookie().find(x => x.startsWith("__Secure-lms-portail")) || "").split(";")[0];
+  const csrfDe = html => (html.match(/name="_csrf" value="([0-9a-f]{64})"/) || [])[1];
+  const lienDe = (m, admin) => ((m && m.textbody.match(new RegExp("https://api\\.lmsdigital\\.ca/p/[a-z0-9-]+" + (admin ? "/admin" : "") + "/connexion/[0-9a-f]{64}"))) || [])[0];
+  const attendre = async () => { await Promise.all(waits); waits.length = 0; };
+  const sansNonce = h => h.replace(/nonce="[0-9a-f]+"/g, "");
+  const fd = (champs, fichier, nom, type) => { const f = new FormData(); for (const [k, v] of Object.entries(champs)) f.append(k, v); if (fichier) f.append("fichier", new Blob([fichier], { type }), nom); return f; };
+  const pdf = new Uint8Array([...new TextEncoder().encode("%PDF-1.7\n"), ...new Array(5000).fill(65)]);
+
+  // démo : seul le portail de demo-toiture est actif, sans aucun client
+  assert.deepEqual([...pcReg.keys()], ["demo-toiture"]); assert.equal(pcReg.get("demo-toiture").actif, 1); assert.equal(pcCli.length, 0, "aucun client créé automatiquement");
+  let r = await get("/p/demo-toiture"), html = await r.text(), j;
+  assert.equal(r.status, 200); assert.match(html, /Connexion à votre espace client/); assert.match(html, /Toitures Boréal \(démo\)/); assert.match(html, /name="courriel"/);
+  const csp = r.headers.get("Content-Security-Policy");
+  assert.match(csp, /^default-src 'none'; style-src 'nonce-[0-9a-f]{32}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'$/, "CSP stricte");
+  assert.ok(html.includes('<style nonce="' + csp.match(/nonce-([0-9a-f]+)/)[1] + '">'), "style autorisé par nonce"); assert.ok(!/<script|<link|<img|https:\/\/fonts/i.test(html), "aucun script ni ressource externe");
+  assert.equal(r.headers.get("X-Frame-Options"), "DENY"); assert.equal(r.headers.get("Cache-Control"), "no-store"); assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow");
+  assert.match(html, /name="viewport" content="width=device-width,initial-scale=1"/); assert.match(html, /<html lang="fr-CA">/); assert.match(html, /<label for="pc-courriel">/);
+  r = await get("/p/demo-resto"); assert.equal(r.status, 404, "portail non activé : pas de connexion"); assert.match(await r.text(), /pas activé/);
+  assert.equal((await get("/p/Pas_Valide")).status, 404); assert.equal((await get("/p/site-inconnu")).status, 404);
+  assert.equal((await post("/p/demo-resto/connexion", { champs: { courriel: "a@b.ca" } })).status, 404, "connexion impossible si le portail n'est pas activé");
+
+  // routes d'administration refusées sans clé
+  for (const [m, c] of [["GET", "/admin/portail"], ["POST", "/admin/portail"]]) {
+    assert.equal((await go(m, c, { json: { site_id: "demo-resto", actif: true } })).status, 401, c + " sans clé");
+    assert.equal((await go(m, c, { cle: "mauvaise-cle-xyz1", json: { site_id: "demo-resto", actif: true } })).status, 401, c + " avec une mauvaise clé");
+  }
+  assert.equal(pcReg.has("demo-resto"), false);
+  assert.equal((await get("/p/demo-toiture/admin", { cle: "mauvaise-cle-xyz1" })).status, 401, "API du commerce : mauvaise clé refusée");
+  r = await post("/p/demo-toiture/admin/client", { json: { nom: "X", courriel: "x@exemple.ca" } }); assert.equal(r.status, 401, "action sans session ni clé : refusée");
+  r = await get("/p/demo-toiture/admin/document/d_" + "0".repeat(20)); assert.equal(r.status, 303, "téléchargement du commerce sans session : vers la connexion");
+  assert.equal(pcCli.length, 0);
+
+  // activation par LMS (POST /admin/portail) et apparence aux couleurs du site
+  j = await (await post("/admin/portail", { cle: CLE, json: { site_id: "toitures-gagnon", actif: true, nom_affiche: "Toitures Gagnon inc.", couleur: "#0b5fff" } })).json();
+  assert.ok(j.ok, j.erreur); assert.equal(j.lien, API + "/p/toitures-gagnon"); assert.equal(j.admin, API + "/p/toitures-gagnon/admin"); assert.equal(pcReg.get("toitures-gagnon").couleur, "#0B5FFF");
+  assert.equal((await post("/admin/portail", { cle: CLE, json: { site_id: "toitures-gagnon", actif: true, couleur: "bleu" } })).status, 400, "couleur invalide");
+  assert.equal((await post("/admin/portail", { cle: CLE, json: { site_id: "site-fantome", actif: true } })).status, 404, "le site doit exister");
+  assert.equal((await post("/admin/portail", { cle: CLE, json: { site_id: "toitures-gagnon" } })).status, 400, "actif obligatoire");
+  html = await (await get("/p/toitures-gagnon")).text(); assert.match(html, /--ac:#0B5FFF;--sur:#FFFFFF;--lien:#0B5FFF/); assert.match(html, /Toitures Gagnon inc\./);
+  j = await (await post("/admin/portail", { cle: CLE, json: { site_id: "toitures-gagnon", actif: true, couleur: "#FFE14D" } })).json(); assert.ok(j.ok);
+  html = await (await get("/p/toitures-gagnon")).text(); assert.match(html, /--ac:#FFE14D;--sur:#18181B;--lien:#18181B/, "couleur pâle : texte foncé (contraste)"); assert.match(html, /Toitures Gagnon inc\./, "nom affiché gardé s'il n'est pas envoyé");
+  j = await (await get("/admin/portail", { cle: CLE })).json();
+  assert.equal(j.sites.find(s => s.id === "demo-toiture").portail.actif, true); assert.equal(j.sites.find(s => s.id === "demo-resto").portail, null); assert.equal(j.courriels.plafond, 30);
+  html = await (await W.fetch(new Request(API + "/admin"), envP, ctx)).text(); assert.match(html, /id="pc-l"/); assert.match(html, /Portail client/);
+  for (const sc of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(sc.replace(/<\/?script>/g, ""));     // les scripts de /admin se lisent sans erreur
+
+  // administration par lien magique (courriel du commerce : sites.courriel) ; aucune énumération
+  sent.length = 0; waits.length = 0;
+  r = await post("/p/demo-toiture/admin/connexion", { champs: { courriel: "Info@LMSdigital.ca" }, ip: "6.6.1.1" }); const rep1 = await r.text(); await attendre();
+  assert.equal(r.status, 200); assert.match(rep1, /Vérifiez vos courriels/); assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca");
+  assert.equal(sent[0].subject, "Lien de connexion · Administration de l'espace client"); assert.match(sent[0].textbody, /valide 20 minutes/);
+  const lienA = lienDe(sent[0], true); assert.ok(lienA, "lien magique de l'administration");
+  r = await post("/p/demo-toiture/admin/connexion", { champs: { courriel: "pirate@exemple.ca" }, ip: "6.6.1.2" }); const rep2 = await r.text(); await attendre();
+  assert.equal(r.status, 200); assert.equal(sansNonce(rep2), sansNonce(rep1), "même réponse, courriel connu ou non"); assert.equal(sent.length, 1, "aucun lien pour un autre courriel");
+  assert.ok(!JSON.stringify(pcLiens).includes(lienA.split("/").pop()) && pcLiens.every(l => /^[0-9a-f]{64}$/.test(l.jeton_hash)), "jeton du lien gardé haché seulement");
+  r = await get(lienA); html = await r.text();
+  assert.equal(r.status, 200); assert.match(html, /Me connecter/); assert.match(html, /method="post"/); assert.equal(temoin(r), "", "ouvrir le lien ne connecte pas (antivirus de courriel)");
+  assert.equal(r.headers.get("Referrer-Policy"), "same-origin", "jeton jamais envoyé ailleurs ; « no-referrer » ferait envoyer Origin: null aux formulaires");
+  assert.equal((await post(lienA, { origin: "https://pirate.ca" })).status, 403, "consommation depuis une autre origine refusée");
+  assert.equal((await post(lienA.replace("/admin/connexion/", "/connexion/"))).status, 400, "lien de l'administration refusé côté client");
+  r = await post(lienA);
+  assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "/p/demo-toiture/admin");
+  assert.match(r.headers.getSetCookie()[0], /^__Secure-lms-portail-admin=[0-9a-f]{64}; Path=\/p\/demo-toiture\/admin; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$/);
+  const tA = temoin(r);
+  r = await post(lienA); assert.equal(r.status, 400, "lien déjà utilisé refusé"); assert.match(await r.text(), /Lien expiré/); assert.equal(temoin(r), "");
+  assert.ok(!JSON.stringify(pcSess).includes(tA.split("=")[1]), "session gardée hachée seulement");
+  r = await get("/p/demo-toiture/admin", { cookie: tA }); html = await r.text();
+  assert.equal(r.status, 200); assert.match(html, /Ajouter un client/); assert.match(html, /Aucun client/); assert.ok(!/<script/i.test(html));
+  const csrfA = csrfDe(html); assert.ok(csrfA, "jeton de formulaire lié à la session");
+
+  // CSRF : même origine ET jeton de formulaire lié à la session
+  const julieF = { nom: "Julie Tremblay", courriel: "Julie@Exemple.ca" };
+  assert.equal((await post("/p/demo-toiture/admin/client", { cookie: tA, champs: julieF })).status, 403, "sans jeton de formulaire");
+  assert.equal((await post("/p/demo-toiture/admin/client", { cookie: tA, champs: { ...julieF, _csrf: "0".repeat(64) } })).status, 403, "mauvais jeton");
+  assert.equal((await post("/p/demo-toiture/admin/client", { cookie: tA, origin: "https://pirate.ca", champs: { ...julieF, _csrf: csrfA } })).status, 403, "autre origine");
+  assert.equal((await post("/p/demo-toiture/admin/client", { cookie: tA, origin: null, champs: { ...julieF, _csrf: csrfA } })).status, 403, "sans Origin");
+  assert.equal(pcCli.length, 0, "rien n'est créé");
+  // clients
+  r = await post("/p/demo-toiture/admin/client", { cookie: tA, champs: { ...julieF, _csrf: csrfA } });
+  assert.equal(r.status, 303); assert.match(r.headers.get("Location"), /^\/p\/demo-toiture\/admin\?client=c_[0-9a-f]{20}&ok=client-ajoute$/);
+  const julie = pcCli.find(c => c.courriel === "julie@exemple.ca"); assert.equal(julie.site_id, "demo-toiture"); assert.equal(julie.nom, "Julie Tremblay");
+  assert.match((await post("/p/demo-toiture/admin/client", { cookie: tA, champs: { ...julieF, _csrf: csrfA } })).headers.get("Location"), /erreur=client-existe/);
+  assert.match((await post("/p/demo-toiture/admin/client", { cookie: tA, champs: { nom: "X", courriel: "pas-un-courriel", _csrf: csrfA } })).headers.get("Location"), /erreur=client-courriel/);
+  await post("/p/demo-toiture/admin/client", { cookie: tA, champs: { nom: "Marc Roy", courriel: "marc@exemple.ca", _csrf: csrfA } });
+  const marc = pcCli.find(c => c.courriel === "marc@exemple.ca");
+  // même courriel sur un autre site : client distinct (API avec la clé LMS, sans navigateur)
+  j = await (await post("/p/toitures-gagnon/admin/client", { cle: CLE, json: { nom: "Julie Tremblay", courriel: "julie@exemple.ca" } })).json();
+  assert.ok(j.ok, j.erreur); assert.equal(j.message, "Client ajouté. Il se connecte avec son courriel au lien de l'espace client.");
+  const julieTG = pcCli.find(c => c.site_id === "toitures-gagnon"); assert.notEqual(julieTG.id, julie.id);
+
+  // documents : dépôt (formulaire), avis au client, contrôles de type et de taille
+  sent.length = 0;
+  r = await post("/p/demo-toiture/admin/document", { cookie: tA, form: fd({ _csrf: csrfA, client: julie.id }, pdf, "Soumission Été 2026.pdf", "application/pdf") }); await attendre();
+  assert.equal(r.status, 303); assert.match(r.headers.get("Location"), /\?client=c_[0-9a-f]{20}&ok=document-ajoute#documents$/);
+  const docJ = pcDocs.find(d => d.client_id === julie.id);
+  assert.equal(docJ.nom, "Soumission Été 2026.pdf"); assert.equal(docJ.type, "application/pdf"); assert.equal(docJ.taille, pdf.length); assert.equal(pcMorc.filter(m => m.document_id === docJ.id).length, 1);
+  assert.equal(sent.length, 1, "le client est avisé"); assert.equal(sent[0].to[0].email_address.address, "julie@exemple.ca");
+  assert.equal(sent[0].subject, "Nouveau document dans votre espace client · Toitures Boréal (démo)"); assert.equal(sent[0].reply_to[0].address, "info@lmsdigital.ca", "le client répond au commerce");
+  assert.ok(sent[0].textbody.includes(API + "/p/demo-toiture") && sent[0].textbody.includes("« Soumission Été 2026.pdf »")); assert.ok(!sent[0].textbody.includes("%PDF"), "le document n'est pas dans le courriel");
+  const essai = async (fichier, nom, type) => (await post("/p/demo-toiture/admin/document", { cookie: tA, form: fd({ _csrf: csrfA, client: julie.id }, fichier, nom, type) })).headers.get("Location");
+  assert.match(await essai(new TextEncoder().encode("<html>pas un pdf</html>"), "x.pdf", "application/pdf"), /erreur=fichier-type/, "faux PDF refusé");
+  assert.match(await essai(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), "x.svg", "image/svg+xml"), /erreur=fichier-type/, "SVG refusé");
+  const gros = new Uint8Array(PC.PC_MAX_FICHIER + 1); gros.set(pdf.subarray(0, 9));
+  assert.match(await essai(gros, "gros.pdf", "application/pdf"), /erreur=fichier-taille/, "plus de 2 Mo refusé");
+  assert.match(await essai(null), /erreur=fichier-vide/);
+  { const flot = new ReadableStream({ start(c) { for (let i = 0; i < 4; i++) c.enqueue(new Uint8Array(1024 * 1024)); c.close(); } });     // sans Content-Length
+    r = await W.fetch(new Request(API + "/p/demo-toiture/admin/document", { method: "POST", body: flot, duplex: "half", headers: { Origin: API, Cookie: tA, "Content-Type": "multipart/form-data; boundary=x" } }), envP, ctx);
+    assert.match(r.headers.get("Location"), /erreur=fichier-taille/, "corps trop gros refusé même sans Content-Length"); }
+  assert.equal(pcDocs.length, 1);
+  // par l'API (Claude) : base64 ; un fichier de 1,6 Mo est gardé en 2 morceaux (D1 : 2 Mo au plus par valeur) et rendu intact
+  const png = new Uint8Array(1_600_000); png.set([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]); for (let i = 8; i < png.length; i++) png[i] = (i * 7) & 255;
+  j = await (await post("/p/demo-toiture/admin/document", { cle: CLE, json: { client: julie.id, nom: "plan.png", contenu: Buffer.from(png).toString("base64") } })).json();
+  assert.ok(j.ok, j.erreur); assert.equal(j.document.type, "image/png"); assert.equal(j.document.nom, "plan.png");
+  const docPng = j.document; assert.equal(pcMorc.filter(m => m.document_id === docPng.id).length, 2, "2 morceaux");
+  j = await (await post("/p/demo-toiture/admin/document", { cle: CLE, json: { client: julie.id, contenu: "%%% pas du base64" } })).json(); assert.equal(j.code, "fichier-type");
+  // plafonds : 20 Mo par client, stockage total des portails
+  const faux = { id: "d_" + "f".repeat(20), site_id: "demo-toiture", client_id: julie.id, nom: "gros.pdf", type: "application/pdf", taille: PC.PC_MAX_CLIENT - 1024 * 1024 - png.length - pdf.length, morceaux: 0, cree: new Date().toISOString() };
+  pcDocs.push(faux);
+  r = await post("/p/demo-toiture/admin/document", { cle: CLE, json: { client: julie.id, nom: "c.pdf", contenu: Buffer.from(gros.subarray(0, 1024 * 1024 + 10)).toString("base64") } });
+  assert.equal(r.status, 413); assert.equal((await r.json()).code, "client-plein", "20 Mo au plus par client");
+  pcDocs.splice(pcDocs.indexOf(faux), 1);
+  r = await post("/p/demo-toiture/admin/document", { cle: CLE, env: { ...envP, PORTAIL_MAX_MO: "1" }, json: { client: julie.id, nom: "c.pdf", contenu: Buffer.from(pdf).toString("base64") } });
+  assert.equal(r.status, 507); assert.equal((await r.json()).code, "stockage-plein", "plafond total des portails (PORTAIL_MAX_MO)");
+  // le commerce ne peut toucher qu'aux clients de son site
+  j = await (await post("/p/toitures-gagnon/admin/document", { cle: CLE, json: { client: julieTG.id, nom: "tg.pdf", contenu: Buffer.from(pdf).toString("base64") } })).json(); assert.ok(j.ok);
+  const docTG = j.document;
+  assert.match((await post("/p/demo-toiture/admin/document", { cookie: tA, form: fd({ _csrf: csrfA, client: julieTG.id }, pdf, "x.pdf", "application/pdf") })).headers.get("Location"), /erreur=client-introuvable/, "client d'un autre site");
+  assert.match((await post("/p/demo-toiture/admin/document/retirer", { cookie: tA, champs: { _csrf: csrfA, document: docTG.id } })).headers.get("Location"), /erreur=document-introuvable/, "document d'un autre site");
+  assert.equal((await get("/p/demo-toiture/admin/document/" + docTG.id, { cookie: tA })).status, 404, "téléchargement d'un document d'un autre site refusé");
+  assert.ok(pcDocs.some(d => d.id === docTG.id));
+
+  // factures : ajout, avis groupé (au plus un aux 10 minutes), validation, modification, isolement
+  sent.length = 0;
+  const factJ = { _csrf: csrfA, client: julie.id, titre: "Réfection de toiture", date: "2026-12-10", montant: "1 234,56", statut: "a_payer", lien: "https://buy.stripe.com/test_123" };
+  r = await post("/p/demo-toiture/admin/facture", { cookie: tA, champs: factJ }); await attendre();
+  assert.match(r.headers.get("Location"), /ok=facture-ajoutee#factures$/); const facJ = pcFact.find(f => f.client_id === julie.id);
+  assert.equal(facJ.montant, 123456); assert.equal(facJ.lien, "https://buy.stripe.com/test_123"); assert.equal(facJ.statut, "a_payer");
+  assert.equal(sent.length, 0, "document annoncé il y a moins de 10 minutes : pas de deuxième courriel");
+  julie.avise_le = new Date(Date.now() - 11 * 60e3).toISOString();
+  r = await post("/p/demo-toiture/admin/facture", { cookie: tA, champs: { ...factJ, titre: "Inspection annuelle", montant: "150", statut: "payee", lien: "" } }); await attendre();
+  assert.equal(sent.length, 1); assert.equal(sent[0].subject, "Nouvelle facture dans votre espace client · Toitures Boréal (démo)"); assert.match(sent[0].textbody, /« Inspection annuelle · 150,00\s\$ · payée »/);
+  const facI = pcFact.find(f => f.titre === "Inspection annuelle"); assert.equal(facI.lien, null);
+  for (const [champ, val, code] of [["lien", "http://buy.stripe.com/x", "facture-lien"], ["lien", "javascript:alert(1)", "facture-lien"], ["montant", "douze", "facture-montant"],
+    ["montant", "-5", "facture-montant"], ["date", "2026-02-30", "facture-date"], ["statut", "rembourse", "facture-statut"], ["titre", "  ", "facture-titre"]])
+    assert.match((await post("/p/demo-toiture/admin/facture", { cookie: tA, champs: { ...factJ, [champ]: val } })).headers.get("Location"), new RegExp("erreur=" + code), champ + " = " + val);
+  assert.equal(pcFact.length, 2);
+  r = await post("/p/demo-toiture/admin/facture", { cookie: tA, champs: { ...factJ, facture: facI.id, titre: "Inspection annuelle 2026", montant: "175,00", statut: "a_payer", lien: "https://buy.stripe.com/test_456" } });
+  assert.match(r.headers.get("Location"), /ok=facture-modifiee/); assert.equal(facI.titre, "Inspection annuelle 2026"); assert.equal(facI.montant, 17500); assert.equal(facI.statut, "a_payer");
+  assert.match((await post("/p/demo-toiture/admin/facture", { cookie: tA, champs: { ...factJ, client: marc.id, facture: facJ.id, titre: "Piratée" } })).headers.get("Location"), /erreur=facture-introuvable/, "facture d'un autre client");
+  assert.equal(facJ.titre, "Réfection de toiture");
+  j = await (await post("/p/demo-toiture/admin/facture", { cle: CLE, json: { client: julie.id, facture: facI.id, titre: "Inspection annuelle 2026", date: "2026-12-12", montant: 175, statut: "payee", lien: null } })).json();
+  assert.ok(j.ok, j.erreur); assert.equal(facI.statut, "payee"); assert.equal(facI.lien, null);
+
+  // connexion du client final : réponse identique, lien de 20 minutes à usage unique, lien expiré ou réutilisé refusé
+  sent.length = 0;
+  r = await post("/p/demo-toiture/connexion", { champs: { courriel: "JULIE@exemple.ca" }, ip: "6.6.2.1" }); const c1 = await r.text(); await attendre();
+  const r2 = await post("/p/demo-toiture/connexion", { champs: { courriel: "inconnu@exemple.ca" }, ip: "6.6.2.2" }); const c2 = await r2.text(); await attendre();
+  assert.equal(r.status, 200); assert.equal(r2.status, 200); assert.equal(sansNonce(c1), sansNonce(c2), "pas d'énumération des comptes"); assert.match(c1, /Si cette adresse est inscrite/);
+  assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "julie@exemple.ca");
+  assert.equal(sent[0].subject, "Votre lien de connexion · Espace client de Toitures Boréal (démo)"); assert.match(sent[0].textbody, /^Bonjour Julie,/); assert.match(sent[0].textbody, /valide 20 minutes et ne sert qu'une fois/);
+  assert.equal(sent[0].reply_to[0].address, "info@lmsdigital.ca");
+  const lienJ = lienDe(sent[0]); assert.ok(lienJ);
+  assert.ok(Math.abs(Date.parse(pcLiens.at(-1).expire) - Date.now() - 20 * 60e3) < 5000, "lien valide 20 minutes");
+  r = await post("/p/demo-toiture/connexion", { champs: { courriel: "pas-un-courriel" } }); assert.equal(r.status, 400); assert.match(await r.text(), /pas valide/);
+  assert.equal((await post("/p/demo-toiture/connexion", { champs: { courriel: "julie@exemple.ca" }, origin: "https://pirate.ca" })).status, 403, "autre origine refusée");
+  assert.equal((await post(lienJ.replace("demo-toiture", "toitures-gagnon"))).status, 400, "lien d'un autre site refusé");
+  assert.equal((await post(lienJ.replace("/connexion/", "/admin/connexion/"))).status, 400, "lien client refusé pour l'administration");
+  r = await post("/p/demo-toiture/connexion", { champs: { courriel: "julie@exemple.ca" }, ip: "6.6.2.3" }); await attendre(); const lienExp = lienDe(sent.at(-1));
+  pcLiens.at(-1).expire = new Date(Date.now() - 1000).toISOString();
+  r = await post(lienExp); assert.equal(r.status, 400); assert.match(await r.text(), /Lien expiré/); assert.equal(temoin(r), "", "lien expiré : aucune session");
+  assert.equal((await get(lienExp)).status, 400, "lien expiré : refusé dès l'ouverture");
+  r = await post(lienJ);
+  assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "/p/demo-toiture/espace");
+  assert.match(r.headers.getSetCookie()[0], /^__Secure-lms-portail=[0-9a-f]{64}; Path=\/p\/demo-toiture; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax$/, "témoin de 30 jours limité à /p/<site>");
+  const tJ = temoin(r);
+  r = await post(lienJ); assert.equal(r.status, 400, "lien réutilisé refusé"); assert.equal(temoin(r), "");
+  assert.equal((await get("/p/demo-toiture", { cookie: tJ })).headers.get("Location"), "/p/demo-toiture/espace", "déjà connecté");
+
+  // espace du client : documents, factures (lien de paiement du commerce), historique des rendez-vous (rdv.js, lecture seule), messages
+  const dans = j => new Date(Date.now() + j * 864e5).toISOString();
+  const rvBase = { site_id: "demo-toiture", service: "Inspection de toiture gratuite", nom: "Julie Tremblay", courriel: "julie@exemple.ca", telephone: "819 555-0101", note: null, statut: "confirme", jeton_hash: "x", rappel_envoye: 2, ip_hash: "x", cree: dans(-30) };
+  const rvPortail = [{ ...rvBase, id: "rv_pc1", debut: dans(5), fin: dans(5.04) }, { ...rvBase, id: "rv_pc2", debut: dans(-20), fin: dans(-19.96), service: "Réparation de solin" },
+    { ...rvBase, id: "rv_pc3", courriel: "marc@exemple.ca", service: "Rendez-vous de Marc", debut: dans(6), fin: dans(6.04) },
+    { ...rvBase, id: "rv_pc4", service: "Visite annulée", statut: "annule", debut: dans(9), fin: dans(9.04) }];
+  rvRows.push(...rvPortail);
+  r = await get("/p/demo-toiture/espace", { cookie: tJ }); html = await r.text();
+  assert.equal(r.status, 200); assert.match(html, /Bonjour Julie/); assert.match(html, /Connecté : julie@exemple\.ca/);
+  assert.match(html, /Soumission Été 2026\.pdf/); assert.match(html, /plan\.png/); assert.ok(html.includes('href="/p/demo-toiture/document/' + docJ.id + '"'));
+  assert.match(html, /Réfection de toiture/); assert.match(html, /1\s234,56\s\$/); assert.match(html, /<a class="btn mini" href="https:\/\/buy\.stripe\.com\/test_123" rel="noopener noreferrer">Payer en ligne<\/a>/);
+  assert.match(html, /Inspection annuelle 2026<\/b><span class="pastille payee">Payée/); assert.match(html, /À payer : 1\s234,56\s\$/);
+  assert.match(html, /id="historique"/); assert.match(html, /Inspection de toiture gratuite/); assert.match(html, /Réparation de solin/); assert.ok(!html.includes("Rendez-vous de Marc"), "seulement les rendez-vous de ce courriel");
+  assert.ok(html.indexOf("Inspection de toiture gratuite") < html.indexOf("Passés") && html.indexOf("Réparation de solin") > html.indexOf("Passés"), "à venir, puis passés");
+  assert.match(html.slice(0, html.indexOf("Passés")), /Annulé<\/span><br><span class="mut small">Visite annulée/, "rendez-vous à venir annulé : sous « À venir », avec la mention");
+  assert.ok(!/<script/i.test(html)); assert.match(r.headers.get("Content-Security-Policy"), /^default-src 'none'/);
+  const csrfJ = csrfDe(html); assert.ok(csrfJ); assert.notEqual(csrfJ, csrfA);
+  rvReg.get("demo-toiture").actif = 0;
+  assert.ok(!(await (await get("/p/demo-toiture/espace", { cookie: tJ })).text()).includes('id="historique"'), "prise de rendez-vous inactive : pas d'historique");
+  rvReg.get("demo-toiture").actif = 1;
+
+  // isolement entre clients et entre sites
+  sent.length = 0; await post("/p/demo-toiture/connexion", { champs: { courriel: "marc@exemple.ca" }, ip: "6.6.3.1" }); await attendre();
+  r = await post(lienDe(sent[0])); const tM = temoin(r); assert.ok(tM);
+  html = await (await get("/p/demo-toiture/espace", { cookie: tM })).text(); assert.match(html, /Bonjour Marc/);
+  for (const x of ["Soumission Été", "plan.png", "Réfection de toiture", "Inspection de toiture gratuite", "julie@exemple.ca"]) assert.ok(!html.includes(x), "Marc ne voit rien de Julie : " + x);
+  assert.match(html, /Rendez-vous de Marc/);
+  r = await get("/p/demo-toiture/document/" + docJ.id, { cookie: tM }); assert.equal(r.status, 404, "document d'un autre client : introuvable"); assert.ok(!(await r.text()).includes("%PDF"));
+  r = await get("/p/toitures-gagnon/espace", { cookie: tJ }); assert.equal(r.status, 303, "session d'un autre site : rien"); assert.equal(r.headers.get("Location"), "/p/toitures-gagnon?expire=1");
+  r = await get("/p/toitures-gagnon/document/" + docTG.id, { cookie: tJ }); assert.equal(r.status, 303);
+  html = await (await get("/p/toitures-gagnon/admin", { cookie: tA })).text(); assert.match(html, /Gérer l'espace client/); assert.ok(!html.includes("Ajouter un client"), "session du commerce d'un autre site : rien");
+  html = await (await get("/p/demo-toiture/admin", { cookie: tJ.replace("__Secure-lms-portail=", "__Secure-lms-portail-admin=") })).text(); assert.ok(!html.includes("Ajouter un client"), "session d'un client : pas d'administration");
+  r = await post("/p/demo-toiture/admin/client", { cookie: tJ.replace("__Secure-lms-portail=", "__Secure-lms-portail-admin="), champs: { nom: "X", courriel: "x@y.ca", _csrf: csrfJ } }); assert.equal(r.status, 401);
+
+  // téléchargement protégé : session du bon client seulement, en pièce jointe
+  r = await get("/p/demo-toiture/document/" + docJ.id); assert.equal(r.status, 303, "sans session"); assert.equal(r.headers.get("Location"), "/p/demo-toiture?expire=1");
+  r = await get("/p/demo-toiture/document/" + docJ.id, { cookie: "__Secure-lms-portail=" + "a".repeat(64) }); assert.equal(r.status, 303, "faux témoin");
+  r = await get("/p/demo-toiture/document/" + docJ.id, { cookie: tJ });
+  assert.equal(r.status, 200); assert.equal(r.headers.get("Content-Type"), "application/pdf"); assert.equal(r.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(r.headers.get("Content-Disposition"), "attachment; filename=\"Soumission Ete 2026.pdf\"; filename*=UTF-8''Soumission%20%C3%89t%C3%A9%202026.pdf");
+  assert.match(r.headers.get("Content-Security-Policy"), /sandbox/); assert.match(r.headers.get("Cache-Control"), /no-store/); assert.deepEqual(new Uint8Array(await r.arrayBuffer()), pdf);
+  r = await get("/p/demo-toiture/document/" + docPng.id, { cookie: tJ }); assert.ok(Buffer.from(await r.arrayBuffer()).equals(Buffer.from(png)), "fichier en 2 morceaux rendu intact");
+  r = await get("/p/demo-toiture/admin/document/" + docJ.id, { cookie: tA }); assert.equal(r.status, 200, "le commerce télécharge aussi"); assert.match(r.headers.get("Content-Disposition"), /^attachment;/);
+  assert.equal((await get("/p/demo-toiture/document/d_" + "1".repeat(20), { cookie: tJ })).status, 404);
+
+  // messages au commerce : relais par courriel (« Répondre » = le client), copie gardée, CSRF, limite
+  sent.length = 0;
+  r = await post("/p/demo-toiture/message", { cookie: tJ, champs: { _csrf: csrfJ, message: "Bonjour, quand passez-vous <b>?</b>" } }); await attendre();
+  assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "/p/demo-toiture/espace?ok=message-envoye#messages");
+  assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca"); assert.equal(sent[0].reply_to[0].address, "julie@exemple.ca");
+  assert.equal(sent[0].subject, "Message de Julie Tremblay · Espace client"); assert.match(sent[0].textbody, /quand passez-vous <b>\?<\/b>/); assert.ok(sent[0].textbody.includes(API + "/p/demo-toiture/admin?client=" + julie.id));
+  assert.equal(pcMsg.at(-1).envoye, 1, "envoi confirmé en base");
+  html = await (await get("/p/demo-toiture/espace?ok=message-envoye", { cookie: tJ })).text(); assert.match(html, /Message envoyé/); assert.match(html, /quand passez-vous &lt;b&gt;\?&lt;\/b&gt;/, "copie gardée, échappée");
+  html = await (await get("/p/demo-toiture/espace?ok=%3Cscript%3E&erreur=x", { cookie: tJ })).text(); assert.ok(!html.includes("<script>"), "aucun texte de l'adresse réaffiché");
+  html = await (await get("/p/demo-toiture/admin?client=" + julie.id, { cookie: tA })).text();
+  assert.match(html, /quand passez-vous &lt;b&gt;/, "le commerce voit la copie"); assert.match(html, /enctype="multipart\/form-data"/); assert.match(html, /Soumission Été 2026\.pdf/);
+  assert.equal((await post("/p/demo-toiture/message", { cookie: tJ, champs: { message: "x" } })).status, 403, "sans jeton");
+  assert.equal((await post("/p/demo-toiture/message", { cookie: tJ, champs: { _csrf: csrfA, message: "x" } })).status, 403, "jeton d'une autre session");
+  assert.equal((await post("/p/demo-toiture/message", { cookie: tJ, origin: "https://pirate.ca", champs: { _csrf: csrfJ, message: "x" } })).status, 403, "autre origine");
+  assert.equal((await post("/p/demo-toiture/message", { champs: { _csrf: csrfJ, message: "x" } })).status, 401, "sans session");
+  assert.match((await post("/p/demo-toiture/message", { cookie: tJ, champs: { _csrf: csrfJ, message: "   " } })).headers.get("Location"), /erreur=message-vide/);
+  for (let i = 0; i < 4; i++) await post("/p/demo-toiture/message", { cookie: tJ, champs: { _csrf: csrfJ, message: "Message " + i } });
+  assert.match((await post("/p/demo-toiture/message", { cookie: tJ, champs: { _csrf: csrfJ, message: "Un de trop" } })).headers.get("Location"), /erreur=messages-trop/, "5 messages par heure");
+  await attendre(); assert.equal(pcMsg.filter(m => m.client_id === julie.id).length, 5);
+
+  // API du commerce (JSON) : liste et fiche, jamais le contenu des fichiers
+  j = await (await get("/p/demo-toiture/admin", { cle: CLE })).json(); assert.equal(j.clients.length, 2); assert.equal(j.site.lien, API + "/p/demo-toiture");
+  assert.equal(j.clients.find(c => c.id === julie.id).documents, 2); assert.equal(j.clients.find(c => c.id === julie.id).messages, 5);
+  j = await (await get("/p/demo-toiture/admin?client=" + julie.id, { cle: CLE })).json(); assert.equal(j.documents.length, 2); assert.equal(j.factures.length, 2); assert.ok(!JSON.stringify(j).includes("contenu"));
+
+  // limites anti-abus des liens : 3 par courriel sur 15 minutes (même réponse), 10 par IP et par heure
+  sent.length = 0;
+  for (let i = 0; i < 3; i++) assert.equal((await post("/p/demo-toiture/connexion", { champs: { courriel: "julie@exemple.ca" }, ip: "6.6.4." + i })).status, 200);
+  await attendre(); assert.equal(sent.length, 1, "3 liens au plus par 15 minutes pour un courriel (2 déjà envoyés)");
+  for (let i = 0; i < 10; i++) r = await post("/p/demo-toiture/connexion", { champs: { courriel: `x${i}@exemple.ca` }, ip: "6.6.5.5" });
+  assert.equal(r.status, 200); r = await post("/p/demo-toiture/connexion", { champs: { courriel: "x@exemple.ca" }, ip: "6.6.5.5" }); assert.equal(r.status, 429); assert.match(await r.text(), /Trop de demandes/);
+  await attendre(); assert.ok(pcDem.every(d => /^[0-9a-f]{64}$/.test(d.ip_hash) && (/^[0-9a-f]{64}$/.test(d.cle) || d.cle === "admin-cle")), "ni IP ni courriel en clair");
+  // clé ADMIN_KEY dans la page : session du commerce ; 5 essais par heure et par IP
+  r = await post("/p/demo-toiture/admin/cle", { champs: { cle: "mauvaise" }, ip: "6.6.6.1" }); assert.equal(r.status, 401); assert.equal(temoin(r), "");
+  r = await post("/p/demo-toiture/admin/cle", { champs: { cle: CLE }, ip: "6.6.6.1" }); assert.equal(r.status, 303); assert.match(temoin(r), /^__Secure-lms-portail-admin=[0-9a-f]{64}$/);
+  assert.match(await (await get("/p/demo-toiture/admin", { cookie: temoin(r) })).text(), /Ajouter un client/);
+  assert.equal((await post("/p/demo-toiture/admin/cle", { champs: { cle: CLE }, origin: "https://pirate.ca" })).status, 403);
+  for (let i = 0; i < 4; i++) await post("/p/demo-toiture/admin/cle", { champs: { cle: "mauvaise" + i }, ip: "6.6.6.1" });
+  assert.equal((await post("/p/demo-toiture/admin/cle", { champs: { cle: CLE }, ip: "6.6.6.1" })).status, 429, "trop d'essais : bloqué même avec la bonne clé");
+
+  // plafond quotidien des courriels du portail : les liens passent avant les avis
+  const jour = new Date().toISOString().slice(0, 10); pcEnv.set(jour, 30); sent.length = 0;
+  r = await post("/p/demo-toiture/connexion", { champs: { courriel: "marc@exemple.ca" }, ip: "6.6.7.1" }); await attendre(); assert.equal(r.status, 200); assert.equal(sent.length, 0, "plafond atteint : rien ne part");
+  pcEnv.set(jour, 25);
+  j = await (await post("/p/demo-toiture/admin/facture", { cle: CLE, json: { client: marc.id, titre: "Entretien", montant: "99", statut: "a_payer" } })).json(); await attendre();
+  assert.ok(j.ok); assert.equal(sent.length, 0, "avis retenu : les 10 dernières places vont aux liens de connexion");
+  await post("/p/demo-toiture/connexion", { champs: { courriel: "marc@exemple.ca" }, ip: "6.6.7.2" }); await attendre(); assert.equal(sent.length, 1, "le lien passe"); assert.equal(pcEnv.get(jour), 26);
+  j = await (await get("/admin/portail", { cle: CLE })).json(); assert.equal(j.courriels.n, 26); pcEnv.delete(jour);
+
+  // déconnexion : jeton requis, session détruite, témoin effacé
+  assert.equal((await post("/p/demo-toiture/deconnexion", { cookie: tJ, champs: { _csrf: "x" } })).status, 403);
+  r = await post("/p/demo-toiture/deconnexion", { cookie: tJ, champs: { _csrf: csrfJ } });
+  assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "/p/demo-toiture?deconnecte=1"); assert.match(r.headers.getSetCookie()[0], /^__Secure-lms-portail=; Path=\/p\/demo-toiture; Max-Age=0; HttpOnly; Secure; SameSite=Lax$/);
+  assert.equal((await get("/p/demo-toiture/espace", { cookie: tJ })).status, 303, "session détruite");
+  assert.match(await (await get("/p/demo-toiture?deconnecte=1")).text(), /Vous êtes déconnecté/);
+
+  // retrait d'un client : confirmation, sessions fermées, plus de lien ; rétablissement possible pendant 30 jours
+  j = await (await post("/p/demo-toiture/admin/document", { cle: CLE, json: { client: marc.id, nom: "contrat", contenu: Buffer.from(pdf).toString("base64") } })).json();
+  assert.equal(j.document.nom, "contrat.pdf"); const docM = j.document;
+  html = await (await get("/p/demo-toiture/espace", { cookie: tM })).text(); await post("/p/demo-toiture/message", { cookie: tM, champs: { _csrf: csrfDe(html), message: "Merci !" } }); await attendre();
+  assert.match((await post("/p/demo-toiture/admin/client/retirer", { cookie: tA, champs: { _csrf: csrfA, client: marc.id } })).headers.get("Location"), /erreur=confirmer/);
+  assert.equal(marc.retire, null);
+  r = await post("/p/demo-toiture/admin/client/retirer", { cookie: tA, champs: { _csrf: csrfA, client: marc.id, confirme: "1" } });
+  assert.equal(r.headers.get("Location"), "/p/demo-toiture/admin?ok=client-retire"); assert.ok(marc.retire);
+  assert.ok(!pcSess.some(x => x.client_id === marc.id) && !pcLiens.some(x => x.client_id === marc.id), "sessions et liens de Marc détruits");
+  assert.equal((await get("/p/demo-toiture/espace", { cookie: tM })).status, 303, "client retiré : déconnecté");
+  sent.length = 0; await post("/p/demo-toiture/connexion", { champs: { courriel: "marc@exemple.ca" }, ip: "6.6.8.1" }); await attendre(); assert.equal(sent.length, 0, "client retiré : aucun lien");
+  assert.match(await (await get("/p/demo-toiture/admin", { cookie: tA })).text(), /Clients retirés/);
+  // documents et factures : retrait
+  assert.match((await post("/p/demo-toiture/admin/document/retirer", { cookie: tA, champs: { _csrf: csrfA, document: docPng.id } })).headers.get("Location"), /ok=document-retire/);
+  assert.ok(!pcDocs.some(d => d.id === docPng.id) && !pcMorc.some(m => m.document_id === docPng.id), "document et morceaux effacés tout de suite");
+  j = await (await post("/p/demo-toiture/admin/facture/retirer", { cle: CLE, json: { client: julie.id, facture: facI.id } })).json(); assert.ok(j.ok); assert.ok(!pcFact.includes(facI));
+
+  // purge quotidienne : liens et sessions expirés ; données des clients retirés depuis plus de 30 jours ; messages de plus de 12 mois
+  const vieuxLien = { jeton_hash: "a".repeat(64), site_id: "demo-toiture", client_id: julie.id, admin: 0, expire: dans(-1), utilise: null };
+  const vieilleSession = { id_hash: "b".repeat(64), site_id: "demo-toiture", client_id: julie.id, admin: 0, expire: dans(-1), cree: dans(-31) };
+  const vieuxMsg = { id: "m_" + "9".repeat(20), site_id: "demo-toiture", client_id: julie.id, corps: "Ancien", cree: dans(-400), envoye: 1 };
+  pcLiens.push(vieuxLien); pcSess.push(vieilleSession); pcMsg.push(vieuxMsg); pcEnv.set("2020-01-01", 3);
+  const purges = [];
+  const DBpc = { prepare(sql) { if (sql.startsWith("DELETE")) purges.push(sql); return DB.prepare(sql); }, batch: DB.batch };
+  await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBpc }); assert.ok(!purges.some(q => q.includes("portail_")), "pas de purge aux 5 minutes");
+  await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBpc });
+  assert.equal(purges.filter(q => q.includes("portail_")).length, 9, "purge quotidienne du portail");
+  assert.ok(!pcLiens.includes(vieuxLien) && !pcSess.includes(vieilleSession), "lien et session expirés effacés"); assert.ok(!pcMsg.includes(vieuxMsg), "message de plus de 12 mois effacé");
+  assert.ok(pcSess.some(x => x.admin === 1 && x.site_id === "demo-toiture" && x.expire > new Date().toISOString()), "sessions valides gardées"); assert.ok(!pcEnv.has("2020-01-01"));
+  assert.ok(pcCli.includes(marc) && pcDocs.some(d => d.id === docM.id), "retiré depuis moins de 30 jours : données gardées");
+  marc.retire = dans(-31);
+  await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBpc });
+  assert.ok(!pcCli.includes(marc), "client retiré depuis plus de 30 jours : effacé");
+  assert.ok(!pcDocs.some(d => d.client_id === marc.id) && !pcMorc.some(m => m.document_id === docM.id) && !pcFact.some(f => f.client_id === marc.id) && !pcMsg.some(m => m.client_id === marc.id), "et toutes ses données");
+  assert.ok(pcCli.includes(julie) && pcDocs.some(d => d.id === docJ.id) && pcMorc.some(m => m.document_id === docJ.id) && pcFact.includes(facJ) && pcMsg.some(m => m.client_id === julie.id), "les autres clients restent");
+  // rétablir un client retiré (avant la purge) : mêmes données
+  await post("/p/demo-toiture/admin/client", { cookie: tA, champs: { nom: "Julie T.", courriel: "julie@exemple.ca", _csrf: csrfA } });     // déjà active : refusé
+  r = await post("/p/demo-toiture/admin/client/retirer", { cookie: tA, champs: { _csrf: csrfA, client: julie.id, confirme: "1" } }); assert.ok(julie.retire);
+  r = await post("/p/demo-toiture/admin/client", { cookie: tA, champs: { nom: "Julie Tremblay", courriel: "julie@exemple.ca", _csrf: csrfA } });
+  assert.match(r.headers.get("Location"), /ok=client-retabli/); assert.equal(julie.retire, null); assert.ok(pcDocs.some(d => d.id === docJ.id));
+
+  // déconnexion du commerce, puis désactivation par LMS : plus rien n'est accessible, les réglages restent
+  r = await post("/p/demo-toiture/admin/deconnexion", { cookie: tA, champs: { _csrf: csrfA } }); assert.equal(r.headers.get("Location"), "/p/demo-toiture/admin?deconnecte=1");
+  assert.match(r.headers.getSetCookie()[0], /^__Secure-lms-portail-admin=; Path=\/p\/demo-toiture\/admin; Max-Age=0/);
+  assert.ok(!(await (await get("/p/demo-toiture/admin", { cookie: tA })).text()).includes("Ajouter un client"), "session du commerce détruite");
+  j = await (await post("/admin/portail", { cle: CLE, json: { site_id: "toitures-gagnon", actif: false } })).json(); assert.ok(j.ok); assert.equal(j.actif, false);
+  r = await get("/p/toitures-gagnon"); assert.equal(r.status, 404); assert.match(await r.text(), /pas activé/);
+  assert.equal((await get("/p/toitures-gagnon/admin", { cle: CLE })).status, 404); assert.equal(pcReg.get("toitures-gagnon").nom_affiche, "Toitures Gagnon inc.", "réglages gardés");
+  rvRows.splice(0, rvRows.length, ...rvRows.filter(x => !rvPortail.includes(x)));
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
