@@ -12,13 +12,13 @@
  * Webhook Stripe             modifAbonnement() : un abonnement qui comprend le forfait Tranquillité devient actif → le lien part tout seul.
  * Tâche quotidienne          modifPurger() : demandes fermées depuis plus de 12 mois, fichiers déjà poussés, vieux compteurs.
  *
- * Fichiers : le vrai type est lu dans les octets (JPEG, PNG, WebP, GIF, PDF). Un fichier de plus de MODIF_MORCEAU octets part
- * en morceaux (« nom.partie-1 », « nom.partie-2 ») : une ligne de D1 ne dépasse jamais 2 Mo. demande.json arrive en dernier.
+ * Fichiers : le vrai type est lu dans les octets (JPEG, PNG, WebP, GIF, PDF). Un fichier de plus de PARTIE_OCTETS octets (depart.js) part
+ * en morceaux (« nom.partie-1 », « nom.partie-2 »…) : une ligne de D1 ne dépasse jamais 2 Mo. demande.json arrive en dernier.
  * Le jeton n'est gardé que haché (SHA-256). Aucune adresse IP n'est gardée.
  * Dépendances reçues de index.js (o) : envoyerCourriel, autorise, assurerTables.
  * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés modif / MODIF_.
  */
-import { typeReel, enBase64, texteBase64 } from "./depart.js";
+import { typeReel, texteBase64, morceauxBase64, cheminsParties, CONSIGNE_PARTIES } from "./depart.js";
 import { ID_SITE, APERCU, idSiteDe } from "./sites.js";
 import { nouveauJeton, jetonValide } from "./soumission.js";
 
@@ -31,7 +31,6 @@ export const MODIF_MAX_DESCRIPTION = 4000;
 export const MODIF_MAX_NOTE = 2000;
 export const MODIF_MAX_MINUTES_APPEL = 600;
 export const MODIF_RETENTION_JOURS = 365;           // demandes faites (ou hors forfait) : effacées 12 mois après leur fermeture
-export const MODIF_MORCEAU = 1_400_000;             // octets par ligne de la file : 1,87 Mo en base64, sous la limite de 2 Mo d'une ligne D1
 const MODIF_MAX_OCTETS_REQUETE = 13_000_000;        // 5 × 2,5 Mo, plus les textes
 const MODIF_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "application/pdf": "pdf" };
 export const MODIF_STATUTS = { recue: "Reçue", en_cours: "En cours", faite: "Faite", hors_forfait: "Hors forfait" };
@@ -132,26 +131,6 @@ export function modifNomFichier(nom, type, n) {
   const base = String(nom || "fichier").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\.[a-z0-9]+$/, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "fichier";
   return String(n).padStart(2, "0") + "-" + base + "." + MODIF_TYPES[type];
-}
-
-/* Base64 rapide : environ 20 fois moins de calcul que btoa sur une chaîne binaire (plan gratuit : ~10 ms de CPU par requête). */
-const MODIF_B64 = new TextEncoder().encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-let modifPaires = null;
-export function modifBase64(o) {
-  if (typeof o.toBase64 === "function") return o.toBase64();
-  if (!modifPaires) {                                        // 2 caractères pour chaque groupe de 12 bits, dans l'ordre des octets de la machine
-    const petit = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-    if (!petit) return enBase64(o);
-    modifPaires = new Uint16Array(4096);
-    for (let i = 0; i < 4096; i++) modifPaires[i] = MODIF_B64[i >> 6] | (MODIF_B64[i & 63] << 8);
-  }
-  const n = o.length, r = n % 3, m = n - r, out = new Uint8Array(Math.ceil(n / 3) * 4), v = new Uint16Array(out.buffer, 0, out.length >> 1);
-  let j = 0;
-  for (let i = 0; i < m; i += 3) { const x = (o[i] << 16) | (o[i + 1] << 8) | o[i + 2]; v[j++] = modifPaires[x >> 12]; v[j++] = modifPaires[x & 4095]; }
-  let k = j * 2;
-  if (r === 1) { const x = o[m] << 16; out[k++] = MODIF_B64[x >> 18]; out[k++] = MODIF_B64[(x >> 12) & 63]; out[k++] = 61; out[k++] = 61; }
-  else if (r === 2) { const x = (o[m] << 16) | (o[m + 1] << 8); out[k++] = MODIF_B64[x >> 18]; out[k++] = MODIF_B64[(x >> 12) & 63]; out[k++] = MODIF_B64[(x >> 6) & 63]; out[k++] = 61; }
-  return new TextDecoder().decode(out);
 }
 
 /** Champs du formulaire (FormData) : { d, fichiers, piege, erreur }. Les fichiers ne sont pas encore lus. */
@@ -379,21 +358,20 @@ async function modifRecevoir(req, env, ctx, o, site, jeton) {
   if ((lim.ouvertes || 0) >= MODIF_MAX_OUVERTES) return echec(429, `Vous avez déjà ${MODIF_MAX_OUVERTES} demandes en attente. Attendez qu'elles soient faites, ou regroupez vos changements dans une demande existante en nous écrivant.`, d, fichiers.length > 0);
   if ((lim.ce_mois || 0) >= MODIF_MAX_MOIS) return echec(429, `Limite de ${MODIF_MAX_MOIS} demandes par mois atteinte. Écrivez-nous à info@lmsdigital.ca pour la suite.`, d, fichiers.length > 0);
 
-  // Fichiers : vrai type lu dans les octets, nom simplifié, encodés une seule fois (morceaux de MODIF_MORCEAU octets au plus).
+  // Fichiers : vrai type lu dans les octets, nom simplifié, encodés une seule fois (morceaux de PARTIE_OCTETS octets au plus, depart.js).
   const lus = [];
   for (const [i, f] of fichiers.entries()) {
     const octets = new Uint8Array(await f.arrayBuffer());
     const type = modifTypeReel(octets);
     if (!type) return echec(415, `« ${String(f.name || "fichier").slice(0, 80)} » n'est pas une image (JPG, PNG, WebP, GIF) ni un PDF valide.`, d, true);
-    const morceaux = [];
-    for (let k = 0; k < octets.length; k += MODIF_MORCEAU) morceaux.push(modifBase64(octets.subarray(k, k + MODIF_MORCEAU)));
+    const morceaux = morceauxBase64(octets);
     lus.push({ nom: modifNomFichier(f.name, type, i + 1), type, taille: octets.length, morceaux });
   }
   const utilisees = Number(lim.minutes) || 0, restantes = modifRestantes(utilisees), quand = maintenant.toISOString();
   for (let essai = 0; essai < 3; essai++) {
     const n = (Number(lim.ce_jour) || 0) + 1 + essai, numero = jour + "-" + n, id = site.id + "/" + numero, dossier = "clients/" + site.id + "/modifications/" + numero;
     const pieces = lus.map(f => ({ nom: f.nom, type: f.type, taille: f.taille, chemin: dossier + "/" + f.nom,
-      ...(f.morceaux.length > 1 ? { parties: f.morceaux.map((_, k) => dossier + "/" + f.nom + ".partie-" + (k + 1)) } : {}) }));
+      ...(f.morceaux.length > 1 ? { parties: cheminsParties(dossier + "/" + f.nom, f.morceaux.length) } : {}) }));
     const dem = { id, numero, dossier, urgence: d.urgence, page: d.page, description: d.description, fichiers: pieces };
     const fiche = modifFiche(site, dem, { quand, mois, utilisees, restantes });
     const q = [env.DB.prepare(MODIF_SQL_INSERER).bind(id, site.id, jour, n, mois, quand, d.urgence, d.page || null, d.description, JSON.stringify(pieces.map(p => ({ nom: p.nom, type: p.type, taille: p.taille, chemin: p.chemin }))))];
@@ -427,7 +405,7 @@ export function modifFiche(site, dem, { quand, mois, utilisees, restantes }) {
     "Ne dépasse jamais le temps restant sans l'accord du client. Le temps compte dans le mois où tu fais le travail ; si tu as déjà travaillé pour ce site aujourd'hui ou si le mois a changé, lis le temps à jour avec GET /admin/modif. ",
     "Soumission : prix fixe d'après data/catalogue.json (ex. une page de plus = l'option « Page »), avec le travail prévu, dans la note. ",
     "Quand c'est fini (ou hors forfait), signale-le avec POST /admin/modif-statut (voir « suivi ») : statut, minutes réellement utilisées, et une note en français pour le client ; elle lui est envoyée par courriel.",
-    morceaux ? " Un fichier en « parties » arrive en morceaux : recolle-les dans l'ordre (cat nom.partie-1 nom.partie-2 > nom)." : ""
+    morceaux ? " " + CONSIGNE_PARTIES : ""
   ].join("");
   return {
     type: "modification", id: dem.id, numero: dem.numero, recue: quand,

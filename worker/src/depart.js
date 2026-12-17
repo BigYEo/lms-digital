@@ -7,17 +7,29 @@
  * POST /s/<jeton>/depart/retirer      retire une photo pas encore envoyée en production
  * Tout ce qui est envoyé passe par la « sortie » : une file poussée vers le dépôt GitHub privé de production
  * dès que GITHUB_TOKEN et GITHUB_DEPOT existent (tâche planifiée aux 5 minutes).
+ * Un fichier de plus de PARTIE_OCTETS octets part en parties « nom.partie-1 », « nom.partie-2 »… (morceauxBase64, cheminsParties :
+ * partagés avec modif.js) ; la liste « parties » de questionnaire.json dit à la production quoi recoller (CONSIGNE_PARTIES).
  */
 export const SQL_DEPART = [
   "CREATE TABLE IF NOT EXISTS departs (demande TEXT PRIMARY KEY, donnees TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL, soumis TEXT)",
-  "CREATE TABLE IF NOT EXISTS fichiers (id TEXT PRIMARY KEY, demande TEXT NOT NULL, role TEXT NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL, cree TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS fichiers (id TEXT PRIMARY KEY, demande TEXT NOT NULL, role TEXT NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL, cree TEXT NOT NULL, parties INTEGER NOT NULL DEFAULT 1)",
   "CREATE INDEX IF NOT EXISTS idx_fichiers_demande ON fichiers (demande)",
   "CREATE TABLE IF NOT EXISTS sortie (id INTEGER PRIMARY KEY AUTOINCREMENT, chemin TEXT NOT NULL, contenu TEXT, message TEXT NOT NULL, cree TEXT NOT NULL, pousse INTEGER NOT NULL DEFAULT 0, essais INTEGER NOT NULL DEFAULT 0, erreur TEXT)"
 ];
+// Base créée avant les parties : la colonne s'ajoute (les anciens fichiers valent 1 : une seule ligne) ; déjà là, SQLite refuse (« duplicate column ») et on passe.
+const SQL_DEPART_COLONNES = ["ALTER TABLE fichiers ADD COLUMN parties INTEGER NOT NULL DEFAULT 1"];
+export async function departColonnes(env) {
+  await Promise.allSettled(SQL_DEPART_COLONNES.map(async s => env.DB.prepare(s).run()));
+}
+export const SQL_SORTIE = "INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)";
 export const MAX_PHOTOS = 30;
 export const MAX_OCTETS_FICHIER = 2_500_000;
 export const TYPES_IMAGES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/svg+xml": "svg" };
 export const LOT_SORTIE = 8;              // fichiers poussés par passage (limite de requêtes du Worker gratuit)
+// Octets par ligne de la file « sortie » : 1,2 Mo en base64, loin de la limite de 2 Mo d'une ligne D1 ; et chaque fichier poussé
+// reste sous 1 Mo, la taille que l'API Contents de GitHub lit avec le type par défaut (lecture du sha pour remplacer un fichier).
+// C'est aussi la cible des photos réduites dans le navigateur : une photo = une seule ligne dans le cas normal.
+export const PARTIE_OCTETS = 900_000;
 
 const tD = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
 const COURRIEL_D = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
@@ -67,8 +79,43 @@ export function typeReel(octets, annonce) {
   if (annonce === "image/svg+xml") { const s = new TextDecoder().decode(b.slice(0, 2000)).trimStart(); return /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(s); }
   return false;
 }
-export const enBase64 = octets => { let s = ""; for (let i = 0; i < octets.length; i += 0x8000) s += String.fromCharCode(...octets.subarray(i, i + 0x8000)); return btoa(s); };
+/* Base64 rapide, partagé par toute la file de production (depart.js, modif.js, index.js). Plan gratuit : ~10 ms de CPU par requête.
+ * Uint8Array.prototype.toBase64 (natif) si le moteur l'a ; sinon une table de 4096 paires de caractères (12 bits → 2 caractères) :
+ * environ 20 fois moins de calcul que l'ancien btoa(String.fromCharCode(...)) (2,5 Mo : ~5 ms au lieu de ~115 ms, voir test.mjs). */
+const B64_ALPHABET = new TextEncoder().encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+let b64Paires = null;
+export function enBase64(o) {
+  if (typeof o.toBase64 === "function") return o.toBase64();
+  if (!b64Paires) {                                          // paires écrites en Uint16 : dans l'ordre des octets de la machine
+    const petit = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1, A = B64_ALPHABET;
+    b64Paires = new Uint16Array(4096);
+    for (let i = 0; i < 4096; i++) b64Paires[i] = petit ? A[i >> 6] | (A[i & 63] << 8) : (A[i >> 6] << 8) | A[i & 63];
+  }
+  const A = B64_ALPHABET, P = b64Paires, n = o.length, r = n % 3, m = n - r, out = new Uint8Array(Math.ceil(n / 3) * 4), v = new Uint16Array(out.buffer, 0, out.length >> 1);
+  let j = 0;
+  for (let i = 0; i < m; i += 3) { const x = (o[i] << 16) | (o[i + 1] << 8) | o[i + 2]; v[j++] = P[x >> 12]; v[j++] = P[x & 4095]; }
+  let k = j * 2;
+  if (r === 1) { const x = o[m] << 16; out[k++] = A[x >> 18]; out[k++] = A[(x >> 12) & 63]; out[k++] = 61; out[k++] = 61; }
+  else if (r === 2) { const x = (o[m] << 16) | (o[m + 1] << 8); out[k++] = A[x >> 18]; out[k++] = A[(x >> 12) & 63]; out[k++] = A[(x >> 6) & 63]; out[k++] = 61; }
+  return new TextDecoder().decode(out);
+}
 export const texteBase64 = texte => enBase64(new TextEncoder().encode(texte));
+/** Un fichier pour la file « sortie » : base64 de chaque partie de PARTIE_OCTETS octets au plus (une seule si le fichier est petit). */
+export function morceauxBase64(octets) {
+  const m = [];
+  for (let k = 0; k < octets.length || k === 0; k += PARTIE_OCTETS) m.push(enBase64(octets.subarray(k, k + PARTIE_OCTETS)));
+  return m;
+}
+/** Chemins dans le dépôt : le fichier lui-même, ou « chemin.partie-1 » … « chemin.partie-n ». */
+export const cheminsParties = (chemin, n) => n > 1 ? Array.from({ length: n }, (_, k) => chemin + ".partie-" + (k + 1)) : [chemin];
+/** Requêtes (pour un lot D1) qui retirent de la file un fichier pas encore poussé, avec toutes ses parties. */
+export const retraitsSortie = (env, f) => cheminsParties(f.chemin, Number(f.parties) || 1)
+  .map(c => env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(c));
+/** Consigne pour la production (questionnaire.json, demande.json des modifications) quand un fichier arrive en parties. */
+export const CONSIGNE_PARTIES = "Fichiers en parties : un fichier qui a une liste « parties » est arrivé en morceaux (une ligne de la base du serveur ne dépasse pas 2 Mo). " +
+  "Recolle exactement ces parties, dans l'ordre de la liste (ex. cat photo.jpg.partie-1 photo.jpg.partie-2 photo.jpg.partie-3 > photo.jpg), " +
+  "vérifie que le résultat fait « taille » octets, puis supprime ces .partie-*. N'utilise jamais un .partie-* absent de la liste (reste d'un fichier remplacé). " +
+  "Si une partie manque encore, attends la prochaine production.";
 
 const escD = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const jsonPage = o => JSON.stringify(o).replace(/</g, "\\u003c");
@@ -79,7 +126,7 @@ export function pageDepart(cat, d, jeton, dep, fs) {
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
   const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
-  const init = { donnees: { ...x, services: x.services && x.services.length ? x.services : [{ nom: "", texte: "" }] }, fichiers: fs.map(f => ({ id: f.id, nom: f.nom, role: f.role, taille: f.taille })), soumis: dep && dep.soumis || null, max: MAX_PHOTOS };
+  const init = { donnees: { ...x, services: x.services && x.services.length ? x.services : [{ nom: "", texte: "" }] }, fichiers: fs.map(f => ({ id: f.id, nom: f.nom, role: f.role, taille: f.taille })), soumis: dep && dep.soumis || null, max: MAX_PHOTOS, cible: PARTIE_OCTETS, limite: MAX_OCTETS_FICHIER };
   return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Questionnaire de démarrage · LMS Digital</title>
 <style>
 :root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--er:#A11A1F;--ers:#FDECEC}
@@ -183,23 +230,33 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
   });
   addEventListener("beforeunload", function (e) { if (sale) { sauver(false).catch(function () {}); } });
 
-  /* photos : réduites à 2000 px dans le navigateur, envoyées une à une */
+  /* photos : réduites dans le navigateur (2000 px, JPEG, qualité baissée au besoin) jusqu'à I.cible octets, envoyées une à une ;
+     logo : jamais converti en JPEG (transparence), réduit seulement s'il dépasse la limite du serveur (I.limite) */
   var grille = document.getElementById("photos");
   function dessiner() {
     grille.innerHTML = fichiers.filter(function (f) { return f.role === "photo"; }).map(function (f) { return '<div class="ph">' + (f.url ? '<img src="' + f.url + '" alt="">' : '<img alt="">') + '<div>' + esc(f.nom) + '</div>' + (f.id ? '<button type="button" data-r="' + esc(f.id) + '" aria-label="Retirer la photo">×</button>' : "") + "</div>"; }).join("");
     var l = fichiers.find(function (f) { return f.role === "logo"; }); document.getElementById("logoNom").textContent = l ? "Reçu : " + l.nom : "";
   }
   grille.addEventListener("click", function (ev) { var id = ev.target.getAttribute("data-r"); if (!id) return; fetch(base + "/retirer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id }) }).then(function (r) { return r.json(); }).then(function (j) { if (j.ok) { fichiers = fichiers.filter(function (f) { return f.id !== id; }); dessiner(); } else msg.textContent = j.erreur; }); });
-  function reduire(file) {
-    if (file.type === "image/svg+xml" || file.size < 400000) return Promise.resolve(file);
-    return new Promise(function (ok) {
-      var img = new Image(), u = URL.createObjectURL(file);
-      img.onload = function () { var m = 2000, k = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(function (b) { ok(b ? new File([b], file.name.replace(/\\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : file); }, "image/jpeg", 0.85); };
-      img.onerror = function () { URL.revokeObjectURL(u); ok(file); }; img.src = u;
-    });
+  function charger(file) { return new Promise(function (ok) { var img = new Image(), u = URL.createObjectURL(file); img.onload = function () { URL.revokeObjectURL(u); ok(img); }; img.onerror = function () { URL.revokeObjectURL(u); ok(null); }; img.src = u; }); }
+  function encoder(img, m, type, q) {
+    var k = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); return new Promise(function (ok) { c.toBlob(ok, type, q); });
+  }
+  async function reduire(file, role) {
+    var logo = role === "logo", courant = /^image\\/(jpeg|png|webp)$/.test(file.type);
+    if (file.type === "image/svg+xml" || (courant && (logo ? file.size <= I.limite : file.size < 400000))) return file;
+    var img = await charger(file); if (!img) return file;
+    var type = logo && file.type !== "image/jpeg" ? "image/png" : "image/jpeg", cible = logo ? I.limite : I.cible, meilleur = null;
+    var essais = logo ? [[2000, 0.9], [1200, 0.9]] : [[2000, 0.85], [2000, 0.75], [1600, 0.75], [1600, 0.65], [1280, 0.6]];
+    for (var i = 0; i < essais.length && !(meilleur && meilleur.size <= cible); i++) {
+      var b = await encoder(img, essais[i][0], type, essais[i][1]);
+      if (b && (!meilleur || b.size < meilleur.size)) meilleur = b;
+    }
+    return meilleur ? new File([meilleur], file.name.replace(/\\.[^.]+$/, "") + (type === "image/png" ? ".png" : ".jpg"), { type: type }) : file;
   }
   async function envoyerFichier(file, role) {
-    var f = await reduire(file);
+    var f = await reduire(file, role);
     var r = await fetch(base + "/fichier?role=" + role + "&nom=" + encodeURIComponent(file.name.slice(0, 80)), { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
     var j = await r.json().catch(function () { return {}; }); if (!r.ok || !j.ok) throw new Error(j.erreur || "Envoi impossible");
     if (role === "logo") fichiers = fichiers.filter(function (x) { return x.role !== "logo"; });
@@ -229,14 +286,16 @@ export async function pousserSortie(env, { lot = LOT_SORTIE } = {}) {
   if (!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(env.GITHUB_DEPOT)) return { pousses: 0, erreur: "GITHUB_DEPOT invalide" };
   const { results } = await env.DB.prepare("SELECT id, chemin, contenu, message FROM sortie WHERE pousse = 0 AND essais < 10 ORDER BY id LIMIT ?1").bind(lot).all();
   const h = { "Authorization": "Bearer " + String(env.GITHUB_TOKEN).trim(), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lms-demandes", "Content-Type": "application/json" };
+  // Corps écrit à la main : le base64 n'a rien à échapper, et JSON.stringify d'une partie de 1,2 Mo coûte ~1,5 ms de CPU (8 par passage).
+  const corps = (s, sha) => '{"message":' + JSON.stringify(s.message) + (sha ? ',"sha":' + JSON.stringify(sha) : "") + ',"content":"' + String(s.contenu || "") + '"}';
   let pousses = 0;
   for (const s of results || []) {
     const url = `https://api.github.com/repos/${env.GITHUB_DEPOT}/contents/${s.chemin.split("/").map(encodeURIComponent).join("/")}`;
     try {
-      let r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({ message: s.message, content: s.contenu }) });
-      if (r.status === 422 || r.status === 409) {             // le fichier existe déjà : on le remplace (sha requis)
+      let r = await fetch(url, { method: "PUT", headers: h, body: corps(s) });
+      if (r.status === 422 || r.status === 409) {             // le fichier existe déjà : on le remplace (sha requis ; lisible : chaque fichier poussé fait moins de 1 Mo)
         const g = await fetch(url, { headers: h }); const sha = g.ok ? (await g.json()).sha : null;
-        r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({ message: s.message, content: s.contenu, sha }) });
+        r = await fetch(url, { method: "PUT", headers: h, body: corps(s, sha) });
       }
       if (!r.ok) throw new Error("GitHub " + r.status);
       await env.DB.prepare("UPDATE sortie SET pousse = 1, contenu = NULL, erreur = NULL WHERE id = ?1").bind(s.id).run();

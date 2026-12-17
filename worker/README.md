@@ -45,6 +45,47 @@ Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur
    - domaine personnalisé : `api.lmsdigital.ca`.
 4. Dans `data/catalogue.json`, mettre `contact.endpoint` à `https://api.lmsdigital.ca/demande`, puis `python3 tools/build.py` : le site l'utilise et la politique de sécurité (CSP) l'autorise.
 
+## Questionnaire de démarrage et file de production (`/s/<jeton>/depart`, `src/depart.js`)
+
+Après le dépôt, le client donne tout ce qu'il faut pour produire son site (textes, services, heures, photos, logo, domaine). Tout passe par la table `sortie`, une file poussée aux 5 minutes dans le dépôt privé `lms-production` (secret `GITHUB_TOKEN`, 8 fichiers par passage).
+
+| Route | Rôle |
+|---|---|
+| `GET /s/<jeton>/depart` | Le questionnaire (brouillon gardé sur le serveur), ouvert une fois le dépôt payé. |
+| `POST /s/<jeton>/depart` | `{ "donnees": {…}, "final": true }` : brouillon, ou envoi final (vérifie ce qui manque, écrit `questionnaire.json`, crée la fiche du formulaire du site). |
+| `POST /s/<jeton>/depart/fichier?role=photo\|logo&nom=…` | Une image, corps brut avec son `Content-Type` : JPEG, PNG ou WebP (SVG pour le logo seulement), 2,5 Mo au plus, vrai type lu dans les octets ; 30 photos au plus. |
+| `POST /s/<jeton>/depart/retirer` | `{ "id" }` : retire une photo de la file (si elle n'est pas encore poussée). |
+
+```
+clients/<demande>/
+  commande.json                          commande payée (au paiement du dépôt)
+  photos/01-toiture.jpg                  photos (numéro jamais réutilisé, nom simplifié, extension du vrai type)
+  photos/04-chantier.jpg.partie-1 … -3   fichier de plus de 900 Ko : en parties (voir « Gros fichiers »)
+  logo.svg | logo.png | logo.jpg         logo (un seul : le nouveau remplace l'ancien)
+  questionnaire.json                     réponses, liste des fichiers (avec « parties »), consigne_fichiers ; réécrit à chaque envoi final
+```
+
+**Gros fichiers.** Dans le navigateur, une photo de plus de 400 Ko est réduite à 2000 px en JPEG (qualité 0,85, puis 0,75, puis 1600 px…) jusqu'à tenir dans 900 Ko : une photo = un seul fichier, dans le cas normal. Le logo n'est jamais converti en JPEG (transparence) : il part tel quel, ou réduit en PNG s'il dépasse 2,5 Mo. Côté serveur, en filet de sécurité, un fichier de plus de `PARTIE_OCTETS` (900 000 octets) est mis en file en parties `nom.partie-1`, `nom.partie-2`… ; la ligne `fichiers` (colonne `parties`) et toutes les parties sont écrites en un seul lot D1 (tout ou rien). Même règle pour les pièces jointes des modifications (`modif.js`).
+- D1 : une ligne (texte ou BLOB) ne dépasse pas 2 000 000 octets ([limites D1](https://developers.cloudflare.com/d1/platform/limits/)). 2,5 Mo font 3,3 Mo en base64 : une seule ligne échouerait. Une partie de 900 Ko fait 1,2 Mo en base64.
+- GitHub : l'API Contents lit un fichier de 1 Mo au plus avec le type par défaut (au-delà : types `raw` ou `object` seulement), et écrit jusqu'à 100 Mo ([Contents](https://docs.github.com/en/rest/repos/contents), [changelog 2022-05-03](https://github.blog/changelog/2022-05-03-increased-file-size-limit-when-retrieving-file-contents-via-rest-api)). `pousserSortie` lit le `sha` avec le type par défaut pour remplacer un fichier existant : chaque fichier poussé reste donc sous 1 Mo.
+- CPU (plan gratuit : 10 ms par requête, [limites Workers](https://developers.cloudflare.com/workers/platform/limits/)) : `enBase64` utilise `Uint8Array.prototype.toBase64` (natif dans Workers depuis le 2025-08-21), sinon une table de 4096 paires : 2,5 Mo en ~5 ms au lieu de ~115 ms avec l'ancien `btoa` (mesuré dans `test.mjs`). Le corps du PUT vers GitHub est écrit sans `JSON.stringify` du contenu (~1,5 ms de moins par partie).
+
+**Recoller (production).** Dans `questionnaire.json` (et `pieces_jointes` de `demande.json` des modifications), un fichier en morceaux a une liste `parties` :
+
+```json
+{ "role": "photo", "nom": "04-chantier.jpg", "chemin": "clients/LMS-…/photos/04-chantier.jpg", "type": "image/jpeg", "taille": 2400000,
+  "parties": ["clients/LMS-…/photos/04-chantier.jpg.partie-1", "clients/LMS-…/photos/04-chantier.jpg.partie-2", "clients/LMS-…/photos/04-chantier.jpg.partie-3"] }
+```
+
+Recoller exactement ces parties, dans l'ordre de la liste, vérifier que le résultat fait `taille` octets, puis supprimer les parties. Ne jamais recoller un `.partie-*` absent de la liste (reste d'un logo remplacé, par exemple) ; si une partie manque, attendre la prochaine production. Les petits fichiers n'ont pas de `parties` (rien ne change pour eux). La même consigne est écrite dans `questionnaire.json` (`consigne_fichiers`) dès qu'un fichier est en parties. À la racine du dépôt :
+
+```sh
+jq -r '.fichiers[] | select(.parties) | [.chemin, .taille, (.parties | join(" "))] | @tsv' clients/<demande>/questionnaire.json |
+while IFS=$'\t' read -r chemin taille parties; do
+  cat $parties > "$chemin" && [ "$(stat -c %s "$chemin")" = "$taille" ] && git rm -q $parties || echo "à reprendre : $chemin"
+done
+```
+
 ## Formulaires de contact des sites clients (`/f/<site>`)
 
 Un seul relais pour tous les sites livrés. Le formulaire du site client envoie au serveur, qui vérifie l'origine (domaines de la fiche, avec et sans `www`, HTTPS seulement), filtre les robots (champ piège `site_web`, 5 messages par 10 minutes et par adresse IP), garde une copie 90 jours et transmet au courriel du client par ZeptoMail. Le client répond directement au visiteur (« Répondre » = courriel du visiteur).
@@ -160,7 +201,7 @@ Le forfait **Tranquillité** (29 $/mois) comprend 30 minutes de modifications pa
 ```
 clients/<site_id>/modifications/<AAAA-MM-JJ>-<n>/
   01-capture.png, 02-tarifs.pdf     pièces jointes (nom simplifié, extension du vrai type)
-  03-menu.pdf.partie-1, .partie-2   fichier de plus de 1,4 Mo : en morceaux (une ligne D1 ne dépasse jamais 2 Mo) ; cat nom.partie-* > nom
+  03-menu.pdf.partie-1, .partie-2…  fichier de plus de 900 Ko : en parties (une ligne D1 ne dépasse jamais 2 Mo) ; recoller selon la liste « parties » (voir « Gros fichiers »)
   demande.json                      ajouté en dernier : site, demande, page, urgence, pièces jointes, minutes restantes, consigne, suivi
 ```
 

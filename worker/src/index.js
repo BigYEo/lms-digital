@@ -35,7 +35,7 @@ import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSol
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
-import { SQL_DEPART, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, validerDepart, manquants, cheminClient, nomFichier, typeReel, enBase64, texteBase64, pageDepart, pousserSortie } from "./depart.js";
+import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, CONSIGNE_PARTIES, validerDepart, manquants, cheminClient, nomFichier, typeReel, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
@@ -206,6 +206,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
+  await departColonnes(env);                             // fichiers : colonne « parties » (bases créées avant)
   for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
   await svColonnes(env);                                 // surveillance : colonnes de la lecture RDAP (bases créées avant)
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
@@ -413,7 +414,7 @@ async function kitClient(req, env, jeton) {
 }
 
 /* ------------------------------------------------------------------ questionnaire de démarrage */
-const enFile = (env, chemin, contenuB64, message) => env.DB.prepare("INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)").bind(chemin, contenuB64, message, new Date().toISOString()).run();
+const enFile = (env, chemin, contenuB64, message) => env.DB.prepare(SQL_SORTIE).bind(chemin, contenuB64, message, new Date().toISOString()).run();
 async function fileCommande(env, d, origine) {
   let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
@@ -433,7 +434,7 @@ async function departClient(req, env, ctx, jeton, action) {
     ? pageHtml(pageMessage("Questionnaire de démarrage", "Le questionnaire sera disponible ici dès que votre dépôt est payé. Si vous venez de payer, rechargez la page dans une minute."))
     : json({ ok: false, erreur: "Le questionnaire s'ouvre après le dépôt." }, 403);
   const base = cheminClient(d.id);
-  const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
+  const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree, parties FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
   if (req.method === "GET" && !action) {
     const dep = await env.DB.prepare("SELECT donnees, soumis FROM departs WHERE demande = ?1").bind(d.id).first();
     return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers()));
@@ -450,21 +451,20 @@ async function departClient(req, env, ctx, jeton, action) {
     const nomOrig = (u.searchParams.get("nom") || "photo").slice(0, 80);
     const nom = role === "logo" ? "logo." + TYPES_IMAGES[type] : nomFichier(nomOrig, type, photos.length + 1 + fsx.filter(f => f.role === "retire").length);
     const chemin = base + (role === "logo" ? "/" : "/photos/") + nom;
-    if (role === "logo") for (const l of fsx.filter(f => f.role === "logo")) {
-      await env.DB.prepare("DELETE FROM fichiers WHERE id = ?1").bind(l.id).run();
-      await env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(l.chemin).run();
-    }
-    const id = nouveauJeton().slice(0, 16), quand = new Date().toISOString();
-    await env.DB.prepare("INSERT INTO fichiers (id, demande, role, nom, type, taille, chemin, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)").bind(id, d.id, role, nom, type, octets.length, chemin, quand).run();
-    await enFile(env, chemin, enBase64(octets), (role === "logo" ? "Logo" : "Photo") + " · " + d.id);
+    // Encodé une seule fois ; au-dessus de PARTIE_OCTETS, en parties « nom.partie-N » : une ligne D1 ne dépasse jamais 2 Mo. Tout ou rien (lot D1).
+    const morceaux = morceauxBase64(octets), chemins = cheminsParties(chemin, morceaux.length), etiquette = (role === "logo" ? "Logo" : "Photo") + " · " + d.id;
+    const id = nouveauJeton().slice(0, 16), quand = new Date().toISOString(), q = [];
+    if (role === "logo") for (const l of fsx.filter(f => f.role === "logo")) q.push(env.DB.prepare("DELETE FROM fichiers WHERE id = ?1").bind(l.id), ...retraitsSortie(env, l));
+    q.push(env.DB.prepare("INSERT INTO fichiers (id, demande, role, nom, type, taille, chemin, cree, parties) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)").bind(id, d.id, role, nom, type, octets.length, chemin, quand, morceaux.length));
+    morceaux.forEach((b64, k) => q.push(env.DB.prepare(SQL_SORTIE).bind(chemins[k], b64, etiquette + (morceaux.length > 1 ? ` (partie ${k + 1} sur ${morceaux.length})` : ""), quand)));
+    await env.DB.batch(q);
     return json({ ok: true, id, nom });
   }
   const b = await corpsJson(req);
   if (action === "retirer") {
     const f = b && typeof b.id === "string" && (await listeFichiers()).find(x => x.id === b.id);
     if (!f) return json({ ok: false, erreur: "Photo introuvable." }, 404);
-    await env.DB.prepare("UPDATE fichiers SET role = 'retire' WHERE id = ?1").bind(f.id).run();
-    await env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(f.chemin).run();
+    await env.DB.batch([env.DB.prepare("UPDATE fichiers SET role = 'retire' WHERE id = ?1").bind(f.id), ...retraitsSortie(env, f)]);
     return json({ ok: true });
   }
   if (!b) return json({ ok: false, erreur: "Questionnaire invalide." }, 400);
@@ -477,7 +477,9 @@ async function departClient(req, env, ctx, jeton, action) {
   await env.DB.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(demande) DO UPDATE SET donnees = excluded.donnees, maj = excluded.maj, soumis = COALESCE(excluded.soumis, departs.soumis)")
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
   if (b.final) {
-    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille })) };
+    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille,
+      ...(Number(f.parties) > 1 ? { parties: cheminsParties(f.chemin, Number(f.parties)) } : {}) })) };
+    if (fiche.fichiers.some(f => f.parties)) fiche.consigne_fichiers = CONSIGNE_PARTIES;
     // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
     const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire });
     if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj")
