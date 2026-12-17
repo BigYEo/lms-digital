@@ -111,7 +111,7 @@
     MEMO.ecrire("lms-nom", NOM);
     TOUS.forEach(m => { if (!m.opts.marque) { peindre(m); ajuster(m); } });
     const dom = NOM ? LMSMarque.slug(NOM) : "";
-    $$(".show-stage .url, .hero-frame .url, .shop-stage .url").forEach(u => { u.dataset.def = u.dataset.def || u.textContent; u.textContent = dom || u.dataset.def; });
+    $$(".show-stage .url, .hero-frame .url, .shop-stage .url, .chap-mob .url").forEach(u => { u.dataset.def = u.dataset.def || u.textContent; u.textContent = dom || u.dataset.def; });
     $(".perso") && $(".perso").classList.toggle("live", !!NOM);
     const pn = $(".perso-n"); if (pn) pn.textContent = NOM ? `Aperçus personnalisés pour ${NOM}.` : "Tous les aperçus s'affichent à votre nom.";
     const fe = $('#cfgForm [name="entreprise"]');
@@ -304,17 +304,38 @@
       const c = SH.chaps.find(x => f === "tous" || x.dataset.cat === f);
       if (c) scrollTo({ top: docTop(c) - (desk() ? 0 : 70), behavior: RM ? "auto" : "smooth" });
     }));
-    // cellulaire : cadres intégrés à chaque chapitre
-    const io = new IntersectionObserver(es => es.forEach(e => {
-      const c = e.target, mob = $(".chap-mob", c);
-      if (e.isIntersecting && !desk() && !mob.dataset.ok) {
+    // cellulaire : cadres intégrés à chaque chapitre.
+    // Montés deux écrans et demi d'avance (avec 600 px, un coup de pouce sur iPhone arrivait avant les photos :
+    // l'aperçu passait gris ou vide), un à la fois, quand le navigateur a un moment.
+    // Retirés quand ils sont à plus de cinq écrans : Safari iOS gardait sinon les 22 aperçus de la page (calques
+    // composés et photos décodées, plus de 100 Mo), assez pour qu'il vide des zones et redécode des photos en plein défilement.
+    const bientot = f => window.requestIdleCallback ? requestIdleCallback(f, { timeout: 250 }) : setTimeout(f, 30);
+    const mobMonter = c => {
+      const mob = $(".chap-mob", c);
+      if (desk() || mob.dataset.ok) return;
+      mob.dataset.ok = "attente";
+      bientot(() => {
+        if (mob.dataset.ok !== "attente") return;            // retiré entre-temps
         mob.dataset.ok = "1";
-        mob.innerHTML = `<div class="frame frame-d"><div class="bar"><i></i><i></i><i></i><span class="url">${esc(NOM ? LMSMarque.slug(NOM) : c.dataset.url)}</span></div><div class="vp"></div></div><div class="frame frame-p"><div class="vp"></div></div>`;
+        const url = NOM ? LMSMarque.slug(NOM) : c.dataset.url;
+        if (!mob.firstElementChild) mob.innerHTML = `<div class="frame frame-d"><div class="bar"><i></i><i></i><i></i><span class="url" data-def="${esc(c.dataset.url)}">${esc(url)}</span></div><div class="vp"></div></div><div class="frame frame-p"><div class="vp"></div></div>`;
+        else $(".url", mob).textContent = url;
         const t = T[c.dataset.id];
         SH.mob.push({ el: mob, d: monter($(".frame-d .vp", mob), t, "d"), p: monter($(".frame-p .vp", mob), t, "p") });
-      }
-    }), { rootMargin: "600px 0px" });
-    SH.chaps.forEach(c => io.observe(c));
+      });
+    };
+    const mobRetirer = c => {
+      const mob = $(".chap-mob", c);
+      if (!mob.dataset.ok) return;
+      delete mob.dataset.ok;                                  // annule aussi un montage en attente
+      const i = SH.mob.findIndex(o => o.el === mob);
+      if (i >= 0) { demonter(SH.mob[i].d); demonter(SH.mob[i].p); SH.mob.splice(i, 1); }
+    };
+    const proche = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) mobMonter(e.target); }), { rootMargin: "250% 0px" });
+    const loin = new IntersectionObserver(es => es.forEach(e => { if (!e.isIntersecting) mobRetirer(e.target); }), { rootMargin: "500% 0px" });
+    SH.chaps.forEach(c => { proche.observe(c); loin.observe(c); });
+    // iPad qu'on tourne (bureau → cellulaire) : l'observateur ne se redéclenche pas tout seul pour les chapitres déjà proches
+    mqDesk.addEventListener("change", () => { if (!desk()) SH.chaps.forEach(c => { proche.unobserve(c); proche.observe(c); }); });
     if (SH.onglets) {
       SH.sel = 0;
       SH.rail.forEach((a, i) => a.addEventListener("click", e => { e.preventDefault(); shChoisir(i); }));
@@ -416,7 +437,9 @@
     if (!SP.el) return;
     if (S.y + S.vh < SP.top - 40 || S.y > SP.top + SP.h) return;
     const m = RM ? 0 : clamp((SP.top - S.y) / S.vh);
-    if (m !== SP.lm) { SP.el.style.setProperty("--m", m.toFixed(3)); SP.lm = m; }
+    // m = 0 : la découpe arrondie n'a plus d'effet, on la retire (« plein ») ; sinon Safari iOS garde un masque
+    // sur toute la section (plusieurs milliers de pixels de haut) par-dessus les aperçus composés qu'elle contient.
+    if (m !== SP.lm) { SP.el.style.setProperty("--m", m.toFixed(3)); SP.el.classList.toggle("plein", !m); SP.lm = m; }
     if (SP.desk) {
       const p = clamp((S.y - SP.top) / Math.max(1, SP.h - S.vh * 1.15));
       SP.tr.style.transform = `translate3d(${(-p * (SP.tw - S.vw)).toFixed(1)}px,0,0)`;
@@ -1061,14 +1084,27 @@
   }
 
   /* ------------------------------------------------------------ mise en page */
-  let lt;
+  let lt, LW = innerWidth;
+  // Hauteur de référence sur cellulaire : la grande hauteur (barre d'adresse repliée, 100lvh), constante pendant le défilement.
+  const sonde = document.createElement("div");
+  sonde.setAttribute("aria-hidden", "true");
+  sonde.style.cssText = "position:absolute;left:0;top:0;width:1px;height:100vh;height:100lvh;visibility:hidden;pointer-events:none";
+  const hautCell = () => Math.max(innerHeight, sonde.offsetHeight || 0);
   function layout() {
-    S.vh = innerHeight; S.vw = innerWidth;
+    S.vh = desk() ? innerHeight : hautCell(); S.vw = LW = innerWidth;
     heroLayout(); mqLayout(); shLayout(); spLayout();
     TOUS.forEach(ajuster);
     shLayout(); heroLayout();
   }
   const relayout = () => { clearTimeout(lt); lt = setTimeout(layout, 140); };
+  // Safari iOS (et Chrome Android) replie et déplie sa barre d'adresse pendant le défilement : « resize » arrive avec
+  // seulement la hauteur changée, et aussi à l'ouverture du clavier. Sur cellulaire, rien dans la mise en page n'en dépend :
+  // on ne recalcule pas toute la page en plein défilement (une trentaine d'aperçus mesurés) et la hauteur de référence
+  // ne bouge pas (sinon le contenu des aperçus visibles sautait à chaque repli de la barre).
+  function auResize() {
+    if (innerWidth === LW && !desk()) { S.vh = Math.max(S.vh, innerHeight); return; }
+    relayout();
+  }
 
   function rideau() {
     // plus de rideau : le texte s'affiche tout de suite (LCP) ; les animations d'entrée sont gardées
@@ -1078,10 +1114,11 @@
 
   function init() {
     mfInit(); apparitions(); entete(); heroInit(); shInit(); spInit(); mdInit(); CF.init(); actions();
+    document.body.appendChild(sonde);
     layout();
     UPD.push(heroUpdate, mqUpdate, mfUpdate, shUpdate, spUpdate, tlUpdate);
     requestAnimationFrame(loop);
-    addEventListener("resize", relayout);
+    addEventListener("resize", auResize);
     mqDesk.addEventListener("change", relayout);
     if (document.fonts) document.fonts.ready.then(relayout);
     if ("ResizeObserver" in window) { let h = 0; new ResizeObserver(() => { const nh = document.body.offsetHeight; if (Math.abs(nh - h) > 40) { h = nh; relayout(); } }).observe(document.body); }

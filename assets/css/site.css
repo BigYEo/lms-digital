@@ -53,7 +53,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 
 /* en-tête */
 .hd{position:fixed;inset:0 0 auto;z-index:60;display:flex;align-items:center;gap:24px;height:72px;padding-inline:var(--gut);transition:transform .7s var(--out),background-color .35s,box-shadow .35s}
-.hd.solid{background:color-mix(in srgb,var(--paper) 84%,transparent);-webkit-backdrop-filter:saturate(1.3) blur(14px);backdrop-filter:saturate(1.3) blur(14px);box-shadow:0 1px 0 var(--line)}
+.hd.solid{background:rgba(244,241,234,.84);background:color-mix(in srgb,var(--paper) 84%,transparent);-webkit-backdrop-filter:saturate(1.3) blur(14px);backdrop-filter:saturate(1.3) blur(14px);box-shadow:0 1px 0 var(--line)}
 .hd.hide{transform:translateY(-105%)}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:700 19px var(--fd);letter-spacing:-.02em}
 .brand svg{width:34px;height:34px;flex:none;transition:transform .8s var(--spring)}
@@ -227,7 +227,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 }
 @media (min-width:1560px){
   .show-grid{grid-template-columns:150px minmax(0,.86fr) minmax(0,1.3fr)}
-  .show-rail{display:grid;align-content:start;gap:2px;position:sticky;top:0;height:100vh;padding:28vh 0 0;margin:0;list-style:none;grid-column:1;grid-row:1}
+  .show-rail{display:grid;align-content:start;gap:2px;position:sticky;top:0;height:100vh;height:100svh;padding:28vh 0 0;margin:0;list-style:none;grid-column:1;grid-row:1}
   .show-chaps{grid-column:2}.show-stage{grid-column:3}
   .show-rail a{display:flex;gap:10px;padding:7px 0;text-decoration:none;font-size:13.5px;font-weight:500;color:var(--mut);transition:color .3s,opacity .3s,transform .6s var(--spring)}
   .show-rail a span{font:500 10.5px var(--fm);padding-top:3px;opacity:.7}
@@ -366,7 +366,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 }
 @media (min-width:1100px){
   .bc-grid{grid-template-columns:minmax(320px,380px) minmax(0,1fr);gap:clamp(24px,3vw,44px);align-items:start}
-  .bc-ctrl{position:sticky;top:92px;max-height:calc(100vh - 112px);overflow:auto;scrollbar-width:thin}
+  .bc-ctrl{position:sticky;top:92px;max-height:calc(100vh - 112px);max-height:calc(100svh - 112px);overflow:auto;scrollbar-width:thin}
 }
 
 /* logo généré (aussi utilisé dans les mini-sites) */
@@ -624,7 +624,7 @@ html:not(.js) .curtain,.rm .curtain{display:none}
 @media (min-width:860px){.ft-in{grid-template-columns:1.3fr 1fr 1.2fr 1fr}.ft small{grid-column:1/-1}}
 
 /* aperçu plein écran */
-.modal{width:min(1340px,96vw);height:min(92vh,1000px);max-width:none;max-height:none;padding:0;border:0;border-radius:22px;background:var(--paper);overflow:hidden;box-shadow:0 60px 120px -40px rgba(0,0,0,.6)}
+.modal{width:min(1340px,96vw);height:min(92vh,1000px);height:min(92dvh,1000px);max-width:none;max-height:none;padding:0;border:0;border-radius:22px;background:var(--paper);overflow:hidden;box-shadow:0 60px 120px -40px rgba(0,0,0,.6)}
 .modal[open]{display:flex;flex-direction:column;animation:mIn .7s var(--out)}
 @keyframes mIn{from{opacity:0;translate:0 30px;scale:.98}to{opacity:1;translate:0 0;scale:1}}
 .modal::backdrop{background:rgba(14,17,22,.62);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
@@ -913,7 +913,7 @@ html{overflow-x:clip}
 @media (max-width:479px){.cfg-mini .mini-d{display:none}}
 @media (min-width:1100px){.cfg-mini{display:none}}
 @media (max-width:1099px){
-  .cfg-nav{position:sticky;bottom:0;z-index:6;margin:26px calc(-1 * clamp(20px,3vw,40px)) calc(-1 * clamp(20px,3vw,40px));padding:12px clamp(16px,3vw,40px) calc(12px + env(safe-area-inset-bottom));border-radius:0 0 28px 28px;background:color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 -14px 30px -20px rgba(18,20,23,.4)}
+  .cfg-nav{position:sticky;bottom:0;z-index:6;margin:26px calc(-1 * clamp(20px,3vw,40px)) calc(-1 * clamp(20px,3vw,40px));padding:12px clamp(16px,3vw,40px) calc(12px + env(safe-area-inset-bottom));border-radius:0 0 28px 28px;background:rgba(251,250,246,.94);background:color-mix(in srgb,var(--card) 94%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 -14px 30px -20px rgba(18,20,23,.4)}
   .cfg-nav .cfg-err{position:absolute;left:clamp(16px,3vw,40px);right:clamp(16px,3vw,40px);bottom:100%;margin-bottom:8px;padding:10px 14px;border-radius:12px;background:#FDECEC;box-shadow:0 10px 24px -14px rgba(0,0,0,.35)}
   .cfg-nav .cfg-err.info{background:var(--paper2)}
 }
@@ -956,3 +956,18 @@ html{overflow-x:clip}
 @media (min-width:760px){.done-steps{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.ctas-2 .btn{width:auto!important}.btn-big{height:58px;padding:0 20px;font-size:16px;white-space:normal;text-align:center;line-height:1.2}}
 .cfg-done .done-apres{margin:12px 0 0;font-size:14.5px;color:var(--ink2)}
+
+/* ---------------------------------------------------------------- iPhone et Safari iOS : chevauchements et défilement */
+/* Prix des chapitres : la règle « .chap-price span » (prévue pour l'étiquette) touchait aussi .px, qui perdait son flex :
+   le prix barré collait au prix et la pastille −50 % le chevauchait (sur tous les écrans, très visible sur cellulaire). */
+.chap-price span.px{display:flex;font:inherit;letter-spacing:0;text-transform:none;color:inherit}
+/* Vérification de domaine sur cellulaire (colonne) : flex:1 écrasait le champ à une ligne de texte, coupé en haut et en bas */
+@media (max-width:560px){.dom-f input{flex:none}}
+/* viewport-fit=cover : en paysage, l'encoche et les coins arrondis de l'iPhone mangeaient le bord du contenu */
+@supports (padding:max(0px)){:root{--gut:max(clamp(20px,4.4vw,64px),env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))}}
+/* boutiques entièrement entrées : plus de découpe (voir spUpdate dans site.js) */
+.shops.plein{clip-path:none}
+/* Configurateur, options incluses (« Avec ce template · 149 $ », « Inclus · Haut de gamme ») : l'étiquette, plus longue
+   que l'ancien « inclus », prenait toute la colonne de droite et le titre de l'option passait dessous. Elle va sous le texte. */
+.orow.lock{grid-template-columns:20px minmax(0,1fr)}
+.orow.lock .op{grid-column:2;justify-items:start;margin-top:2px;white-space:normal;line-height:1.35}
