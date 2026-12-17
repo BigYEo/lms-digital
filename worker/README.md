@@ -459,3 +459,51 @@ Erreurs : `{ ok: false, erreur, code }` (ex. `client-existe`, `fichier-type`, `c
 ```
 
 4. La politique de confidentialité du site client doit mentionner l'espace client (même gabarit que les formulaires et les rendez-vous).
+
+## Champs légaux du questionnaire et accès aux comptes des clients (`src/acces.js`)
+
+### Champs légaux (questionnaire de démarrage)
+
+Selon la commande, le questionnaire (`/s/<jeton>/depart`) ajoute la section « 7. Renseignements légaux ». Le format est vérifié à chaque enregistrement, avec un message clair ; ce qui manque est vérifié seulement à l'envoi final (`manquants(…, demande)`). Tout part dans `questionnaire.json`, sous `questionnaire.legal`.
+
+| Commande | Exigé à l'envoi final |
+|---|---|
+| Mise en ligne **Légale** ou **Boutique**, ou option `boutique` ou `paiements` | nom légal ; NEQ (exactement 10 chiffres, espaces et tirets permis) **ou** la case « Je n'ai pas de NEQ » ; responsable de la protection des renseignements personnels (nom, titre, courriel, Loi 25) ; adresse affichée (case « Afficher l'adresse ») **ou** territoire desservi ; heures d'ouverture |
+| En plus, vente ou paiement en ligne (Boutique, `boutique`, `paiements`) | adresse d'affaires ; réponse « inscrit / pas inscrit » aux taxes ; si inscrit : TPS (`123456789 RT0001`) et TVQ (`1234567890 TQ0001`), ou TPS/TVH seulement en Ontario |
+| Mise en ligne Express sans vente | rien de plus (questionnaire inchangé) |
+
+Ailleurs, les numéros de taxes sont facultatifs, mais vérifiés s'ils sont donnés. « Pas inscrit » efface les numéros.
+
+```json
+"legal": { "nom_legal": "9999-9999 Québec inc.", "neq": "1171234567", "sans_neq": false, "rp_nom": "Léa Roy", "rp_titre": "Présidente",
+           "rp_courriel": "lea@exemple.ca", "taxes": "inscrit", "tps": "123456789 RT0001", "tvq": "1234567890 TQ0001" }
+```
+
+### Accès aux comptes (forfaits SEO local, Réseaux sociaux, Croissance)
+
+| Forfait | Accès demandé au client |
+|---|---|
+| `seo` | Fiche Google : il ajoute le compte Google de LMS comme **gestionnaire** |
+| `reseaux` | Meta : **accès partenaire** à sa Page Facebook et à son compte Instagram, avec l'ID d'entreprise de LMS (contenu et statistiques) |
+| `croissance` | les deux |
+
+Jamais de mot de passe : le client invite LMS depuis son compte, en reste propriétaire et peut retirer l'accès à tout moment.
+
+| Route | Rôle |
+|---|---|
+| `GET /s/<jeton>/acces` | L'étape « Donnez-nous accès », seule (lien des rappels). Elle est aussi la dernière section du questionnaire. Ouverte une fois le dépôt payé. |
+| `POST /s/<jeton>/acces` | JSON `{ "type": "google" \| "meta", "etat": "envoye" \| "aucun" \| "attente" }` (cases « J'ai envoyé l'invitation », « Je n'ai pas encore de … », enregistrées tout de suite) ; ou formulaire sans JavaScript (`google_envoye`, `google_aucun`, `meta_envoye`, `meta_aucun`) → 303 vers la page. Même origine seulement, 2 000 caractères au plus. Un accès déjà confirmé par LMS ne se défait pas (409). |
+| `GET /admin/acces` | Suivis, alertes, réglages (clé ADMIN_KEY). Aussi dans la section « Accès aux comptes » de /admin. |
+| `POST /admin/acces` | `{ "demande", "type", "etat": "recu" }` : LMS a l'accès (ou `attente`, `envoye`, `aucun` pour corriger). `{ "reglages": { "google_courriel", "meta_id" } }` : identifiants de LMS (`""` = retirer). |
+
+**Identifiants de LMS** : variables `ACCES_GOOGLE_COURRIEL` (compte Google de LMS) et `ACCES_META_ID` (ID du portefeuille Meta Business de LMS, des chiffres) dans `wrangler.toml` ; à défaut, les réglages de /admin (table `etat`). Ce ne sont pas des secrets. Absents ou invalides : la page dit « Nous vous envoyons les instructions par courriel » (jamais un faux numéro), aucune case n'est offerte, aucun rappel ne part pour ce compte, et /admin affiche l'alerte.
+
+**Table** `acces_comptes` (une ligne par demande) : `google` et `meta` valent `NULL` (pas demandé), `attente`, `envoye`, `aucun` ou `recu`, avec leur date ; `debut` (J+0) ; `rappel3`, `rappel7` (dates des rappels).
+
+**Suivi et rappels** (tâche aux 5 minutes) :
+- J+0 : la première fois que le client ouvre le questionnaire ou l'étape, ou que la tâche voit le dépôt (ou le paiement complet) payé d'une commande qui a l'un de ces forfaits (`json_each` sur `forfaits_mensuels`, 20 par passage).
+- Rappel à **J+3** puis à **J+7**, seulement pour un accès encore `attente` dont LMS a l'identifiant ; de 9 h à 19 h (heure du Québec), 2 par passage, priorité « normal » (plafond commun : file d'attente si le plafond est atteint). Chaque rappel est **réservé dans la base avant l'envoi** (`UPDATE … WHERE rappel3 IS NULL`) : jamais deux fois. Une commande vue pour la première fois après J+7 ne reçoit que le dernier rappel. Rien après 30 jours.
+- `/admin` : alerte pour une invitation envoyée (à accepter, puis « Reçu »), un client sans fiche ou sans Page (à guider), un identifiant de LMS manquant, ou rien après 7 jours (appeler le client).
+- `clients/<demande>/acces.json` part dans la file de production à chaque changement (l'ancienne version pas encore poussée est retirée) : état de chaque accès, dates, consigne. La production vérifie les accès avant de produire.
+
+**Conservation** (tâche quotidienne) : suivi effacé quand la demande n'existe plus, ou 30 jours après la fermeture du dossier (statut `fermee`). Les champs légaux restent avec le questionnaire (dossier du client).

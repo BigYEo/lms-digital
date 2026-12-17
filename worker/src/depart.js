@@ -10,6 +10,8 @@
  * Un fichier de plus de PARTIE_OCTETS octets part en parties « nom.partie-1 », « nom.partie-2 »… (morceauxBase64, cheminsParties :
  * partagés avec modif.js) ; la liste « parties » de questionnaire.json dit à la production quoi recoller (CONSIGNE_PARTIES).
  */
+import { accLegalValider, accLegalManquants, accLegalBesoin, accLegalSection, accBlocAcces } from "./acces.js";
+
 export const SQL_DEPART = [
   "CREATE TABLE IF NOT EXISTS departs (demande TEXT PRIMARY KEY, donnees TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL, soumis TEXT)",
   "CREATE TABLE IF NOT EXISTS fichiers (id TEXT PRIMARY KEY, demande TEXT NOT NULL, role TEXT NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL, cree TEXT NOT NULL, parties INTEGER NOT NULL DEFAULT 1)",
@@ -35,7 +37,7 @@ const tD = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim()
 const COURRIEL_D = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const lienD = v => { const s = tD(v, 300); if (!s) return ""; try { const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s); return /\./.test(u.hostname) && /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; } };
 
-/** Champs du questionnaire, nettoyés et bornés. */
+/** Champs du questionnaire, nettoyés et bornés. Les champs légaux (acces.js) suivent la commande : format vérifié ici, manquants à l'envoi final. */
 export function validerDepart(o) {
   if (!o || typeof o !== "object") return { erreur: "Questionnaire invalide." };
   const services = (Array.isArray(o.services) ? o.services : []).slice(0, 15)
@@ -51,10 +53,13 @@ export function validerDepart(o) {
   };
   if (d.courriel_public && !COURRIEL_D.test(d.courriel_public)) return { erreur: "Le courriel public n'est pas valide." };
   if (d.courriel_formulaire && !COURRIEL_D.test(d.courriel_formulaire)) return { erreur: "Le courriel qui recevra les messages du site n'est pas valide." };
+  const lg = accLegalValider(o.legal);
+  if (lg.erreur) return { erreur: lg.erreur };
+  if (lg.legal) d.legal = lg.legal;
   return { donnees: d };
 }
-/** Ce qu'il faut absolument pour produire : vérifié seulement à l'envoi final. */
-export function manquants(d, nbPhotos) {
+/** Ce qu'il faut absolument pour produire : vérifié seulement à l'envoi final. dem = la demande (champs légaux selon la commande). */
+export function manquants(d, nbPhotos, dem) {
   const m = [];
   if (!d.nom_affiche) m.push("le nom de l'entreprise à afficher");
   if (!d.telephone && !d.courriel_public) m.push("un téléphone ou un courriel public");
@@ -62,6 +67,7 @@ export function manquants(d, nbPhotos) {
   if (!d.courriel_formulaire) m.push("le courriel qui recevra les messages du site");
   if (d.redaction === "moi" && !d.description) m.push("une courte description de l'entreprise (ou choisissez « Écrivez-les pour moi »)");
   if (!nbPhotos) m.push("au moins une photo (ou écrivez dans les remarques que vous voulez des photos sous licence)");
+  m.push(...accLegalManquants(d, accLegalBesoin(dem)));
   return nbPhotos === 0 && /photo/i.test(d.remarques) ? m.filter(x => !x.startsWith("au moins une photo")) : m;
 }
 
@@ -120,9 +126,11 @@ export const CONSIGNE_PARTIES = "Fichiers en parties : un fichier qui a une list
 const escD = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const jsonPage = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
-/** La page du questionnaire. d = demande, dep = { donnees, soumis } ou null, fs = fichiers déjà reçus. */
-export function pageDepart(cat, d, jeton, dep, fs) {
+/** La page du questionnaire. d = demande, dep = { donnees, soumis } ou null, fs = fichiers déjà reçus,
+ * acc = étape « Donnez-nous accès » (acces.js › accPourDepart) ou null. Sections 7 et 8 selon la commande : renseignements légaux, accès. */
+export function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const p = d.donnees || {}, x = (dep && dep.donnees) || {};
+  const { legal: leg, vente } = accLegalBesoin(d), secLegal = accLegalSection(d, x, 7), secAcces = accBlocAcces(acc, jeton, secLegal ? 8 : 7);
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
   const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
@@ -162,7 +170,7 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <label>Ce qui vous distingue de vos concurrents<span>Garanties, rapidité, expérience, prix, équipement…</span><textarea name="distingue" maxlength="1500">${val("distingue")}</textarea></label>
 <div class="row2"><label>Année de fondation<input type="text" name="fondee" maxlength="20" value="${val("fondee")}"></label>
 <label>Licences, permis, assurances<span>Ex. : RBQ 1234-5678-90</span><input type="text" name="licences" maxlength="300" value="${val("licences")}"></label></div>
-<label>Territoire desservi<span>Villes ou régions</span><input type="text" name="territoire" maxlength="400" value="${val("territoire")}"></label>
+<label>Territoire desservi${leg ? " *" : ""}<span>Villes ou régions${leg ? " : obligatoire si vous n'affichez pas d'adresse" : ""}</span><input type="text" name="territoire" maxlength="400" value="${val("territoire")}"></label>
 
 <h2>2. Vos services</h2><p class="mut small">Un bloc par service. ${redac ? "Quelques mots suffisent." : "Une ou deux phrases par service."}</p>
 <div id="svcs"></div><button type="button" class="btn sec mini" id="addSvc" style="margin-top:10px">+ Ajouter un service</button>
@@ -170,9 +178,9 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <h2>3. Pour vous joindre</h2>
 <div class="row2"><label>Téléphone public<input type="tel" name="telephone" maxlength="40" value="${val("telephone")}"></label>
 <label>Courriel public<input type="email" name="courriel_public" maxlength="160" value="${val("courriel_public")}"></label></div>
-<label>Adresse<span>Facultatif</span><input type="text" name="adresse" maxlength="300" value="${val("adresse")}"></label>
-<div class="choix"><label><input type="checkbox" name="afficher_adresse"${x.afficher_adresse ? " checked" : ""}> Afficher l'adresse sur le site et la carte</label></div>
-<label>Heures d'ouverture<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
+<label>Adresse${vente ? " *" : ""}<span>${vente ? "Adresse d'affaires : obligatoire pour vendre en ligne" : "Facultatif"}</span><input type="text" name="adresse" maxlength="300" value="${val("adresse")}"></label>
+<div class="choix"><label><input type="checkbox" name="afficher_adresse"${x.afficher_adresse ? " checked" : ""}> Afficher l'adresse sur le site, la carte et la fiche Google</label></div>
+<label>Heures d'ouverture${leg ? " *" : ""}<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
 <label>Vos pages Facebook, Instagram, LinkedIn…<span>Une adresse par ligne</span><textarea name="reseaux" maxlength="2400" style="min-height:70px">${escD((x.reseaux || []).join("\n"))}</textarea></label>
 <label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
 
@@ -192,6 +200,8 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 <div class="choix"><label><input type="radio" name="redaction" value="moi"${x.redaction !== "nous" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${x.redaction === "nous" ? " checked" : ""}> Écrivez-les pour moi${redac ? " (inclus)" : ""}</label></div>
 <label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>
 <label>Autre chose à nous dire ?<textarea name="remarques" maxlength="2000">${val("remarques")}</textarea></label>
+${secLegal}
+${secAcces}
 
 <div class="barre"><button type="submit" class="btn" id="envoyer">Envoyer le questionnaire</button><button type="button" class="btn sec" id="garder">Enregistrer et finir plus tard</button><span id="msg" role="status"></span></div>
 <div id="etat"></div>
@@ -210,6 +220,7 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
     var o = {}; ["nom_affiche", "slogan", "description", "distingue", "fondee", "licences", "territoire", "telephone", "courriel_public", "adresse", "heures", "courriel_formulaire", "couleurs_logo", "domaine_choisi", "domaine_existant", "aime", "remarques"].forEach(function (k) { o[k] = F.elements[k].value; });
     o.afficher_adresse = F.elements.afficher_adresse.checked; o.redaction = (F.querySelector("input[name=redaction]:checked") || {}).value || "moi";
     o.reseaux = F.elements.reseaux.value.split(/\\s+/).filter(Boolean);
+    var lg = F.querySelectorAll("[data-legal]"); if (lg.length) { o.legal = {}; Array.prototype.forEach.call(lg, function (e) { var k = e.getAttribute("data-legal"); if (e.type === "checkbox") o.legal[k] = e.checked; else if (e.type === "radio") { if (e.checked) o.legal[k] = e.value; } else o.legal[k] = e.value; }); }
     o.services = Array.prototype.map.call(document.querySelectorAll(".svc"), function (d) { return { nom: d.querySelector("[data-s=nom]").value, texte: d.querySelector("[data-s=texte]").value }; });
     return o;
   }

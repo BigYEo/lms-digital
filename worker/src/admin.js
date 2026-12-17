@@ -90,6 +90,13 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <style>#pc h2{font-size:22px;margin:0 0 4px}#pc .pcl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}#pc .pcl input[type=text]{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:200px;flex:1;max-width:320px}#pc .pcl input[type=color]{width:46px;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:2px}</style>
 <h2>Portail client</h2><p class="sub" id="pc-maj">Chargement…</p><div id="pc-l"></div>
 </section>
+<!-- Accès aux comptes des clients (acces.js) -->
+<section id="acc" hidden style="margin-top:34px">
+<style>#acc h2{font-size:22px;margin:0 0 4px}#acc .accr{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}#acc .accr input{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:220px;flex:1;max-width:320px}#acc .acct{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;font-size:14px}</style>
+<h2>Accès aux comptes</h2><p class="sub" id="acc-maj">Chargement…</p>
+<div class="accr"><input id="acc-g" type="email" placeholder="Courriel du compte Google de LMS" aria-label="Courriel du compte Google de LMS (gestionnaire des fiches)"><input id="acc-m" type="text" inputmode="numeric" placeholder="ID du portefeuille Meta Business de LMS" aria-label="ID du portefeuille Meta Business de LMS"><button class="btn" id="acc-sauver">Enregistrer les réglages</button></div>
+<div id="acc-l"></div>
+</section>
 </div>
 <div id="toast" role="status"></div>
 </main>
@@ -314,6 +321,32 @@ const ac=ev.target.closest("[data-pc-actif]");if(ac&&art){const on=ac.dataset.pc
 const j=await api("/admin/portail",{site_id:art.dataset.pcSite,actif:on});msg(j.ok?(on?"Portail réactivé.":"Portail désactivé."):(j.erreur||"Erreur."));charger();return}
 const nv=ev.target.closest("[data-pc-activer]");if(nv){nv.disabled=true;const j=await api("/admin/portail",{site_id:$("pc-nouveau").value,actif:true});nv.disabled=false;msg(j.ok?"Portail client activé : donne au commerce le lien de son administration.":(j.erreur||"Erreur."));charger()}});
 $("pc-l").addEventListener("focusin",ev=>{if(ev.target.matches("input"))occupe=true});$("pc-l").addEventListener("focusout",ev=>{if(ev.target.matches("input"))occupe=false});
+new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
+setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
+}
+</script>
+<!-- Accès aux comptes des clients (acces.js) : section chargée par /admin/acces avec la même clé -->
+<script>
+{
+const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const cle=()=>{try{return localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){return ""}};
+let tt=0;const msg=t=>{const b=$("toast");b.textContent=t;b.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>b.classList.remove("on"),5000)};
+async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Object.assign({Authorization:"Bearer "+cle()},b?{"Content-Type":"application/json"}:{}),body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch(x){}j.status=r.status;return j}
+const NOM={google:"Fiche Google",meta:"Facebook et Instagram"},ET={attente:["open","À faire par le client"],envoye:["open","Invitation envoyée"],aucun:["open","Pas encore de compte"],recu:["paid","Reçu"]};
+const jour=s=>s?new Date(s).toLocaleDateString("fr-CA",{timeZone:"America/Toronto",dateStyle:"medium"}):"";
+let occupe=false;
+async function charger(){if($("app").hidden||!cle()){$("acc").hidden=true;$("acc-l").innerHTML="";return}if(occupe)return;
+const j=await api("/admin/acces");$("acc").hidden=false;if(!j.ok){$("acc-maj").textContent=j.erreur||"Accès aux comptes indisponible.";return}
+const R=j.reglages||{};if(document.activeElement!==$("acc-g"))$("acc-g").value=R.google||"";if(document.activeElement!==$("acc-m"))$("acc-m").value=R.meta||"";
+$("acc-maj").textContent=(j.a_traiter?j.a_traiter+" client"+(j.a_traiter>1?"s":"")+" à traiter":"Rien à traiter")+" · Google : "+(R.google?R.google+(R.source.google==="variable"?" (variable)":""):"réglage manquant")+" · Meta : "+(R.meta?R.meta+(R.source.meta==="variable"?" (variable)":""):"réglage manquant")+". Rappels automatiques au client à J+3 et J+7.";
+$("acc-l").innerHTML=(j.acces||[]).map(x=>'<article class="c" data-acc-dem="'+e(x.demande)+'"><div class="top"><div><b>'+e(x.entreprise)+'</b> <span class="mut small">'+e(x.demande)+' · '+e(x.nom)+' · '+e(x.contact)+'</span></div><span class="mut small">Depuis le '+e(jour(x.debut))+(x.rappel3?" · rappel J+3 le "+e(jour(x.rappel3)):"")+(x.rappel7?" · J+7 le "+e(jour(x.rappel7)):"")+'</span></div>'+
+["google","meta"].filter(t=>x[t]).map(t=>{const s=ET[x[t]]||["",x[t]];return '<div class="acct"><b>'+NOM[t]+'</b> <span class="p '+s[0]+'">'+e(s[1])+'</span> <span class="mut small">'+e(jour(x[t+"_maj"]))+'</span>'+(x[t]!=="recu"?'<button class="btn" data-acc-t="'+t+'" data-acc-e="recu">Reçu</button>':'<button class="btn" data-acc-t="'+t+'" data-acc-e="attente">Remettre à faire</button>')+'</div>'}).join("")+
+(x.alertes||[]).map(a=>'<p class="w">'+e(a)+'</p>').join("")+(x.page?'<p class="m"><a href="'+e(x.page)+'" target="_blank" rel="noopener">Page « Donnez-nous accès » du client</a></p>':"")+'</article>').join("")}
+$("acc-l").addEventListener("click",async ev=>{const b=ev.target.closest("[data-acc-t]");if(!b)return;const dem=b.closest("[data-acc-dem]").dataset.accDem;b.disabled=true;
+const j=await api("/admin/acces",{demande:dem,type:b.dataset.accT,etat:b.dataset.accE});b.disabled=false;msg(j.ok?(b.dataset.accE==="recu"?"Accès noté reçu : la production peut publier.":"Accès remis à faire."):(j.erreur||"Erreur."));charger()});
+$("acc-sauver").addEventListener("click",async()=>{const j=await api("/admin/acces",{reglages:{google_courriel:$("acc-g").value.trim(),meta_id:$("acc-m").value.trim()}});msg(j.ok?"Réglages enregistrés (une variable de wrangler.toml a priorité).":(j.erreur||"Erreur."));charger()});
+["acc-g","acc-m"].forEach(id=>{$(id).addEventListener("focus",()=>{occupe=true});$(id).addEventListener("blur",()=>{occupe=false})});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);
 }
