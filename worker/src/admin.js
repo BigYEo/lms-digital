@@ -101,7 +101,7 @@ const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 const el=id=>document.getElementById(id);
-let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null;
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null;
 try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
 el("retour").href="__URL_CENTRE__";
 function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
@@ -111,7 +111,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -148,7 +148,8 @@ el("kpi").innerHTML=stats().map(([c,v,t])=>'<div class="'+c+'"><b>'+e(v)+'</b><s
 const sy=!STRIPE?'<i class="w"></i>Stripe n\'est pas branché : ajoute STRIPE_KEY dans Cloudflare pour activer la facturation.':SYNC&&SYNC.a_jour?'<i class="ok"></i>Stripe branché · catalogue synchronisé':'<i class="w"></i>Stripe branché · synchronisation du catalogue en cours (automatique, aux 5 minutes)';
 const ml=MAIL&&MAILV&&!MAILV.ok?' · <i class="w"></i>Courriels : échec de l\'envoi ('+e(String(MAILV.status||""))+' '+e(MAILV.detail||"")+'), nouvel essai automatique aux 6 h <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Réessayer</button>':MAIL?' · <i class="ok"></i>Courriels automatiques branchés <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Envoyer un courriel test</button>':' · <i class="w"></i>Courriels automatiques pas encore branchés : colle ZEPTO_TOKEN dans Cloudflare';
 const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
-el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml;
+const cq=MAIL&&MAILQ?' · <i class="'+(MAILQ.aujourd_hui>=(MAILQ.seuils&&MAILQ.seuils.alerte||MAILQ.plafond)?"w":"ok")+'"></i>Courriels aujourd\'hui : '+e(String(MAILQ.aujourd_hui))+' sur '+e(String(MAILQ.plafond))+(MAILQ.attente?' · '+e(String(MAILQ.attente))+' en file (partent demain)':''):"";
+el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq;
 const n=s=>D.filter(d=>d.statut===s).length;
 const CN={nouvelle:"Nouvelles",etude:"À l'étude",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
@@ -254,7 +255,7 @@ const sv=ev.target.closest("[data-mo-sauver]");if(!sv)return;const d=sv.closest(
 const b={id:d.dataset.moId,statut:st,minutes:mi===""?0:Number(mi)};if(no)b.note=no;
 if((st==="faite"||st==="hors_forfait")&&!confirm(st==="faite"?"Marquer « Faite » ? Le client reçoit un courriel avec la note.":"Marquer « Hors forfait » ? Le client reçoit un courriel avec la note (soumission)."))return;
 sv.disabled=true;const j=await api("/admin/modif-statut",b);sv.disabled=false;if(!j.ok){msg(j.erreur||"Erreur.");return}occupe=false;
-msg("Enregistré · "+j.minutes_mois+" min utilisées ce mois-ci"+(j.courriel==="envoye"?" · client avisé par courriel":j.courriel==="pas_active"?" · courriels pas branchés : client pas avisé":j.courriel==="echec"?" · courriel au client en échec":""));charger(true)});
+msg("Enregistré · "+j.minutes_mois+" min utilisées ce mois-ci"+(j.courriel==="envoye"?" · client avisé par courriel":j.courriel==="pas_active"?" · courriels pas branchés : client pas avisé":j.courriel==="echec"?" · courriel au client en échec":j.courriel==="en_file"?" · plafond des courriels atteint : l'avis au client part demain":""));charger(true)});
 $("mo-l").addEventListener("focusin",ev=>{if(ev.target.matches("input,select"))occupe=true});$("mo-l").addEventListener("focusout",ev=>{if(ev.target.matches("input,select"))occupe=false});
 new MutationObserver(()=>setTimeout(charger,50)).observe($("app"),{attributes:true,attributeFilter:["hidden"]});
 setInterval(()=>{if(document.visibilityState==="visible")charger()},60000);setTimeout(charger,50);

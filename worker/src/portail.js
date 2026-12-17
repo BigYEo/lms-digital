@@ -29,6 +29,8 @@
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
 import { ID_SITE } from "./sites.js";
+import { enBase64 } from "./depart.js";
+import { envoisPossible } from "./envois.js";
 
 export const PC_DEMO = "demo-toiture";                 // démo vivante : https://api.lmsdigital.ca/p/demo-toiture
 export const PC_LIEN_MIN = 20;                         // lien magique : 20 minutes, une seule fois
@@ -43,7 +45,7 @@ export const PC_MAX_DOCUMENTS = 100;                   // par client
 export const PC_MAX_FACTURES = 200;                    // par client
 export const PC_MAX_CLIENTS = 1000;                    // par site
 export const PC_MORCEAU = 1_500_000;                   // caractères base64 par rangée de portail_morceaux
-export const PC_COURRIELS_JOUR = 30;                   // part des 100 courriels par jour de ZeptoMail (variable PORTAIL_COURRIELS_JOUR)
+export const PC_COURRIELS_JOUR = 30;                   // garde-fou du portail (variable PORTAIL_COURRIELS_JOUR) ; le plafond commun COURRIELS_JOUR (envois.js) prime
 const PC_RESERVE_MESSAGES = 5, PC_RESERVE_AVIS = 10;   // les liens de connexion passent en premier
 export const PC_LIENS_IP_HEURE = 10;                   // demandes de lien par adresse IP (empreinte) et par heure, tous sites
 export const PC_LIENS_COURRIEL = 3;                    // liens envoyés par courriel et par site sur 15 minutes
@@ -179,16 +181,8 @@ function pcQuand(iso, fuseau) {
   return pcFormat("l|" + f, () => new Intl.DateTimeFormat("fr-CA", { timeZone: f, weekday: "long", day: "numeric", month: "long", year: "numeric" })).format(ms) + ", " + h + " h" + (m ? " " + String(m).padStart(2, "0") : "");
 }
 
-/** Base64 rapide (le Worker gratuit a environ 10 ms de calcul) : natif si offert, sinon table de conversion. */
-const PC_B64 = new TextEncoder().encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-export function pcVersBase64(o) {
-  if (typeof o.toBase64 === "function") return o.toBase64();
-  const n = o.length, out = new Uint8Array(Math.ceil(n / 3) * 4);
-  let i = 0, j = 0;
-  for (; i + 2 < n; i += 3) { const x = (o[i] << 16) | (o[i + 1] << 8) | o[i + 2]; out[j++] = PC_B64[x >> 18]; out[j++] = PC_B64[(x >> 12) & 63]; out[j++] = PC_B64[(x >> 6) & 63]; out[j++] = PC_B64[x & 63]; }
-  if (i < n) { const x = (o[i] << 16) | ((i + 1 < n ? o[i + 1] : 0) << 8); out[j++] = PC_B64[x >> 18]; out[j++] = PC_B64[(x >> 12) & 63]; out[j++] = i + 1 < n ? PC_B64[(x >> 6) & 63] : 61; out[j++] = 61; }
-  return new TextDecoder().decode(out);
-}
+/** Base64 rapide : la fonction commune de depart.js (native si offerte, sinon table). */
+export const pcVersBase64 = o => enBase64(o);
 /** Décode du base64 ; null s'il est invalide. */
 export function pcDeBase64(s) {
   try {
@@ -442,6 +436,12 @@ async function pcQuota(env, reserve = 0) {
   const r = await env.DB.prepare(PC_SQL_QUOTA).bind(new Date().toISOString().slice(0, 10), plafond).run();
   return !!(r && r.meta && r.meta.changes);
 }
+/** Lien de connexion (20 minutes) : jamais différé. Avant d'accepter la demande, on vérifie qu'il peut partir (portail et plafond commun). */
+async function pcLienPossible(env) {
+  if (!env.ZEPTO_TOKEN) return true;
+  const q = await env.DB.prepare(PC_SQL_QUOTA_LIRE).bind(new Date().toISOString().slice(0, 10)).first();
+  return (q ? Number(q.n) || 0 : 0) < Math.max(1, Number(env.PORTAIL_COURRIELS_JOUR) || PC_COURRIELS_JOUR) && await envoisPossible(env, "critique");
+}
 async function pcEnvoyer(env, o, msg, reserve = 0) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   if (!(await pcQuota(env, reserve))) { console.log("Portail client : plafond quotidien de courriels atteint, envoi sauté :", msg.objet); return { plafond: true }; }
@@ -506,6 +506,8 @@ async function pcDemanderLien(req, env, ctx, o, site, admin) {
   const cle = await o.hacher(site.id + "|" + (admin ? "admin|" : "client|") + courriel, "portail-demande");
   const lim = await env.DB.prepare(PC_SQL_LIMITES).bind(ipHash, pcIso(maintenant - 3600e3), cle, pcIso(maintenant - 15 * 60e3)).first() || {};
   if (lim.par_ip >= PC_LIENS_IP_HEURE) return pcMessage(site, "Trop de demandes", "Trop de demandes de lien depuis cet appareil. Réessayez dans une heure.", 429);
+  // Plafond de courriels du jour atteint : erreur claire (même réponse que le courriel soit inscrit ou non), jamais de lien différé.
+  if (!(await pcLienPossible(env))) return pcPageConnexion(site, admin, { erreur: `Nous ne pouvons pas envoyer de lien de connexion pour le moment : la limite quotidienne de courriels est atteinte. Réessayez demain${admin ? "" : `, ou communiquez directement avec ${pcNom(site)}`}.`, valeur: courriel }, 503);
   await env.DB.prepare(PC_SQL_NOTER).bind(site.id, cle, ipHash, pcIso(maintenant)).run();
   // Au-delà de 3 liens en 15 minutes pour ce courriel : même réponse, rien n'est envoyé (les liens précédents sont déjà partis).
   if ((lim.par_cle || 0) < PC_LIENS_COURRIEL) ctx.waitUntil(pcEnvoyerLien(env, o, site, courriel, admin, new URL(req.url).origin).catch(e => console.log("Portail " + site.id + " : lien :", e && e.message)));
@@ -519,7 +521,7 @@ async function pcEnvoyerLien(env, o, site, courriel, admin, origine) {
   await env.DB.prepare(PC_SQL_LIEN_CREER).bind(await o.hacher(jeton, "portail-lien"), site.id, client ? client.id : null, admin ? 1 : 0, pcIso(Date.now() + PC_LIEN_MIN * 60e3)).run();
   const url = origine + "/p/" + site.id + (admin ? "/admin" : "") + "/connexion/" + jeton;
   const c = pcCourrielLien(site, client ? client.nom : "", url, origine, admin);
-  return pcEnvoyer(env, o, { a: courriel, nom: client ? client.nom : pcNom(site), objet: c.objet, corps: c.corps, ...(admin ? {} : { repondreA: site.courriel, repondreNom: pcNom(site) }) });
+  return pcEnvoyer(env, o, { a: courriel, nom: client ? client.nom : pcNom(site), objet: c.objet, corps: c.corps, priorite: "critique", differer: false, ...(admin ? {} : { repondreA: site.courriel, repondreNom: pcNom(site) }) });
 }
 /** Lien magique : GET montre un bouton (les antivirus ouvrent les liens), POST consomme le lien et ouvre la session. */
 async function pcConsommerLien(req, env, o, site, jeton, admin) {
@@ -609,7 +611,7 @@ async function pcEcrireMessage(req, env, ctx, o, site, s) {
   const id = pcId("m");
   await env.DB.prepare(PC_SQL_MESSAGE_CREER).bind(id, site.id, s.client_id, corps, pcIso(maintenant)).run();
   const c = pcCourrielMessage(site, { id: s.client_id, nom: s.nom, courriel: s.courriel }, corps, new URL(req.url).origin);
-  ctx.waitUntil(pcEnvoyer(env, o, { a: site.courriel, nom: pcNom(site), objet: c.objet, corps: c.corps, repondreA: s.courriel, repondreNom: s.nom }, PC_RESERVE_MESSAGES)
+  ctx.waitUntil(pcEnvoyer(env, o, { a: site.courriel, nom: pcNom(site), objet: c.objet, corps: c.corps, repondreA: s.courriel, repondreNom: s.nom, priorite: "normal" }, PC_RESERVE_MESSAGES)
     .then(r => (r && r.ok ? env.DB.prepare(PC_SQL_MESSAGE_ENVOYE).bind(id).run() : null))
     .catch(e => console.log("Portail " + site.id + " : message :", e && e.message)));
   return pcRedir(base + "?ok=message-envoye#messages");
@@ -622,7 +624,7 @@ async function pcAviser(env, o, site, client, quoi, detail, origine) {
   const u = await env.DB.prepare(PC_SQL_AVIS).bind(pcIso(maintenant), client.id, site.id, pcIso(maintenant - PC_AVIS_MIN * 60e3)).run();
   if (!u || !u.meta || !u.meta.changes) return { groupe: true };
   const c = pcCourrielAvis(site, client, quoi, detail, origine);
-  return pcEnvoyer(env, o, { a: client.courriel, nom: client.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: pcNom(site) }, PC_RESERVE_AVIS);
+  return pcEnvoyer(env, o, { a: client.courriel, nom: client.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: pcNom(site), priorite: "normal" }, PC_RESERVE_AVIS);
 }
 const pcNon = (code, status = 400) => ({ ok: false, code, status });
 

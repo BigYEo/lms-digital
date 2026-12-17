@@ -11,6 +11,9 @@ ALLOWED_ORIGINS = "https://lmsdigital.ca,https://www.lmsdigital.ca,https://bigye
 NOTIFIER = "info@lmsdigital.ca"
 # ZeptoMail (Zoho CPaaS), centre de données du Canada : hôte d'API affiché dans Agents › agent_1 › SMTP/API
 ZEPTO_API = "https://cpaas.zohocloud.ca/v1.1/email"
+# Plafond commun des courriels (src/envois.js) : 100 par jour tant que la validation ZeptoMail n'est pas faite (tâche s07).
+# Après la validation, monter selon les crédits (ex. "1000"). Seuils facultatifs, en % : COURRIELS_SEUIL_BAS (70), COURRIELS_SEUIL_NORMAL (90), COURRIELS_SEUIL_ALERTE (80).
+COURRIELS_JOUR = "100"
 # File de production : dépôt GitHub privé où arrivent commandes payées, questionnaires et photos (jeton : secret GITHUB_TOKEN)
 GITHUB_DEPOT = "BigYEo/lms-production"
 # Numéros de taxes imprimés au bas des factures Stripe (publics, pas des secrets)

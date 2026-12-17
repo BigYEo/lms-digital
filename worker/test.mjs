@@ -9,7 +9,7 @@ const SO = await import(new URL("./src/soumission.js", import.meta.url).href);
 const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.meta.url), "utf8"));
 
 /* ------------------------------------------------------------------ D1 simulée */
-const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [], departsT = new Map(), fichiersT = [], sortieT = [], gh = new Map();
+const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [], departsT = new Map(), fichiersT = [], sortieT = [], gh = new Map(), depAlter = [];
 /* D1 simulée : rendez-vous en ligne (rdv.js) — tables rdv_reglages, rdv, rdv_envois */
 const rvReg = new Map(), rvRows = [], rvEnvois = new Map(), rvAlter = [];
 const rvJoint = r => { const s = sitesT.get(r.site_id) || {}, g = rvReg.get(r.site_id) || {}; return { ...r, site_nom: s.nom, site_courriel: s.courriel, site_domaines: s.domaines, adresse: g.adresse ?? null, fuseau: g.fuseau ?? null }; };
@@ -80,7 +80,8 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO departs")) { const [demande, donnees, quand, soumis] = this._a; const x = departsT.get(demande); departsT.set(demande, { demande, donnees, cree: x ? x.cree : quand, maj: quand, soumis: soumis || (x && x.soumis) || null }); return { meta: { changes: 1 } }; }
-    if (sql.startsWith("INSERT INTO fichiers")) { const [id, demande, role, nom, type, taille, chemin, cree] = this._a; fichiersT.push({ id, demande, role, nom, type, taille, chemin, cree }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO fichiers")) { assert.match(sql, /, parties\) VALUES \(.*\?9\)$/); const [id, demande, role, nom, type, taille, chemin, cree, parties] = this._a; fichiersT.push({ id, demande, role, nom, type, taille, chemin, cree, parties }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("ALTER TABLE fichiers ADD COLUMN")) { depAlter.push(sql); throw new Error("duplicate column name: parties"); }   // base déjà à jour
     if (sql.startsWith("DELETE FROM fichiers WHERE id")) { const i = fichiersT.findIndex(f => f.id === this._a[0]); if (i >= 0) fichiersT.splice(i, 1); return { meta: {} }; }
     if (sql.startsWith("UPDATE fichiers SET role = 'retire'")) { const f = fichiersT.find(x => x.id === this._a[0]); if (f) f.role = "retire"; return { meta: {} }; }
     if (sql.startsWith("INSERT INTO sortie")) { sortieT.push({ id: (sortieT.idSuivant = (sortieT.idSuivant || 0) + 1), chemin: this._a[0], contenu: this._a[1], message: this._a[2], cree: this._a[3], pousse: 0, essais: 0, erreur: null }); return { meta: { changes: 1, last_row_id: sortieT.idSuivant } }; }
@@ -121,6 +122,8 @@ DB.batch = async qs => { const out = []; for (const q of qs) out.push(await q.ru
 /* D1 simulée : assistant IA (chat.js) — requêtes sur les tables chat_*, simulées par iaRequete (section « assistant de clavardage IA », à la fin) */
 const iaBD = { reg: new Map(), cpt: new Map(), lim: new Map(), avis: new Map(), conv: [], n: 0 };
 { const p = DB.prepare; DB.prepare = sql => /\bchat_/.test(sql) ? iaRequete(sql) : p.call(DB, sql); }
+/* D1 simulée : plafond commun des courriels (envois.js) — tables courriels_jour et courriels_attente, simulées par crRequete (section « courriels : plafond commun », à la fin) */
+{ const p = DB.prepare; DB.prepare = sql => /\bcourriels_(jour|attente)\b|^UPDATE rdv SET rappel_envoye = 0/.test(sql) ? crRequete(sql) : p.call(DB, sql); }
 const svSiteSupprime = id => !sitesT.has(id);
 function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
   async first() { throw new Error("SQL non simulé (surveillance, first) : " + sql); },
@@ -377,6 +380,7 @@ const svWeb = new Map(), svVus = [];
     return new Response(o.method === "HEAD" ? null : "<!doctype html><title>ok</title>", { status: b.statut || 200, headers: b.ancien ? {} : { "X-LMS-Site": "site" } });
   }; }
 const env = { DB, ALLOWED_ORIGINS: "https://lmsdigital.ca,https://bigyeo.github.io", ADMIN_KEY: "cle-test-123456", SEL_IP: "sel", NOTIFIER: "info@lmsdigital.ca" };
+env.COURRIELS_JOUR = "100000";   // plafond commun (envois.js) : la suite envoie plus de 100 courriels le même jour ; il est testé à part (section « courriels : plafond commun »)
 const waits = []; const ctx = { waitUntil: p => waits.push(p) };
 const req = (body, o = {}) => new Request("https://api.lmsdigital.ca/demande", { method: "POST", headers: { "Content-Type": "application/json", "Origin": "https://lmsdigital.ca", "CF-Connecting-IP": "1.2.3.4", ...(o.h || {}) }, body: typeof body === "string" ? body : JSON.stringify(body) });
 const admin = (chemin, corps, e = env) => W.fetch(new Request("https://api.lmsdigital.ca" + chemin, { method: corps ? "POST" : "GET", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
@@ -1327,7 +1331,8 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   assert.equal(MO.modifTypeReel(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>")), "", "SVG refusé (il peut contenir du script)");
   assert.equal(MO.modifTypeReel(new TextEncoder().encode("MZ\x90\x00")), ""); assert.equal(MO.modifTypeReel(new Uint8Array(0)), "");
   assert.equal(MO.modifNomFichier("Capture d'écran 2026.PNG", "image/png", 1), "01-capture-d-ecran-2026.png"); assert.equal(MO.modifNomFichier("../../x.exe", "application/pdf", 12), "12-x.pdf");
-  for (const n of [0, 1, 2, 3, 4, 5, 1000, 65536]) { const o = crypto.getRandomValues(new Uint8Array(n)); assert.equal(MO.modifBase64(o), Buffer.from(o).toString("base64"), "base64 de " + n + " octets"); }
+  const DP = await import(new URL("./src/depart.js", import.meta.url).href);   // base64 et parties : partagés avec depart.js
+  for (const n of [0, 1, 2, 3, 4, 5, 1000, 65536]) { const o = crypto.getRandomValues(new Uint8Array(n)); assert.equal(DP.enBase64(o), Buffer.from(o).toString("base64"), "base64 de " + n + " octets"); }
 
   // routes d'administration : refusées sans la clé
   for (const [m, chemin] of [["GET", "/admin/modif"], ["POST", "/admin/modif-lien"], ["POST", "/admin/modif-statut"]]) for (const cle of [null, "Bearer mauvaise-cle-1234"]) {
@@ -1417,17 +1422,17 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   r = await envoyer(jeton, { description: "Mettre le menu PDF en ligne", page: "Menu" }, [fichier(grosPdf, "Menu été.pdf", "application/pdf")]); assert.equal(r.status, 303);
   const d2 = moDem.at(-1), numero2 = jourQc + "-2", dossier2 = "clients/garage-moreau/modifications/" + numero2; assert.equal(d2.id, "garage-moreau/" + numero2);
   const parties = sortieT.filter(x => x.chemin.startsWith(dossier2 + "/01-menu-ete.pdf"));
-  assert.deepEqual(parties.map(x => x.chemin), [dossier2 + "/01-menu-ete.pdf.partie-1", dossier2 + "/01-menu-ete.pdf.partie-2"]);
+  assert.deepEqual(parties.map(x => x.chemin), Array.from({ length: Math.ceil(2_400_000 / DP.PARTIE_OCTETS) }, (_, k) => dossier2 + "/01-menu-ete.pdf.partie-" + (k + 1)));
   assert.ok(sortieT.every(x => !x.contenu || x.contenu.length + x.chemin.length + x.message.length + 30 < 2_000_000), "aucune ligne de la file au-dessus de 2 Mo");
   assert.deepEqual(Buffer.concat(parties.map(x => Buffer.from(x.contenu, "base64"))), Buffer.from(grosPdf), "les morceaux recollés = le fichier");
   const fiche2 = JSON.parse(lireSortie(dossier2 + "/demande.json").toString());
   assert.deepEqual(fiche2.pieces_jointes, [{ nom: "01-menu-ete.pdf", type: "application/pdf", taille: 2_400_000, chemin: dossier2 + "/01-menu-ete.pdf", parties: parties.map(x => x.chemin) }]);
-  assert.match(fiche2.consigne, /recolle-les dans l'ordre \(cat nom\.partie-1 nom\.partie-2 > nom\)/); assert.equal(fiche2.urgence, "normale"); assert.ok(!/URGENTE/.test(fiche2.consigne));
+  assert.ok(fiche2.consigne.endsWith(DP.CONSIGNE_PARTIES)); assert.match(fiche2.consigne, /Recolle exactement ces parties, dans l'ordre de la liste/); assert.equal(fiche2.urgence, "normale"); assert.ok(!/URGENTE/.test(fiche2.consigne));
   assert.deepEqual(JSON.parse(d2.fichiers), [{ nom: "01-menu-ete.pdf", type: "application/pdf", taille: 2_400_000, chemin: dossier2 + "/01-menu-ete.pdf" }]);
 
   // limites : 10 demandes ouvertes par site, 20 par mois ; numéro déjà pris : le suivant
   while (moDem.filter(x => x.statut === "recue").length < 10) assert.equal((await envoyer(jeton, { description: "Petite demande " + moDem.length })).status, 303);
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;   // plafond commun : la réservation (D1) précède l'envoi, on attend les courriels en cours
   r = await envoyer(jeton, { description: "Onzième demande" }); assert.equal(r.status, 429); html = await r.text();
   assert.match(html, /déjà 10 demandes en attente/); assert.match(html, />Onzième demande<\/textarea>/); await Promise.all(waits); assert.equal(sent.length, 0); assert.equal(moDem.length, 10);
   for (const x of moDem.slice(2)) Object.assign(x, { statut: "faite", ferme: new Date().toISOString() });            // 2 ouvertes, 10 ce mois-ci
@@ -2146,7 +2151,8 @@ const PC = await import(new URL("./src/portail.js", import.meta.url).href);
 
   // plafond quotidien des courriels du portail : les liens passent avant les avis
   const jour = new Date().toISOString().slice(0, 10); pcEnv.set(jour, 30); sent.length = 0;
-  r = await post("/p/demo-toiture/connexion", { champs: { courriel: "marc@exemple.ca" }, ip: "6.6.7.1" }); await attendre(); assert.equal(r.status, 200); assert.equal(sent.length, 0, "plafond atteint : rien ne part");
+  r = await post("/p/demo-toiture/connexion", { champs: { courriel: "marc@exemple.ca" }, ip: "6.6.7.1" }); await attendre(); assert.equal(sent.length, 0, "plafond atteint : rien ne part");
+  assert.equal(r.status, 503, "lien de 20 minutes jamais différé : erreur claire"); assert.match(await r.text(), /la limite quotidienne de courriels est atteinte\. Réessayez demain, ou communiquez directement avec Toitures Boréal/);
   pcEnv.set(jour, 25);
   j = await (await post("/p/demo-toiture/admin/facture", { cle: CLE, json: { client: marc.id, titre: "Entretien", montant: "99", statut: "a_payer" } })).json(); await attendre();
   assert.ok(j.ok); assert.equal(sent.length, 0, "avis retenu : les 10 dernières places vont aux liens de connexion");
@@ -2377,6 +2383,332 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   // purge quotidienne : notes de plus de 90 jours
   paRappelsT.set("vieux|x", { cle: "vieux|x", demande: "vieux", envoye: iso(Date.now() - 91 * 864e5), ok: 1 });
   await W.scheduled({ cron: "17 7 * * *" }, envP); assert.ok(!paRappelsT.has("vieux|x"), "notes de rappel de plus de 90 jours effacées"); assert.ok(paRappelsT.size >= 7, "les autres restent");
+}
+
+/* ------------------------------------------------------------------ questionnaire de démarrage : gros fichiers en parties, base64 rapide (depart.js) */
+{
+  const DP = await import(new URL("./src/depart.js", import.meta.url).href), P = DP.PARTIE_OCTETS, ID = "LMS-261216-DEP1", BASE = "clients/" + ID;
+  const aleatoire = n => { const o = new Uint8Array(n); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(o.subarray(i, Math.min(n, i + 65536))); return o; };
+  const avecEntete = (n, ...e) => { const o = aleatoire(n); o.set(e); return o; };
+  const jpegDe = n => avecEntete(n, 0xFF, 0xD8, 0xFF, 0xE0), pngDe = n => avecEntete(n, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
+  const octetsLigne = x => Buffer.byteLength(x.chemin) + Buffer.byteLength(x.message) + Buffer.byteLength(x.contenu || "") + Buffer.byteLength(x.cree) + 3 * 8;
+  const recolle = ls => Buffer.concat(ls.map(x => Buffer.from(x.contenu, "base64")));
+  const sansNatif = o => Object.defineProperty(o, "toBase64", { value: undefined });     // mesure la version JavaScript même si le moteur a toBase64
+  let r, j;
+
+  // limites vérifiées : D1 2 000 000 octets par ligne ; GitHub lit 1 Mo par fichier avec le type par défaut
+  assert.ok(Math.ceil(P / 3) * 4 + 400 < 2_000_000 * 0.7, "une partie en base64 reste loin de la limite d'une ligne D1"); assert.ok(P < 1_000_000, "chaque fichier poussé fait moins de 1 Mo");
+
+  // base64 partagé (depart.js, modif.js, index.js) = base64 standard ; parties
+  for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8, 1000, 65535, 65536, 65537, P - 1, P, P + 1]) { const o = sansNatif(aleatoire(n)); assert.equal(DP.enBase64(o), Buffer.from(o).toString("base64"), "base64 de " + n + " octets"); }
+  const texte = JSON.stringify({ nom: "Déneigement Côté « Été »", emoji: "❄️", n: 1 }); assert.equal(DP.texteBase64(texte), Buffer.from(texte, "utf8").toString("base64"), "texteBase64 : UTF-8");
+  assert.deepEqual(DP.morceauxBase64(new Uint8Array(0)), [""]); assert.equal(DP.morceauxBase64(aleatoire(P)).length, 1); assert.equal(DP.morceauxBase64(aleatoire(P + 1)).length, 2);
+  assert.deepEqual(DP.cheminsParties("a/b.jpg", 1), ["a/b.jpg"]); assert.deepEqual(DP.cheminsParties("a/b.jpg", 3), ["a/b.jpg.partie-1", "a/b.jpg.partie-2", "a/b.jpg.partie-3"]);
+  const bundle = assembler(); assert.ok(!/modifBase64|MODIF_MORCEAU/.test(bundle), "modif.js utilise le base64 et les parties de depart.js");
+  assert.equal(bundle.match(/0123456789\+\//g).length, 1, "une seule table base64 dans le Worker");
+
+  // temps de calcul de l'encodage : 2,5 Mo (la limite d'un fichier). Plan gratuit : ~10 ms de CPU par requête.
+  const ancienBase64 = octets => { let s = ""; for (let i = 0; i < octets.length; i += 0x8000) s += String.fromCharCode(...octets.subarray(i, i + 0x8000)); return btoa(s); };   // depart.js avant
+  const mesurer = (f, n) => { let min = Infinity; for (let i = 0; i < n; i++) { const t0 = performance.now(); f(); min = Math.min(min, performance.now() - t0); } return min; };
+  const gros = sansNatif(aleatoire(2_500_000)), photo = sansNatif(aleatoire(P));
+  assert.equal(DP.enBase64(gros), ancienBase64(gros), "même résultat qu'avant");
+  const avant = mesurer(() => ancienBase64(gros), 3), apres = mesurer(() => DP.enBase64(gros), 7), apresPhoto = mesurer(() => DP.enBase64(photo), 7);
+  console.log(`Base64 (CPU, meilleur de plusieurs essais) : 2,5 Mo avant ${avant.toFixed(1)} ms, après ${apres.toFixed(1)} ms (${Math.round(avant / apres)} fois moins) ; photo réduite de ${P / 1e6} Mo : ${apresPhoto.toFixed(1)} ms`);
+  assert.ok(apres * 4 < avant, `au moins 4 fois plus rapide (avant ${avant.toFixed(1)} ms, après ${apres.toFixed(1)} ms)`);
+  assert.ok(apres < 60, `2,5 Mo encodés en moins de 60 ms ici (${apres.toFixed(1)} ms)`);
+
+  // colonne « parties » ajoutée aux bases créées avant (déjà là : SQLite refuse, on passe)
+  assert.deepEqual(depAlter, ["ALTER TABLE fichiers ADD COLUMN parties INTEGER NOT NULL DEFAULT 1"]);
+
+  // photo de 2,4 Mo : acceptée, découpée, stockée et mise en file en parties ; recollées = l'original
+  let n0 = sortieT.length; const grosse = jpegDe(2_400_000);
+  j = await (await envoiF(grosse, "image/jpeg", "role=photo&nom=" + encodeURIComponent("Grosse toiture.jpg"))).json();
+  assert.ok(j.ok, JSON.stringify(j)); const idGrosse = j.id, cheminGrosse = BASE + "/photos/" + j.nom, nP = Math.ceil(2_400_000 / P);
+  assert.equal(nP, 3); let lignes = sortieT.slice(n0);
+  assert.deepEqual(lignes.map(x => x.chemin), DP.cheminsParties(cheminGrosse, nP), "en parties, dans l'ordre");
+  assert.deepEqual(lignes.map(x => x.message), [1, 2, 3].map(k => `Photo · ${ID} (partie ${k} sur 3)`));
+  assert.ok(lignes.every(x => octetsLigne(x) < 1_300_000), "chaque ligne de la file loin des 2 Mo de D1");
+  assert.deepEqual(recolle(lignes), Buffer.from(grosse), "parties recollées = la photo");
+  assert.ok(!sortieT.some(x => x.chemin === cheminGrosse), "jamais de ligne entière au-dessus de la limite");
+  assert.deepEqual((({ role, taille, chemin, parties }) => ({ role, taille, chemin, parties }))(fichiersT.find(f => f.id === idGrosse)), { role: "photo", taille: 2_400_000, chemin: cheminGrosse, parties: 3 });
+
+  // limite exacte : 2,5 Mo accepté (3 parties), un octet de plus refusé ; rien d'enregistré pour un refus
+  n0 = sortieT.length; j = await (await envoiF(jpegDe(2_500_000), "image/jpeg", "role=photo&nom=max.jpg")).json(); assert.ok(j.ok);
+  assert.equal(sortieT.length - n0, 3); assert.ok(sortieT.slice(n0).every(x => octetsLigne(x) < 1_300_000)); const idMax = j.id;
+  n0 = sortieT.length; const nF = fichiersT.length;
+  r = await envoiF(jpegDe(2_500_001), "image/jpeg", "role=photo&nom=trop.jpg"); assert.equal(r.status, 413); assert.match((await r.json()).erreur, /2,5 Mo au plus/);
+  assert.equal(sortieT.length, n0); assert.equal(fichiersT.length, nF);
+
+  // petits fichiers et logo SVG : inchangés (une ligne, le chemin du fichier lui-même, même message qu'avant)
+  n0 = sortieT.length; const petite = jpegDe(300);
+  j = await (await envoiF(petite, "image/jpeg", "role=photo&nom=petite.jpg")).json(); const idPetite = j.id;
+  assert.deepEqual(sortieT.slice(n0).map(x => [x.chemin, x.message]), [[BASE + "/photos/" + j.nom, "Photo · " + ID]]);
+  assert.equal(sortieT.at(-1).contenu, Buffer.from(petite).toString("base64")); assert.equal(fichiersT.find(f => f.id === idPetite).parties, 1);
+  // logo : gros PNG en parties, puis remplacé par un SVG : les parties pas encore poussées sont retirées de la file
+  n0 = sortieT.length; const grosLogo = pngDe(1_000_000);
+  j = await (await envoiF(grosLogo, "image/png", "role=logo&nom=logo.png")).json(); assert.equal(j.nom, "logo.png");
+  assert.deepEqual(sortieT.slice(n0).map(x => x.chemin), [BASE + "/logo.png.partie-1", BASE + "/logo.png.partie-2"]); assert.deepEqual(recolle(sortieT.slice(n0)), Buffer.from(grosLogo));
+  const svg = new TextEncoder().encode("<?xml version='1.0'?><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>");
+  n0 = sortieT.length; j = await (await envoiF(svg, "image/svg+xml", "role=logo&nom=logo.svg")).json(); assert.equal(j.nom, "logo.svg");
+  assert.ok(!sortieT.some(x => x.chemin.startsWith(BASE + "/logo.png")), "ancien logo en parties : retiré de la file");
+  assert.deepEqual(fichiersT.filter(f => f.demande === ID && f.role === "logo").map(f => [f.nom, f.parties]), [["logo.svg", 1]]);
+  assert.deepEqual(sortieT.at(-1), { ...sortieT.at(-1), chemin: BASE + "/logo.svg", contenu: Buffer.from(svg).toString("base64"), message: "Logo · " + ID });
+  // photo retirée : toutes ses parties quittent la file
+  j = await (await dep("POST", JSON.stringify({ id: idMax }), "/retirer", { "Content-Type": "application/json" })).json(); assert.ok(j.ok);
+  assert.ok(!sortieT.some(x => x.chemin.includes("-max.jpg")), "parties d'une photo retirée : retirées de la file");
+
+  // questionnaire.json : « parties » pour les gros fichiers, consigne de recollage ; rien de changé pour les petits
+  assert.ok(!("consigne_fichiers" in q) && q.fichiers.every(f => !("parties" in f)), "sans gros fichier : questionnaire.json comme avant");
+  j = await (await dep("POST", JSON.stringify({ donnees: reponses, final: true }), "", { "Content-Type": "application/json" })).json(); assert.ok(j.ok && j.final);
+  const qj = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === BASE + "/questionnaire.json").contenu, "base64").toString());
+  const fg = qj.fichiers.find(f => f.chemin === cheminGrosse), fp = qj.fichiers.find(f => f.nom.endsWith("-petite.jpg"));
+  assert.deepEqual(fg, { role: "photo", nom: cheminGrosse.split("/").pop(), chemin: cheminGrosse, type: "image/jpeg", taille: 2_400_000, parties: DP.cheminsParties(cheminGrosse, 3) });
+  assert.deepEqual(Object.keys(fp), ["role", "nom", "chemin", "type", "taille"], "petit fichier : mêmes champs qu'avant");
+  assert.ok(!qj.fichiers.some(f => /-max\.jpg$/.test(f.nom)), "photo retirée absente"); assert.equal(qj.consigne_fichiers, DP.CONSIGNE_PARTIES);
+  assert.match(qj.consigne_fichiers, /dans l'ordre de la liste/); assert.match(qj.consigne_fichiers, /« taille » octets/);
+
+  // poussée vers GitHub : chaque partie arrive (corps du PUT écrit à la main), recollées = l'original, contenu effacé du serveur
+  sortieT.push({ id: 99950, chemin: BASE + "/essai-guillemets.txt", contenu: DP.texteBase64("é"), message: 'Essai "guillemets" \\ · é', cree: new Date().toISOString(), pousse: 0, essais: 0, erreur: null });
+  const envGHd = { ...envSZ, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production" };
+  const moLot = sortieT.filter(x => !x.pousse).slice(0, DP.LOT_SORTIE).reduce((s, x) => s + x.contenu.length, 0) / 1e6, t1 = performance.now(); r = await DP.pousserSortie(envGHd);
+  console.log(`Poussée de ${r.pousses} fichiers (${moLot.toFixed(1)} Mo de base64, D1 et GitHub simulés) : ${(performance.now() - t1).toFixed(1)} ms`);
+  for (let i = 0; i < 12 && sortieT.some(x => !x.pousse); i++) await DP.pousserSortie(envGHd);
+  assert.ok(!sortieT.some(x => !x.pousse), "file vidée");
+  assert.deepEqual(Buffer.concat(DP.cheminsParties(cheminGrosse, 3).map(c => Buffer.from(gh.get(c).contenu, "base64"))), Buffer.from(grosse), "dans le dépôt : parties recollées = la photo");
+  assert.ok(!gh.has(cheminGrosse)); assert.equal(gh.get(BASE + "/essai-guillemets.txt").message, 'Essai "guillemets" \\ · é', "message échappé");
+  assert.equal(Buffer.from(gh.get(BASE + "/logo.svg").contenu, "base64").toString(), new TextDecoder().decode(svg));
+  assert.ok(sortieT.every(x => x.contenu === null), "contenu effacé du serveur une fois poussé");
+  sortieT.splice(sortieT.findIndex(x => x.id === 99950), 1); gh.delete(BASE + "/essai-guillemets.txt");
+
+  // navigateur : photos réduites jusqu'à tenir dans une partie ; logo jamais converti en JPEG ; SVG et petits fichiers envoyés tels quels
+  const page = await (await dep()).text(), code = page.match(/<script>\n([\s\S]*?)<\/script>/)[1], init = page.match(/<script type="application\/json" id="init">([\s\S]*?)<\/script>/)[1];
+  assert.deepEqual([JSON.parse(init).cible, JSON.parse(init).limite], [P, DP.MAX_OCTETS_FICHIER]);
+  const els = new Map(), envoisN = [], dims = new Map(); let detail = 1;
+  const el = id => { if (!els.has(id)) els.set(id, { id, textContent: id === "init" ? init : "", innerHTML: "", value: "", files: [], classList: { add() {}, remove() {} }, elements: new Proxy({}, { get: () => ({ value: "", checked: false }) }), addEventListener() {}, appendChild() {}, querySelector: () => el("?"), querySelectorAll: () => [], click() {}, getAttribute: () => null }); return els.get(id); };
+  const qualite = q => q >= 0.85 ? 0.4 : q >= 0.75 ? 0.28 : q >= 0.65 ? 0.2 : 0.15;                      // octets par pixel d'un JPEG simulé
+  const toile = () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }), toBlob(cb, type, q) { cb(new Blob([new Uint8Array(type === "image/png" ? this.width * this.height : Math.round(this.width * this.height * qualite(q) * detail))], { type })); } });
+  class ImageS { set src(u) { const d = dims.get(u); setTimeout(() => { if (!d) return this.onerror(); [this.width, this.height] = d; this.onload(); }); } }
+  const URLS = { createObjectURL: f => { const u = "blob:" + Math.random(); dims.set(u, f.dims); return u; }, revokeObjectURL() {} };
+  const fetchS = async (url, o) => { if (/\/fichier\?/.test(url)) envoisN.push({ url, type: o.headers["Content-Type"], corps: o.body }); return Response.json({ ok: true, id: "f" + envoisN.length, nom: "x" }); };
+  new Function("document", "location", "fetch", "Image", "URL", "setInterval", "addEventListener", "scrollTo", code)(
+    { getElementById: el, createElement: t => t === "canvas" ? toile() : el("tmp" + Math.random()), body: { scrollHeight: 0 } }, { pathname: "/s/x/depart" }, fetchS, ImageS, URLS, () => 0, () => {}, () => {});
+  const fichierN = (n, nom, type, L, H) => Object.assign(new File([new Uint8Array(n)], nom, { type }), { dims: [L, H] });
+  const choisir = async (f, logo) => { const n = envoisN.length, e = el(logo ? "ficLogo" : "fic"); e.files = [f]; e.onchange(); for (let i = 0; i < 500 && envoisN.length === n; i++) await new Promise(ok => setTimeout(ok, 1)); assert.equal(envoisN.length, n + 1, "envoyé : " + f.name); return envoisN.at(-1); };
+  let e, f;
+  f = fichierN(300_000, "petite.jpg", "image/jpeg", 1200, 900); e = await choisir(f); assert.ok(e.corps === f && /role=photo/.test(e.url), "petite photo : telle quelle");
+  e = await choisir(fichierN(5_000_000, "IMG_1.JPG", "image/jpeg", 4000, 3000)); assert.deepEqual([e.type, e.corps.size, e.corps.name], ["image/jpeg", 840_000, "IMG_1.jpg"], "2000 px ; qualité 0,85 trop lourde, 0,75 retenue");
+  detail = 2; e = await choisir(fichierN(9_000_000, "chantier.png", "image/png", 4000, 3000)); assert.equal(e.corps.size, 768_000, "photo très détaillée : 1600 px, qualité 0,65"); assert.ok(e.corps.size <= P);
+  detail = 1; e = await choisir(fichierN(200_000, "iphone.heic", "image/heic", 1000, 750)); assert.deepEqual([e.type, e.corps.size], ["image/jpeg", 300_000], "format non accepté par le serveur : converti en JPEG");
+  f = fichierN(1_500_000, "logo.png", "image/png", 3000, 3000); e = await choisir(f, true); assert.ok(e.corps === f && e.type === "image/png" && /role=logo/.test(e.url), "logo PNG sous la limite : tel quel (transparence gardée)");
+  e = await choisir(fichierN(4_000_000, "logo-geant.png", "image/png", 6000, 6000), true); assert.deepEqual([e.type, e.corps.size, e.corps.name], ["image/png", 1_440_000, "logo-geant.png"], "logo trop lourd : réduit en PNG, jamais en JPEG");
+  f = fichierN(1_000_000, "logo.svg", "image/svg+xml", 100, 100); e = await choisir(f, true); assert.ok(e.corps === f && e.type === "image/svg+xml", "logo SVG : tel quel");
+}
+/* ------------------------------------------------------------------ courriels : plafond commun (envois.js) */
+/* D1 simulée : courriels_jour (compteur du jour) et courriels_attente (file). Fonctions déclarées : elles servent dès le début de la suite. */
+function crBD() { return crBD.s || (crBD.s = { jours: new Map(), attente: [], seq: 0, sql: [], absente: false, casse: false }); }
+function crRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() { return crExec(sql, this._a, "first"); }, async run() { return crExec(sql, this._a, "run"); }, async all() { return crExec(sql, this._a, "all"); } }; }
+function crExec(sql, a, mode) {
+  const B = crBD(), S = t => sql.startsWith(t), ok = (n = 1, x = {}) => ({ meta: { changes: n, ...x } }), ordre = (x, y) => x.priorite - y.priorite || x.id - y.id;
+  B.sql.push(sql);
+  if (S("CREATE")) { if (/courriels_jour/.test(sql)) B.absente = false; return { meta: {} }; }
+  if (/courriels_/.test(sql) && (B.casse || B.absente)) throw new Error("D1_ERROR: no such table: courriels_jour");
+  if (S("UPDATE rdv SET rappel_envoye = 0 WHERE id = ?1 AND rappel_envoye = 1")) { const r = rvRows.find(x => x.id === a[0] && x.rappel_envoye === 1); if (r) r.rappel_envoye = 0; return ok(r ? 1 : 0); }
+  if (S("INSERT INTO courriels_jour")) {
+    assert.equal(mode, "first", "réservation lue avec first() (RETURNING)"); assert.match(sql, /DO UPDATE SET n = courriels_jour\.n \+ 1 WHERE courriels_jour\.n < \?2 RETURNING n, alerte$/, "réservation atomique");
+    const x = B.jours.get(a[0]);
+    if (!x) { B.jours.set(a[0], { n: 1, alerte: 0 }); return { n: 1, alerte: 0 }; }
+    if (x.n >= a[1]) return null;
+    x.n++; return { n: x.n, alerte: x.alerte };
+  }
+  if (S("UPDATE courriels_jour SET alerte = 1 WHERE jour = ?1 AND alerte = 0")) { const x = B.jours.get(a[0]); if (!x || x.alerte) return ok(0); x.alerte = 1; return ok(); }
+  if (S("SELECT n FROM courriels_jour WHERE jour = ?1")) { const x = B.jours.get(a[0]); return x ? { n: x.n } : null; }
+  if (S("SELECT (SELECT n FROM courriels_jour WHERE jour = ?1) AS n, (SELECT COUNT(*) FROM courriels_attente) AS attente")) { const x = B.jours.get(a[0]); return { n: x ? x.n : null, attente: B.attente.length }; }
+  if (S("INSERT INTO courriels_attente (jour, priorite, cree, message) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM courriels_attente) < ?5")) {
+    if (B.attente.length >= a[4]) return ok(0);
+    B.attente.push({ id: ++B.seq, jour: a[0], priorite: a[1], cree: a[2], message: a[3], essais: 0, pris: null }); return ok(1, { last_row_id: B.seq });
+  }
+  if (S("UPDATE courriels_attente SET pris = ?1 WHERE id IN (SELECT id FROM courriels_attente WHERE jour < ?2 AND essais < ?3 AND (pris IS NULL OR pris < ?4) ORDER BY priorite, id LIMIT ?5)")) {
+    const l = B.attente.filter(x => x.jour < a[1] && x.essais < a[2] && (x.pris == null || x.pris < a[3])).sort(ordre).slice(0, a[4]);
+    for (const x of l) x.pris = a[0]; return ok(l.length);
+  }
+  if (S("SELECT id, priorite, message FROM courriels_attente WHERE pris = ?1 ORDER BY priorite, id")) return { results: B.attente.filter(x => x.pris === a[0]).sort(ordre).map(({ id, priorite, message }) => ({ id, priorite, message })) };
+  if (S("DELETE FROM courriels_attente WHERE id = ?1")) { const i = B.attente.findIndex(x => x.id === a[0]); if (i >= 0) B.attente.splice(i, 1); return ok(i >= 0 ? 1 : 0); }
+  if (S("UPDATE courriels_attente SET pris = NULL, essais = essais + 1 WHERE id = ?1")) { const x = B.attente.find(y => y.id === a[0]); if (x) { x.pris = null; x.essais++; } return ok(x ? 1 : 0); }
+  if (S("UPDATE courriels_attente SET pris = NULL WHERE pris = ?1")) { let n = 0; for (const x of B.attente) if (x.pris === a[0]) { x.pris = null; n++; } return ok(n); }
+  if (S("DELETE FROM courriels_jour WHERE jour < ?1")) { let n = 0; for (const k of [...B.jours.keys()]) if (k < a[0]) { B.jours.delete(k); n++; } return ok(n); }
+  if (S("DELETE FROM courriels_attente WHERE cree < ?1")) { const n = B.attente.length; B.attente = B.attente.filter(x => x.cree >= a[0]); return ok(n - B.attente.length); }
+  throw new Error("SQL des courriels non simulé (" + mode + ") : " + sql);
+}
+const E = await import(new URL("./src/envois.js", import.meta.url).href);
+const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq = 0; B.sql.length = 0; B.absente = B.casse = false; };
+
+{ // fonctions pures : jour à l'heure du Québec, seuils par défaut et réglables
+  assert.equal(E.envoisJour(new Date("2026-12-17T03:30:00Z")), "2026-12-16", "22 h 30 à Gatineau : encore le 16");
+  assert.equal(E.envoisJour(new Date("2026-12-17T05:00:00Z")), "2026-12-17", "minuit à Gatineau (heure normale)");
+  assert.equal(E.envoisJour(new Date("2026-07-01T03:59:00Z")), "2026-06-30"); assert.equal(E.envoisJour(new Date("2026-07-01T04:00:00Z")), "2026-07-01", "minuit à l'heure avancée");
+  assert.deepEqual(E.envoisLimites({}), { plafond: 100, critique: 100, normal: 90, bas: 70, alerte: 80 }, "100 par jour : bas jusqu'à 70, normal jusqu'à 90, critique jusqu'à 100, alerte à 80");
+  assert.deepEqual(E.envoisLimites({ COURRIELS_JOUR: "1000" }), { plafond: 1000, critique: 1000, normal: 900, bas: 700, alerte: 800 }, "après la validation ZeptoMail : une seule variable à changer");
+  assert.deepEqual(E.envoisLimites({ COURRIELS_JOUR: "abc", COURRIELS_SEUIL_BAS: "150", COURRIELS_SEUIL_NORMAL: "-1", COURRIELS_SEUIL_ALERTE: "8.5" }), E.envoisLimites({}), "valeurs invalides : défauts");
+  assert.deepEqual(E.envoisLimites({ COURRIELS_JOUR: "10", COURRIELS_SEUIL_BAS: "95", COURRIELS_SEUIL_NORMAL: "50", COURRIELS_SEUIL_ALERTE: "0" }), { plafond: 10, critique: 10, normal: 5, bas: 5, alerte: 1 }, "un bas ne dépasse jamais un normal");
+  assert.equal(E.envoisPriorite("urgent"), "normal"); assert.equal(E.envoisPriorite(undefined), "normal", "sans priorité : normal");
+  const c = E.envoisCourrielAlerte(E.envoisLimites({}), 80, "2026-12-16");
+  assert.match(c.objet, /80 sur 100/); assert.match(c.corps, /retenus dès 70/); assert.match(c.corps, /s'arrêtent à 90/); assert.match(c.corps, /jusqu'à 100/); assert.match(c.corps, /tâche s07/); assert.match(c.corps, /COURRIELS_JOUR/);
+  const lots = []; await E.envoisTables({ DB: { prepare: q => ({ q }), batch: async l => lots.push(l) } });
+  assert.equal(lots.length, 1, "tables en un seul lot"); assert.ok(lots[0].some(x => /CREATE TABLE IF NOT EXISTS courriels_jour \(jour TEXT PRIMARY KEY/.test(x.q)) && lots[0].some(x => /CREATE TABLE IF NOT EXISTS courriels_attente/.test(x.q)));
+}
+
+{ // compteur commun, priorités et seuils, alerte unique, file (appels directs, jour fixe)
+  crVider(); const B = crBD();
+  const D = new Date("2026-12-16T15:00:00Z"), jD = "2026-12-16";
+  const envQ = { DB, ZEPTO_TOKEN: "Zoho-enczapikey test", NOTIFIER: "info@lmsdigital.ca", COURRIELS_JOUR: "10" };   // critique 10, normal 9, bas 7, alerte 8
+  const partis = []; let no = 0;
+  const brut = async (e, m) => { partis.push(m); return { ok: true, status: 201 }; };
+  const envoi = (priorite, x = {}, quand = D, e = envQ) => E.envoisEnvoyer(e, { a: "client@exemple.ca", nom: "Client", objet: `Objet ${++no} ${priorite}`, corps: "Bonjour", priorite, ...x }, brut, quand);
+  assert.deepEqual(await E.envoisEnvoyer({ DB }, { a: "x@exemple.ca", objet: "x", corps: "x" }, brut, D), { saute: true }); assert.equal(B.jours.size, 0, "sans ZeptoMail : rien n'est compté");
+  for (const p of ["critique", "normal", "bas", "critique", "normal", "bas"]) assert.ok((await envoi(p)).ok);
+  assert.equal(B.jours.get(jD).n, 6, "un seul compteur pour toutes les priorités"); assert.equal(partis.length, 6);
+  let r = await envoi("bas"); assert.ok(r.ok); assert.equal(B.jours.get(jD).n, 7);
+  r = await envoi("bas"); assert.deepEqual([r.ok, r.plafond, r.differe, r.status], [false, true, true, 429], "bas : arrêté dès 70 %, mis en file");
+  assert.equal(B.jours.get(jD).n, 7, "un refus ne compte pas"); assert.equal(B.attente.length, 1); assert.match(r.detail, /part demain/);
+  r = await envoi("bas", { differer: false }); assert.deepEqual([r.ok, r.plafond, r.differe], [false, true, false], "differer: false : refus net"); assert.equal(B.attente.length, 1, "rien en file");
+  r = await envoi("normal"); assert.ok(r.ok, "normal : passe à 70 %");
+  const avis = () => partis.filter(m => /seuil d'alerte/.test(m.objet));
+  assert.equal(avis().length, 1, "seuil d'alerte (80 %) : avis à info@"); assert.equal(avis()[0].a, "info@lmsdigital.ca"); assert.match(avis()[0].objet, /8 sur 10/);
+  assert.equal(B.jours.get(jD).n, 9, "l'avis compte (comme un normal)"); assert.equal(B.jours.get(jD).alerte, 1);
+  r = await envoi("normal"); assert.equal(r.differe, true, "normal : arrêté à 90 %, mis en file");
+  r = await envoi("critique"); assert.ok(r.ok, "critique : passe jusqu'au plafond absolu"); assert.equal(B.jours.get(jD).n, 10);
+  r = await envoi("critique"); assert.equal(r.differe, true, "plafond absolu : même un critique attend"); assert.equal(B.jours.get(jD).n, 10, "jamais plus que le plafond");
+  assert.equal(avis().length, 1, "un seul avis par jour");
+  assert.deepEqual(B.attente.map(x => x.priorite), [2, 1, 0], "file : bas, normal, critique (priorité gardée)");
+  const m0 = JSON.parse(B.attente[2].message); assert.deepEqual(Object.keys(m0).sort(), ["a", "corps", "nom", "objet", "repondreA", "repondreNom"], "seulement le courriel (ni priorité ni options)");
+  // l'avis ne passe pas si le seuil des normaux est déjà atteint (« s'il passe ») ; il n'est jamais mis en file
+  B.jours.set("2026-12-15", { n: 8, alerte: 0 }); const D0 = new Date("2026-12-15T15:00:00Z"), avant = partis.length, enFile = B.attente.length;
+  r = await envoi("critique", {}, D0); assert.ok(r.ok); r = await envoi("critique", {}, D0); assert.ok(r.ok);
+  assert.equal(avis().length, 1, "seuil des normaux atteint : pas d'avis"); assert.equal(partis.length, avant + 2); assert.equal(B.attente.length, enFile, "l'avis n'est jamais mis en file"); assert.equal(B.jours.get("2026-12-15").alerte, 1, "et il n'est plus tenté ce jour-là");
+
+  // file : rien le jour même ; le lendemain, critiques d'abord, une seule fois
+  const D2 = new Date("2026-12-17T06:00:00Z");   // 1 h du matin, le 17, à Gatineau
+  assert.deepEqual(await E.envoisFile(envQ, brut, D), { envoyes: 0 }, "le jour même : la file attend");
+  assert.deepEqual(await E.envoisFile({ ...envQ, ZEPTO_TOKEN: "" }, brut, D2), { saute: "sans_courriel" });
+  partis.length = 0;
+  r = await E.envoisFile(envQ, brut, D2); assert.deepEqual(r, { envoyes: 3, echecs: 0, retenus: 0 });
+  assert.deepEqual(partis.map(m => m.objet.split(" ").pop()), ["critique", "normal", "bas"], "ordre des priorités");
+  assert.equal(B.attente.length, 0); assert.equal(B.jours.get("2026-12-17").n, 3, "comptés dans le plafond du lendemain");
+  assert.deepEqual(await E.envoisFile(envQ, brut, D2), { envoyes: 0 }, "une seule fois"); assert.equal(partis.length, 3);
+}
+
+{ // file : ordre, lots courts, seuils du lendemain, passages simultanés, échecs, purge, file pleine, base absente
+  crVider(); const B = crBD();
+  const envF2 = { DB, ZEPTO_TOKEN: "Zoho-enczapikey test", NOTIFIER: "info@lmsdigital.ca" };   // 100 par jour (défaut)
+  const D = new Date("2026-12-16T20:00:00Z"), D2 = new Date("2026-12-17T12:00:00Z"), D3 = new Date("2026-12-18T12:00:00Z");
+  const partis = []; const brut = async (e, m) => { partis.push(m.objet); return { ok: true, status: 201 }; };
+  const envoi = (objet, priorite, quand = D) => E.envoisEnvoyer(envF2, { a: "x@exemple.ca", nom: "X", objet, corps: "…", priorite }, brut, quand);
+  B.jours.set("2026-12-16", { n: 100, alerte: 1 });
+  for (const [o, p] of [["A", "bas"], ["B", "normal"], ["C", "critique"], ["D", "bas"], ["E", "critique"], ["F", "normal"], ["G", "critique"]]) assert.equal((await envoi(o, p)).differe, true);
+  assert.equal(partis.length, 0); assert.equal(B.attente.length, 7);
+  B.jours.set("2026-12-17", { n: 70, alerte: 0 });                                    // le lendemain, les bas sont déjà arrêtés
+  let r = await E.envoisFile(envF2, brut, D2); assert.deepEqual(r, { envoyes: 5, echecs: 0, retenus: 0 }, "lot de 5 au plus");
+  assert.deepEqual(partis, ["C", "E", "G", "B", "F"], "critiques puis normaux, dans l'ordre d'arrivée");
+  r = await E.envoisFile(envF2, brut, D2); assert.deepEqual(r, { envoyes: 0, echecs: 0, retenus: 2 }, "les bas attendent : seuil du jour atteint");
+  assert.deepEqual(B.attente.map(x => [x.id, x.pris, x.essais]), [[1, null, 0], [4, null, 0]], "relâchés, intacts");
+  r = await E.envoisFile(envF2, brut, D3); assert.equal(r.envoyes, 2); assert.deepEqual(partis.slice(5), ["A", "D"]);
+  assert.equal(B.attente.length, 0); assert.deepEqual(await E.envoisFile(envF2, brut, D3), { envoyes: 0 });
+  assert.equal(new Set(partis).size, 7, "aucun courriel perdu ni envoyé deux fois");
+  // deux passages en même temps : chaque courriel une seule fois
+  B.jours.set("2026-12-16", { n: 100, alerte: 1 }); partis.length = 0;
+  for (const o of ["H", "I", "J"]) await envoi(o, "normal");
+  const [p1, p2] = await Promise.all([E.envoisFile(envF2, brut, D2), E.envoisFile(envF2, brut, D2)]);
+  assert.equal(p1.envoyes + p2.envoyes, 3); assert.deepEqual(partis.sort(), ["H", "I", "J"], "passages simultanés : jamais deux fois");
+  // ZeptoMail répond une erreur : essais comptés, abandon après 3 (reste visible dans /admin jusqu'à la purge) ; envoi interrompu : rien n'est compté
+  await envoi("K", "critique");
+  const brutKO = async () => ({ ok: false, status: 500, detail: "panne" });
+  for (let i = 0; i < 3; i++) assert.equal((await E.envoisFile(envF2, brutKO, D2)).echecs, 1);
+  assert.equal(B.attente[0].essais, 3); assert.deepEqual(await E.envoisFile(envF2, brut, D2), { envoyes: 0 }, "abandonné après 3 erreurs");
+  B.attente[0].essais = 0;
+  const brutX = async () => { throw new Error("Too many subrequests"); };
+  r = await E.envoisFile(envF2, brutX, D2); assert.deepEqual([r.envoyes, r.echecs], [0, 0]); assert.deepEqual([B.attente[0].essais, B.attente[0].pris], [0, null], "interrompu : relâché sans compter d'essai");
+  B.attente[0].pris = "2026-12-17T10:00:00.000Z|abc";                                 // passage mort il y a 2 h
+  r = await E.envoisFile(envF2, brut, D2); assert.equal(r.envoyes, 1, "prise abandonnée depuis plus d'une heure : reprise"); assert.equal(B.attente.length, 0);
+  // purge quotidienne : compteurs de plus de 35 jours, file de plus de 7 jours
+  B.jours.set("2026-10-01", { n: 5, alerte: 0 }); B.attente.push({ id: 900, jour: "2026-12-01", priorite: 2, cree: "2026-12-01T12:00:00.000Z", message: "{}", essais: 0, pris: null });
+  await envoi("L", "bas");
+  r = await E.envoisPurger(envF2, D2); assert.deepEqual(r, { effaces: 1 });
+  assert.ok(!B.jours.has("2026-10-01") && B.jours.has("2026-12-16"), "vieux compteurs effacés"); assert.deepEqual(B.attente.map(x => JSON.parse(x.message).objet), ["L"], "le courriel récent reste");
+  // file pleine (300) : refusé et noté au journal, l'appelant le sait
+  B.attente = Array.from({ length: E.ENVOIS_ATTENTE_MAX }, (_, i) => ({ id: 1000 + i, jour: "2026-12-16", priorite: 2, cree: D.toISOString(), message: "{}", essais: 0, pris: null }));
+  r = await envoi("M", "critique"); assert.deepEqual([r.plafond, r.differe], [true, false]); assert.match(r.detail, /file d'attente pleine/); assert.equal(B.attente.length, E.ENVOIS_ATTENTE_MAX);
+  // base créée avant ce module : tables créées, puis l'envoi est compté ; base illisible : le courriel part quand même
+  crVider(); B.absente = true; partis.length = 0;
+  r = await envoi("N", "critique", D2); assert.ok(r.ok); assert.equal(B.jours.get("2026-12-17").n, 1, "tables créées, envoi compté"); assert.ok(B.sql.some(q => q.startsWith("CREATE TABLE IF NOT EXISTS courriels_jour")));
+  B.casse = true; r = await envoi("O", "bas", D2); assert.ok(r.ok, "compteur illisible : le courriel part quand même"); assert.deepEqual(partis, ["N", "O"]);
+  assert.equal(await E.envoisPossible(envF2, "critique", D2), true, "lecture impossible : on n'empêche rien");
+  B.casse = false; assert.deepEqual(await E.envoisEtat({ ...envF2, COURRIELS_JOUR: "200" }, D2), { jour: "2026-12-17", aujourd_hui: 1, plafond: 200, attente: 0, seuils: { bas: 140, alerte: 160, normal: 180 } });
+  crVider();
+}
+
+{ // bout en bout : un seul compteur pour tous les modules, lien magique jamais différé, file envoyée le lendemain, /admin, rappels, vérification
+  crVider(); const B = crBD(); sent.length = 0; waits.length = 0;
+  const API = "https://api.lmsdigital.ca", jour = E.envoisJour(new Date());
+  const envQ = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test", COURRIELS_JOUR: "6", COURRIELS_SEUIL_ALERTE: "100" };   // critique 6, normal 5, bas 4
+  const attendre = async () => { await Promise.all(waits); waits.length = 0; };
+  const n = () => (B.jours.get(jour) || { n: 0 }).n;
+  let j = await (await admin("/admin/sites", { id: "plafond-test", nom: "Plafond Test", domaines: ["plafondtest.ca"], courriel: "proprio@plafondtest.ca" }, envQ)).json(); assert.ok(j.ok);
+  const formu = (i, ip) => W.fetch(new Request(API + "/f/plafond-test", { method: "POST", headers: { Origin: "https://plafondtest.ca", "CF-Connecting-IP": ip || "4.3.2." + i, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ nom: "Visiteur " + i, courriel: `v${i}@exemple.ca`, message: "Bonjour " + i }) }), envQ, ctx);
+  // 1. demande du site (accusé + avis : normaux), formulaire /f/ (critique), courriel test (normal), lien des modifications (critique)
+  let r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-CRQ1", totaux: { avant_taxes: 79 } } }, { h: { "CF-Connecting-IP": "4.4.4.1" } }), envQ, ctx); assert.equal(r.status, 201); await attendre();
+  assert.equal(n(), 2);
+  r = await formu(1); assert.equal(r.status, 200); await attendre(); assert.equal(n(), 3);
+  j = await (await admin("/admin/courriel-test", {}, envQ)).json(); assert.ok(j.ok); assert.equal(n(), 4);
+  j = await (await admin("/admin/modif-lien", { site_id: "plafond-test" }, envQ)).json(); assert.ok(j.envoye); assert.equal(n(), 5);
+  assert.equal(sent.length, 5, "cinq courriels, un seul compteur"); assert.equal(B.attente.length, 0);
+  // 2. au seuil des normaux (5 sur 6) : le critique passe, les normaux attendent ou sont refusés net
+  j = await (await admin("/admin/courriel-test", {}, envQ)).json(); assert.equal(j.ok, false); assert.match(j.erreur, /Plafond quotidien des courriels atteint/, "courriel test : erreur claire, pas de file");
+  r = await formu(2); assert.equal(r.status, 200, "le visiteur n'est jamais bloqué"); await attendre(); assert.equal(n(), 6); assert.equal(sent.length, 6);
+  // 3. plafond absolu (6 sur 6) : les critiques vont dans la file ; le lien de connexion de 20 minutes, lui, n'est jamais différé
+  r = await formu(3); assert.equal(r.status, 200); await attendre(); assert.equal(sent.length, 6); assert.equal(B.attente.length, 1, "formulaire : mis en file");
+  j = await (await admin("/admin/modif-lien", { site_id: "plafond-test" }, envQ)).json();
+  assert.equal(j.envoye, false); assert.match(j.avis, /partira demain \(file d'attente\)/); assert.ok(moLiens.get("plafond-test").envoye, "lien en file : noté comme parti"); assert.equal(B.attente.length, 2);
+  const lienFile = j.lien;
+  const portail = (courriel, ip) => W.fetch(new Request(API + "/p/demo-toiture/connexion", { method: "POST", headers: { Origin: API, "CF-Connecting-IP": ip, "Content-Type": "application/x-www-form-urlencoded" }, body: "courriel=" + encodeURIComponent(courriel) }), envQ, ctx);
+  r = await portail("marc@exemple.ca", "4.4.5.1"); await attendre(); let html = await r.text();
+  assert.equal(r.status, 503); assert.match(html, /la limite quotidienne de courriels est atteinte\. Réessayez demain, ou communiquez directement avec Toitures Boréal/, "erreur claire au visiteur");
+  r = await portail("inconnu@exemple.ca", "4.4.5.2"); assert.equal(r.status, 503); assert.equal((await r.text()).replace(/inconnu@exemple\.ca|nonce="[0-9a-f]+"/g, ""), html.replace(/marc@exemple\.ca|nonce="[0-9a-f]+"/g, ""), "même réponse, inscrit ou non");
+  assert.equal(B.attente.length, 2, "lien magique : jamais mis en file"); assert.equal(sent.length, 6);
+  // 4. /admin : ligne d'état
+  j = await (await admin("/admin/demandes", null, envQ)).json();
+  assert.deepEqual(j.courriels, { jour, aujourd_hui: 6, plafond: 6, attente: 2, seuils: { bas: 4, alerte: 6, normal: 5 } });
+  html = await (await W.fetch(new Request(API + "/admin"), envQ, ctx)).text(); assert.match(html, /Courriels aujourd\\'hui : /); assert.match(html, /en file \(partent demain\)/);
+  // 5. rappel de rendez-vous : jamais en file, repris au prochain passage (module)
+  const rv = { id: "rv_plafond01", site_id: "demo-toiture", service: "Inspection de toiture gratuite", debut: new Date(Date.now() + 10 * 3600e3).toISOString(), fin: new Date(Date.now() + 11 * 3600e3).toISOString(),
+    nom: "Rappel Plafond", courriel: "rappel@exemple.ca", telephone: null, note: null, statut: "confirme", jeton_hash: "x", rappel_envoye: 0, ip_hash: "y", cree: new Date().toISOString() };
+  rvRows.push(rv);
+  const oRv = { envoyerCourriel: (e, m) => E.envoisEnvoyer(e, m, async (e2, m2) => { sent.push({ subject: m2.objet, to: [{ email_address: { address: m2.a } }] }); return { ok: true }; }), assurerTables: async () => {} };
+  r = await RV.rvRappels(envQ, oRv); assert.equal(r.plafond, true); assert.equal(rv.rappel_envoye, 0, "plafond : le rappel n'est pas pris"); assert.equal(B.attente.length, 2, "ni mis en file");
+  B.jours.get(jour).n = 4;                                                            // course : la place disparaît entre la lecture et l'envoi
+  r = await RV.rvRappels(envQ, { ...oRv, envoyerCourriel: async () => ({ ok: false, plafond: true, differe: false }) });
+  assert.equal(rv.rappel_envoye, 0, "refusé à l'envoi : le rappel est rendu pour le prochain passage");
+  r = await RV.rvRappels(envQ, oRv); assert.ok(r.envoyes >= 1); assert.equal(rv.rappel_envoye, 1, "place libre : le rappel part"); assert.ok(sent.some(m => m.to[0].email_address.address === "rappel@exemple.ca"));
+  rvRows.splice(rvRows.indexOf(rv), 1); B.jours.get(jour).n = 6;
+  // 6. courriel de vérification des branchements : au plafond, rien n'est noté comme un échec de ZeptoMail
+  const verif = etat.get("courriel_verif"); etat.delete("courriel_verif"); sent.length = 0;
+  await W.scheduled({ cron: "*/5 * * * *" }, { ...envQ, COURRIELS_SEUIL_BAS: "0" });
+  assert.equal(etat.has("courriel_verif"), false, "plafond : nouvel essai au prochain passage"); assert.ok(!sent.some(m => /Courriels automatiques activés/.test(m.subject)));
+  if (verif) etat.set("courriel_verif", verif);
+  // 7. le lendemain, la tâche aux 5 minutes envoie la file : chaque courriel une fois (critiques), rien n'est perdu
+  sent.length = 0; const demain = Date.now() + 864e5;
+  await W.scheduled({ cron: "17 7 * * *", scheduledTime: demain }, envQ); assert.equal(B.attente.length, 2, "la tâche quotidienne ne touche pas à la file (seulement sa purge)");
+  await W.scheduled({ cron: "*/5 * * * *", scheduledTime: demain }, envQ);
+  const fileEnvoyee = sent.filter(m => /Visiteur 3|Vos demandes de modifications/.test(m.subject) || m.to[0].email_address.address === "proprio@plafondtest.ca");
+  assert.equal(B.attente.length, 0, "file vidée"); assert.equal(fileEnvoyee.length, 2, "les deux courriels retenus partent le lendemain");
+  assert.ok(fileEnvoyee.some(m => m.textbody.includes(lienFile)), "le lien des modifications part tel quel"); assert.ok(fileEnvoyee.some(m => /Bonjour 3/.test(m.textbody) && m.reply_to[0].address === "v3@exemple.ca"), "« Répondre » garde le visiteur");
+  await W.scheduled({ cron: "*/5 * * * *", scheduledTime: demain + 300e3 }, envQ); assert.equal(sent.filter(m => fileEnvoyee.includes(m) || /Bonjour 3/.test(m.textbody || "")).length, 2, "une seule fois");
+  // 8. purge quotidienne : seulement à la tâche quotidienne
+  const vus = [], DBr = { prepare(sql) { vus.push(sql); return DB.prepare(sql); }, batch: DB.batch };
+  await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBr }); assert.ok(!vus.some(q => /^DELETE FROM courriels_/.test(q)), "pas de purge aux 5 minutes");
+  await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBr }); assert.ok(vus.includes("DELETE FROM courriels_jour WHERE jour < ?1") && vus.includes("DELETE FROM courriels_attente WHERE cree < ?1"), "purge quotidienne du compteur et de la file");
+  sitesT.delete("plafond-test"); moLiens.delete("plafond-test"); crVider(); sent.length = 0;
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

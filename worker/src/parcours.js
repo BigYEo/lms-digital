@@ -133,9 +133,9 @@ export async function paMettreAlEtude(env, d, etude, o, ctx) {
     ]);
   } catch (e) { console.log("Demande à l'étude :", e && e.message); }
   const pied = paPied(o.courriels, d.id), p = d.donnees || {}, taches = [];
-  if (paCourriel(d.contact)) { const m = paCourrielEtude(o.catalogue, d, etude); taches.push(o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + pied })); }
+  if (paCourriel(d.contact)) { const m = paCourrielEtude(o.catalogue, d, etude); taches.push(o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + pied, priorite: "normal" })); }
   const echeance = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeStyle: "short", timeZone: "America/Toronto" }).format(new Date(fiche.echeance));
-  taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
+  taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", priorite: "normal", objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
     `Demande sur mesure ${d.id} : à l'étude. Soumission promise au client d'ici ${PA_ETUDE_H} h, soit avant le ${echeance}.`, "",
     `À étudier : ${etude.map(x => `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
@@ -155,7 +155,7 @@ export async function paEnvoyerSoumission(env, d, url, so, o) {
   const c = paCommandeValide(o.catalogue, d);
   if (!c) return { envoye: false, raison: "Soumission impossible à chiffrer" };
   const m = paCourrielSoumission(o.catalogue, d, url, so, c, d.statut === "etude" ? "etude" : "nouvelle");
-  const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id) });
+  const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "critique" });
   return r && r.ok ? { envoye: true, a: d.contact } : { envoye: false, raison: "ZeptoMail a répondu " + ((r && r.status) || "?") + (r && r.detail ? " : " + r.detail : "") };
 }
 
@@ -184,7 +184,7 @@ export async function paRappels(env, o, maintenant = new Date()) {
     try { d = { id: x.demande, recu: x.recu, statut: x.statut_demande, entreprise: x.entreprise, nom: x.nom, contact: x.contact, region: x.region, donnees: JSON.parse(x.donnees || "{}"), ajustements: JSON.parse(x.ajustements || "[]") }; c = paCommandeValide(o.catalogue, d); } catch { c = null; }
     if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
     const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
-    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id) });
+    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal" });
     await noter(r && r.ok ? 1 : 0);                                          // noté même en échec : jamais deux rappels
     if (r && r.ok) envoyes++;
   }

@@ -30,6 +30,7 @@
  * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel),
  *                                 STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
  * Variables (non secrètes) : TPS_NO, TVQ_NO (numéros de taxes imprimés sur les factures).
+ * Plafond commun des courriels (src/envois.js) : COURRIELS_JOUR (100 par défaut), seuils COURRIELS_SEUIL_BAS / _NORMAL / _ALERTE (%).
  */
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
@@ -37,7 +38,7 @@ import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSol
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
-import { SQL_DEPART, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, validerDepart, manquants, cheminClient, nomFichier, typeReel, enBase64, texteBase64, pageDepart, pousserSortie } from "./depart.js";
+import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, CONSIGNE_PARTIES, validerDepart, manquants, cheminClient, nomFichier, typeReel, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
@@ -45,6 +46,7 @@ import { modifTables, modifRouter, modifPurger, modifAbonnement } from "./modif.
 import { iaRouter, iaTables, iaPurger } from "./chat.js";
 import { pcRouter, pcTables, pcPurger } from "./portail.js";
 import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtude, paEnvoyerSoumission, paTache } from "./parcours.js";
+import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -108,7 +110,12 @@ function remplir(modele, vars) {
   return modele.replace(/\{([a-z_]+)\}/g, (m, k) => (k in vars && vars[k] != null && vars[k] !== "" ? String(vars[k]) : m));
 }
 
-async function envoyerCourriel(env, { a, nom, objet, corps, repondreA, repondreNom }) {
+/**
+ * Tous les courriels passent ici : plafond commun du jour (src/envois.js, COURRIELS_JOUR), puis ZeptoMail.
+ * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file) }.
+ */
+async function envoyerCourriel(env, msg) { return envoisEnvoyer(env, msg, envoyerZepto); }
+async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
@@ -138,7 +145,7 @@ async function notifier(env, d, lien = null) {
     const m = mod("accuse_reception");
     // Panier standard : la soumission (4 étapes, un seul lien) part tout de suite, à la place de l'accusé de réception.
     const x = lien ? paCourrielSoumission(catalogue, lien.d, lien.url, lien.so, lien.c) : { objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) };
-    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: x.objet, corps: x.corps + pied }));
+    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: x.objet, corps: x.corps + pied, priorite: lien ? "critique" : "normal" }));
   }
   const interne = [
     `Nouvelle demande ${d.ref}`, "",
@@ -147,7 +154,7 @@ async function notifier(env, d, lien = null) {
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
   ].join("\n");
-  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne }));
+  taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne, priorite: "normal" }));
   return Promise.allSettled(taches);
 }
 
@@ -210,6 +217,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
+  await departColonnes(env);                             // fichiers : colonne « parties » (bases créées avant)
   for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
   await svColonnes(env);                                 // surveillance : colonnes de la lecture RDAP (bases créées avant)
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
@@ -219,6 +227,7 @@ async function assurerTables(env) {
   await iaTables(env);                                   // assistant de clavardage IA (chat.js) : tables et réglages de la démo
   await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
   for (const q of PA_SQL) await env.DB.prepare(q).run();   // parcours (parcours.js) : rappels des soumissions
+  await envoisTables(env);                               // courriels : compteur commun du jour et file d'attente (envois.js)
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -264,7 +273,8 @@ async function liste(req, env) {
   for (const x of ss || []) soumDe[x.demande] = { url: origine + "/s/" + x.jeton, cree: x.cree, expire: x.expire, statut: x.statut, accepte_le: x.accepte_le, expiree: x.statut !== "acceptee" && new Date(x.expire) < new Date() };
   const s0 = (srt || [])[0] || {};
   const cv = (et || []).find(x => x.cle === "courriel_verif");
-  return json({ ok: true, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
+  return json({ ok: true, courriels: courrielsJour, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
@@ -417,7 +427,7 @@ async function kitClient(req, env, jeton) {
 }
 
 /* ------------------------------------------------------------------ questionnaire de démarrage */
-const enFile = (env, chemin, contenuB64, message) => env.DB.prepare("INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)").bind(chemin, contenuB64, message, new Date().toISOString()).run();
+const enFile = (env, chemin, contenuB64, message) => env.DB.prepare(SQL_SORTIE).bind(chemin, contenuB64, message, new Date().toISOString()).run();
 async function fileCommande(env, d, origine) {
   let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
@@ -437,7 +447,7 @@ async function departClient(req, env, ctx, jeton, action) {
     ? pageHtml(pageMessage("Questionnaire de démarrage", "Le questionnaire sera disponible ici dès que votre dépôt est payé. Si vous venez de payer, rechargez la page dans une minute."))
     : json({ ok: false, erreur: "Le questionnaire s'ouvre après le dépôt." }, 403);
   const base = cheminClient(d.id);
-  const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
+  const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree, parties FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
   if (req.method === "GET" && !action) {
     const dep = await env.DB.prepare("SELECT donnees, soumis FROM departs WHERE demande = ?1").bind(d.id).first();
     return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers()));
@@ -454,21 +464,20 @@ async function departClient(req, env, ctx, jeton, action) {
     const nomOrig = (u.searchParams.get("nom") || "photo").slice(0, 80);
     const nom = role === "logo" ? "logo." + TYPES_IMAGES[type] : nomFichier(nomOrig, type, photos.length + 1 + fsx.filter(f => f.role === "retire").length);
     const chemin = base + (role === "logo" ? "/" : "/photos/") + nom;
-    if (role === "logo") for (const l of fsx.filter(f => f.role === "logo")) {
-      await env.DB.prepare("DELETE FROM fichiers WHERE id = ?1").bind(l.id).run();
-      await env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(l.chemin).run();
-    }
-    const id = nouveauJeton().slice(0, 16), quand = new Date().toISOString();
-    await env.DB.prepare("INSERT INTO fichiers (id, demande, role, nom, type, taille, chemin, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)").bind(id, d.id, role, nom, type, octets.length, chemin, quand).run();
-    await enFile(env, chemin, enBase64(octets), (role === "logo" ? "Logo" : "Photo") + " · " + d.id);
+    // Encodé une seule fois ; au-dessus de PARTIE_OCTETS, en parties « nom.partie-N » : une ligne D1 ne dépasse jamais 2 Mo. Tout ou rien (lot D1).
+    const morceaux = morceauxBase64(octets), chemins = cheminsParties(chemin, morceaux.length), etiquette = (role === "logo" ? "Logo" : "Photo") + " · " + d.id;
+    const id = nouveauJeton().slice(0, 16), quand = new Date().toISOString(), q = [];
+    if (role === "logo") for (const l of fsx.filter(f => f.role === "logo")) q.push(env.DB.prepare("DELETE FROM fichiers WHERE id = ?1").bind(l.id), ...retraitsSortie(env, l));
+    q.push(env.DB.prepare("INSERT INTO fichiers (id, demande, role, nom, type, taille, chemin, cree, parties) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)").bind(id, d.id, role, nom, type, octets.length, chemin, quand, morceaux.length));
+    morceaux.forEach((b64, k) => q.push(env.DB.prepare(SQL_SORTIE).bind(chemins[k], b64, etiquette + (morceaux.length > 1 ? ` (partie ${k + 1} sur ${morceaux.length})` : ""), quand)));
+    await env.DB.batch(q);
     return json({ ok: true, id, nom });
   }
   const b = await corpsJson(req);
   if (action === "retirer") {
     const f = b && typeof b.id === "string" && (await listeFichiers()).find(x => x.id === b.id);
     if (!f) return json({ ok: false, erreur: "Photo introuvable." }, 404);
-    await env.DB.prepare("UPDATE fichiers SET role = 'retire' WHERE id = ?1").bind(f.id).run();
-    await env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(f.chemin).run();
+    await env.DB.batch([env.DB.prepare("UPDATE fichiers SET role = 'retire' WHERE id = ?1").bind(f.id), ...retraitsSortie(env, f)]);
     return json({ ok: true });
   }
   if (!b) return json({ ok: false, erreur: "Questionnaire invalide." }, 400);
@@ -481,14 +490,16 @@ async function departClient(req, env, ctx, jeton, action) {
   await env.DB.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(demande) DO UPDATE SET donnees = excluded.donnees, maj = excluded.maj, soumis = COALESCE(excluded.soumis, departs.soumis)")
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
   if (b.final) {
-    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille })) };
+    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille,
+      ...(Number(f.parties) > 1 ? { parties: cheminsParties(f.chemin, Number(f.parties)) } : {}) })) };
+    if (fiche.fichiers.some(f => f.parties)) fiche.consigne_fichiers = CONSIGNE_PARTIES;
     // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
     const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire });
     if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj")
       .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand).run();
     fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/" } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
-    ctx.waitUntil(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
+    ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
       corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.\nLa production peut commencer : tout est dans la file de production.` }).catch(() => {}));
   }
   return json({ ok: true, final: !!b.final });
@@ -520,7 +531,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
     await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
     so.statut = "acceptee"; so.accepte_le = quand;
     ctx.waitUntil(envoyerCourriel(env, {
-      a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+      a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
       objet: `Soumission acceptée · ${d.id} · ${d.entreprise}`,
       corps: [`${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`, `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].join("\n")
     }).catch(() => {}));
@@ -562,14 +573,14 @@ async function webhook(req, env, ctx) {
             const origine = new URL(req.url).origin;
             await fileCommande(env, dp, origine);
             const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
-            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
+            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
               corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
                 "Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
                 origine + "/s/" + so.jeton + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
           }
         }
         ctx.waitUntil(envoyerCourriel(env, {
-          a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital",
+          a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
           objet: `Paiement reçu · ${demande} · ${argent(montant)}`,
           corps: [`Paiement reçu pour la demande ${demande}.`, `Type : ${type}`, `Montant : ${argent(montant)} (taxes incluses)`, o.number ? `Facture : ${o.number}` : ""].filter(Boolean).join("\n")
         }).catch(() => {}));
@@ -592,10 +603,13 @@ async function verifierBranchements(env, maintenant = new Date()) {
   if (env.ZEPTO_TOKEN) {
     const v = JSON.parse((await lire("courriel_verif")) || "null");
     if (!v || (!v.ok && maintenant - new Date(v.date) > 6 * 3600e3)) {
-      const r = await envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: "Courriels automatiques activés · LMS Digital",
+      const r = await envoyerCourriel(env, { priorite: "bas", differer: false, a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: "Courriels automatiques activés · LMS Digital",
         corps: "Bonne nouvelle : les courriels automatiques de LMS Digital fonctionnent (ZeptoMail).\n\nÀ partir de maintenant, les clients reçoivent tout seuls leurs confirmations, le lien du questionnaire de démarrage après le dépôt, et les messages des formulaires de leurs sites.\n\n— Le serveur api.lmsdigital.ca" });
-      await ecrire("courriel_verif", JSON.stringify({ date: maintenant.toISOString(), ok: !!r.ok, status: r.status || null, detail: r.detail || "" }));
-      console.log("Courriel de vérification :", r.ok ? "envoyé" : "échec " + r.status + " " + (r.detail || ""));
+      if (r.plafond) console.log("Courriel de vérification : plafond du jour atteint, nouvel essai au prochain passage.");   // pas un échec de ZeptoMail
+      else {
+        await ecrire("courriel_verif", JSON.stringify({ date: maintenant.toISOString(), ok: !!r.ok, status: r.status || null, detail: r.detail || "" }));
+        console.log("Courriel de vérification :", r.ok ? "envoyé" : "échec " + r.status + " " + (r.detail || ""));
+      }
     }
   }
   if (env.GITHUB_TOKEN && env.GITHUB_DEPOT) {
@@ -642,7 +656,7 @@ async function contactSite(req, env, ctx, id) {
   const res = await env.DB.prepare("INSERT INTO messages (site, recu, donnees, ip_hash) VALUES (?1, ?2, ?3, ?4)").bind(id, quand.toISOString(), JSON.stringify(donnees), ipHash).run();
   const idm = res.meta && res.meta.last_row_id;
   const c = courrielClient(site, donnees, quand);
-  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom })
+  ctx.waitUntil(envoyerCourriel(env, { a: site.courriel, nom: site.nom, objet: c.objet, corps: c.corps, repondreA: donnees.courriel || "", repondreNom: donnees.nom, priorite: "critique" })
     .then(r => r && r.ok && idm ? env.DB.prepare("UPDATE messages SET envoye = 1 WHERE id = ?1").bind(idm).run() : null)
     .catch(e => console.log("Formulaire " + id + " :", e && e.message)));
   return repondre(200, { ok: true, retour: o2._retour });
@@ -651,8 +665,9 @@ async function adminCourrielTest(req, env) {
   if (!(await autorise(req, env))) return refuse();
   if (!env.ZEPTO_TOKEN) return json({ ok: false, erreur: "ZEPTO_TOKEN n'est pas encore dans Cloudflare." }, 400);
   const a = env.NOTIFIER || courriels.expediteur.adresse;
-  const r = await envoyerCourriel(env, { a, nom: "LMS Digital", objet: "Courriel test · LMS Digital",
+  const r = await envoyerCourriel(env, { a, nom: "LMS Digital", priorite: "normal", differer: false, objet: "Courriel test · LMS Digital",
     corps: "Si tu lis ce courriel, les courriels automatiques de LMS Digital fonctionnent (ZeptoMail).\n\nEnvoyé depuis la page des demandes, " + new Date().toLocaleString("fr-CA", { timeZone: "America/Toronto" }) + "." });
+  if (r.plafond) return json({ ok: false, erreur: "Plafond quotidien des courriels atteint (COURRIELS_JOUR) : le courriel test n'est pas parti. Réessaie demain." }, 429);
   return r.ok ? json({ ok: true, a }) : json({ ok: false, erreur: "ZeptoMail a répondu " + r.status + (r.detail ? " : " + r.detail : "") }, 502);
 }
 async function adminSites(req, env) {
@@ -736,6 +751,7 @@ export default {
       try { await modifPurger(env); } catch (e) { console.log("Modifications (purge) :", e && e.message); }   // demandes fermées depuis 12 mois, fichiers poussés
       try { await iaPurger(env); } catch (e) { console.log("Assistant IA (purge) :", e && e.message); }   // assistant IA : compteurs et conversations gardées
       try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
+      try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
     }
@@ -744,6 +760,8 @@ export default {
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
     try { await paTache(env, OUTILS_PA, evt.cron); } catch (e) { console.log("Parcours (rappels des soumissions) :", e && e.message); }
+    // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }

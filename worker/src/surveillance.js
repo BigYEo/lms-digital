@@ -180,12 +180,13 @@ export async function svVerifier(env, { envoyer, maintenant = new Date(), lot = 
   });
   if (nouvelles.length) {
     const c = svCourrielPanne(nouvelles);
-    const r = await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps }).catch(() => ({}));
+    // Panne : « normal », jamais mis en file (l'avis est repris à chaque passage tant qu'il n'est pas parti).
+    const r = await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps, priorite: "normal", differer: false }).catch(() => ({}));
     if (r && r.ok) for (const n of nouvelles) n.alerte = true;
   }
   if (retours.length) {
     const c = svCourrielRetour(retours);
-    await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps }).catch(() => ({}));
+    await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps, priorite: "bas" }).catch(() => ({}));
   }
   choix.forEach((n, i) => {
     if (res[i].inconnu) return;
@@ -360,7 +361,8 @@ export async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}
   }
   if (rappels.length) {
     const c = svCourrielDomaines(rappels);
-    const r = await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps }).catch(() => ({}));
+    // « bas », jamais mis en file : un rappel non noté repart le lendemain.
+    const r = await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: c.objet, corps: c.corps, priorite: "bas", differer: false }).catch(() => ({}));
     if (r && r.ok) await svLot(env, rappels.map(x => noter(x.cle, x.s.id, "domaine", x.s.domaine_expire)));
   }
 
@@ -384,7 +386,9 @@ export async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}
   try {
     for (const s of prets.slice(0, budget)) {
       const c = svRapport(s, periode, { ...cpt[s.id], pannes: pannes.filter(p => p.site_id === s.id), messages: msgs[s.id] || 0, debut: debutI, maintenant });
-      const r = await envoyer(env, { a: s.courriel, nom: s.nom, objet: c.objet, corps: c.corps }).catch(() => ({}));
+      // « bas », jamais mis en file : un rapport non noté repart le lendemain (reprise étalée du module).
+      const r = await envoyer(env, { a: s.courriel, nom: s.nom, objet: c.objet, corps: c.corps, priorite: "bas", differer: false }).catch(() => ({}));
+      if (r && r.plafond) break;                               // plafond commun atteint : la suite demain
       if (!(r && r.ok)) continue;                              // nouvel essai demain
       notes.push(noter(`rapport|${periode}|${s.id}`, s.id, "rapport", periode));
       copies.push({ s, c });
@@ -393,7 +397,7 @@ export async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}
   bilan.rapports = copies.length; bilan.restants = prets.length - copies.length;
   if (copies.length) {
     const n = copies.length, reste = bilan.restants;
-    await envoyer(env, { a: svNotifier(env), nom: "LMS Digital", objet: `Rapports mensuels envoyés · ${svNomMois(periode)} · ${n} site${n > 1 ? "s" : ""}`,
+    await envoyer(env, { priorite: "bas", a: svNotifier(env), nom: "LMS Digital", objet: `Rapports mensuels envoyés · ${svNomMois(periode)} · ${n} site${n > 1 ? "s" : ""}`,
       corps: [`Copie des rapports de ${svNomMois(periode)} envoyés aujourd'hui aux clients (${n}).`,
         reste ? `${reste} autre${reste > 1 ? "s partiront" : " partira"} les jours suivants (au plus ${limiteJour} par jour).` : "Tous les rapports du mois sont envoyés.", "",
         ...copies.flatMap(({ s, c }) => [`==== ${s.nom} · envoyé à ${s.courriel} ====`, `Objet : ${c.objet}`, "", c.corps, ""])].join("\n") }).catch(() => {});
