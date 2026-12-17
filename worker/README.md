@@ -139,3 +139,56 @@ POST /admin/rdv-reglages
 
    Formulaire sur mesure : lire `GET /r/<site>/creneaux` puis poster vers `https://api.lmsdigital.ca/r/<site>` (JSON, ou formulaire HTML avec `_retour`).
 3. La politique de confidentialité du site client doit mentionner les rendez-vous en ligne (même gabarit que les formulaires).
+
+## Demandes de modifications des forfaits mensuels (`/m/<jeton>`, `src/modif.js`)
+
+Le forfait **Tranquillité** (29 $/mois) comprend 30 minutes de modifications par mois. Le client écrit ses demandes sur une page privée ; elles partent dans la file de production (`lms-production`), Claude les fait pendant la production quotidienne, puis signale le résultat au serveur, qui avise le client. Rien à faire à la main.
+
+| Route | Rôle |
+|---|---|
+| `GET /m/<jeton>` | Page privée du site, **sans JavaScript** : nouvelle demande (description, page visée en liste ou texte libre, urgence normale ou urgente avec ce que ça veut dire, jusqu'à 5 fichiers), demandes précédentes avec leur statut (Reçue, En cours, Faite, Hors forfait) et temps utilisé ce mois-ci sur 30 minutes. |
+| `POST /m/<jeton>` | Nouvelle demande (`multipart/form-data` : `description`, `page`, `urgence`, `fichiers`, piège `site_web`). Retour sur la page avec `?envoye=<numéro>` (aucun renvoi en double en rechargeant). |
+| `GET /m/modif.js` | Amélioration facultative : liste des fichiers choisis, photos de plus de 1,5 Mo réduites (2000 px, JPEG) avant l'envoi. |
+| `POST /admin/modif-lien` | `{ "site_id": "toitures-gagnon" }` : crée (ou renouvelle : l'ancien cesse de marcher) le lien privé et l'envoie au courriel de la fiche (`sites.courriel`). Répond aussi le lien, à envoyer soi-même si ZeptoMail n'est pas branché. |
+| `POST /admin/modif-statut` | `{ "id", "statut", "minutes", "note" }` : suivi par la production (voir plus bas). |
+| `GET /admin/modif` | Demandes ouvertes par site, minutes du mois (utilisées et restantes), état des liens, sites sans lien. Aussi dans la section « Demandes de modifications » de /admin (liens, statut, minutes, note). |
+
+**Le lien part tout seul** quand un abonnement Stripe qui comprend le forfait Tranquillité devient actif (webhook `customer.subscription.created`, ou `customer.subscription.updated` dont le statut passe à `active`) : site = celui de la demande (`idSiteDe`, créé par le questionnaire de démarrage), une seule fois (un site qui a déjà un lien le garde). Sans fiche de site, LMS reçoit un courriel « lien des modifications à envoyer ». Autre point d'accroche pour la facturation : `modifActiverTranquillite(env, siteId, { envoyerCourriel, origine })`.
+
+**Envoi à la production.** Chaque demande va dans la table `sortie` (comme `depart.js`), poussée aux 5 minutes dans `lms-production` :
+
+```
+clients/<site_id>/modifications/<AAAA-MM-JJ>-<n>/
+  01-capture.png, 02-tarifs.pdf     pièces jointes (nom simplifié, extension du vrai type)
+  03-menu.pdf.partie-1, .partie-2   fichier de plus de 1,4 Mo : en morceaux (une ligne D1 ne dépasse jamais 2 Mo) ; cat nom.partie-* > nom
+  demande.json                      ajouté en dernier : site, demande, page, urgence, pièces jointes, minutes restantes, consigne, suivi
+```
+
+`<n>` : numéro de la demande dans la journée (heure du Québec) ; `id` = `<site_id>/<AAAA-MM-JJ>-<n>`. La `consigne` de `demande.json` dit à Claude : faire la demande si elle entre dans le temps restant ; sinon faire seulement ce qui entre (et proposer une soumission pour le reste), ou, si elle ne se découpe pas, ne rien commencer et proposer une soumission (`hors_forfait`) à prix fixe d'après le catalogue. Avis à `NOTIFIER` (« URGENT · » devant l'objet d'une demande urgente ; « Répondre » écrit au client) et accusé de réception au client (avec le lien de suivi).
+
+**Suivi par la production** (elle n'a pas accès à la base : elle appelle le serveur avec la clé d'administration) :
+
+```sh
+curl -sS -X POST https://api.lmsdigital.ca/admin/modif-statut \
+  -H "Authorization: Bearer $ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"id":"toitures-gagnon/2026-12-16-1","statut":"faite","minutes":12,"note":"Le numéro est changé sur toutes les pages et dans le pied de page."}'
+# → { ok, demande: { id, statut, minutes, note }, mois, minutes_mois, minutes_restantes, courriel: "envoye" | "aucun" | "pas_active" | "echec" | "sans_courriel" }
+curl -sS https://api.lmsdigital.ca/admin/modif -H "Authorization: Bearer $ADMIN_KEY"   # demandes ouvertes et minutes à jour, par site
+```
+
+- `statut` : `recue`, `en_cours` (aucun courriel), `faite` (courriel au client avec la note et le temps du mois), `hors_forfait` (courriel au client avec la note : la soumission). Un seul courriel par changement de statut : renvoyer le même statut n'avise pas deux fois.
+- `minutes` : entier de 0 à 600, **ajouté** au total de la demande et au compteur du mois en cours (heure du Québec, remis à zéro le 1er). Un seul appel par séance de travail.
+- `note` : texte pour le client (2000 caractères au plus) ; absente, la note précédente est gardée.
+
+**Limites** : 10 demandes ouvertes (reçues ou en cours) par site, 20 par mois ; description de 4000 caractères, page de 120, note de 2000 ; 5 fichiers de 2,5 Mo au plus (JPEG, PNG, WebP, GIF ou PDF, vrai type lu dans les octets : SVG et autres refusés) ; 13 Mo par envoi ; champ piège ; Origin de la page exigée au POST. Le jeton (40 caractères hexadécimaux) n'est gardé que haché (SHA-256) ; aucune adresse IP n'est gardée.
+
+**Conservation** (purge quotidienne) : demandes faites ou hors forfait effacées 12 mois après leur fermeture ; fichiers de la file effacés du serveur dès qu'ils sont poussés en production ; compteurs de minutes de plus de 13 mois ; liens et demandes d'un site supprimé.
+
+Tables (créées toutes seules) : `modif_liens` (site_id, jeton_hash, cree, envoye), `modif_demandes` (id, site_id, jour, n, mois, recue, statut, urgence, page, description, fichiers, minutes, note, maj, ferme), `modif_temps` (site_id, mois, minutes).
+
+**Intégration** : rien à ajouter dans le site du client (la page est privée, sans lien public). Le client retrouve son lien dans le courriel « Vos demandes de modifications » ; nouveau lien : bouton « Renouveler et renvoyer le lien » dans /admin, ou `POST /admin/modif-lien`. Pour démarrer le forfait d'un site en dehors de Stripe (facturation future) :
+
+```js
+import { modifActiverTranquillite } from "./modif.js";
+await modifActiverTranquillite(env, "toitures-gagnon", { envoyerCourriel, origine: "https://api.lmsdigital.ca" });   // { ok, envoye } | { saute: "deja" | "sans_site" }
+```

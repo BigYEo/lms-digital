@@ -64,3 +64,32 @@ CREATE TABLE IF NOT EXISTS rdv (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_rdv_creneau ON rdv (site_id, debut) WHERE statut = 'confirme';
 CREATE INDEX IF NOT EXISTS idx_rdv_debut ON rdv (debut);
 CREATE TABLE IF NOT EXISTS rdv_envois (jour TEXT PRIMARY KEY, n INTEGER NOT NULL);  -- courriels des rendez-vous par jour (plafond ZeptoMail)
+
+-- Demandes de modifications des forfaits mensuels (src/modif.js ; créées aussi automatiquement par le Worker au premier usage)
+CREATE TABLE IF NOT EXISTS modif_liens (
+  site_id    TEXT PRIMARY KEY,         -- fiche de la table sites
+  jeton_hash TEXT NOT NULL,            -- empreinte SHA-256 du jeton de la page /m/<jeton> (jamais le jeton lui-même)
+  cree       TEXT NOT NULL,
+  envoye     TEXT                      -- date d'envoi du lien au client (NULL : pas envoyé)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_modif_liens_jeton ON modif_liens (jeton_hash);
+CREATE TABLE IF NOT EXISTS modif_demandes (
+  id          TEXT PRIMARY KEY,        -- <site_id>/<AAAA-MM-JJ>-<n>
+  site_id     TEXT NOT NULL,
+  jour        TEXT NOT NULL,           -- AAAA-MM-JJ (heure du Québec)
+  n           INTEGER NOT NULL,        -- numéro dans la journée
+  mois        TEXT NOT NULL,           -- AAAA-MM (limite de 20 demandes par mois)
+  recue       TEXT NOT NULL,
+  statut      TEXT NOT NULL DEFAULT 'recue',   -- recue, en_cours, faite, hors_forfait
+  urgence     TEXT NOT NULL DEFAULT 'normale', -- normale, urgente
+  page        TEXT,
+  description TEXT NOT NULL,
+  fichiers    TEXT NOT NULL DEFAULT '[]',      -- JSON [{ nom, type, taille, chemin }] (les fichiers eux-mêmes passent par la table sortie)
+  minutes     INTEGER NOT NULL DEFAULT 0,      -- temps utilisé pour cette demande
+  note        TEXT,                            -- réponse au client
+  maj         TEXT NOT NULL,
+  ferme       TEXT                             -- date de passage à faite ou hors_forfait (purge 12 mois après)
+);
+CREATE INDEX IF NOT EXISTS idx_modif_demandes_site ON modif_demandes (site_id, recue);
+CREATE INDEX IF NOT EXISTS idx_modif_demandes_statut ON modif_demandes (statut);
+CREATE TABLE IF NOT EXISTS modif_temps (site_id TEXT NOT NULL, mois TEXT NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, mois));  -- minutes utilisées par mois (heure du Québec)
