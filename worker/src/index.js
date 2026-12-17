@@ -17,11 +17,13 @@
  * GET/POST /s/<jeton>/depart questionnaire de démarrage du client (après le dépôt) : textes, services, photos, domaine.
  * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
  * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
+ * GET/POST /admin/surveillance  surveillance des sites clients (src/surveillance.js) : état, disponibilité, réglages.
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
  * GET  /sante                vérification simple.
- * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité).
+ * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité) ;
+ *                            surveillance : rappels de renouvellement des domaines et rapport mensuel aux clients (le 1er).
  *                            Aux 5 minutes : synchronise le catalogue vers Stripe, un lot à la fois, seulement s'il a changé
- *                            (et passe aux prix réguliers après la fin des prix de lancement).
+ *                            (et passe aux prix réguliers après la fin des prix de lancement) ; vérifie 8 sites clients (rotation).
  *
  * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel),
  *                                 STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
@@ -34,6 +36,7 @@ import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
 import { pageKit, DESIGN_EXEMPLE } from "./kitpage.js";
 import { SQL_DEPART, MAX_PHOTOS, MAX_OCTETS_FICHIER, TYPES_IMAGES, validerDepart, manquants, cheminClient, nomFichier, typeReel, enBase64, texteBase64, pageDepart, pousserSortie } from "./depart.js";
+import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 
 const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
@@ -199,6 +202,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
+  for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
     .bind(id, nom, JSON.stringify(["lmsdigital.ca"]), env.NOTIFIER || courriels.expediteur.adresse, "2026-12-16T00:00:00.000Z").run();
   tablesPretes = true;
@@ -670,6 +674,7 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/admin/ajustements") return adminAjustements(req, env);
     if ((req.method === "GET" || req.method === "POST") && url.pathname === "/admin/sites") return adminSites(req, env);
     if (req.method === "POST" && url.pathname === "/admin/courriel-test") return adminCourrielTest(req, env);
+    if ((req.method === "GET" || req.method === "POST") && url.pathname === "/admin/surveillance") { if (!(await autorise(req, env))) return refuse(); await assurerTables(env); return svAdmin(req, env); }
     const mf = url.pathname.match(/^\/f\/([^/]+)(\/merci)?$/);
     if (mf && mf[2] && req.method === "GET") {
       await assurerTables(env);
@@ -702,9 +707,13 @@ export default {
       await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
       await assurerTables(env);
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
+      // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
+      try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
     }
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
+    // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }
 };

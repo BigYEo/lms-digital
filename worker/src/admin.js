@@ -46,6 +46,13 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <h1>Demandes du site</h1><p class="sub" id="maj">Chargement…</p>
 <div class="kpi" id="kpi"></div>
 <p id="z"></p>
+<section id="sv" hidden>
+<style>
+#sv{margin:0 0 20px}#sv h2{font-size:18px;margin:0 0 2px}#sv .sub{margin:0 0 10px;font-size:13px}
+.svr{display:flex;justify-content:space-between;gap:8px 14px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:8px;font-size:14px}
+.svr b{font-size:15px}.svr .mut{font-size:13px}.svr .a{margin:0}.svr input[type=date]{height:34px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-size:14px}.svr .w{margin:2px 0 0}
+</style>
+<h2>Sites surveillés</h2><p class="sub" id="svm"></p><div id="svl"></div></section>
 <div class="bar"><div id="chips" style="display:flex;gap:6px;flex-wrap:wrap"></div><input id="q" type="search" placeholder="Chercher une entreprise, un nom, un code…" aria-label="Chercher"></div>
 <style>
 .c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:var(--sh)}
@@ -84,7 +91,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;PROD=j.production||null;montrer(true);rendre();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -148,6 +155,20 @@ if(!j.ok){toast(j.erreur||"Erreur.");bt.disabled=false;return}
 if(j.facture&&!j.envoyee){try{await navigator.clipboard.writeText(j.facture.url)}catch(x){}alert("Facture créée. Le contact n'est pas un courriel : envoie ce lien au client par texto (copié si possible) :\n"+j.facture.url)}else toast(ab?"Forfaits mensuels démarrés.":"Facture envoyée au client par Stripe.");charger()});
 document.addEventListener("click",async ev=>{if(ev.target.id!=="ct")return;const b=ev.target;b.disabled=true;b.textContent="Envoi…";try{const j=await api("/admin/courriel-test",{});b.textContent=j.ok?"Envoyé à "+j.a+" : vérifie ta boîte":"Échec : "+(j.erreur||"erreur")}catch(x){b.textContent="Échec : "+x.message}});
 document.addEventListener("click",async ev=>{if(ev.target.id!=="sy")return;const b=ev.target;b.disabled=true;let d=0,n=0;try{while(d!==null){b.textContent="Synchronisation… "+n+" articles";const j=await api("/admin/stripe/sync",{depart:d});if(!j.ok)throw new Error(j.erreur);n+=j.traites.length;d=j.suivant}toast("Catalogue synchronisé : "+n+" articles.")}catch(x){toast("Erreur : "+x.message)}charger()});
+/* ---- surveillance des sites clients (GET/POST /admin/surveillance) ---- */
+let SV=[];const SVE={ok:["paid","En ligne"],panne:["echec","En panne"],attente:["open","Pas encore en ligne"]};
+const svDepuis=x=>{if(!x)return"jamais";const m=Math.round((Date.now()-new Date(x))/60000);return m<1?"à l'instant":m<60?"il y a "+m+" min":m<1440?"il y a "+Math.round(m/60)+" h":"le "+new Date(x).toLocaleDateString("fr-CA",{dateStyle:"long"})};
+async function svCharger(){const a=document.activeElement;if(a&&el("svl").contains(a)&&a.tagName==="INPUT")return;const j=await api("/admin/surveillance");if(!j.ok){el("sv").hidden=true;return}SV=j.sites||[];svRendre(j)}
+function svRendre(j){el("sv").hidden=!SV.length;if(!SV.length)return;const ns=SV.filter(s=>s.surveille).length,np=SV.filter(s=>s.surveille&&s.etat==="panne").length;
+el("svm").textContent=ns+" site"+(ns>1?"s":"")+" surveillé"+(ns>1?"s":"")+(ns?" · chacun vérifié environ aux "+j.intervalle_min+" min":"")+(np?" · "+np+" en panne":"")+" · rapport mensuel au client le 1er du mois"+(j.courriel?"":" · courriels pas encore branchés : aucune alerte possible");
+el("svl").innerHTML=SV.map(s=>{const st=!s.surveille?["",!s.domaine?"Sans domaine":!s.actif?"Site inactif":"Surveillance coupée"]:(SVE[s.etat]||["open",s.etat]);
+const dispo=s.dispo_30j==null?"—":String(s.dispo_30j).replace(".",",")+" %",exp=s.jours_avant_expiration;
+const det=s.surveille?(s.etat==="attente"&&!s.en_ligne?"Attend la mise en ligne du domaine · vérifié "+svDepuis(s.derniere_verif):"Disponibilité 30 jours : "+dispo+" · vérifié "+svDepuis(s.derniere_verif)+(s.ms!=null&&s.etat==="ok"?" ("+s.ms+" ms)":"")+(s.etat==="panne"?" · "+(s.detail||"erreur")+" · depuis "+new Date(s.depuis).toLocaleString("fr-CA",{dateStyle:"medium",timeStyle:"short"}):"")+(s.pannes_30j?" · "+s.pannes_30j+" panne"+(s.pannes_30j>1?"s":"")+" en 30 jours":"")+(s.rapport?"":" · rapport mensuel coupé")):"";
+return '<div class="svr" data-sv="'+e(s.id)+'"><div><span class="p '+st[0]+'">'+e(st[1])+'</span> <b>'+e(s.nom)+'</b> '+(s.domaine?'<a class="mut" href="'+e(s.url)+'" target="_blank" rel="noopener">'+e(s.domaine)+'</a>':'')+(det?'<div class="mut">'+e(det)+'</div>':'')+(exp!=null&&exp<=30?'<p class="w">Domaine : '+(exp<0?"échu depuis "+(-exp)+" jour"+(exp<-1?"s":""):"renouvellement dans "+exp+" jour"+(exp>1?"s":""))+'</p>':'')+'</div>'+
+'<div class="a"><label class="mut">Domaine expire le <input type="date" data-svexp value="'+e(s.domaine_expire||"")+'"></label>'+(s.domaine&&s.actif?'<button class="btn" data-svon="'+(s.surveiller?0:1)+'">'+(s.surveiller?"Couper la surveillance":"Activer la surveillance")+'</button>':'')+'</div></div>'}).join("")}
+el("svl").addEventListener("change",async ev=>{const i=ev.target.closest("[data-svexp]");if(!i)return;const id=i.closest("[data-sv]").dataset.sv;i.blur();const j=await api("/admin/surveillance",{id,domaine_expire:i.value||null});toast(j.ok?(i.value?"Date d'expiration du domaine enregistrée : rappel 30 jours puis 7 jours avant.":"Date d'expiration retirée."):(j.erreur||"Erreur."));svCharger()});
+el("svl").addEventListener("click",async ev=>{const b=ev.target.closest("[data-svon]");if(!b)return;const id=b.closest("[data-sv]").dataset.sv,on=b.dataset.svon==="1";if(!on&&!confirm("Couper la surveillance de ce site ? Plus d'alerte de panne ni de rapport mensuel au client."))return;b.disabled=true;const j=await api("/admin/surveillance",{id,surveiller:on});toast(j.ok?(on?"Surveillance activée.":"Surveillance coupée."):(j.erreur||"Erreur."));svCharger()});
+/* ---- fin de la surveillance ---- */
 setInterval(()=>{if(K&&!SALE&&!el("app").hidden&&document.visibilityState==="visible"&&!(document.activeElement&&el("l").contains(document.activeElement)&&document.activeElement.tagName==="INPUT"))charger()},60000);
 if(K)charger();else montrer(false);
 }

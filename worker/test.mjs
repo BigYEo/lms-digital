@@ -72,6 +72,52 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     return { results: [...rows].sort((a, b) => b.recu.localeCompare(a.recu)) };
   } }; } };
 
+/* ------------------------------------------------------------------ D1 simulée : surveillance des sites (src/surveillance.js) */
+const svT = new Map(), svJours = new Map(), svPannes = [], svEnvois = new Map();
+const SV_MOCK = /surveillance|FROM messages WHERE recu >= \?1 AND recu < \?2/;
+const prepareD1 = DB.prepare;
+DB.prepare = sql => SV_MOCK.test(sql) ? svRequete(sql) : prepareD1.call(DB, sql);
+DB.batch = async qs => { const out = []; for (const q of qs) out.push(await q.run()); return out; };
+const svSiteSupprime = id => !sitesT.has(id);
+function svRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() { throw new Error("SQL non simulé (surveillance, first) : " + sql); },
+  async run() {
+    const a = this._a;
+    if (sql.startsWith("CREATE")) return { meta: {} };
+    if (sql.startsWith("INSERT INTO surveillance (site_id, url")) {
+      const [site_id, url, etat, depuis, echecs, premier_echec, derniere_verif, ms, code, detail, methode, alerte, en_ligne] = a;
+      const x = svT.get(site_id) || { surveiller: 1, rapport: 1, domaine_expire: null };
+      svT.set(site_id, { ...x, site_id, url, etat, depuis, echecs, premier_echec, derniere_verif, ms, code, detail, methode, alerte, en_ligne, maj: derniere_verif }); return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith("INSERT INTO surveillance (site_id, surveiller")) {
+      const [site_id, surveiller, rapport, domaine_expire, maj] = a;
+      svT.set(site_id, { etat: "attente", echecs: 0, alerte: 0, ...(svT.get(site_id) || {}), site_id, surveiller, rapport, domaine_expire, maj }); return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith("UPDATE surveillance SET etat = 'attente'")) { const x = svT.get(a[0]); if (x) Object.assign(x, { etat: "attente", depuis: a[1], echecs: 0, premier_echec: null, alerte: 0 }); return { meta: {} }; }
+    if (sql.startsWith("INSERT INTO surveillance_jours")) {
+      const k = a[0] + "|" + a[1], x = svJours.get(k) || { site_id: a[0], jour: a[1], verifs: 0, reussites: 0 };
+      x.verifs++; x.reussites += a[2]; svJours.set(k, x); return { meta: { changes: 1 } };
+    }
+    if (sql.startsWith("INSERT OR IGNORE INTO surveillance_pannes")) { if (!svPannes.some(p => p.site_id === a[0] && p.debut === a[1])) svPannes.push({ site_id: a[0], debut: a[1], fin: null }); return { meta: {} }; }
+    if (sql.startsWith("UPDATE surveillance_pannes SET fin")) { for (const p of svPannes) if (p.site_id === a[0] && !p.fin) p.fin = a[1]; return { meta: {} }; }
+    if (sql.startsWith("INSERT OR IGNORE INTO surveillance_envois")) { if (!svEnvois.has(a[0])) svEnvois.set(a[0], { cle: a[0], site_id: a[1], type: a[2], periode: a[3], quand: a[4] }); return { meta: {} }; }
+    if (sql.startsWith("DELETE FROM surveillance_jours")) { for (const [k, x] of svJours) if (x.jour < a[0] || svSiteSupprime(x.site_id)) svJours.delete(k); return { meta: {} }; }
+    if (sql.startsWith("DELETE FROM surveillance_pannes")) { for (let i = svPannes.length - 1; i >= 0; i--) if (svPannes[i].debut < a[0] || svSiteSupprime(svPannes[i].site_id)) svPannes.splice(i, 1); return { meta: {} }; }
+    if (sql.startsWith("DELETE FROM surveillance_envois")) { for (const [k, x] of svEnvois) if (x.quand < a[0]) svEnvois.delete(k); return { meta: {} }; }
+    if (sql.startsWith("DELETE FROM surveillance WHERE")) { for (const k of [...svT.keys()]) if (svSiteSupprime(k)) svT.delete(k); return { meta: {} }; }
+    throw new Error("SQL non simulé (surveillance, run) : " + sql);
+  },
+  async all() {
+    const a = this._a;
+    if (/FROM sites s LEFT JOIN surveillance v/.test(sql)) return { results: [...sitesT.values()].filter(x => !/^demo-/i.test(x.id)).sort((x, y) => x.id.localeCompare(y.id)).map(x => {
+      const v = svT.get(x.id) || {}; return { id: x.id, nom: x.nom, domaines: x.domaines, courriel: x.courriel, actif: x.actif, url: v.url ?? null, etat: v.etat ?? null, depuis: v.depuis ?? null, echecs: v.echecs ?? null, premier_echec: v.premier_echec ?? null, derniere_verif: v.derniere_verif ?? null, ms: v.ms ?? null, code: v.code ?? null, detail: v.detail ?? null, methode: v.methode ?? null, alerte: v.alerte ?? null, en_ligne: v.en_ligne ?? null, surveiller: v.surveiller ?? null, rapport: v.rapport ?? null, domaine_expire: v.domaine_expire ?? null }; }) };
+    if (/FROM surveillance_jours WHERE jour >= \?1 AND jour < \?2 GROUP BY site_id/.test(sql)) { const g = {}; for (const x of svJours.values()) if (x.jour >= a[0] && x.jour < a[1]) { g[x.site_id] = g[x.site_id] || { site_id: x.site_id, verifs: 0, reussites: 0 }; g[x.site_id].verifs += x.verifs; g[x.site_id].reussites += x.reussites; } return { results: Object.values(g) }; }
+    if (/FROM surveillance_pannes WHERE debut < \?2 AND \(fin IS NULL OR fin >= \?1\)/.test(sql)) return { results: svPannes.filter(p => p.debut < a[1] && (!p.fin || p.fin >= a[0])).sort((x, y) => x.debut.localeCompare(y.debut)) };
+    if (/FROM surveillance_envois WHERE \(type = 'rapport' AND periode = \?1\) OR type = 'domaine'/.test(sql)) return { results: [...svEnvois.values()].filter(x => (x.type === "rapport" && x.periode === a[0]) || x.type === "domaine") };
+    if (/FROM messages WHERE recu >= \?1 AND recu < \?2 GROUP BY site/.test(sql)) { const g = {}; for (const m of msgs) if (m.recu >= a[0] && m.recu < a[1]) g[m.site] = (g[m.site] || 0) + 1; return { results: Object.entries(g).map(([site, n]) => ({ site, n })) }; }
+    throw new Error("SQL non simulé (surveillance, all) : " + sql);
+  } }; }
+
 /* ------------------------------------------------------------------ Stripe simulé */
 const st = { products: new Map(), prices: [], customers: [], invoices: new Map(), items: [], subs: [], appels: 0,
   taxes: [{ id: "txr_tps", display_name: "TPS", percentage: 5, inclusive: false, active: true },
@@ -150,6 +196,18 @@ globalThis.fetch = async (u, o) => {
   }
   sent.push(JSON.parse(o.body)); return new Response("{}", { status: 201 });
 };
+/* Sites web des clients simulés (surveillance) : hôte → { statut, erreur, headRefuse } ; par défaut, le site répond 200. */
+const svWeb = new Map(), svVus = [];
+{ const fetchBase = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    if (/^https:\/\/api\.(stripe|github)\.com\//.test(String(u)) || (o.method !== "HEAD" && o.method !== "GET")) return fetchBase(u, o);
+    const host = new URL(String(u)).hostname, b = svWeb.get(host) || {};
+    assert.equal(o.redirect, "manual", "la vérification ne suit pas les redirections"); assert.ok(o.signal, "délai court");
+    svVus.push({ host, methode: o.method });
+    if (b.erreur) throw new TypeError(b.erreur);
+    if (b.headRefuse && o.method === "HEAD") return new Response(null, { status: 405 });
+    return new Response(o.method === "HEAD" ? null : "<!doctype html><title>ok</title>", { status: b.statut || 200 });
+  }; }
 const env = { DB, ALLOWED_ORIGINS: "https://lmsdigital.ca,https://bigyeo.github.io", ADMIN_KEY: "cle-test-123456", SEL_IP: "sel", NOTIFIER: "info@lmsdigital.ca" };
 const waits = []; const ctx = { waitUntil: p => waits.push(p) };
 const req = (body, o = {}) => new Request("https://api.lmsdigital.ca/demande", { method: "POST", headers: { "Content-Type": "application/json", "Origin": "https://lmsdigital.ca", "CF-Connecting-IP": "1.2.3.4", ...(o.h || {}) }, body: typeof body === "string" ? body : JSON.stringify(body) });
@@ -417,7 +475,8 @@ const purges = [];
 const DBp = { prepare(sql) { const q = DB.prepare(sql); if (sql.startsWith("DELETE")) purges.push(sql); return q; } };
 await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBp });
 assert.equal(etat.size, 0, "sans STRIPE_KEY : rien"); assert.equal(purges.length, 0, "pas de purge aux 5 minutes");
-await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBp }); assert.equal(purges.length, 2, "purge quotidienne : demandes et messages des formulaires"); assert.ok(purges.some(q => q.includes("FROM messages")));
+await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBp }); assert.equal(purges.filter(q => !/surveillance/.test(q)).length, 2, "purge quotidienne : demandes et messages des formulaires"); assert.ok(purges.some(q => q.includes("FROM messages")));
+assert.equal(purges.filter(q => /surveillance/.test(q)).length, 4, "purge quotidienne : données de la surveillance (compteurs, pannes, envois, états)");
 st.products.clear(); st.prices.length = 0;                                       // Stripe vide : premier passage complet
 let passages = 0;
 while (etat.get("sync_fait") == null && passages < 20) { await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp }); passages++; }
@@ -544,6 +603,132 @@ assert.equal(JSON.parse(etat.get("courriel_verif")).ok, true);
 await W.scheduled({ cron: "*/5 * * * *" }, envV);
 assert.equal(sent.filter(m => /Courriels automatiques activés/.test(m.subject)).length, 1, "pas de deuxième courriel");
 j = await (await admin("/admin/demandes", null, envV)).json(); assert.equal(j.courriel_verif.ok, true);
+
+/* ------------------------------------------------------------------ surveillance des sites clients et rapport mensuel */
+{
+  const envZ = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const sansCle = (m, corps, h = {}) => W.fetch(new Request("https://api.lmsdigital.ca/admin/surveillance", { method: m, headers: { "Content-Type": "application/json", ...h }, body: corps ? JSON.stringify(corps) : undefined }), env, ctx);
+  r = await sansCle("GET"); assert.equal(r.status, 401, "GET /admin/surveillance : clé requise");
+  r = await sansCle("POST", { id: "toitures-gagnon", surveiller: false }); assert.equal(r.status, 401, "POST /admin/surveillance : clé requise");
+  r = await sansCle("GET", null, { Authorization: "Bearer mauvaise-cle-1234" }); assert.equal(r.status, 401, "mauvaise clé refusée");
+  // Les sites des tests précédents : surveillance coupée par la route d'administration.
+  for (const id of [...sitesT.keys()].filter(x => !x.startsWith("demo-"))) { j = await (await admin("/admin/surveillance", { id, surveiller: false })).json(); assert.ok(j.ok, j.erreur); assert.equal(j.site.surveille, false); }
+  const creer = async (id, nom, dom) => { const x = await (await admin("/admin/sites", { id, nom, domaines: [dom], courriel: "client@" + dom })).json(); assert.ok(x.ok, x.erreur); };
+  await creer("plomberie-roy", "Plomberie Roy", "plomberieroy.ca");
+  await creer("electricite-b", "Électricité B", "electriciteb.ca");
+  await creer("demo-essai", "Démo (essai)", "demo-essai.ca");
+  // Le scénario se passe le mois dernier : le rapport part le 1er du mois courant.
+  const auj = new Date(), y0 = auj.getUTCFullYear(), m0 = auj.getUTCMonth();
+  const premier = Date.UTC(y0, m0, 1, 7, 17), base = Date.UTC(y0, m0 - 1, 10, 15, 0), t = min => base + min * 60000;
+  const nomMois = new Intl.DateTimeFormat("fr-CA", { month: "long", year: "numeric", timeZone: "UTC" }).format(base);
+  const cinq = (quand, e = envZ) => W.scheduled({ cron: "*/5 * * * *", scheduledTime: quand }, e);
+  const jour = (quand, e = envZ) => W.scheduled({ cron: "17 7 * * *", scheduledTime: quand }, e);
+  const sv = id => svT.get(id);
+  svVus.length = 0; sent.length = 0;
+  await cinq(t(0));
+  assert.deepEqual(svVus.map(v => v.host).sort(), ["electriciteb.ca", "plomberieroy.ca"], "seuls les vrais sites clients sont vérifiés (ni démos, ni sites coupés)");
+  assert.ok(svVus.every(v => v.methode === "HEAD"), "requête HEAD");
+  assert.equal(sv("plomberie-roy").etat, "ok"); assert.equal(sv("plomberie-roy").en_ligne, new Date(t(0)).toISOString()); assert.equal(typeof sv("plomberie-roy").ms, "number");
+  assert.equal(sent.length, 0, "site ok : aucun courriel");
+  assert.ok(![...svT.keys()].some(k => k.startsWith("demo-")), "démos jamais surveillées");
+  // 1 échec : pas d'alerte ; 2 échecs : une seule alerte à LMS
+  svWeb.set("plomberieroy.ca", { statut: 503 });
+  await cinq(t(5)); assert.equal(sv("plomberie-roy").echecs, 1); assert.equal(sv("plomberie-roy").etat, "ok"); assert.equal(sent.length, 0, "un seul échec : pas d'alerte");
+  await cinq(t(10)); assert.equal(sv("plomberie-roy").etat, "panne");
+  assert.equal(sent.length, 1, "deux échecs de suite : une alerte"); assert.equal(sent[0].subject, "Site en panne · Plomberie Roy");
+  assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca"); assert.match(sent[0].textbody, /HTTP 503/); assert.match(sent[0].textbody, /https:\/\/plomberieroy\.ca\//);
+  await cinq(t(15)); assert.equal(sent.length, 1, "toujours en panne : aucun autre courriel");
+  // Limite de sous-requêtes du Worker : ni réussite ni échec
+  svWeb.set("plomberieroy.ca", { erreur: "Too many subrequests." }); const avantLimite = { ...sv("plomberie-roy") };
+  await cinq(t(17)); assert.deepEqual(sv("plomberie-roy"), avantLimite, "limite atteinte : rien d'enregistré");
+  // Retour : « Site rétabli » avec la durée
+  svWeb.delete("plomberieroy.ca");
+  await cinq(t(20));
+  assert.equal(sent.length, 2); assert.equal(sent[1].subject, "Site rétabli · Plomberie Roy"); assert.match(sent[1].textbody, /Durée de la panne : 15 min/);
+  assert.equal(sv("plomberie-roy").etat, "ok"); assert.equal(sv("plomberie-roy").echecs, 0);
+  assert.ok(!sent.some(m => /^client@/.test(m.to[0].email_address.address)), "le client n'est jamais avisé d'une panne");
+  assert.deepEqual(svPannes.filter(p => p.site_id === "plomberie-roy").map(p => [p.debut, p.fin]), [[new Date(t(5)).toISOString(), new Date(t(20)).toISOString()]]);
+  // HEAD refusé : GET, puis GET directement
+  svWeb.set("electriciteb.ca", { headRefuse: true }); svVus.length = 0;
+  await cinq(t(25)); assert.deepEqual(svVus.filter(v => v.host === "electriciteb.ca").map(v => v.methode), ["HEAD", "GET"]); assert.equal(sv("electricite-b").etat, "ok");
+  svVus.length = 0; await cinq(t(30)); assert.deepEqual(svVus.filter(v => v.host === "electriciteb.ca").map(v => v.methode), ["GET"]);
+  await cinq(t(35)); assert.equal(sent.length, 2, "aucun courriel de plus");
+  // Compteurs du mois : 8 vérifications, 5 réussites pour Plomberie Roy (62,5 %, le passage à la limite ne compte pas), 9 sur 9 pour Électricité B
+  const cpt = id => [...svJours.values()].filter(x => x.site_id === id).reduce((a, x) => [a[0] + x.verifs, a[1] + x.reussites], [0, 0]);
+  assert.deepEqual(cpt("plomberie-roy"), [8, 5]); assert.deepEqual(cpt("electricite-b"), [9, 9]);
+  // Messages des formulaires : seul le nombre du mois compte
+  const msg = (site, quand) => msgs.push({ id: 9000 + msgs.length, site, recu: new Date(quand).toISOString(), donnees: JSON.stringify({ nom: "Visiteur Secret", message: "CONTENU-CONFIDENTIEL" }), ip_hash: "x", envoye: 1 });
+  msg("plomberie-roy", t(60)); msg("plomberie-roy", t(2000)); msg("plomberie-roy", t(9000)); msg("plomberie-roy", premier + 864e5); msg("plomberie-roy", base - 20 * 864e5);
+  // Réglages : validation, puis date d'expiration du domaine
+  r = await admin("/admin/surveillance", { id: "plomberie-roy", domaine_expire: "2027-02-30" }); assert.equal(r.status, 400, "date invalide refusée");
+  r = await admin("/admin/surveillance", { id: "plomberie-roy", surveiller: "oui" }); assert.equal(r.status, 400);
+  r = await admin("/admin/surveillance", { id: "inconnu-xyz", surveiller: true }); assert.equal(r.status, 404);
+  r = await admin("/admin/surveillance", { id: "demo-toiture", surveiller: true }); assert.equal(r.status, 400, "démos : refus");
+  const jourDe = ms => new Date(ms).toISOString().slice(0, 10);
+  const expRoy = jourDe(premier + 200 * 864e5);
+  j = await (await admin("/admin/surveillance", { id: "plomberie-roy", domaine_expire: expRoy })).json(); assert.ok(j.ok, j.erreur); assert.equal(j.site.domaine_expire, expRoy); assert.equal(j.site.surveiller, true);
+  // Rapport mensuel le 1er, au plus 1 par jour ici : étalé sur deux jours, jamais deux fois
+  const envR = { ...envZ, SURVEILLANCE_RAPPORTS_JOUR: "1" }, rapports = () => sent.filter(m => /^Rapport mensuel/.test(m.subject));
+  sent.length = 0; await jour(premier, envR);
+  assert.equal(rapports().length, 1, "plafond du jour respecté"); assert.equal(rapports()[0].to[0].email_address.address, "client@electriciteb.ca");
+  const copie = sent.find(m => /^Rapports mensuels envoyés/.test(m.subject));
+  assert.ok(copie && copie.to[0].email_address.address === "info@lmsdigital.ca", "copie à LMS"); assert.match(copie.textbody, /1 autre partira les jours suivants/); assert.ok(copie.textbody.includes(rapports()[0].textbody), "copie conforme");
+  const rB = rapports()[0].textbody;
+  assert.match(rapports()[0].subject, new RegExp(nomMois)); assert.match(rB, /Disponibilité : 100\s%/); assert.match(rB, /Aucune interruption/); assert.match(rB, /aucun message reçu/); assert.match(rB, /819 921-2085/);
+  await jour(premier + 3600e3, envR); assert.equal(rapports().length, 1, "même jour : plafond déjà atteint");
+  await jour(premier + 864e5, envR);
+  assert.equal(rapports().length, 2, "le lendemain : la suite"); const rR = rapports()[1];
+  assert.equal(rR.to[0].email_address.address, "client@plomberieroy.ca"); assert.match(rR.subject, new RegExp(nomMois + " · plomberieroy\\.ca"));
+  assert.match(rR.textbody, /Disponibilité : 62,5\s%/, "le bon pourcentage"); assert.match(rR.textbody, /Interruption \(1\)/); assert.match(rR.textbody, /: 15 min/);
+  assert.match(rR.textbody, /3 messages reçus ce mois-ci/, "seulement les messages du mois");
+  assert.ok(!rR.textbody.includes("CONTENU-CONFIDENTIEL") && !rR.textbody.includes("Secret"), "aucun contenu de message dans le rapport");
+  assert.match(rR.textbody, /Nom de domaine : plomberieroy\.ca, actif\. Date de renouvellement : /);
+  assert.match(sent.filter(m => /^Rapports mensuels envoyés/.test(m.subject)).at(-1).textbody, /Tous les rapports du mois sont envoyés/);
+  await jour(premier + 2 * 864e5, envR); await jour(premier + 3 * 864e5, envZ);
+  assert.equal(rapports().length, 2, "jamais deux fois le même rapport"); assert.equal([...svEnvois.values()].filter(x => x.type === "rapport").length, 2);
+  // Rappels de renouvellement du domaine : 30 jours puis 7 jours avant, une fois chacun
+  const T = premier + 10 * 864e5, rappels = () => sent.filter(m => /^Renouvellement du domaine/.test(m.subject));
+  j = await (await admin("/admin/surveillance", { id: "electricite-b", domaine_expire: jourDe(T + 20 * 864e5) })).json(); assert.ok(j.ok, j.erreur);
+  sent.length = 0; await jour(T);
+  assert.equal(rappels().length, 1); assert.equal(rappels()[0].subject, "Renouvellement du domaine · electriciteb.ca · dans 20 jours"); assert.equal(rappels()[0].to[0].email_address.address, "info@lmsdigital.ca");
+  assert.match(rappels()[0].textbody, /Cloudflare Registrar/);
+  await jour(T + 864e5); assert.equal(rappels().length, 1, "rappel des 30 jours : une seule fois");
+  await jour(T + 14 * 864e5); assert.equal(rappels().length, 2); assert.match(rappels()[1].subject, /dans 6 jours$/);
+  await jour(T + 15 * 864e5); assert.equal(rappels().length, 2, "rappel des 7 jours : une seule fois");
+  assert.equal(rapports().length, 0, "aucun rapport en double pendant ce temps");
+  // Rotation : au plus 8 sites par passage, tous vus en deux passages, un site qui échoue est revérifié en premier
+  for (let i = 1; i <= 10; i++) await creer("rotation-" + String(i).padStart(2, "0"), "Rotation " + i, "rotation" + i + ".ca");
+  const R = premier + 20 * 864e5, vus = [];
+  for (let k = 0; k < 2; k++) { svVus.length = 0; await cinq(R + k * 300e3); vus.push(new Set(svVus.map(v => v.host))); }
+  assert.equal(vus[0].size, 8, "8 sites au premier passage"); assert.equal(vus[1].size, 8, "8 sites au deuxième");
+  assert.equal(new Set([...vus[0], ...vus[1]]).size, 12, "les 12 sites vus en deux passages");
+  svVus.length = 0; await cinq(R + 600e3); const p3 = [...new Set(svVus.map(v => v.host))].filter(h => h.startsWith("rotation")).sort().at(0);
+  svWeb.set(p3, { erreur: "connect ECONNREFUSED" }); sent.length = 0;
+  for (let k = 3; k < 5; k++) { svVus.length = 0; await cinq(R + k * 300e3); }
+  assert.ok(svVus.some(v => v.host === p3), "le site qui vient d'échouer est revérifié au passage suivant");
+  assert.equal(sent.length, 1); assert.match(sent[0].subject, /^Site en panne · Rotation/); assert.match(sent[0].textbody, /aucune réponse/);
+  svWeb.delete(p3);
+  // Page d'administration (JSON)
+  j = await (await admin("/admin/surveillance")).json();
+  assert.ok(j.ok); assert.ok(!j.sites.some(x => x.id.startsWith("demo-")), "démos absentes"); assert.equal(j.surveilles, 12); assert.equal(j.intervalle_min, 10);
+  const jR = j.sites.find(x => x.id === "plomberie-roy"); assert.equal(jR.etat, "ok"); assert.equal(jR.domaine_expire, expRoy); assert.ok(jR.dispo_30j === null || typeof jR.dispo_30j === "number");
+  assert.equal(j.sites.find(x => x.id === "toitures-gagnon").surveille, false);
+  // Couper la surveillance d'un site en panne : panne fermée, plus vérifié
+  svWeb.set("rotation10.ca", { statut: 500 }); const id10 = "rotation-10";
+  svT.get(id10).echecs = 1; svT.get(id10).premier_echec = new Date(R).toISOString();
+  j = await (await admin("/admin/surveillance", { id: id10, surveiller: false })).json(); assert.ok(j.ok); assert.equal(sv(id10).etat, "attente"); assert.equal(sv(id10).surveiller, 0);
+  for (let k = 5; k < 8; k++) { svVus.length = 0; await cinq(R + k * 300e3); assert.ok(!svVus.some(v => v.host === "rotation10.ca"), "site coupé : plus vérifié"); }
+  svWeb.delete("rotation10.ca");
+  // Purge quotidienne : compteurs de plus de 400 jours, états des sites supprimés
+  svJours.set("plomberie-roy|2020-01-01", { site_id: "plomberie-roy", jour: "2020-01-01", verifs: 1, reussites: 1 });
+  sitesT.delete("rotation-09"); assert.ok(svT.has("rotation-09"));
+  await jour(Date.now());
+  assert.ok(!svJours.has("plomberie-roy|2020-01-01"), "compteurs de plus de 400 jours effacés");
+  assert.ok(!svT.has("rotation-09") && ![...svJours.values()].some(x => x.site_id === "rotation-09"), "état d'un site supprimé effacé");
+  assert.ok(svT.has("plomberie-roy") && svPannes.length >= 1, "le reste est gardé");
+  // La page /admin montre la section
+  html = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin"), env, ctx)).text(); assert.match(html, /Sites surveillés/); assert.match(html, /\/admin\/surveillance/);
+}
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0;
