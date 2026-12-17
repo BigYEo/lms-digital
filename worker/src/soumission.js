@@ -1,17 +1,21 @@
 /**
  * LMS Digital — soumission en ligne (lien privé envoyé au client).
  *
- * GET  /s/<jeton>   page de soumission : lignes recalculées, taxes, dépôt, forfaits mensuels, conditions.
+ * GET  /s/<jeton>   la soumission, menée en 4 étapes : 1 Vérifier · 2 Accepter · 3 Payer le dépôt · 4 Questionnaire
+ *                   (marque seule : 3 Payer · 4 Télécharger pour le Kit de marque, 4 Démarrage sinon).
+ *                   Un seul gros bouton par état : « Accepter et payer le dépôt », « Payer le dépôt maintenant »,
+ *                   « Remplir le questionnaire de démarrage » (ou « Télécharger votre Kit de marque »).
  * POST /s/<jeton>   acceptation (case « J'accepte » obligatoire) : enregistre l'acceptation, crée la facture
  *                   de dépôt (ou de paiement complet) dans Stripe et renvoie le client vers la page de paiement.
+ *                   Soumission déjà acceptée : renvoie vers la page de paiement (la facture est créée au besoin).
  * Les montants affichés suivent le même calcul que la facture (taxes arrondies ligne par ligne, comme Stripe).
  */
 import { lignesProjet, part, enSolde } from "./stripe.js";
 
 export const VALIDITE_JOURS = 30;
 const escS = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const enDollars = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(c / 100);
-const dateLongue = iso => new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "America/Toronto" }).format(new Date(iso));
+export const enDollars = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(c / 100);
+export const dateLongue = iso => new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "America/Toronto" }).format(new Date(iso));
 
 export function nouveauJeton() {
   return [...crypto.getRandomValues(new Uint8Array(20))].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -41,85 +45,195 @@ export function chiffrer(cat, d) {
   return { calc, type, lignes, sous, tx, total, premier, reste: total - premier, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
 }
 
+/** Kit de marque fabriqué dans le navigateur (design enregistré avec la commande). */
+const soAvecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.forfait === "kit" && d.donnees.marque.design && typeof d.donnees.marque.design === "object");
+/** Les 4 étapes du parcours, selon la commande (aussi reprises dans les courriels de parcours.js). */
+export function soEtapes(c, d) {
+  const site = c.type === "depot";
+  return ["Vérifier", "Accepter", site ? "Payer le dépôt" : "Payer", site ? "Questionnaire" : soAvecKit(d) ? "Télécharger" : "Démarrage"];
+}
+
 const STYLE = `<style>
-:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF}
-*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:860px;margin:0 auto;padding:28px 18px 60px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,40px)}
-.hd{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px solid var(--ink);padding-bottom:18px}
-.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac);display:inline-block}
-h1{font-size:28px;line-height:1.1;margin:14px 0 4px}.mut{color:var(--mut)}.small{font-size:13px}
-.parties{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px;margin:22px 0}.parties h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 6px}.parties p{margin:0}
-table{width:100%;border-collapse:collapse;margin:8px 0 4px}td{padding:9px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:16px}
-tr.st td{border-bottom:0;padding:4px 0;color:var(--mut)}tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
-h3{font-size:17px;margin:26px 0 6px}.box{background:var(--bg);border-radius:12px;padding:14px 16px;margin:10px 0}.box b{font-size:17px}
-ul{padding-left:20px;margin:6px 0}li{margin:3px 0}
-form{margin-top:26px;border-top:1px solid var(--line);padding-top:20px}label.ok{display:flex;gap:10px;align-items:flex-start;font-size:15px;cursor:pointer}label.ok input{width:22px;height:22px;margin-top:1px;flex:none;accent-color:var(--ink)}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-family:inherit;font-weight:600;font-size:16px;line-height:1;text-decoration:none;cursor:pointer;margin-top:14px}
-.btn.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}.btn:focus-visible,input:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
-.etat{border-radius:12px;padding:14px 16px;margin:18px 0 0;background:var(--oks);color:var(--ok);font-weight:600}.err{background:#FDECEC;color:#A11A1F}
-a{color:var(--acd)}footer{margin-top:22px;text-align:center;font-size:12.5px;color:var(--mut)}
-@media print{body{background:#fff}main{padding:0}.doc{border:0;padding:0}form,.np{display:none!important}}
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--ink2:#3F3F46;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--acs:#FFF4EE;--ok:#18794E;--oks:#E9F6EF}
+*{box-sizing:border-box;min-width:0}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:820px;margin:0 auto;padding:14px 10px 44px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 16px}
+@media (min-width:640px){main{padding:32px 20px 64px}.doc{padding:36px 40px}}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px}.logo i{width:26px;height:26px;border-radius:7px;background:var(--ac);display:inline-block;flex:none}
+h1{font-size:clamp(23px,6vw,30px);line-height:1.15;letter-spacing:-.015em;margin:22px 0 6px}.mut{color:var(--mut)}.small{font-size:13.5px}
+.meta{margin:0;color:var(--mut);font-size:14.5px}.meta b{color:var(--ink2);font-weight:600}
+h2{font-size:17px;line-height:1.3;margin:30px 0 4px}h2+p{margin-top:0}
+a{color:var(--acd)}
+/* étapes */
+.etapes{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);margin:24px -4px 4px;padding:0}
+.etapes li{position:relative;text-align:center;font-size:12.5px;line-height:1.3;color:var(--mut);padding:0 3px}
+.etapes li::before{content:"";position:absolute;top:15px;left:-50%;width:100%;height:2px;background:var(--line)}.etapes li:first-child::before{display:none}
+.etapes li.fait::before,.etapes li.ici::before{background:var(--ok)}
+.etapes .n{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;width:32px;height:32px;margin:0 auto 7px;border-radius:50%;background:var(--card);border:2px solid var(--line);font-weight:700;font-size:14px;color:var(--mut)}
+.etapes .n svg{width:16px;height:16px}
+.etapes .fait{color:var(--ok)}.etapes .fait .n{background:var(--ok);border-color:var(--ok);color:#fff}
+.etapes .ici{color:var(--ink);font-weight:650}.etapes .ici .n{background:var(--ink);border-color:var(--ink);color:#fff;box-shadow:0 0 0 4px rgba(24,24,27,.12)}
+@media (min-width:640px){.etapes li{font-size:13.5px}}
+/* détail */
+.projet{margin:22px 0 0;padding:12px 14px;border-radius:12px;background:var(--bg);font-size:14.5px;color:var(--ink2)}
+table{width:100%;border-collapse:collapse;margin:6px 0 0;font-variant-numeric:tabular-nums}td{padding:10px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:14px}
+tr.st td{border-bottom:0;padding:3px 0;color:var(--mut);font-size:14.5px}tr.st1 td{padding-top:11px}
+tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
+.paie{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.paie div{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
+.paie span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}.paie .auj{background:var(--acs)}.paie .auj span:first-child{font-weight:600}.paie .auj b{font-size:19px}
+.paie small{display:block;font-size:12.5px;color:var(--mut);font-weight:400}
+/* action */
+.action{margin:24px 0 0;padding:18px 14px;border-radius:14px;background:var(--bg);border:1px solid var(--line)}
+.action.haut{margin-top:20px}
+@media (min-width:640px){.action{padding:22px 24px}}
+.action h2{margin:0 0 4px;font-size:19px}.action p{margin:4px 0 0}
+label.ok{display:flex;gap:12px;align-items:flex-start;font-size:15px;cursor:pointer}label.ok input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--ink)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:54px;padding:12px 20px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-family:inherit;font-weight:600;font-size:17px;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;margin-top:16px}
+.btn:hover{background:#000}.btn svg{width:18px;height:18px;flex:none}
+.btn .m{display:block;font-size:14.5px;font-weight:500;opacity:.82}.btn .pt{display:none}
+@media (min-width:640px){.btn{display:inline-flex;width:auto;min-width:340px}.btn .m{display:inline;font-size:inherit;font-weight:inherit;opacity:1}.btn .pt{display:inline}}
+.imp{display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.btn:focus-visible,.imp:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.rassure{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:9px;font-size:14px;color:var(--ink2)}
+.rassure li{display:flex;gap:10px;align-items:flex-start}.rassure svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--ok)}
+.valide{margin:14px 0 0;font-size:13.5px;color:var(--mut)}
+.etat{border-radius:12px;padding:12px 14px;margin:0 0 4px;background:var(--oks);color:var(--ok);font-weight:600}.err{background:#FDECEC;color:#A11A1F}
+.lien2{display:inline-block;margin-top:12px;font-size:14.5px}
+.suite{margin:6px 0 0;padding-left:22px;color:var(--ink2)}.suite li{margin:5px 0;padding-left:2px}
+ul.bon{padding-left:20px;margin:6px 0;font-size:14px;color:var(--ink2)}ul.bon li{margin:4px 0}
+.parties{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin:30px 0 0;padding-top:20px;border-top:1px solid var(--line);font-size:14px}
+.parties h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 6px}.parties p{margin:0}
+footer{margin-top:20px;text-align:center;font-size:12.5px;color:var(--mut)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media print{body{background:#fff}main{padding:0}.doc{border:0;padding:0}.np,.action,.etapes{display:none!important}}
 </style>`;
 
 function page(titre, corps) {
-  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escS(titre)} · LMS Digital</title>${STYLE}</head><body><main>${corps}</main></body></html>`;
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="format-detection" content="telephone=no"><title>${escS(titre)} · LMS Digital</title>${STYLE}</head><body><main>${corps}</main></body></html>`;
 }
 
 export function pageMessage(titre, texte) {
   return page(titre, `<div class="doc"><div class="logo"><i></i>LMS Digital</div><h1>${escS(titre)}</h1><p>${texte}</p><p class="mut small">Une question ? Écrivez à <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> ou appelez au 819 921-2085.</p></div>`);
 }
 
+const SVG = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const libelle = (texte, cents) => `<span>${texte}${cents == null ? "" : `<span class="m"><span class="pt"> · </span>${enDollars(cents)}</span>`}</span>`;
+const ICO = {
+  coche: SVG('<path d="M20 6 9 17l-5-5"/>'),
+  cadenas: SVG('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  horloge: SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  crayon: SVG('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+  doc: SVG('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
+  fleche: SVG('<path d="M5 12h14M13 6l6 6-6 6"/>')
+};
+
 /**
- * s = { jeton, cree, expire, statut, accepte_le }, f = facture du premier paiement (facultatif), env pour TPS_NO/TVQ_NO.
+ * s = { jeton, cree, expire, statut, accepte_le } ; f = facture du premier paiement (facultatif) ; env pour TPS_NO, TVQ_NO, STRIPE_KEY.
+ * paye : dépôt (ou paiement complet) reçu ; termine : questionnaire de démarrage envoyé ; solde : facture du solde (facultatif).
+ * kit, depart : liens du Kit de marque et du questionnaire, donnés seulement une fois payé.
  */
-export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "" } = {}) {
+export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "", paye = false, termine = false, solde = null } = {}) {
   const c = chiffrer(cat, d), e = cat.entreprise, p = d.donnees || {};
-  const g = cat.gammes.find(x => x.id === p.gamme);
+  const site = c.type === "depot";
+  const g = site ? cat.gammes.find(x => x.id === p.gamme) : null;
+  const fm = !site && p.marque ? cat.createur_marque.forfaits.find(x => x.id === p.marque.forfait) : null;
   const no = "S-" + d.id.replace(/^LMS-/, "");
-  const expiree = new Date(s.expire) < new Date() && s.statut !== "acceptee";
   const acceptee = s.statut === "acceptee";
-  const premierTxt = c.type === "depot" ? "Dépôt de 50 % à l'acceptation" : "Paiement à l'acceptation";
+  const expiree = !acceptee && new Date(s.expire) < new Date();
+  paye = paye || !!(f && f.statut === "paid");
+  const rondes = g ? `${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}` : "";
+
+  // Où en est le client : 0 vérifier et accepter, 2 payer, 3 étape 4 (questionnaire, kit), 4 tout est fait ; -1 expirée.
+  const ici = expiree ? -1 : !acceptee ? 0 : !paye ? 2 : (site && !termine) || (!site && kit) ? 3 : 4;
+  const etapes = ici < 0 ? "" : `<ol class="etapes" aria-label="Étapes">${soEtapes(c, d).map((t, i) =>
+    `<li class="${i < ici ? "fait" : i === ici ? "ici" : ""}"${i === ici ? ' aria-current="step"' : ""}><span class="n" aria-hidden="true">${i < ici ? ICO.coche : i + 1}</span>${i < ici ? '<span class="vh">Fait : </span>' : ""}${escS(t)}</li>`).join("")}</ol>`;
+
   const lignes = c.lignes.map(l => `<tr><td>${escS(l.nom)}</td><td>${enDollars(l.cents)}</td></tr>`).join("");
-  const tx = c.tx.map(t => `<tr class="st"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")} %)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
-  const mens = c.mensuels.length ? `<h3>Forfaits mensuels</h3><p class="mut small">Facturés chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
+  const tx = c.tx.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
+  const paie = `<div class="paie"><div class="auj"><span>${site ? "Aujourd'hui : dépôt de 50&nbsp;%" : "À payer aujourd'hui"}<small>taxes incluses</small></span><b>${enDollars(c.premier)}</b></div>${site ? `<div><span>Solde, à l'approbation du site<small>avant la mise en ligne, taxes incluses</small></span><span>${enDollars(c.reste)}</span></div>` : ""}</div>`;
+  const mens = c.mensuels.length ? `<h2>Mensualités, à part</h2><p class="mut small">Facturées chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
     <table>${c.mensuels.map(m => `<tr><td>${escS(m.nom)}</td><td>${enDollars(m.cents)} /mois</td></tr>`).join("")}
-    ${c.txM.map(t => `<tr class="st"><td>${escS(t.nom)}</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
+    ${c.txM.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
     <tr class="tot"><td>Total mensuel, taxes incluses</td><td>${enDollars(c.totalM)} /mois</td></tr></table>` : "";
   const des = c.lignes.some(l => / \(prix de départ\)$/.test(l.nom)) ? `<li>Les options marquées « prix de départ » sont au prix minimum ; si votre projet demande plus, nous vous écrivons avant tout travail supplémentaire.</li>` : "";
-  let action;
-  if (acceptee) {
-    action = `<div class="etat">Soumission acceptée le ${escS(dateLongue(s.accepte_le))}. Merci !</div>` +
-      (f && f.url && f.statut !== "paid" ? `<a class="btn np" href="${escS(f.url)}">Payer ${c.type === "depot" ? "le dépôt" : "la commande"} (${enDollars(c.premier)})</a>` : "") +
-      (f && f.statut === "paid" ? `<p class="small mut">Paiement reçu. Nous commençons votre projet.</p>` : "") +
-      (kit ? `<a class="btn np" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : "") +
-      (depart ? `<p class="small mut">Prochaine étape : le questionnaire de démarrage (textes, services, photos, domaine).</p><a class="btn np" href="${escS(depart)}">Remplir le questionnaire de démarrage</a>` : "") +
-      (!f ? `<p class="small mut">Votre facture vous sera envoyée sous peu par courriel.</p>` : "");
-  } else if (expiree) {
-    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}. Écrivez-nous pour en recevoir une nouvelle.</div>`;
-  } else {
+  const numeros = [env.TPS_NO ? `TPS ${escS(env.TPS_NO)}` : "", env.TVQ_NO ? `TVQ ${escS(env.TVQ_NO)}` : ""].filter(Boolean).join(" · ");
+
+  const rassure = `<ul class="rassure">
+    <li>${ICO.cadenas}<span>Paiement sécurisé par Stripe : carte de crédit ou de débit, ou Apple Pay et Google Pay si votre appareil les offre. Nous ne voyons jamais votre numéro de carte.</span></li>
+    ${site ? `<li>${ICO.coche}<span>Le solde (${enDollars(c.reste)}) seulement quand vous approuvez le site.</span></li>` : ""}
+    ${g ? `<li>${ICO.horloge}<span>Production en ${escS(g.delai)} après votre questionnaire de démarrage, ${rondes}.</span></li>` : ""}
+    ${!site && soAvecKit(d) ? `<li>${ICO.horloge}<span>Kit de marque téléchargeable ici tout de suite après le paiement.</span></li>` : ""}
+    ${fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
+    <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
+  </ul>`;
+  const valide = `<p class="valide">Prix garantis jusqu'au ${escS(dateLongue(s.expire))}.</p>`;
+  const recharger = `<p class="valide">Vous venez de payer ? La confirmation arrive en moins d'une minute : rechargez cette page.</p>`;
+
+  // Un seul gros bouton par état.
+  let action = "", enHaut = false;
+  if (expiree) {
+    enHaut = true;
+    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}.</div><p>Demandez-en une nouvelle : nous vous l'envoyons par courriel. Vous pouvez aussi appeler au ${escS(cat.contact.telephone)}.</p>
+      <a class="btn" href="mailto:${escS(cat.contact.courriel)}?subject=${encodeURIComponent("Nouvelle soumission " + no + " · " + d.entreprise)}">${libelle("Demander une nouvelle soumission")}</a>`;
+  } else if (!acceptee) {
+    const bouton = env.STRIPE_KEY ? libelle(site ? "Accepter et payer le dépôt" : "Accepter et payer", c.premier) : libelle("Accepter la soumission");
     action = `<form method="post">${erreur ? `<div class="etat err" style="margin:0 0 14px">${escS(erreur)}</div>` : ""}
+      <h2>${env.STRIPE_KEY ? "2. Accepter et payer" : "2. Accepter"}</h2>
       <label class="ok"><input type="checkbox" name="accepte" value="1" required> <span>J'ai lu cette soumission et j'accepte les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
-      <button class="btn">Accepter et payer ${c.type === "depot" ? "le dépôt" : ""} (${enDollars(c.premier)})</button>
-      <p class="small mut">Le paiement se fait sur la page sécurisée de Stripe. Vous recevez aussi la facture par courriel.</p></form>`;
+      <button class="btn">${ICO.cadenas}${bouton}</button></form>
+      ${env.STRIPE_KEY ? rassure : `<p class="valide">Votre facture vous est envoyée par courriel après l'acceptation.</p>`}${valide}`;
+  } else if (!paye) {
+    enHaut = true;
+    const payer = f && f.url ? `<a class="btn" href="${escS(f.url)}">${ICO.cadenas}${libelle(site ? "Payer le dépôt maintenant" : "Payer maintenant", c.premier)}</a>`
+      : env.STRIPE_KEY ? `<form method="post"><button class="btn">${ICO.cadenas}${libelle(site ? "Payer le dépôt maintenant" : "Payer maintenant", c.premier)}</button></form>` : "";
+    action = `<div class="etat">Soumission acceptée le ${escS(dateLongue(s.accepte_le))}. Merci !</div>
+      ${payer ? `<p>Dernière étape avant le démarrage : ${site ? "le dépôt de 50&nbsp;%" : "le paiement"}.</p>${payer}${rassure}${recharger}` : `<p class="small mut">Votre facture vous sera envoyée sous peu par courriel.</p>`}`;
+  } else if (ici === 3) {
+    enHaut = true;
+    action = site
+      ? `<div class="etat">Dépôt reçu. Merci !</div><p>Prochaine étape : le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure. Dès qu'il est envoyé, nous produisons votre site.</p>
+        ${depart ? `<a class="btn" href="${escS(depart)}">Remplir le questionnaire de démarrage${ICO.fleche}</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : ""}`
+      : `<div class="etat">Paiement reçu. Merci !</div><p>Vos fichiers sont prêts : logo, icônes et fiche de marque.</p><a class="btn" href="${escS(kit)}">Télécharger votre Kit de marque${ICO.fleche}</a>`;
+  } else {
+    enHaut = true;
+    const soldeOuvert = solde && solde.url && solde.statut !== "paid" && solde.statut !== "void";
+    action = site
+      ? `<div class="etat">Questionnaire reçu. Merci !</div><p>${soldeOuvert ? "Votre site est prêt. Dernière étape : le solde, puis nous le mettons en ligne." : `Nous produisons votre site : vous recevez un courriel dès que l'aperçu est prêt. Ensuite, vos corrections (${escS(rondes)}), puis le solde, seulement quand vous approuvez le site.`}</p>
+        ${soldeOuvert ? `<a class="btn" href="${escS(solde.url)}">${ICO.cadenas}${libelle("Payer le solde", Math.round((solde.montant || 0) * 100))}</a>` : ""}${depart ? `<br><a class="lien2" href="${escS(depart)}">Revoir ou compléter le questionnaire</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : ""}`
+      : `<div class="etat">Paiement reçu. Merci !</div><p>Nous commençons votre projet${fm && fm.delai ? ` (${escS(fm.delai)})` : ""} et vous écrivons pour la suite.</p>${kit ? `<a class="btn" href="${escS(kit)}">Télécharger votre Kit de marque${ICO.fleche}</a>` : ""}`;
   }
+  const bloc = `<section class="action np${enHaut ? " haut" : ""}" id="action">${action}</section>`;
+
+  const apres = !acceptee && !expiree ? (site ? `<h2>Après le dépôt</h2><ol class="suite small">
+      <li>Questionnaire de démarrage : textes, services, photos et domaine, environ 15 minutes.</li>
+      <li>Production${g ? ` en ${escS(g.delai)}` : ""}, puis l'aperçu de votre site.</li>
+      <li>Vos corrections${g ? ` : ${escS(rondes)}` : ""}.</li>
+      <li>Vous approuvez le site, payez le solde, et nous le mettons en ligne.</li></ol>`
+    : "") : "";
+
   return page(`Soumission ${no}`, `<div class="doc">
-  <div class="hd"><div><div class="logo"><i></i>${escS(e.nom_commercial)}</div><h1>Soumission ${escS(no)}</h1>
-  <div class="mut">Émise le ${escS(dateLongue(s.cree))} · valide jusqu'au ${escS(dateLongue(s.expire))}</div></div>
-  <button class="btn sec np" type="button" onclick="print()" style="margin-top:0">Imprimer ou PDF</button></div>
-  <div class="parties">
-    <div><h2>De</h2><p><b>${escS(e.raison_sociale)}</b> (${escS(e.nom_commercial)})<br>${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)}<br>NEQ ${escS(e.neq)}${env.TPS_NO ? `<br>TPS ${escS(env.TPS_NO)}` : ""}${env.TVQ_NO ? ` · TVQ ${escS(env.TVQ_NO)}` : ""}<br>${escS(cat.contact.courriel)} · ${escS(cat.contact.telephone)}</p></div>
-    <div><h2>Pour</h2><p><b>${escS(d.entreprise)}</b><br>${escS(d.nom)}<br>${escS(d.contact)}<br>${d.region === "ON" ? "Ontario" : "Québec"}</p></div>
-  </div>
-  ${p.metier ? `<p><b>Projet :</b> ${escS(p.metier)}${g ? ` · gamme ${escS(g.nom)}, ${escS(g.delai)} après la maquette, ${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections` : ""}${p.domaine ? ` · domaine ${escS(p.domaine)}` : ""}</p>` : ""}
-  <table>${lignes}<tr class="st"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
-  <div class="box">${premierTxt} : <b>${enDollars(c.premier)}</b> taxes incluses${c.type === "depot" ? `<br><span class="small mut">Solde de ${enDollars(c.reste)} payable quand le site est prêt, avant la mise en ligne.</span>` : ""}</div>
+  <div class="hd"><div class="logo"><i></i>${escS(e.nom_commercial)}</div><button class="imp np" type="button" onclick="print()">Imprimer ou PDF</button></div>
+  <h1>Soumission ${escS(no)}</h1>
+  <p class="meta">Pour <b>${escS(d.entreprise)}</b> · émise le ${escS(dateLongue(s.cree))} · ${acceptee ? `acceptée le ${escS(dateLongue(s.accepte_le))}` : `valide jusqu'au ${escS(dateLongue(s.expire))}`}</p>
+  ${etapes}
+  ${enHaut ? bloc : ""}
+  ${p.metier || g || fm ? `<p class="projet">${[p.metier ? `<b>Projet :</b> ${escS(p.metier)}` : "", g ? `gamme ${escS(g.nom)}` : fm ? escS(fm.nom) : "", p.domaine ? `domaine ${escS(p.domaine)}` : ""].filter(Boolean).join(" · ")}</p>` : ""}
+  <h2>${enHaut ? "Détail de la soumission" : "1. Vérifier"}</h2>
+  <table>${lignes}<tr class="st st1"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
+  ${paie}
   ${mens}
-  <h3>Bon à savoir</h3><ul class="small">
+  ${enHaut ? "" : bloc}
+  ${apres}
+  <h2>Bon à savoir</h2><ul class="bon">
     <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près. ${enSolde(cat, d.recu) ? `Prix de lancement garantis pour ce projet, même si le travail se termine après le ${escS(cat.solde.fin_texte)}.` : "Prix réguliers affichés sur le site."}</li>
     ${des}
-    <li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>
+    ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
     <li>Annulation et remboursement : voir les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions</a>. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
   </ul>
-  ${action}
+  <div class="parties">
+    <div><h2>De</h2><p><b>${escS(e.raison_sociale)}</b> (${escS(e.nom_commercial)})<br>${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)}<br>NEQ ${escS(e.neq)}${numeros ? `<br>${numeros}` : ""}<br>${escS(cat.contact.courriel)} · ${escS(cat.contact.telephone)}</p></div>
+    <div><h2>Pour</h2><p><b>${escS(d.entreprise)}</b><br>${escS(d.nom)}<br>${escS(d.contact)}<br>${d.region === "ON" ? "Ontario" : "Québec"}</p></div>
+  </div>
   </div><footer>${escS(e.raison_sociale)} · ${escS(e.nom_commercial)} · NEQ ${escS(e.neq)} · Référence ${escS(d.id)}</footer>`);
 }

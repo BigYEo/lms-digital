@@ -261,6 +261,30 @@ function pcSim(sql, a) {
   if (S("DELETE FROM portail_envois WHERE jour < ?1")) return ok(pcEnlever([...pcEnv.keys()], k => k < a[0] && pcEnv.delete(k)));
   throw new Error("SQL du portail client non simulé : " + sql);
 }
+/* ------------------------------------------------------------------ D1 simulée : parcours d'achat (parcours.js) — rappels des soumissions */
+const paRappelsT = new Map();
+{ const prepareAvantPa = DB.prepare; DB.prepare = sql => /soumission_rappels/.test(sql) ? paRequete(sql) : prepareAvantPa(sql); }
+function paRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() { throw new Error("SQL non simulé (parcours, first) : " + sql); },
+  async run() {
+    const a = this._a;
+    if (sql.startsWith("CREATE")) return { meta: {} };
+    if (sql.startsWith("INSERT OR IGNORE INTO soumission_rappels")) { if (paRappelsT.has(a[0])) return { meta: { changes: 0 } }; paRappelsT.set(a[0], { cle: a[0], demande: a[1], envoye: a[2], ok: a[3] }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("DELETE FROM soumission_rappels WHERE envoye < ?1")) { for (const [k, x] of paRappelsT) if (x.envoye < a[0]) paRappelsT.delete(k); return { meta: {} }; }
+    throw new Error("SQL non simulé (parcours, run) : " + sql);
+  },
+  async all() {
+    const a = this._a;
+    if (/FROM soumissions s JOIN demandes d ON d\.id = s\.demande/.test(sql)) {
+      for (const bout of [/r\.cle IS NULL AND s\.cree <= \?1 AND s\.cree > \?2 AND \(s\.statut = 'acceptee' OR s\.expire > \?3\)/, /d\.statut NOT IN \('client', 'fermee'\)/, /s2\.cree > s\.cree/, /f\.type IN \('depot', 'complet'\) AND f\.statut = 'paid'/, /LIMIT \?4$/]) assert.match(sql, bout, "requête des rappels");
+      const dem = id => rows.find(r => r.id === id);
+      return { results: soums.filter(x => { const d = dem(x.demande); return d && !paRappelsT.has(x.demande + "|" + x.cree) && x.cree <= a[0] && x.cree > a[1] && (x.statut === "acceptee" || x.expire > a[2]) && !["client", "fermee"].includes(d.statut)
+          && !soums.some(y => y.demande === x.demande && y.cree > x.cree) && !factures.some(f => f.demande === x.demande && ["depot", "complet"].includes(f.type) && f.statut === "paid"); })
+        .sort((x, y) => x.cree.localeCompare(y.cree)).slice(0, a[3])
+        .map(x => { const d = dem(x.demande); return { jeton: x.jeton, demande: x.demande, cree: x.cree, expire: x.expire, statut: x.statut, recu: d.recu, statut_demande: d.statut, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, donnees: d.donnees, ajustements: ajusts.get(x.demande) || null }; }) };
+    }
+    throw new Error("SQL non simulé (parcours, all) : " + sql);
+  } }; }
 
 /* ------------------------------------------------------------------ Stripe simulé */
 const st = { products: new Map(), prices: [], customers: [], invoices: new Map(), items: [], subs: [], appels: 0,
@@ -574,7 +598,8 @@ r = await hook(payee); assert.equal(r.status, 200);
 await Promise.all(waits);
 assert.equal(factures.find(f => f.id === fDepot.id).statut, "paid");
 assert.equal(rows.find(x => x.id === "LMS-261216-FAC1").statut, "client", "dépôt payé : la demande devient client");
-assert.equal(sent.length, 1); assert.match(sent[0].subject, /Paiement reçu · LMS-261216-FAC1/);
+assert.equal(sent.length, 2, "avis à LMS, et lien du questionnaire au client (soumission créée dès la demande)");     // adapté : un site a sa soumission dès la demande
+assert.ok(sent.some(m => /Paiement reçu · LMS-261216-FAC1/.test(m.subject))); assert.ok(sent.some(m => m.to[0].email_address.address === "marc@exemple.ca" && /\/depart/.test(m.textbody)));
 r = await hook({ id: "evt_2", type: "invoice.payment_failed", data: { object: { id: fSolde.id, total: fSolde.total, metadata: { demande: "LMS-261216-FAC1", type: "solde" } } } });
 assert.equal(factures.find(f => f.id === fSolde.id).statut, "echec");
 r = await hook({ id: "evt_3", type: "invoice.paid", data: { object: { id: "in_mensuel_1", total: 3449, subscription_details: { metadata: { demande: "LMS-261216-FAC1" } }, metadata: {} } } });
@@ -601,7 +626,7 @@ assert.ok(j.doublon && !j.soumission, "une référence devinée depuis un autre 
 j = await (await W.fetch(req(commandeKit, { h: { "CF-Connecting-IP": "9.9.8.1" } }), envS, ctx)).json();
 assert.equal(j.soumission && j.soumission.split("/s/")[1], jKit, "renvoi depuis le même appareil : même lien");
 j = await (await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-LOG1", depart: "marque", marque: { forfait: "logo", design }, region: "QC" } }, { h: { "CF-Connecting-IP": "9.9.8.2" } }), envS, ctx)).json();
-assert.ok(j.ok && !j.soumission, "logo sur mesure : pas de soumission automatique");
+assert.ok(j.ok && /\/s\/[a-f0-9]{40}$/.test(j.soumission || "") && !j.etude, "Logo express (prix fixe, aucune option « etude ») : soumission tout de suite");     // adapté : paiement immédiat sauf le sur mesure
 j = await (await W.fetch(req({ ...commandeKit, projet: { ...commandeKit.projet, ref: "LMS-261216-KIT2" } }, { h: { "CF-Connecting-IP": "9.9.8.3" } }), env, ctx)).json();
 assert.ok(j.ok && !j.soumission, "sans Stripe : pas de soumission automatique");
 r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/kit"), envS, ctx); html = await r.text();
@@ -635,8 +660,9 @@ assert.equal(S.enSolde(CAT, "2027-04-01T04:01:00Z"), false, "1er avril, 0 h 01 a
 
 /* ------------------------------------------------------------------ questionnaire de démarrage et file de production */
 const projetSiteT = { ...bonne, projet: { ref: "LMS-261216-DEP1", depart: "toiture-soumission", gamme: "essentiel", options: ["redaction"], mise_en_ligne: "legale", domaine: "toituresdemo.ca", forfaits_mensuels: ["hebergement"], region: "QC", totaux: { avant_taxes: 1 } } };
-r = await W.fetch(req(projetSiteT, { h: { "CF-Connecting-IP": "4.4.4.1" } }), envS, ctx); j = await r.json(); assert.ok(!j.soumission, "site : pas de soumission automatique");
-j = await (await admin("/admin/soumission", { id: "LMS-261216-DEP1" }, envS)).json(); const jDep = j.url.split("/s/")[1];
+r = await W.fetch(req(projetSiteT, { h: { "CF-Connecting-IP": "4.4.4.1" } }), envS, ctx); j = await r.json(); assert.match(j.soumission || "", /\/s\/[a-f0-9]{40}$/, "site : soumission tout de suite");     // adapté : paiement immédiat sauf le sur mesure
+const jDep0 = j.soumission.split("/s/")[1];
+j = await (await admin("/admin/soumission", { id: "LMS-261216-DEP1" }, envS)).json(); const jDep = j.url.split("/s/")[1]; assert.equal(jDep, jDep0, "l'admin retrouve la même soumission");
 const dep = (m = "GET", corps, act = "", h = {}) => W.fetch(new Request("https://api.lmsdigital.ca/s/" + jDep + "/depart" + act, { method: m, headers: { "CF-Connecting-IP": "4.4.4.1", ...h }, body: corps }), envSZ, ctx);
 html = await (await dep()).text(); assert.match(html, /disponible ici dès que votre dépôt est payé/, "avant le dépôt : fermé");
 assert.equal((await dep("POST", JSON.stringify({ donnees: {} }), "", { "Content-Type": "application/json" })).status, 403);
@@ -2184,6 +2210,174 @@ const PC = await import(new URL("./src/portail.js", import.meta.url).href);
   assert.equal((await get("/p/toitures-gagnon/admin", { cle: CLE })).status, 404); assert.equal(pcReg.get("toitures-gagnon").nom_affiche, "Toitures Gagnon inc.", "réglages gardés");
   rvRows.splice(0, rvRows.length, ...rvRows.filter(x => !rvPortail.includes(x)));
 }
+/* ------------------------------------------------------------------ parcours d'achat (parcours.js) : soumission tout de suite, sur mesure à l'étude, page en 4 étapes, rappel de 48 h */
+const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
+{
+  const { writeFileSync, mkdirSync } = await import("node:fs");
+  const envP = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const API = "https://api.lmsdigital.ca", dossier = process.env.PAGES_DIR;
+  if (dossier) mkdirSync(dossier, { recursive: true });
+  const garder = (nom, h) => { if (dossier) writeFileSync(dossier + "/" + nom + ".html", h); };
+  const pageDe = async (jt, e = envP) => (await W.fetch(new Request(API + "/s/" + jt), e, ctx)).text();
+  const ici = h => { const m = h.match(/<li class="ici" aria-current="step"><span class="n" aria-hidden="true">\d<\/span>([^<]+)<\/li>/); return m ? m[1] : null; };
+  const faits = h => (h.match(/<li class="fait">/g) || []).length;
+  const gros = h => (h.match(/class="btn"/g) || []).length;
+  const liens = t => (t.match(/https:\/\/api\.lmsdigital\.ca\/s\//g) || []).length;
+  const auClient = (a, f = () => true) => sent.filter(m => m.to[0].email_address.address === a && f(m));
+  const demandeDe = id => { const x = { ...rows.find(r => r.id === id) }; x.donnees = JSON.parse(x.donnees); x.ajustements = ajusts.has(id) ? JSON.parse(ajusts.get(id)) : []; return x; };
+  const projetPA = { depart: "paysagement-reservation", gamme: "minimaliste", options: ["galerie", "chat"], mise_en_ligne: "express", domaine: "paysagementroy.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
+  const std = { ...bonne, entreprise: "Paysagement Roy", nom: "Julie Roy", contact: "julie@exemple.ca", projet: { ref: "LMS-261216-PA01", ...projetPA, totaux: { avant_taxes: 199 + 49 + 99 + 99 } } };
+  let r, j, html;
+
+  // 1. Panier standard : soumission tout de suite, lien renvoyé, courriel de soumission (4 étapes, un seul lien) à la place de l'accusé
+  sent.length = 0; waits.length = 0;
+  r = await W.fetch(req(std, { h: { "CF-Connecting-IP": "3.1.1.1" } }), envP, ctx); j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.match(j.soumission || "", /^https:\/\/api\.lmsdigital\.ca\/s\/[0-9a-f]{40}$/, "panier standard : lien de soumission renvoyé"); assert.ok(!j.etude);
+  const lienStd = j.soumission, jStd = lienStd.split("/s/")[1];
+  assert.equal(rows.find(x => x.id === "LMS-261216-PA01").statut, "soumission");
+  const cStd = SO.chiffrer(CAT, demandeDe("LMS-261216-PA01"));
+  const mStd = auClient("julie@exemple.ca"); assert.equal(mStd.length, 1, "un seul courriel au client");
+  assert.equal(mStd[0].subject, "Votre soumission S-261216-PA01 est prête · Paysagement Roy");
+  assert.equal(liens(mStd[0].textbody), 1, "un seul lien d'action"); assert.ok(mStd[0].textbody.includes(lienStd));
+  for (const t of ["1. Vérifier la soumission", "2. L'accepter en ligne", "3. Payer le dépôt de 50 % (" + fmtC(cStd.premier) + ")", "4. Remplir le questionnaire de démarrage", "payable seulement quand vous approuvez le site", fmtC(cStd.total)]) assert.ok(mStd[0].textbody.includes(t), "courriel : " + t);
+  assert.match(mStd[0].textbody, /13952983 Canada inc\./, "pied obligatoire"); assert.ok(!/maquette/.test(mStd[0].textbody), "l'accusé « maquette » n'est plus envoyé");
+  assert.ok(sent.some(m => m.to[0].email_address.address === "info@lmsdigital.ca" && m.textbody.includes(lienStd)), "LMS voit le lien envoyé");
+  j = await (await W.fetch(req(std, { h: { "CF-Connecting-IP": "3.1.1.1" } }), envP, ctx)).json(); assert.ok(j.doublon); assert.equal(j.soumission, lienStd, "renvoi du même appareil : même lien");
+  // 2. Mauvais ip_hash : pas de lien
+  j = await (await W.fetch(req(std, { h: { "CF-Connecting-IP": "6.6.6.7" } }), envP, ctx)).json(); assert.ok(j.doublon && !j.soumission && !j.etude, "autre appareil : ni lien ni état");
+  // commande invalide (article inconnu) : pas de soumission, accusé habituel ; sans Stripe : pas de soumission
+  j = await (await W.fetch(req({ ...std, projet: { ...std.projet, ref: "LMS-261216-PA02", options: ["inexistante"] } }, { h: { "CF-Connecting-IP": "3.1.1.2" } }), envP, ctx)).json(); assert.ok(j.ok && !j.soumission, "commande invalide : pas de soumission");
+  j = await (await W.fetch(req({ ...std, projet: { ...std.projet, ref: "LMS-261216-PA04" } }, { h: { "CF-Connecting-IP": "3.1.1.4" } }), { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" }, ctx)).json(); assert.ok(j.ok && !j.soumission, "sans Stripe : pas de soumission");
+
+  // 3. Panier sur mesure : pas de soumission, « à l'étude », courriels, etude.json en file
+  sent.length = 0; waits.length = 0;
+  const mes = { ...bonne, entreprise: "Déneigement Lavoie", nom: "Éric Lavoie", contact: "eric@exemple.ca", message: "40 clients, 3 camions, routes par secteur",
+    projet: { ref: "LMS-261216-PA03", depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 79 + 89 + 79 + 799 + 149 } } };
+  r = await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx); j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.equal(j.etude, true); assert.ok(!j.soumission, "sur mesure : pas de lien");
+  assert.ok(!soums.some(x => x.demande === "LMS-261216-PA03"), "sur mesure : aucune soumission créée");
+  assert.equal(rows.find(x => x.id === "LMS-261216-PA03").statut, "etude");
+  const fEt = sortieT.find(x => x.chemin === "clients/LMS-261216-PA03/etude.json"); assert.ok(fEt, "etude.json dans la file de production");
+  const et = JSON.parse(Buffer.from(fEt.contenu, "base64").toString());
+  assert.equal(et.type, "etude"); assert.equal(et.message, "40 clients, 3 camions, routes par secteur"); assert.deepEqual(et.options_etude.map(o => o.id), ["gestion"]);
+  assert.deepEqual(et.panier.options, ["soumission", "paiements", "gestion"]); assert.equal(et.calcul.total, 79 + 89 + 79 + 799 + 149); assert.equal(et.client.contact, "eric@exemple.ca");
+  assert.ok(et.a_faire.some(x => x.includes('"envoyer": true')) && et.a_faire.some(x => x.includes("/admin/ajustements")), "la production sait quoi faire");
+  const cE = auClient("eric@exemple.ca"); assert.equal(cE.length, 1);
+  assert.equal(cE[0].subject, "Demande LMS-261216-PA03 reçue : votre soumission d'ici 24 h");
+  for (const t of ["App de gestion sur mesure", "1. D'ici 24 h", "2. Vous la vérifiez", "3. Vous payez le dépôt de 50 %", "4. Vous remplissez le questionnaire", "Rien à payer d'ici là", "13952983 Canada inc."]) assert.ok(cE[0].textbody.includes(t), "accusé sur mesure : " + t);
+  const aE = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca"); assert.ok(aE, "avis à LMS");
+  assert.match(aE.subject, /^À l'étude · LMS-261216-PA03 · Déneigement Lavoie$/); assert.match(aE.textbody, /clients\/LMS-261216-PA03\/etude\.json/); assert.match(aE.textbody, /40 clients/); assert.match(aE.textbody, /App de gestion sur mesure \(dès 799 \$ \+ 29 \$\/mois\)/);
+  j = await (await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx)).json(); assert.ok(j.doublon && j.etude && !j.soumission, "renvoi : toujours à l'étude");
+  assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261216-PA03/etude.json").length, 1, "renvoi : pas de deuxième fiche");
+  // sans Stripe aussi, le sur mesure passe à l'étude
+  j = await (await W.fetch(req({ ...mes, projet: { ...mes.projet, ref: "LMS-261216-PA05" } }, { h: { "CF-Connecting-IP": "3.1.1.5" } }), env, ctx)).json();
+  assert.ok(j.etude && !j.soumission); assert.equal(rows.find(x => x.id === "LMS-261216-PA05").statut, "etude");
+  // /admin : options à étudier, statut, bouton « Envoyer la soumission »
+  j = await (await admin("/admin/demandes", null, envP)).json(); assert.deepEqual(j.demandes.find(d => d.id === "LMS-261216-PA03").etude, ["App de gestion sur mesure"]);
+  if (dossier) writeFileSync(dossier + "/admin-demandes.json", JSON.stringify({ ...j, demandes: j.demandes.filter(d => /^LMS-261216-PA0[1-5]$/.test(d.id)) }));
+  assert.deepEqual(j.demandes.find(d => d.id === "LMS-261216-PA01").etude, []);
+  html = await (await W.fetch(new Request(API + "/admin"), envP, ctx)).text(); assert.match(html, /data-soenv/); assert.match(html, /etude:"À l'étude"/);
+  for (const sc of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(sc.replace(/<\/?script>/g, ""));
+  assert.equal((await admin("/admin/statut", { id: "LMS-261216-PA05", statut: "etude" })).status, 200, "statut « etude » accepté");
+  // après l'étude : prix ajusté, puis « Envoyer la soumission » (créée et envoyée par courriel)
+  j = await (await admin("/admin/ajustements", { id: "LMS-261216-PA03", lignes: [{ nom: "App de gestion : routes et suivi des passages", montant: 400 }] }, envP)).json(); assert.ok(j.ok, j.erreur);
+  sent.length = 0;
+  assert.equal((await W.fetch(new Request(API + "/admin/soumission", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "LMS-261216-PA03", envoyer: true }) }), envP, ctx)).status, 401, "envoi : clé requise");
+  assert.equal(sent.length, 0);
+  j = await (await admin("/admin/soumission", { id: "LMS-261216-PA03", envoyer: true }, envP)).json();
+  assert.ok(j.ok && j.envoye, j.raison); assert.equal(j.a, "eric@exemple.ca"); assert.match(j.url, /\/s\/[0-9a-f]{40}$/);
+  assert.equal(rows.find(x => x.id === "LMS-261216-PA03").statut, "soumission", "à l'étude → soumission");
+  const mEnv = auClient("eric@exemple.ca"); assert.equal(mEnv.length, 1); assert.match(mEnv[0].textbody, /nous avons étudié votre projet/); assert.equal(liens(mEnv[0].textbody), 1); assert.ok(mEnv[0].textbody.includes(j.url));
+  assert.ok(mEnv[0].textbody.includes(fmtC(SO.chiffrer(CAT, demandeDe("LMS-261216-PA03")).total)), "montant après l'ajustement");
+  html = await pageDe(j.url.split("/s/")[1]); assert.match(html, /routes et suivi des passages/); assert.match(html, /prix de départ/);
+  j = await (await admin("/admin/soumission", { id: "LMS-261216-PA05", envoyer: true }, envS)).json(); assert.ok(j.ok && !j.envoye && /ZEPTO_TOKEN/.test(j.raison), "sans courriel : lien donné, raison claire");
+  j = await (await admin("/admin/soumission", { id: "LMS-261216-PA04", envoyer: true }, { ...envP, ZEPTO_TOKEN: "" })).json(); assert.ok(!j.envoye);
+
+  // 4. Page de soumission, état par état (PAGES_DIR : pages gardées pour la vérification visuelle)
+  html = await pageDe(jStd); garder("1-a-accepter", html);
+  assert.equal(ici(html), "Vérifier"); assert.equal(faits(html), 0); assert.equal(gros(html), 1, "un seul gros bouton");
+  assert.match(html, /<span class="n" aria-hidden="true">1<\/span>Vérifier<\/li><li class=""><span class="n" aria-hidden="true">2<\/span>Accepter<\/li><li class=""><span class="n" aria-hidden="true">3<\/span>Payer le dépôt<\/li><li class=""><span class="n" aria-hidden="true">4<\/span>Questionnaire<\/li>/);
+  assert.ok(html.includes('Accepter et payer le dépôt<span class="m"><span class="pt"> · </span>' + fmtC(cStd.premier)));
+  for (const t of ["Sous-total", "TPS (5&nbsp;%)", "TVQ (9,975&nbsp;%)", "Aujourd'hui : dépôt de 50&nbsp;%", "Solde, à l'approbation du site", "Mensualités, à part", "Paiement sécurisé par Stripe", "Apple Pay et Google Pay si votre appareil les offre", "TPS 123456789 RT0001", "TVQ 1234567890 TQ0001", "2 rondes de corrections incluses", "Prix garantis jusqu'au", "valide jusqu'au", fmtC(cStd.total), fmtC(cStd.reste), fmtC(cStd.totalM)]) assert.ok(html.includes(t), "page à accepter : " + t);
+  assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script");
+  r = await pub("POST", "accepte=1", envP, jStd); assert.equal(r.status, 303); const fStd = [...st.invoices.values()].at(-1); assert.equal(r.headers.get("Location"), fStd.hosted_invoice_url);
+  html = await pageDe(jStd); garder("2-a-payer", html);
+  assert.equal(ici(html), "Payer le dépôt"); assert.equal(faits(html), 2); assert.equal(gros(html), 1);
+  assert.match(html, /Soumission acceptée le/); assert.ok(html.includes(`href="${fStd.hosted_invoice_url}"`)); assert.ok(html.includes('Payer le dépôt maintenant<span class="m"><span class="pt"> · </span>' + fmtC(cStd.premier)));
+  assert.match(html, /rechargez cette page/); assert.ok(!/name="accepte"/.test(html));
+  r = await pub("POST", "", envP, jStd); assert.equal(r.status, 303, "« Payer » d'une soumission acceptée : vers Stripe, sans case à cocher");
+  await hook({ id: "evt_pa1", type: "invoice.paid", data: { object: { id: fStd.id, total: fStd.total, metadata: { demande: "LMS-261216-PA01", type: "depot" } } } });
+  html = await pageDe(jStd); garder("3-paye", html);
+  assert.equal(ici(html), "Questionnaire"); assert.equal(faits(html), 3); assert.equal(gros(html), 1);
+  assert.match(html, /Dépôt reçu\. Merci/); assert.ok(html.includes(`href="${API}/s/${jStd}/depart">Remplir le questionnaire de démarrage`));
+  departsT.set("LMS-261216-PA01", { demande: "LMS-261216-PA01", donnees: "{}", cree: new Date().toISOString(), maj: new Date().toISOString(), soumis: new Date().toISOString() });
+  html = await pageDe(jStd); garder("4-termine", html);
+  assert.equal(ici(html), null); assert.equal(faits(html), 4, "tout est fait"); assert.equal(gros(html), 0); assert.match(html, /Questionnaire reçu/); assert.match(html, /Revoir ou compléter le questionnaire/);
+  factures.push({ id: "in_solde_pa1", demande: "LMS-261216-PA01", type: "solde", statut: "open", montant: cStd.reste / 100, url: "https://invoice.stripe.com/i/in_solde_pa1", cree: new Date().toISOString() });
+  html = await pageDe(jStd); garder("5-solde", html); assert.equal(gros(html), 1); assert.ok(html.includes('Payer le solde<span class="m"><span class="pt"> · </span>' + fmtC(cStd.reste)), "solde ouvert : un bouton pour le payer");
+  // expirée : plus d'étapes, un moyen de nous joindre
+  j = await (await W.fetch(req({ ...std, projet: { ...std.projet, ref: "LMS-261216-PA06" } }, { h: { "CF-Connecting-IP": "3.1.1.6" } }), envS, ctx)).json();
+  const jExp6 = j.soumission.split("/s/")[1]; soums.find(x => x.jeton === jExp6).expire = new Date(Date.now() - 864e5).toISOString();
+  html = await pageDe(jExp6); garder("6-expiree", html); assert.equal(ici(html), null); assert.ok(!/class="etapes"/.test(html)); assert.match(html, /a expiré le/); assert.match(html, /class="btn" href="mailto:info@lmsdigital\.ca\?subject=Nouvelle%20soumission%20S-261216-PA06/); assert.equal(gros(html), 1, "expirée : un bouton pour en demander une nouvelle");
+  // Kit de marque (inchangé) : étapes « Payer » et « Télécharger », courriel en 4 étapes
+  html = await pageDe(jKit); assert.equal(ici(html), "Télécharger"); assert.match(html, /Fait : <\/span>Payer<\/li>/); assert.equal(faits(html), 3); assert.equal(gros(html), 1); assert.match(html, /Télécharger votre Kit de marque/);
+  sent.length = 0; waits.length = 0;
+  j = await (await W.fetch(req({ ...commandeKit, contact: "lea@exemple.ca", projet: { ...commandeKit.projet, ref: "LMS-261216-PA07" } }, { h: { "CF-Connecting-IP": "3.1.1.7" } }), envP, ctx)).json(); await Promise.all(waits);
+  assert.match(j.soumission, /\/s\/[0-9a-f]{40}$/); const mKit = auClient("lea@exemple.ca")[0];
+  assert.match(mKit.textbody, /3\. Payer la commande \(/); assert.match(mKit.textbody, /4\. Télécharger votre Kit de marque/); assert.ok(!/solde/.test(mKit.textbody));
+  html = await pageDe(j.soumission.split("/s/")[1]); garder("7-kit-a-accepter", html); assert.equal(ici(html), "Vérifier"); assert.ok(html.includes('Accepter et payer<span class="m"><span class="pt"> · </span>' + fmtC(3500 + 175 + 349)));
+  // sans Stripe : on accepte, la facture suit
+  j = await (await admin("/admin/soumission", { id: "LMS-261216-PA04" }, env)).json(); html = await pageDe(j.url.split("/s/")[1], env);
+  assert.match(html, /<span>Accepter la soumission<\/span>/); assert.ok(!/Paiement sécurisé par Stripe/.test(html), "sans Stripe : aucune promesse de paiement en ligne");
+
+  // 5. Rappel doux 48 h après la soumission : une seule fois, de jour, ni payée ni expirée
+  const jourQc = t => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(t);
+  let M = RV.rvVersUtc(jourQc(Date.now()), 14 * 60, "America/Toronto"); if (M < Date.now()) M = RV.rvVersUtc(RV.rvPlusJours(jourQc(Date.now()), 1), 14 * 60, "America/Toronto");
+  const iso = ms => new Date(ms).toISOString(), H = 3600e3;
+  const OUTILS = { catalogue: CAT, courriels: JSON.parse(readFileSync(new URL("../data/courriels.json", import.meta.url), "utf8")), assurerTables: async () => {},
+    envoyerCourriel: async (e, m) => { sent.push({ to: [{ email_address: { address: m.a } }], subject: m.objet, textbody: m.corps }); return { ok: true, status: 201 }; } };
+  const rappels = () => sent.filter(m => /^Rappel : votre soumission|^Dernière étape :/.test(m.subject));
+  const nouvelle = async (ref, ip, contact, quand, o = {}) => {
+    const x = await (await W.fetch(req({ ...std, contact, projet: { ...std.projet, ref } }, { h: { "CF-Connecting-IP": ip } }), envS, ctx)).json();
+    const so = soums.find(y => y.jeton === x.soumission.split("/s/")[1]); so.cree = iso(quand); so.expire = iso(o.expire ?? quand + 30 * 864e5); return so;
+  };
+  // par la vraie tâche aux 5 minutes (heure réelle) : envoyé seulement de 9 h à 19 h, heure du Québec
+  const heure = Number(new Intl.DateTimeFormat("en-CA", { hour: "numeric", hourCycle: "h23", timeZone: "America/Toronto" }).format(new Date()));
+  const sCron = await nouvelle("LMS-261216-RP00", "3.2.2.0", "cron@exemple.ca", Date.now() - 49 * H);
+  sent.length = 0; await W.scheduled({ cron: "*/5 * * * *" }, envP);
+  assert.equal(rappels().length, heure >= 9 && heure < 19 ? 1 : 0, "tâche aux 5 minutes : rappel seulement de jour (il est " + heure + " h)");
+  await W.scheduled({ cron: "*/5 * * * *" }, envP); assert.ok(rappels().length <= 1, "jamais deux fois");
+  rows.find(x => x.id === "LMS-261216-RP00").statut = "fermee";                                     // hors du reste du scénario
+  const s1 = await nouvelle("LMS-261216-RP01", "3.2.2.1", "r1@exemple.ca", M - 49 * H);           // à relancer
+  const s2 = await nouvelle("LMS-261216-RP02", "3.2.2.2", "r2@exemple.ca", M - 50 * H);           // acceptée, pas payée : à relancer
+  r = await pub("POST", "accepte=1", envP, s2.jeton); assert.equal(r.status, 303);
+  await nouvelle("LMS-261216-RP03", "3.2.2.3", "r3@exemple.ca", M - 40 * H);                       // trop récente
+  await nouvelle("LMS-261216-RP04", "3.2.2.4", "r4@exemple.ca", M - 60 * H, { expire: Date.now() - H });   // expirée
+  await nouvelle("LMS-261216-RP05", "3.2.2.5", "r5@exemple.ca", M - 8 * 864e5);                    // plus de 7 jours : jamais relancée
+  const s6 = await nouvelle("LMS-261216-RP06", "3.2.2.6", "r6@exemple.ca", M - 52 * H);            // payée
+  await pub("POST", "accepte=1", envP, s6.jeton); const f6 = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_rp6", type: "invoice.paid", data: { object: { id: f6.id, total: f6.total, metadata: { demande: "LMS-261216-RP06", type: "depot" } } } });
+  const s7 = await nouvelle("LMS-261216-RP07", "3.2.2.7", "819 555-0107", M - 51 * H);            // contact par téléphone : noté, rien d'envoyé
+  sent.length = 0;
+  assert.equal((await PA.paRappels({ ...envP, ZEPTO_TOKEN: "" }, OUTILS, new Date(M))).saute, "sans_courriel");
+  assert.equal((await PA.paRappels(envP, OUTILS, new Date(M - 11 * H))).saute, "hors_heures", "3 h du matin : rien");
+  j = await PA.paRappels(envP, OUTILS, new Date(M));
+  assert.equal(j.envoyes, 2); assert.equal(rappels().length, 2);
+  assert.deepEqual(rappels().map(m => m.to[0].email_address.address).sort(), ["r1@exemple.ca", "r2@exemple.ca"], "ni trop récente, ni expirée, ni payée, ni trop vieille");
+  const r1 = rappels().find(m => m.to[0].email_address.address === "r1@exemple.ca"), r2 = rappels().find(m => m.to[0].email_address.address === "r2@exemple.ca");
+  assert.equal(r1.subject, "Rappel : votre soumission S-261216-RP01 vous attend"); assert.equal(liens(r1.textbody), 1); assert.ok(r1.textbody.includes(API + "/s/" + s1.jeton));
+  assert.match(r1.textbody, /1\. Vérifier la soumission/); assert.match(r1.textbody, /c'est le seul rappel/); assert.match(r1.textbody, /Soumission valide jusqu'au/); assert.match(r1.textbody, /13952983 Canada inc\./);
+  assert.equal(r2.subject, "Dernière étape : le dépôt pour Paysagement Roy"); assert.match(r2.textbody, /2\. L'accepter en ligne : une case à cocher\. \(fait\)/); assert.ok(!/valide jusqu'au/.test(r2.textbody));
+  assert.ok(paRappelsT.has("LMS-261216-RP07|" + s7.cree) && paRappelsT.get("LMS-261216-RP07|" + s7.cree).ok === 0, "téléphone : noté sans envoi");
+  j = await PA.paRappels(envP, OUTILS, new Date(M + H)); assert.equal(j.envoyes, 0); assert.equal(rappels().length, 2, "rappel envoyé une seule fois");
+  await W.scheduled({ cron: "*/5 * * * *" }, envP); assert.equal(rappels().length, 2, "la tâche planifiée non plus ne relance pas");
+  // lot de 3 au plus par passage
+  for (let i = 0; i < 4; i++) await nouvelle("LMS-261216-RL0" + i, "3.2.3." + i, `lot${i}@exemple.ca`, M - (49 + i) * H);
+  sent.length = 0; assert.equal((await PA.paRappels(envP, OUTILS, new Date(M))).envoyes, 3, "3 par passage"); assert.equal((await PA.paRappels(envP, OUTILS, new Date(M))).envoyes, 1, "la suite au passage suivant");
+  // purge quotidienne : notes de plus de 90 jours
+  paRappelsT.set("vieux|x", { cle: "vieux|x", demande: "vieux", envoye: iso(Date.now() - 91 * 864e5), ok: 1 });
+  await W.scheduled({ cron: "17 7 * * *" }, envP); assert.ok(!paRappelsT.has("vieux|x"), "notes de rappel de plus de 90 jours effacées"); assert.ok(paRappelsT.size >= 7, "les autres restent");
+}
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0;
@@ -2194,13 +2388,16 @@ if (process.env.E2E_DIR) {
     const r = await W.fetch(req(d, { h: { "CF-Connecting-IP": ip } }), envS, ctx); const jj = await r.json();
     assert.equal(r.status, 201, f + " : demande refusée par le serveur : " + JSON.stringify(jj));
     const kitSeulE = d.projet.depart === "marque" && d.projet.marque && d.projet.marque.forfait === "kit";
-    assert.equal(!!jj.soumission, kitSeulE, f + " : soumission automatique seulement pour le kit seul");
+    const etudeE = d.projet.depart !== "marque" && (d.projet.options || []).some(id => CAT.options.some(g => g.items.some(o => o.id === id && o.etude)));
+    assert.equal(!!jj.soumission, !etudeE, f + " : soumission tout de suite, sauf le sur mesure");     // adapté : paiement immédiat sauf le sur mesure
+    assert.equal(!!jj.etude, etudeE, f + " : sur mesure : à l'étude");
     const dd = (await (await admin("/admin/demandes", null, envS)).json()).demandes.find(x => x.id === d.projet.ref);
     assert.ok(dd && dd.calcul && !dd.calcul.erreur, f + " : calcul serveur impossible : " + JSON.stringify(dd && dd.calcul));
     assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
     if (jj.soumission) {
       const page = await (await W.fetch(new Request(jj.soumission), envS, ctx)).text();
-      assert.match(page, /Kit autonome/, f + " : la soumission ne montre pas le kit");
+      if (kitSeulE) assert.match(page, /Kit autonome/, f + " : la soumission ne montre pas le kit");
+      assert.match(page, /aria-current="step"/, f + " : la page de soumission n'est pas en étapes");
     }
   }
 }

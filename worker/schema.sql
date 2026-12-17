@@ -198,3 +198,11 @@ CREATE TABLE IF NOT EXISTS portail_messages (  -- copies des messages des client
 );
 CREATE INDEX IF NOT EXISTS idx_portail_messages_client ON portail_messages (site_id, client_id, cree);
 CREATE TABLE IF NOT EXISTS portail_envois (jour TEXT PRIMARY KEY, n INTEGER NOT NULL);  -- courriels du portail par jour (plafond ZeptoMail)
+
+-- Parcours d'achat (src/parcours.js ; créée aussi automatiquement par le Worker) : rappel doux, 48 h après une soumission non payée, une seule fois
+CREATE TABLE IF NOT EXISTS soumission_rappels (
+  cle      TEXT PRIMARY KEY,           -- demande|date de création de la soumission (jamais le jeton)
+  demande  TEXT NOT NULL,
+  envoye   TEXT NOT NULL,              -- date ISO de l'envoi (ou de l'essai)
+  ok       INTEGER NOT NULL DEFAULT 0  -- 1 : courriel accepté par ZeptoMail ; 0 : échec ou contact par téléphone
+);

@@ -16,10 +16,77 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
   - `/stripe/webhook` : une facture payée met à jour la page /admin, la demande passe à « client » après le dépôt, et un avis part vers info@ (si ZeptoMail est configuré).
 
 ## Soumission en ligne
-Sur /admin, « Créer la soumission en ligne » donne un lien privé (valide 30 jours) à envoyer au client.
+Un panier standard reçoit sa soumission dès la demande (voir « Parcours d'achat » plus bas). Sur /admin, « Créer la soumission en ligne »
+donne aussi un lien privé (valide 30 jours), par exemple après une soumission expirée.
 La page montre les lignes recalculées, les taxes, le dépôt, les forfaits mensuels et les conditions.
 Le client coche « J'accepte » : l'acceptation est enregistrée (date, empreinte d'IP), la facture du dépôt
 (ou du paiement complet pour une marque seule) est créée dans Stripe et il arrive sur la page de paiement.
+
+## Parcours d'achat : de la demande au paiement (`src/parcours.js`)
+
+Décision : **paiement immédiat, sauf le sur mesure.** Est « sur mesure » un panier de site qui contient au moins une option marquée
+`"etude": true` dans `data/catalogue.json` (aujourd'hui : `gestion`, `config3d`, `fournisseur`). Le Worker lit le catalogue intégré
+au déploiement : changer un drapeau `etude` demande un nouveau déploiement (automatique à la poussée sur `main`).
+
+**Panier standard** (Kit de marque compris), avec `STRIPE_KEY` et une commande valide (articles connus, total positif) :
+- `POST /demande` crée la soumission tout de suite et répond `201 { ok, ref, soumission: "https://api.lmsdigital.ca/s/<jeton>" }` ;
+- même protection que pour le kit : le lien n'est renvoyé qu'au même appareil (empreinte d'IP salée de la demande). Un renvoi du même
+  appareil donne `{ ok, ref, doublon: true, soumission }` ; d'un autre appareil, `{ ok, ref, doublon: true }` seulement ;
+- le client reçoit **la soumission par courriel** à la place de l'accusé « maquette d'ici 48 h » : les 4 étapes, un seul lien, le dépôt,
+  le solde à l'approbation, la date de validité. LMS reçoit l'avis habituel, avec le lien envoyé ;
+- sans `STRIPE_KEY` ou si la commande ne se chiffre pas : rien ne change (accusé de réception, soumission créée dans /admin).
+
+**Panier sur mesure** (avec ou sans Stripe) :
+- réponse `201 { ok, ref, etude: true }`, aucune soumission ; la demande passe au statut `etude` (« À l'étude » dans /admin) ;
+- courriel au client : accusé, soumission d'ici 24 h, les 4 étapes qui suivent, rien à payer d'ici là ;
+- avis à `NOTIFIER` : options à étudier, échéance (24 h), coordonnées, message ;
+- **file de production** (table `sortie`, poussée vers `BigYEo/lms-production` comme le questionnaire) : `clients/<demande>/etude.json`
+  avec `client`, `message`, `options_etude` (prix de départ), `panier` (le projet complet), `calcul` (lignes au prix de départ),
+  `echeance` et `a_faire`.
+
+**Production quotidienne de Claude, pour chaque `clients/<demande>/etude.json` sans `cadrage.md`** :
+1. Rédiger `clients/<demande>/cadrage.md` : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.
+2. Ajuster le prix, s'il diffère du prix de départ (montants avant taxes ; supplément positif, rabais négatif) :
+   /admin › la demande › « Ajuster le prix », ou
+   ```
+   curl -X POST https://api.lmsdigital.ca/admin/ajustements -H "Authorization: Bearer $ADMIN_KEY" -H "Content-Type: application/json" \
+     -d '{"id":"LMS-261216-AB12","lignes":[{"nom":"App de gestion : routes et suivi des passages","montant":400}]}'
+   ```
+3. Envoyer la soumission : /admin › « Envoyer la soumission » (bouton des demandes sur mesure), ou
+   ```
+   curl -X POST https://api.lmsdigital.ca/admin/soumission -H "Authorization: Bearer $ADMIN_KEY" -H "Content-Type: application/json" \
+     -d '{"id":"LMS-261216-AB12","envoyer":true}'
+   ```
+   Réponse `{ ok, url, envoye: true, a }` ; sinon `{ ok, url, envoye: false, raison }` (courriels pas branchés, contact par téléphone,
+   soumission déjà acceptée) : envoyer alors le lien soi-même. La demande passe à « soumission » ; le courriel reprend les 4 étapes.
+
+**Page de soumission** `/s/<jeton>` : indicateur « 1 Vérifier · 2 Accepter · 3 Payer le dépôt · 4 Questionnaire » (marque seule :
+« 3 Payer · 4 Télécharger » pour le Kit, « 4 Démarrage » sinon) et un seul gros bouton par état :
+
+| État | Étape mise en évidence | Bouton |
+|---|---|---|
+| Pas acceptée | 1 Vérifier | « Accepter et payer le dépôt » (case des conditions, puis Stripe en un geste) |
+| Acceptée, pas payée | 3 Payer le dépôt | « Payer le dépôt maintenant » (page de la facture Stripe ; créée au besoin) |
+| Dépôt payé | 4 Questionnaire (ou Télécharger) | « Remplir le questionnaire de démarrage » (ou « Télécharger votre Kit de marque ») |
+| Questionnaire reçu | tout est fait | aucun, sauf « Payer le solde » quand la facture du solde est ouverte |
+| Expirée | aucune | « Demander une nouvelle soumission » (courriel) |
+
+Près du bouton : paiement par Stripe (carte ; Apple Pay et Google Pay si l'appareil les offre), solde seulement à l'approbation,
+délai et rondes de corrections de la gamme, numéros de TPS et TVQ, date de validité. Aucun script ; lisible au cellulaire ; imprimable.
+Le paiement reste la facture Stripe (`hosted_invoice_url`) : Stripe n'y renvoie pas le client, d'où la phrase « rechargez cette page »
+et le courriel du questionnaire envoyé par le webhook.
+
+**Rappel doux** (tâche aux 5 minutes, de 9 h à 19 h, heure du Québec, 3 par passage) : un seul courriel, 48 h après la création d'une
+soumission ni payée ni expirée (acceptée sans paiement : « Dernière étape : le dépôt »), si la demande n'est ni « client » ni « fermée ».
+Une soumission de plus de 7 jours n'est jamais relancée (pas de rafale au déploiement). Chaque rappel est noté dans `soumission_rappels`
+(`cle` = demande|date de la soumission, jamais le jeton), même en échec : jamais deux rappels. Notes effacées après 90 jours.
+
+**Site (configurateur, `assets/js/site.js`)** : la réponse peut contenir `soumission` pour tout panier standard (plus seulement le kit)
+et `etude: true` pour le sur mesure ; le message de fin et le bouton doivent suivre (« Voir ma soumission et payer le dépôt » ;
+« Votre soumission arrive d'ici 24 h »).
+
+**Stripe** : les moyens de paiement offerts sur la page de la facture sont ceux des réglages de facturation
+(Paramètres › Facturation › Factures › Moyens de paiement par défaut). Vérifier que Cartes, Apple Pay et Google Pay y sont activés.
 
 ## État
 Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur `main` : dossier `/worker`, commande `npx wrangler deploy`. Base D1 `lms-demandes` reliée.

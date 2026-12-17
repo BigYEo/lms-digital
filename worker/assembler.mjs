@@ -8,7 +8,7 @@ export function assembler() {
   let src = lire("./src/index.js");
   const imp = /^import \{[^}]+\} from "\.\/([a-z0-9-]+)\.js";\n/gm;
   const modules = [...src.matchAll(imp)].map(m => m[1]);
-  for (const nom of ["stripe", "admin", "soumission", "kitpage", "sites", "depart", "surveillance", "rdv", "modif", "chat", "portail"]) if (!modules.includes(nom)) throw new Error(`import de ${nom}.js introuvable dans index.js`);
+  for (const nom of ["stripe", "admin", "soumission", "kitpage", "sites", "depart", "surveillance", "rdv", "modif", "chat", "portail", "parcours"]) if (!modules.includes(nom)) throw new Error(`import de ${nom}.js introuvable dans index.js`);
   src = src.replace(imp, (_, nom) => {
     const code = lire(`./src/${nom}.js`)
       .replace(/^import \{[^}]+\} from "\.\/[a-z0-9-]+\.js";\n/gm, "")      // modules déjà intégrés plus haut

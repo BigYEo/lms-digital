@@ -9,9 +9,11 @@
  * POST /admin/stripe/sync    synchronise le catalogue (data/catalogue.json) vers Stripe, par lots.
  * POST /admin/facturer       crée et envoie la facture Stripe d'une demande (depot, solde ou complet).
  * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
- * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours.
+ * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours ;
+ *                            { id, envoyer: true } : l'envoie aussi au client par courriel (demandes sur mesure, après l'étude).
  * POST /admin/ajustements    supplément ou rabais sur une demande (options « dès »), avant l'acceptation.
- * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
+ * GET  /s/<jeton>            soumission en ligne pour le client, en 4 étapes ; POST : acceptation, facture du dépôt, paiement Stripe.
+ * Parcours (src/parcours.js) : panier standard → soumission créée dès la demande ; option « etude » → demande à l'étude.
  * GET  /s/<jeton>/kit        Kit de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
  * GET  /kit/exemple          exemple public du Kit de marque (marque fictive).
  * GET/POST /s/<jeton>/depart questionnaire de démarrage du client (après le dépôt) : textes, services, photos, domaine.
@@ -42,8 +44,9 @@ import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 import { modifTables, modifRouter, modifPurger, modifAbonnement } from "./modif.js";
 import { iaRouter, iaTables, iaPurger } from "./chat.js";
 import { pcRouter, pcTables, pcPurger } from "./portail.js";
+import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtude, paEnvoyerSoumission, paTache } from "./parcours.js";
 
-const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
+const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
 const LIMITE_PAR_IP = 5;          // demandes par tranche de 10 minutes
 const RETENTION_JOURS = 365;
@@ -123,7 +126,7 @@ async function envoyerCourriel(env, { a, nom, objet, corps, repondreA, repondreN
   return { ok: r.ok, status: r.status, detail };
 }
 
-async function notifier(env, d) {
+async function notifier(env, d, lien = null) {
   const mod = id => courriels.modeles.find(m => m.id === id);
   const vars = {
     prenom: d.nom.split(/\s+/)[0], entreprise: d.entreprise, code: d.ref, depart: d.metier || "—",
@@ -133,14 +136,16 @@ async function notifier(env, d) {
   const taches = [];
   if (estCourriel(d.contact)) {
     const m = mod("accuse_reception");
-    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) + pied }));
+    // Panier standard : la soumission (4 étapes, un seul lien) part tout de suite, à la place de l'accusé de réception.
+    const x = lien ? paCourrielSoumission(catalogue, lien.d, lien.url, lien.so, lien.c) : { objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) };
+    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: x.objet, corps: x.corps + pied }));
   }
   const interne = [
     `Nouvelle demande ${d.ref}`, "",
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${d.metier || "—"}`, `Options : ${d.options || "—"}`,
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
-    `Message : ${d.message || "—"}`
+    `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
   ].join("\n");
   taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne }));
   return Promise.allSettled(taches);
@@ -169,24 +174,23 @@ async function recevoir(req, env, ctx) {
     "INSERT OR IGNORE INTO demandes (id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees, ip_hash) VALUES (?1, ?2, 'nouvelle', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
   ).bind(ref, recu, demande.entreprise, demande.nom, demande.contact, demande.region, demande.total, demande.mensuel,
     JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options }), ipHash).run();
-  // Kit de marque seul : soumission créée tout de suite, le client paie et télécharge sans attendre.
-  let soumission;
-  if (env.STRIPE_KEY) {
-    try {
-      // même appareil seulement : une référence devinée ne donne jamais accès à la soumission d'un autre
-      const proprio = await env.DB.prepare("SELECT ip_hash FROM demandes WHERE id = ?1").bind(ref).first();
-      const dd = proprio && proprio.ip_hash === ipHash ? await lireDemande(env, ref) : null;
-      if (dd && kitSeul(dd)) {
-        await assurerTables(env);
-        const so = await assurerSoumission(env, dd);
-        if (so.statut !== "acceptee") soumission = new URL(req.url).origin + "/s/" + so.jeton;
-      }
-    } catch (e) { console.log("Soumission automatique du kit :", e && e.message); }
-  }
-  if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true, ...(soumission ? { soumission } : {}) }, 200, h);
+  // Parcours (parcours.js) : panier standard (Kit de marque compris) → soumission tout de suite, le client paie sans attendre ;
+  // option « sur étude » → demande à l'étude, soumission envoyée après l'étude. Même appareil seulement :
+  // une référence devinée ne donne jamais accès à la soumission d'un autre.
+  let soumission, dd = null, c = null, so = null, etude = [];
+  try {
+    const proprio = await env.DB.prepare("SELECT ip_hash FROM demandes WHERE id = ?1").bind(ref).first();
+    dd = proprio && proprio.ip_hash === ipHash ? await lireDemande(env, ref) : null;
+    etude = dd ? paEtude(catalogue, dd.donnees) : [];
+    c = dd && !etude.length && env.STRIPE_KEY ? paCommandeValide(catalogue, dd) : null;
+    if (c) { so = await assurerSoumission(env, dd); if (so.statut !== "acceptee") soumission = new URL(req.url).origin + "/s/" + so.jeton; }
+  } catch (e) { console.log("Parcours de la demande :", e && e.message); }
+  const suite = { ...(soumission ? { soumission } : {}), ...(etude.length ? { etude: true } : {}) };
+  if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true, ...suite }, 200, h);
 
-  ctx.waitUntil(notifier(env, { ...demande, ref }).catch(() => {}));
-  return json({ ok: true, ref, ...(soumission ? { soumission } : {}) }, 201, h);
+  if (etude.length) await paMettreAlEtude(env, dd, etude, OUTILS_PA, ctx);
+  else ctx.waitUntil(notifier(env, { ...demande, ref }, soumission ? { url: soumission, d: dd, so, c } : null).catch(() => {}));
+  return json({ ok: true, ref, ...suite }, 201, h);
 }
 
 /* ------------------------------------------------------------------ administration */
@@ -214,6 +218,7 @@ async function assurerTables(env) {
   await modifTables(env);                                // demandes de modifications des forfaits (modif.js)
   await iaTables(env);                                   // assistant de clavardage IA (chat.js) : tables et réglages de la démo
   await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
+  for (const q of PA_SQL) await env.DB.prepare(q).run();   // parcours (parcours.js) : rappels des soumissions
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -263,7 +268,7 @@ async function liste(req, env) {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
+    return { ...r, donnees, etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
   }) });
 }
 async function statut(req, env) {
@@ -365,12 +370,10 @@ async function assurerSoumission(env, d) {
   if (!so) {
     so = { jeton: nouveauJeton(), cree: maintenant.toISOString(), expire: new Date(+maintenant + VALIDITE_JOURS * 864e5).toISOString(), statut: "envoyee", accepte_le: null };
     await env.DB.prepare("INSERT INTO soumissions (jeton, demande, cree, expire, statut) VALUES (?1, ?2, ?3, ?4, 'envoyee')").bind(so.jeton, d.id, so.cree, so.expire).run();
-    if (d.statut === "nouvelle" || d.statut === "maquette") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
+    if (d.statut === "nouvelle" || d.statut === "maquette" || d.statut === "etude") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
   }
   return so;
 }
-/** Commande du Kit de marque seul (prix fixe, fichiers générés) : elle passe directement à la soumission et au paiement, sans intervention. */
-const kitSeul = d => avecKit(d) && d.donnees.depart === "marque" && !(d.donnees.options || []).length && !(d.donnees.forfaits_mensuels || []).length;
 /** Projet de site (pas seulement une marque) : il a un questionnaire de démarrage. */
 const projetSite = d => !!(d && d.donnees && d.donnees.depart && d.donnees.depart !== "marque");
 /** Note de la facture Stripe : où aller après le paiement (kit à télécharger, questionnaire de démarrage). */
@@ -390,8 +393,9 @@ async function adminSoumission(req, env) {
   const d = await lireDemande(env, b.id);
   if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
   try { if (!chiffrer(catalogue, d).lignes.length) return json({ ok: false, erreur: "Aucun article à soumettre pour cette demande." }, 400); } catch (e) { return erreur(e); }
-  const so = await assurerSoumission(env, d);
-  return json({ ok: true, url: new URL(req.url).origin + "/s/" + so.jeton, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
+  const so = await assurerSoumission(env, d), url = new URL(req.url).origin + "/s/" + so.jeton;
+  const envoi = b.envoyer === true ? await paEnvoyerSoumission(env, d, url, so, OUTILS_PA) : {};   // « Envoyer la soumission » : le lien part au client par courriel
+  return json({ ok: true, url, ...envoi, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
 }
 
 /** Le kit est livrable si la demande comprend le Kit de marque et qu'un premier paiement (dépôt ou complet) est reçu. */
@@ -503,7 +507,9 @@ async function soumissionPublique(req, env, ctx, jeton) {
   let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
   const kit = avecKit(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/kit" : "";
   const depart = projetSite(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/depart" : "";
-  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart }));
+  const dep = depart ? await env.DB.prepare("SELECT soumis FROM departs WHERE demande = ?1").bind(d.id).first() : null;
+  const etat = { paye: kitPaye(fs), termine: !!(dep && dep.soumis), solde: fs.find(x => x.type === "solde" && x.statut !== "void") || null };
+  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart, ...etat }));
 
   if (so.statut !== "acceptee") {
     if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
@@ -669,6 +675,8 @@ async function adminSites(req, env) {
 
 /** Ce dont le module des rendez-vous (rdv.js) a besoin. */
 const OUTILS_RDV = { envoyerCourriel, hacher, autorise, assurerTables };
+/** Ce dont le parcours d'achat (parcours.js) a besoin. */
+const OUTILS_PA = { envoyerCourriel, assurerTables, catalogue, courriels };
 
 async function router(req, env, ctx) {
     const url = new URL(req.url);
@@ -721,7 +729,7 @@ export default {
   async scheduled(evt, env) {
     if (evt.cron === "17 7 * * *") {
       const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
-      await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
+      await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'etude', 'maquette', 'soumission', 'fermee')").bind(limite).run();
       await assurerTables(env);
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
       await rvPurger(env);                               // rendez-vous : 90 jours après leur date
@@ -735,6 +743,7 @@ export default {
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
+    try { await paTache(env, OUTILS_PA, evt.cron); } catch (e) { console.log("Parcours (rappels des soumissions) :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }

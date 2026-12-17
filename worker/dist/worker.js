@@ -10,9 +10,11 @@
  * POST /admin/stripe/sync    synchronise le catalogue (data/catalogue.json) vers Stripe, par lots.
  * POST /admin/facturer       crée et envoie la facture Stripe d'une demande (depot, solde ou complet).
  * POST /admin/abonner        démarre les forfaits mensuels d'une demande (abonnement Stripe).
- * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours.
+ * POST /admin/soumission     crée (ou retrouve) le lien privé de soumission d'une demande, valide 30 jours ;
+ *                            { id, envoyer: true } : l'envoie aussi au client par courriel (demandes sur mesure, après l'étude).
  * POST /admin/ajustements    supplément ou rabais sur une demande (options « dès »), avant l'acceptation.
- * GET  /s/<jeton>            soumission en ligne pour le client ; POST : acceptation, facture du dépôt, paiement Stripe.
+ * GET  /s/<jeton>            soumission en ligne pour le client, en 4 étapes ; POST : acceptation, facture du dépôt, paiement Stripe.
+ * Parcours (src/parcours.js) : panier standard → soumission créée dès la demande ; option « etude » → demande à l'étude.
  * GET  /s/<jeton>/kit        Kit de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
  * GET  /kit/exemple          exemple public du Kit de marque (marque fictive).
  * GET/POST /s/<jeton>/depart questionnaire de démarrage du client (après le dépôt) : textes, services, photos, domaine.
@@ -396,7 +398,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <style>
 .c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:var(--sh)}
 .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}.top b{font-size:17px}.amt{font-weight:700;font-size:17px;white-space:nowrap}.amt small{display:block;font-weight:500;font-size:12px;color:var(--mut);text-align:right}
-.st{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600;background:var(--hov);vertical-align:2px}.st.nouvelle{background:var(--acs);color:var(--acd)}.st.client{background:var(--oks);color:var(--ok)}
+.st{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600;background:var(--hov);vertical-align:2px}.st.nouvelle,.st.etude{background:var(--acs);color:var(--acd)}.st.client{background:var(--oks);color:var(--ok)}
 .m{color:var(--mut);font-size:13px;margin:4px 0 10px;overflow-wrap:anywhere}
 .li{list-style:none;margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--bg);font-size:14px}.li li{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.li li.t{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:600}.li li span:last-child{white-space:nowrap}
 .f{font-size:13.5px;margin:4px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.p{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:var(--hov)}
@@ -434,7 +436,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 </main>
 <script>
 {
-const S=["nouvelle","maquette","soumission","client","fermee"],SN={nouvelle:"Nouvelle",maquette:"Maquette",soumission:"Soumission",client:"Client",fermee:"Fermée"};
+const S=["nouvelle","etude","maquette","soumission","client","fermee"],SN={nouvelle:"Nouvelle",etude:"À l'étude",maquette:"Maquette",soumission:"Soumission",client:"Client",fermee:"Fermée"};
 const T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Forfaits mensuels",mensuel:"Mensualité",autre:"Facture"};
 const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée",uncollectible:"Irrécouvrable",active:"Actif",canceled:"Annulé",past_due:"En retard",draft:"Brouillon",incomplete:"Incomplet"};
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -456,8 +458,8 @@ function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
 const ouvert=fs.filter(f=>(f.statut==="open"||f.statut==="echec")&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
 const mens=fs.filter(f=>f.type==="abonnement"&&(f.statut==="active"||f.statut==="past_due")).reduce((t,f)=>t+(+f.montant||0),0);
-const nv=D.filter(d=>d.statut==="nouvelle").length,cours=D.filter(d=>d.statut==="maquette"||d.statut==="soumission").length;
-return [["hl",nv,"Nouvelles à traiter"],["",cours,"En maquette ou soumission"],["",D.filter(d=>d.statut==="client").length,"Clients"],["",$m(ouvert),"Factures à payer"],["",$m(paye),"Encaissé (taxes incl.)"],["",$m(mens)+" /mois","Forfaits actifs (avant taxes)"]]}
+const nv=D.filter(d=>d.statut==="nouvelle"||d.statut==="etude").length,cours=D.filter(d=>d.statut==="maquette"||d.statut==="soumission").length;
+return [["hl",nv,"Nouvelles ou à l'étude"],["",cours,"En maquette ou soumission"],["",D.filter(d=>d.statut==="client").length,"Clients"],["",$m(ouvert),"Factures à payer"],["",$m(paye),"Encaissé (taxes incl.)"],["",$m(mens)+" /mois","Forfaits actifs (avant taxes)"]]}
 function filtre(d){if(F==="actives"&&d.statut==="fermee")return false;if(F!=="actives"&&F!=="toutes"&&d.statut!==F)return false;if(!Q)return true;const h=(d.entreprise+" "+d.nom+" "+d.contact+" "+d.id).toLowerCase();return h.includes(Q)}
 function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&actif(f)),c=d.calcul||{},site=c.site,ms=c.mensuels||[];
 const em=/@/.test(d.contact),ct=em?'<a href="mailto:'+e(d.contact)+'">'+e(d.contact)+'</a>':'<a href="tel:'+e(String(d.contact).replace(/[^\d+]/g,""))+'">'+e(d.contact)+'</a>';
@@ -470,14 +472,14 @@ const kitOk=p0=>p0&&p0.marque&&p0.marque.forfait==="kit"&&p0.marque.design,paye=
 const kitTxt=kitOk(d.donnees)&&so?'<p class="f"><span class="p '+(paye?"paid":"open")+'">'+(paye?"Prêt":"Après paiement")+'</span>Kit de marque · <a href="'+e(so.url)+'/kit" target="_blank" rel="noopener">page de téléchargement</a> · <button class="lien" data-copie="'+e(so.url)+'/kit">copier le lien</button></p>':"";
 const dp=d.depart,estSite=d.donnees&&d.donnees.depart&&d.donnees.depart!=="marque";
 const depTxt=estSite&&so&&paye?'<p class="f"><span class="p '+(dp&&dp.soumis?"paid":"open")+'">'+(dp&&dp.soumis?"Reçu":dp?"Brouillon":"À remplir")+'</span>Questionnaire de démarrage'+(dp&&dp.soumis?' · '+e(new Date(dp.soumis).toLocaleDateString("fr-CA"))+' · '+(dp.photos||0)+' photo'+((dp.photos||0)>1?"s":""):"")+' · <a href="'+e(so.url)+'/depart" target="_blank" rel="noopener">ouvrir</a> · <button class="lien" data-copie="'+e(so.url)+'/depart">copier le lien</button></p>':"";
-const b=[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push('<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
+const b=[],et=d.etude||[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push(et.length&&!so?'<button class="btn so" data-soenv>Envoyer la soumission</button>':'<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
 if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
 const ajT=(c.lignes||[]).filter(l=>l.ajustement).reduce((t,l)=>t+l.montant,0),base=c.total!=null?Math.round((c.total-ajT)*100)/100:null;
 const ecart=base!=null&&d.total!=null&&Math.abs(base-d.total)>.01?'<p class="w">Le site a affiché '+e($m(d.total))+', le catalogue donne '+e($m(base))+' avant taxes : la facture utilisera le prix du catalogue.</p>':"";
 const p=d.donnees||{};
 return '<article class="c" data-id="'+e(d.id)+'"><div class="top"><div><b>'+e(d.entreprise)+'</b><span class="st '+e(d.statut)+'">'+e(SN[d.statut]||d.statut)+'</span></div><div class="amt">'+(c.total!=null?e($m(c.total)):"—")+'<small>avant taxes'+(d.mensuel?" · "+e($m(d.mensuel))+" /mois":"")+'</small></div></div>'+
 '<div class="m">'+e(d.nom)+' · '+ct+' · '+e(d.region==="ON"?"Ontario":"Québec")+' · reçue le '+e(new Date(d.recu).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"}))+' · '+e(d.id)+'</div>'+
-(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+kitTxt+depTxt+
+(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+((d.etude||[]).length?'<p class="f"><span class="p '+(d.soumission?"paid":"open")+'">Sur mesure</span>À étudier : '+e(d.etude.join(", "))+(d.soumission?"":' · ajuste le prix au besoin, puis « Envoyer la soumission » (cadrage : clients/'+e(d.id)+'/etude.json)')+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+kitTxt+depTxt+
 fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(FS[f.statut]||f.statut)+'</span>'+e(T[f.type]||f.type)+' · '+e($m(f.montant))+(f.type==="abonnement"?" /mois avant taxes":" taxes incl.")+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join("")+
 '<div class="a"><select data-st aria-label="Statut de la demande">'+S.map(s=>'<option value="'+s+'"'+(s===d.statut?' selected':'')+'>'+SN[s]+'</option>').join("")+'</select>'+b.join("")+'</div>'+
 '<details><summary>Message et détails</summary>'+(p.metier?'<p><b>Point de départ :</b> '+e(p.metier)+'</p>':"")+(p.domaine?'<p><b>Domaine souhaité :</b> '+e(p.domaine)+'</p>':"")+(p.message?'<p><b>Message :</b> '+e(p.message)+'</p>':"")+'<pre>'+e(JSON.stringify(p,null,2))+'</pre></details></article>'}
@@ -489,7 +491,7 @@ const ml=MAIL&&MAILV&&!MAILV.ok?' · <i class="w"></i>Courriels : échec de l\'e
 const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
 el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml;
 const n=s=>D.filter(d=>d.statut===s).length;
-const CN={nouvelle:"Nouvelles",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
+const CN={nouvelle:"Nouvelles",etude:"À l'étude",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
 const v=D.filter(filtre);el("l").innerHTML=v.map(carte).join("")||'<div class="vide">'+(D.length?"Aucune demande dans ce filtre.":"Aucune demande pour l'instant. Elles arrivent ici dès qu'un client envoie le configurateur du site.")+'</div>'}
 el("login").addEventListener("submit",async ev=>{ev.preventDefault();K=el("k").value.trim();el("err").textContent="";if(await charger()){garder(K,el("mem").checked);el("k").value=""}});
@@ -505,6 +507,8 @@ const ao=ev.target.closest("[data-ajok]");if(ao){const id=ao.closest(".c").datas
 if(lignes.some(x=>!x.nom||isNaN(x.montant)||!x.montant)){toast("Chaque ligne a besoin d'une description et d'un montant non nul.");return}
 ao.disabled=true;const j=await api("/admin/ajustements",{id,lignes});ao.disabled=false;if(!j.ok){toast(j.erreur||"Erreur.");return}SALE=false;toast("Prix ajusté : nouveau total avant taxes "+$m(j.total)+".");charger();return}
 const cp=ev.target.closest("[data-copie]");if(cp){try{await navigator.clipboard.writeText(cp.dataset.copie);toast("Lien copié : colle-le dans ton courriel ou ton texto au client.")}catch(x){prompt("Copie ce lien :",cp.dataset.copie)}return}
+const se=ev.target.closest("[data-soenv]");if(se){const id=se.closest(".c").dataset.id;if(!confirm("Envoyer la soumission de "+id+" au client par courriel ? Vérifie d'abord le prix (Ajuster le prix)."))return;se.disabled=true;const j=await api("/admin/soumission",{id,envoyer:true});if(!j.ok){toast(j.erreur||"Erreur.");se.disabled=false;return}
+if(j.envoye)toast("Soumission envoyée à "+j.a+" : il l'accepte en ligne et paie le dépôt.");else{try{await navigator.clipboard.writeText(j.url)}catch(x){}prompt((j.raison||"Courriel non envoyé")+". Soumission créée : copie ce lien pour le client.",j.url)}charger();return}
 const sb=ev.target.closest("[data-so]");if(sb){sb.disabled=true;const id=sb.closest(".c").dataset.id;const j=await api("/admin/soumission",{id});if(!j.ok){toast(j.erreur||"Erreur.");sb.disabled=false;return}
 try{await navigator.clipboard.writeText(j.url);toast("Soumission créée et lien copié : envoie-le au client. Il l'accepte en ligne et paie le dépôt.")}catch(x){prompt("Soumission créée. Copie ce lien pour le client :",j.url)}charger();return}
 const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id,ab=bt.dataset.ab!==undefined;
@@ -662,9 +666,13 @@ const PAGE_ADMIN = BRUT.replace(/__URL_CENTRE__/g, URL_CENTRE);
 /**
  * LMS Digital — soumission en ligne (lien privé envoyé au client).
  *
- * GET  /s/<jeton>   page de soumission : lignes recalculées, taxes, dépôt, forfaits mensuels, conditions.
+ * GET  /s/<jeton>   la soumission, menée en 4 étapes : 1 Vérifier · 2 Accepter · 3 Payer le dépôt · 4 Questionnaire
+ *                   (marque seule : 3 Payer · 4 Télécharger pour le Kit de marque, 4 Démarrage sinon).
+ *                   Un seul gros bouton par état : « Accepter et payer le dépôt », « Payer le dépôt maintenant »,
+ *                   « Remplir le questionnaire de démarrage » (ou « Télécharger votre Kit de marque »).
  * POST /s/<jeton>   acceptation (case « J'accepte » obligatoire) : enregistre l'acceptation, crée la facture
  *                   de dépôt (ou de paiement complet) dans Stripe et renvoie le client vers la page de paiement.
+ *                   Soumission déjà acceptée : renvoie vers la page de paiement (la facture est créée au besoin).
  * Les montants affichés suivent le même calcul que la facture (taxes arrondies ligne par ligne, comme Stripe).
  */
 
@@ -701,86 +709,196 @@ function chiffrer(cat, d) {
   return { calc, type, lignes, sous, tx, total, premier, reste: total - premier, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
 }
 
+/** Kit de marque fabriqué dans le navigateur (design enregistré avec la commande). */
+const soAvecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.forfait === "kit" && d.donnees.marque.design && typeof d.donnees.marque.design === "object");
+/** Les 4 étapes du parcours, selon la commande (aussi reprises dans les courriels de parcours.js). */
+function soEtapes(c, d) {
+  const site = c.type === "depot";
+  return ["Vérifier", "Accepter", site ? "Payer le dépôt" : "Payer", site ? "Questionnaire" : soAvecKit(d) ? "Télécharger" : "Démarrage"];
+}
+
 const STYLE = `<style>
-:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF}
-*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:860px;margin:0 auto;padding:28px 18px 60px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,40px)}
-.hd{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-start;border-bottom:2px solid var(--ink);padding-bottom:18px}
-.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac);display:inline-block}
-h1{font-size:28px;line-height:1.1;margin:14px 0 4px}.mut{color:var(--mut)}.small{font-size:13px}
-.parties{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px;margin:22px 0}.parties h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 6px}.parties p{margin:0}
-table{width:100%;border-collapse:collapse;margin:8px 0 4px}td{padding:9px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:16px}
-tr.st td{border-bottom:0;padding:4px 0;color:var(--mut)}tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
-h3{font-size:17px;margin:26px 0 6px}.box{background:var(--bg);border-radius:12px;padding:14px 16px;margin:10px 0}.box b{font-size:17px}
-ul{padding-left:20px;margin:6px 0}li{margin:3px 0}
-form{margin-top:26px;border-top:1px solid var(--line);padding-top:20px}label.ok{display:flex;gap:10px;align-items:flex-start;font-size:15px;cursor:pointer}label.ok input{width:22px;height:22px;margin-top:1px;flex:none;accent-color:var(--ink)}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-family:inherit;font-weight:600;font-size:16px;line-height:1;text-decoration:none;cursor:pointer;margin-top:14px}
-.btn.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}.btn:focus-visible,input:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
-.etat{border-radius:12px;padding:14px 16px;margin:18px 0 0;background:var(--oks);color:var(--ok);font-weight:600}.err{background:#FDECEC;color:#A11A1F}
-a{color:var(--acd)}footer{margin-top:22px;text-align:center;font-size:12.5px;color:var(--mut)}
-@media print{body{background:#fff}main{padding:0}.doc{border:0;padding:0}form,.np{display:none!important}}
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--ink2:#3F3F46;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--acs:#FFF4EE;--ok:#18794E;--oks:#E9F6EF}
+*{box-sizing:border-box;min-width:0}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:820px;margin:0 auto;padding:14px 10px 44px}.doc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 16px}
+@media (min-width:640px){main{padding:32px 20px 64px}.doc{padding:36px 40px}}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px}.logo i{width:26px;height:26px;border-radius:7px;background:var(--ac);display:inline-block;flex:none}
+h1{font-size:clamp(23px,6vw,30px);line-height:1.15;letter-spacing:-.015em;margin:22px 0 6px}.mut{color:var(--mut)}.small{font-size:13.5px}
+.meta{margin:0;color:var(--mut);font-size:14.5px}.meta b{color:var(--ink2);font-weight:600}
+h2{font-size:17px;line-height:1.3;margin:30px 0 4px}h2+p{margin-top:0}
+a{color:var(--acd)}
+/* étapes */
+.etapes{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);margin:24px -4px 4px;padding:0}
+.etapes li{position:relative;text-align:center;font-size:12.5px;line-height:1.3;color:var(--mut);padding:0 3px}
+.etapes li::before{content:"";position:absolute;top:15px;left:-50%;width:100%;height:2px;background:var(--line)}.etapes li:first-child::before{display:none}
+.etapes li.fait::before,.etapes li.ici::before{background:var(--ok)}
+.etapes .n{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;width:32px;height:32px;margin:0 auto 7px;border-radius:50%;background:var(--card);border:2px solid var(--line);font-weight:700;font-size:14px;color:var(--mut)}
+.etapes .n svg{width:16px;height:16px}
+.etapes .fait{color:var(--ok)}.etapes .fait .n{background:var(--ok);border-color:var(--ok);color:#fff}
+.etapes .ici{color:var(--ink);font-weight:650}.etapes .ici .n{background:var(--ink);border-color:var(--ink);color:#fff;box-shadow:0 0 0 4px rgba(24,24,27,.12)}
+@media (min-width:640px){.etapes li{font-size:13.5px}}
+/* détail */
+.projet{margin:22px 0 0;padding:12px 14px;border-radius:12px;background:var(--bg);font-size:14.5px;color:var(--ink2)}
+table{width:100%;border-collapse:collapse;margin:6px 0 0;font-variant-numeric:tabular-nums}td{padding:10px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:14px}
+tr.st td{border-bottom:0;padding:3px 0;color:var(--mut);font-size:14.5px}tr.st1 td{padding-top:11px}
+tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
+.paie{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.paie div{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
+.paie span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}.paie .auj{background:var(--acs)}.paie .auj span:first-child{font-weight:600}.paie .auj b{font-size:19px}
+.paie small{display:block;font-size:12.5px;color:var(--mut);font-weight:400}
+/* action */
+.action{margin:24px 0 0;padding:18px 14px;border-radius:14px;background:var(--bg);border:1px solid var(--line)}
+.action.haut{margin-top:20px}
+@media (min-width:640px){.action{padding:22px 24px}}
+.action h2{margin:0 0 4px;font-size:19px}.action p{margin:4px 0 0}
+label.ok{display:flex;gap:12px;align-items:flex-start;font-size:15px;cursor:pointer}label.ok input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--ink)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:54px;padding:12px 20px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-family:inherit;font-weight:600;font-size:17px;line-height:1.25;text-align:center;text-decoration:none;cursor:pointer;margin-top:16px}
+.btn:hover{background:#000}.btn svg{width:18px;height:18px;flex:none}
+.btn .m{display:block;font-size:14.5px;font-weight:500;opacity:.82}.btn .pt{display:none}
+@media (min-width:640px){.btn{display:inline-flex;width:auto;min-width:340px}.btn .m{display:inline;font-size:inherit;font-weight:inherit;opacity:1}.btn .pt{display:inline}}
+.imp{display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
+.btn:focus-visible,.imp:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.rassure{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:9px;font-size:14px;color:var(--ink2)}
+.rassure li{display:flex;gap:10px;align-items:flex-start}.rassure svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--ok)}
+.valide{margin:14px 0 0;font-size:13.5px;color:var(--mut)}
+.etat{border-radius:12px;padding:12px 14px;margin:0 0 4px;background:var(--oks);color:var(--ok);font-weight:600}.err{background:#FDECEC;color:#A11A1F}
+.lien2{display:inline-block;margin-top:12px;font-size:14.5px}
+.suite{margin:6px 0 0;padding-left:22px;color:var(--ink2)}.suite li{margin:5px 0;padding-left:2px}
+ul.bon{padding-left:20px;margin:6px 0;font-size:14px;color:var(--ink2)}ul.bon li{margin:4px 0}
+.parties{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin:30px 0 0;padding-top:20px;border-top:1px solid var(--line);font-size:14px}
+.parties h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:0 0 6px}.parties p{margin:0}
+footer{margin-top:20px;text-align:center;font-size:12.5px;color:var(--mut)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media print{body{background:#fff}main{padding:0}.doc{border:0;padding:0}.np,.action,.etapes{display:none!important}}
 </style>`;
 
 function page(titre, corps) {
-  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escS(titre)} · LMS Digital</title>${STYLE}</head><body><main>${corps}</main></body></html>`;
+  return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="format-detection" content="telephone=no"><title>${escS(titre)} · LMS Digital</title>${STYLE}</head><body><main>${corps}</main></body></html>`;
 }
 
 function pageMessage(titre, texte) {
   return page(titre, `<div class="doc"><div class="logo"><i></i>LMS Digital</div><h1>${escS(titre)}</h1><p>${texte}</p><p class="mut small">Une question ? Écrivez à <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> ou appelez au 819 921-2085.</p></div>`);
 }
 
+const SVG = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const libelle = (texte, cents) => `<span>${texte}${cents == null ? "" : `<span class="m"><span class="pt"> · </span>${enDollars(cents)}</span>`}</span>`;
+const ICO = {
+  coche: SVG('<path d="M20 6 9 17l-5-5"/>'),
+  cadenas: SVG('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  horloge: SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  crayon: SVG('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+  doc: SVG('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
+  fleche: SVG('<path d="M5 12h14M13 6l6 6-6 6"/>')
+};
+
 /**
- * s = { jeton, cree, expire, statut, accepte_le }, f = facture du premier paiement (facultatif), env pour TPS_NO/TVQ_NO.
+ * s = { jeton, cree, expire, statut, accepte_le } ; f = facture du premier paiement (facultatif) ; env pour TPS_NO, TVQ_NO, STRIPE_KEY.
+ * paye : dépôt (ou paiement complet) reçu ; termine : questionnaire de démarrage envoyé ; solde : facture du solde (facultatif).
+ * kit, depart : liens du Kit de marque et du questionnaire, donnés seulement une fois payé.
  */
-function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "" } = {}) {
+function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "", paye = false, termine = false, solde = null } = {}) {
   const c = chiffrer(cat, d), e = cat.entreprise, p = d.donnees || {};
-  const g = cat.gammes.find(x => x.id === p.gamme);
+  const site = c.type === "depot";
+  const g = site ? cat.gammes.find(x => x.id === p.gamme) : null;
+  const fm = !site && p.marque ? cat.createur_marque.forfaits.find(x => x.id === p.marque.forfait) : null;
   const no = "S-" + d.id.replace(/^LMS-/, "");
-  const expiree = new Date(s.expire) < new Date() && s.statut !== "acceptee";
   const acceptee = s.statut === "acceptee";
-  const premierTxt = c.type === "depot" ? "Dépôt de 50 % à l'acceptation" : "Paiement à l'acceptation";
+  const expiree = !acceptee && new Date(s.expire) < new Date();
+  paye = paye || !!(f && f.statut === "paid");
+  const rondes = g ? `${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}` : "";
+
+  // Où en est le client : 0 vérifier et accepter, 2 payer, 3 étape 4 (questionnaire, kit), 4 tout est fait ; -1 expirée.
+  const ici = expiree ? -1 : !acceptee ? 0 : !paye ? 2 : (site && !termine) || (!site && kit) ? 3 : 4;
+  const etapes = ici < 0 ? "" : `<ol class="etapes" aria-label="Étapes">${soEtapes(c, d).map((t, i) =>
+    `<li class="${i < ici ? "fait" : i === ici ? "ici" : ""}"${i === ici ? ' aria-current="step"' : ""}><span class="n" aria-hidden="true">${i < ici ? ICO.coche : i + 1}</span>${i < ici ? '<span class="vh">Fait : </span>' : ""}${escS(t)}</li>`).join("")}</ol>`;
+
   const lignes = c.lignes.map(l => `<tr><td>${escS(l.nom)}</td><td>${enDollars(l.cents)}</td></tr>`).join("");
-  const tx = c.tx.map(t => `<tr class="st"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")} %)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
-  const mens = c.mensuels.length ? `<h3>Forfaits mensuels</h3><p class="mut small">Facturés chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
+  const tx = c.tx.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
+  const paie = `<div class="paie"><div class="auj"><span>${site ? "Aujourd'hui : dépôt de 50&nbsp;%" : "À payer aujourd'hui"}<small>taxes incluses</small></span><b>${enDollars(c.premier)}</b></div>${site ? `<div><span>Solde, à l'approbation du site<small>avant la mise en ligne, taxes incluses</small></span><span>${enDollars(c.reste)}</span></div>` : ""}</div>`;
+  const mens = c.mensuels.length ? `<h2>Mensualités, à part</h2><p class="mut small">Facturées chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
     <table>${c.mensuels.map(m => `<tr><td>${escS(m.nom)}</td><td>${enDollars(m.cents)} /mois</td></tr>`).join("")}
-    ${c.txM.map(t => `<tr class="st"><td>${escS(t.nom)}</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
+    ${c.txM.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
     <tr class="tot"><td>Total mensuel, taxes incluses</td><td>${enDollars(c.totalM)} /mois</td></tr></table>` : "";
   const des = c.lignes.some(l => / \(prix de départ\)$/.test(l.nom)) ? `<li>Les options marquées « prix de départ » sont au prix minimum ; si votre projet demande plus, nous vous écrivons avant tout travail supplémentaire.</li>` : "";
-  let action;
-  if (acceptee) {
-    action = `<div class="etat">Soumission acceptée le ${escS(dateLongue(s.accepte_le))}. Merci !</div>` +
-      (f && f.url && f.statut !== "paid" ? `<a class="btn np" href="${escS(f.url)}">Payer ${c.type === "depot" ? "le dépôt" : "la commande"} (${enDollars(c.premier)})</a>` : "") +
-      (f && f.statut === "paid" ? `<p class="small mut">Paiement reçu. Nous commençons votre projet.</p>` : "") +
-      (kit ? `<a class="btn np" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : "") +
-      (depart ? `<p class="small mut">Prochaine étape : le questionnaire de démarrage (textes, services, photos, domaine).</p><a class="btn np" href="${escS(depart)}">Remplir le questionnaire de démarrage</a>` : "") +
-      (!f ? `<p class="small mut">Votre facture vous sera envoyée sous peu par courriel.</p>` : "");
-  } else if (expiree) {
-    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}. Écrivez-nous pour en recevoir une nouvelle.</div>`;
-  } else {
+  const numeros = [env.TPS_NO ? `TPS ${escS(env.TPS_NO)}` : "", env.TVQ_NO ? `TVQ ${escS(env.TVQ_NO)}` : ""].filter(Boolean).join(" · ");
+
+  const rassure = `<ul class="rassure">
+    <li>${ICO.cadenas}<span>Paiement sécurisé par Stripe : carte de crédit ou de débit, ou Apple Pay et Google Pay si votre appareil les offre. Nous ne voyons jamais votre numéro de carte.</span></li>
+    ${site ? `<li>${ICO.coche}<span>Le solde (${enDollars(c.reste)}) seulement quand vous approuvez le site.</span></li>` : ""}
+    ${g ? `<li>${ICO.horloge}<span>Production en ${escS(g.delai)} après votre questionnaire de démarrage, ${rondes}.</span></li>` : ""}
+    ${!site && soAvecKit(d) ? `<li>${ICO.horloge}<span>Kit de marque téléchargeable ici tout de suite après le paiement.</span></li>` : ""}
+    ${fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
+    <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
+  </ul>`;
+  const valide = `<p class="valide">Prix garantis jusqu'au ${escS(dateLongue(s.expire))}.</p>`;
+  const recharger = `<p class="valide">Vous venez de payer ? La confirmation arrive en moins d'une minute : rechargez cette page.</p>`;
+
+  // Un seul gros bouton par état.
+  let action = "", enHaut = false;
+  if (expiree) {
+    enHaut = true;
+    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}.</div><p>Demandez-en une nouvelle : nous vous l'envoyons par courriel. Vous pouvez aussi appeler au ${escS(cat.contact.telephone)}.</p>
+      <a class="btn" href="mailto:${escS(cat.contact.courriel)}?subject=${encodeURIComponent("Nouvelle soumission " + no + " · " + d.entreprise)}">${libelle("Demander une nouvelle soumission")}</a>`;
+  } else if (!acceptee) {
+    const bouton = env.STRIPE_KEY ? libelle(site ? "Accepter et payer le dépôt" : "Accepter et payer", c.premier) : libelle("Accepter la soumission");
     action = `<form method="post">${erreur ? `<div class="etat err" style="margin:0 0 14px">${escS(erreur)}</div>` : ""}
+      <h2>${env.STRIPE_KEY ? "2. Accepter et payer" : "2. Accepter"}</h2>
       <label class="ok"><input type="checkbox" name="accepte" value="1" required> <span>J'ai lu cette soumission et j'accepte les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
-      <button class="btn">Accepter et payer ${c.type === "depot" ? "le dépôt" : ""} (${enDollars(c.premier)})</button>
-      <p class="small mut">Le paiement se fait sur la page sécurisée de Stripe. Vous recevez aussi la facture par courriel.</p></form>`;
+      <button class="btn">${ICO.cadenas}${bouton}</button></form>
+      ${env.STRIPE_KEY ? rassure : `<p class="valide">Votre facture vous est envoyée par courriel après l'acceptation.</p>`}${valide}`;
+  } else if (!paye) {
+    enHaut = true;
+    const payer = f && f.url ? `<a class="btn" href="${escS(f.url)}">${ICO.cadenas}${libelle(site ? "Payer le dépôt maintenant" : "Payer maintenant", c.premier)}</a>`
+      : env.STRIPE_KEY ? `<form method="post"><button class="btn">${ICO.cadenas}${libelle(site ? "Payer le dépôt maintenant" : "Payer maintenant", c.premier)}</button></form>` : "";
+    action = `<div class="etat">Soumission acceptée le ${escS(dateLongue(s.accepte_le))}. Merci !</div>
+      ${payer ? `<p>Dernière étape avant le démarrage : ${site ? "le dépôt de 50&nbsp;%" : "le paiement"}.</p>${payer}${rassure}${recharger}` : `<p class="small mut">Votre facture vous sera envoyée sous peu par courriel.</p>`}`;
+  } else if (ici === 3) {
+    enHaut = true;
+    action = site
+      ? `<div class="etat">Dépôt reçu. Merci !</div><p>Prochaine étape : le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure. Dès qu'il est envoyé, nous produisons votre site.</p>
+        ${depart ? `<a class="btn" href="${escS(depart)}">Remplir le questionnaire de démarrage${ICO.fleche}</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : ""}`
+      : `<div class="etat">Paiement reçu. Merci !</div><p>Vos fichiers sont prêts : logo, icônes et fiche de marque.</p><a class="btn" href="${escS(kit)}">Télécharger votre Kit de marque${ICO.fleche}</a>`;
+  } else {
+    enHaut = true;
+    const soldeOuvert = solde && solde.url && solde.statut !== "paid" && solde.statut !== "void";
+    action = site
+      ? `<div class="etat">Questionnaire reçu. Merci !</div><p>${soldeOuvert ? "Votre site est prêt. Dernière étape : le solde, puis nous le mettons en ligne." : `Nous produisons votre site : vous recevez un courriel dès que l'aperçu est prêt. Ensuite, vos corrections (${escS(rondes)}), puis le solde, seulement quand vous approuvez le site.`}</p>
+        ${soldeOuvert ? `<a class="btn" href="${escS(solde.url)}">${ICO.cadenas}${libelle("Payer le solde", Math.round((solde.montant || 0) * 100))}</a>` : ""}${depart ? `<br><a class="lien2" href="${escS(depart)}">Revoir ou compléter le questionnaire</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Kit de marque</a>` : ""}`
+      : `<div class="etat">Paiement reçu. Merci !</div><p>Nous commençons votre projet${fm && fm.delai ? ` (${escS(fm.delai)})` : ""} et vous écrivons pour la suite.</p>${kit ? `<a class="btn" href="${escS(kit)}">Télécharger votre Kit de marque${ICO.fleche}</a>` : ""}`;
   }
+  const bloc = `<section class="action np${enHaut ? " haut" : ""}" id="action">${action}</section>`;
+
+  const apres = !acceptee && !expiree ? (site ? `<h2>Après le dépôt</h2><ol class="suite small">
+      <li>Questionnaire de démarrage : textes, services, photos et domaine, environ 15 minutes.</li>
+      <li>Production${g ? ` en ${escS(g.delai)}` : ""}, puis l'aperçu de votre site.</li>
+      <li>Vos corrections${g ? ` : ${escS(rondes)}` : ""}.</li>
+      <li>Vous approuvez le site, payez le solde, et nous le mettons en ligne.</li></ol>`
+    : "") : "";
+
   return page(`Soumission ${no}`, `<div class="doc">
-  <div class="hd"><div><div class="logo"><i></i>${escS(e.nom_commercial)}</div><h1>Soumission ${escS(no)}</h1>
-  <div class="mut">Émise le ${escS(dateLongue(s.cree))} · valide jusqu'au ${escS(dateLongue(s.expire))}</div></div>
-  <button class="btn sec np" type="button" onclick="print()" style="margin-top:0">Imprimer ou PDF</button></div>
-  <div class="parties">
-    <div><h2>De</h2><p><b>${escS(e.raison_sociale)}</b> (${escS(e.nom_commercial)})<br>${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)}<br>NEQ ${escS(e.neq)}${env.TPS_NO ? `<br>TPS ${escS(env.TPS_NO)}` : ""}${env.TVQ_NO ? ` · TVQ ${escS(env.TVQ_NO)}` : ""}<br>${escS(cat.contact.courriel)} · ${escS(cat.contact.telephone)}</p></div>
-    <div><h2>Pour</h2><p><b>${escS(d.entreprise)}</b><br>${escS(d.nom)}<br>${escS(d.contact)}<br>${d.region === "ON" ? "Ontario" : "Québec"}</p></div>
-  </div>
-  ${p.metier ? `<p><b>Projet :</b> ${escS(p.metier)}${g ? ` · gamme ${escS(g.nom)}, ${escS(g.delai)} après la maquette, ${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections` : ""}${p.domaine ? ` · domaine ${escS(p.domaine)}` : ""}</p>` : ""}
-  <table>${lignes}<tr class="st"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
-  <div class="box">${premierTxt} : <b>${enDollars(c.premier)}</b> taxes incluses${c.type === "depot" ? `<br><span class="small mut">Solde de ${enDollars(c.reste)} payable quand le site est prêt, avant la mise en ligne.</span>` : ""}</div>
+  <div class="hd"><div class="logo"><i></i>${escS(e.nom_commercial)}</div><button class="imp np" type="button" onclick="print()">Imprimer ou PDF</button></div>
+  <h1>Soumission ${escS(no)}</h1>
+  <p class="meta">Pour <b>${escS(d.entreprise)}</b> · émise le ${escS(dateLongue(s.cree))} · ${acceptee ? `acceptée le ${escS(dateLongue(s.accepte_le))}` : `valide jusqu'au ${escS(dateLongue(s.expire))}`}</p>
+  ${etapes}
+  ${enHaut ? bloc : ""}
+  ${p.metier || g || fm ? `<p class="projet">${[p.metier ? `<b>Projet :</b> ${escS(p.metier)}` : "", g ? `gamme ${escS(g.nom)}` : fm ? escS(fm.nom) : "", p.domaine ? `domaine ${escS(p.domaine)}` : ""].filter(Boolean).join(" · ")}</p>` : ""}
+  <h2>${enHaut ? "Détail de la soumission" : "1. Vérifier"}</h2>
+  <table>${lignes}<tr class="st st1"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
+  ${paie}
   ${mens}
-  <h3>Bon à savoir</h3><ul class="small">
+  ${enHaut ? "" : bloc}
+  ${apres}
+  <h2>Bon à savoir</h2><ul class="bon">
     <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près. ${enSolde(cat, d.recu) ? `Prix de lancement garantis pour ce projet, même si le travail se termine après le ${escS(cat.solde.fin_texte)}.` : "Prix réguliers affichés sur le site."}</li>
     ${des}
-    <li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>
+    ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
     <li>Annulation et remboursement : voir les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions</a>. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
   </ul>
-  ${action}
+  <div class="parties">
+    <div><h2>De</h2><p><b>${escS(e.raison_sociale)}</b> (${escS(e.nom_commercial)})<br>${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)}<br>NEQ ${escS(e.neq)}${numeros ? `<br>${numeros}` : ""}<br>${escS(cat.contact.courriel)} · ${escS(cat.contact.telephone)}</p></div>
+    <div><h2>Pour</h2><p><b>${escS(d.entreprise)}</b><br>${escS(d.nom)}<br>${escS(d.contact)}<br>${d.region === "ON" ? "Ontario" : "Québec"}</p></div>
+  </div>
   </div><footer>${escS(e.raison_sociale)} · ${escS(e.nom_commercial)} · NEQ ${escS(e.neq)} · Référence ${escS(d.id)}</footer>`);
 }
 
@@ -4470,8 +4588,206 @@ async function pcPurger(env, maintenant = Date.now()) {
 }
 
 /* ---- fin de portail.js ---- */
+/* ---- parcours.js (intégré) ---- */
+/**
+ * LMS Digital — parcours d'achat : de la demande au paiement, sans attendre personne.
+ *
+ * - Panier standard (aucune option « etude » du catalogue) : la soumission est créée dès la demande (index.js, recevoir) ;
+ *   le navigateur reçoit { soumission: <lien> } et le client reçoit le même lien par courriel, en 4 étapes.
+ * - Panier sur mesure (au moins une option « etude » : app de gestion, configurateur 3D, dropshipping…) : pas de soumission
+ *   tout de suite ; la demande passe « à l'étude », le client reçoit un accusé (soumission d'ici 24 h), LMS un avis,
+ *   et clients/<demande>/etude.json part dans la file de production (table sortie, comme depart.js).
+ *   Après l'étude : /admin › Ajuster le prix, puis « Envoyer la soumission » (POST /admin/soumission { id, envoyer: true }).
+ * - Rappel doux : un seul courriel, 48 h après la création d'une soumission ni payée ni expirée (tâche aux 5 minutes,
+ *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours.
+ * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
+ */
 
-const STATUTS = ["nouvelle", "maquette", "soumission", "client", "fermee"];
+const PA_SQL = [
+  "CREATE TABLE IF NOT EXISTS soumission_rappels (cle TEXT PRIMARY KEY, demande TEXT NOT NULL, envoye TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0)"
+];
+const PA_ORIGINE = "https://api.lmsdigital.ca";
+const PA_LOT_RAPPELS = 3;
+const PA_HEURES = [9, 19];                       // fenêtre d'envoi des rappels, heure du Québec
+const PA_ETUDE_H = 24;                           // délai promis au client pour une soumission sur mesure
+
+const paCourriel = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(String(s || ""));
+const paPrenom = d => String(d.nom || "").trim().split(/\s+/)[0] || "";
+const paNo = d => "S-" + String(d.id).replace(/^LMS-/, "");
+const paRemplir = (modele, vars) => String(modele || "").replace(/\{([a-z_]+)\}/g, (m, k) => (vars[k] != null && vars[k] !== "" ? String(vars[k]) : m));
+/** Pied obligatoire (identification et désabonnement, Loi canadienne anti-pourriel). */
+const paPied = (courriels, code) => "\n\n" + paRemplir(courriels.pied, { code });
+
+/** Options « sur étude » du panier (sites seulement : les options d'une marque seule ne sont pas facturées). */
+function paEtude(cat, p) {
+  if (!p || !p.depart || p.depart === "marque") return [];
+  const opt = {}; for (const g of cat.options) for (const o of g.items) opt[o.id] = o;
+  return [...new Set(Array.isArray(p.options) ? p.options : [])].map(id => opt[id]).filter(o => o && o.etude);
+}
+/** Commande valide pour une soumission immédiate : des lignes connues du catalogue et un total positif. */
+function paCommandeValide(cat, d) {
+  try { const c = chiffrer(cat, d); return c.lignes.length && c.total > 0 ? c : null; } catch { return null; }
+}
+
+/* ------------------------------------------------------------------ courriels */
+/**
+ * La soumission par courriel, en 4 étapes et un seul lien. Sert à l'envoi immédiat, à l'envoi après étude et au rappel.
+ * so = { cree, expire, statut } ; quand : "nouvelle" (défaut), "etude" (après étude) ou "rappel".
+ */
+function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
+  const site = c.type === "depot", acceptee = so.statut === "acceptee";
+  const et = soEtapes(c, d), fait = i => (acceptee && i < 2 ? " (fait)" : "");
+  const g = site ? cat.gammes.find(x => x.id === (d.donnees || {}).gamme) : null;
+  const total = enDollars(c.total), premier = enDollars(c.premier);
+  const intro = quand === "rappel"
+    ? (acceptee ? `Vous avez accepté la soumission de ${d.entreprise} : merci ! Il ne reste que ${site ? "le dépôt" : "le paiement"} (${premier}) pour démarrer.`
+      : `Petit rappel : la soumission de ${d.entreprise} vous attend toujours (${total} taxes incluses).`)
+    : quand === "etude" ? `Merci de votre patience : nous avons étudié votre projet. La soumission de ${d.entreprise} est prête : ${total} taxes incluses.`
+      : `Merci pour votre demande ! La soumission de ${d.entreprise} est prête : ${total} taxes incluses.`;
+  const quatre = site ? "4. Remplir le questionnaire de démarrage : textes, services, photos et domaine (environ 15 minutes)."
+    : et[3] === "Télécharger" ? "4. Télécharger votre Kit de marque, sur la même page, tout de suite après le paiement."
+      : "4. Démarrage : nous commençons votre projet et vous écrivons pour la suite.";
+  const corps = [
+    `Bonjour ${paPrenom(d)},`, "",
+    intro, "",
+    "Les étapes, toutes au même lien :",
+    `1. Vérifier la soumission : les lignes, les taxes et les conditions.${fait(0)}`,
+    `2. L'accepter en ligne : une case à cocher.${fait(1)}`,
+    `3. ${site ? "Payer le dépôt de 50 %" : "Payer la commande"} (${premier}) par carte, sur la page sécurisée de Stripe.`,
+    quatre, "",
+    "Votre soumission :", url, "",
+    [site ? `Le solde (${enDollars(c.reste)}) est payable seulement quand vous approuvez le site, avant la mise en ligne.` : "",
+      g ? `Production : ${g.delai} après le questionnaire, ${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}.` : "",
+      acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)}.`].filter(Boolean).join("\n"), "",
+    quand === "rappel" ? "Si le projet n'est plus d'actualité, aucun problème : c'est le seul rappel que vous recevrez.\n" : "",
+    "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
+    "L'équipe LMS Digital"
+  ].join("\n").replace(/\n{3,}/g, "\n\n");
+  const objet = quand === "rappel"
+    ? (acceptee ? `Dernière étape : ${site ? "le dépôt" : "le paiement"} pour ${d.entreprise}` : `Rappel : votre soumission ${paNo(d)} vous attend`)
+    : `Votre soumission ${paNo(d)} est prête · ${d.entreprise}`;
+  return { objet, corps };
+}
+
+/** Accusé de réception d'un panier sur mesure : délai de 24 h, ce qui se passe ensuite. */
+function paCourrielEtude(cat, d, etude) {
+  const noms = etude.map(o => o.nom);
+  return {
+    objet: `Demande ${d.id} reçue : votre soumission d'ici ${PA_ETUDE_H} h`,
+    corps: [
+      `Bonjour ${paPrenom(d)},`, "",
+      `Merci ! Nous avons bien reçu le projet de ${d.entreprise} (code ${d.id}).`, "",
+      `Votre panier comprend du sur mesure : ${noms.join(", ")}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, "",
+      "La suite :",
+      `1. D'ici ${PA_ETUDE_H} h, vous recevez votre soumission par courriel, avec le prix exact et un seul lien.`,
+      "2. Vous la vérifiez et l'acceptez en ligne.",
+      "3. Vous payez le dépôt de 50 % par carte, sur la page sécurisée de Stripe.",
+      "4. Vous remplissez le questionnaire de démarrage (textes, photos, domaine), et la production commence.", "",
+      "Un détail utile pour l'étude (logiciels que vous utilisez, nombre d'utilisateurs, exemples que vous aimez) ? Répondez simplement à ce courriel.", "",
+      "L'équipe LMS Digital"
+    ].join("\n")
+  };
+}
+
+/** Fiche de l'étude pour la production quotidienne de Claude (clients/<demande>/etude.json). */
+function paFicheEtude(cat, d, etude, maintenant = new Date()) {
+  let calcul = null; try { calcul = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
+  const { message, ...panier } = d.donnees || {};
+  return {
+    type: "etude", demande: d.id, recu: d.recu, echeance: new Date(+maintenant + PA_ETUDE_H * 3600e3).toISOString(),
+    client: { entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region },
+    message: message || "",
+    options_etude: etude.map(o => ({ id: o.id, nom: o.nom, prix_depart: o.prix, mensuel_depart: o.mensuel ?? null, description: o.desc })),
+    panier, calcul,
+    a_faire: [
+      `Rédiger le cadrage dans clients/${d.id}/cadrage.md : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.`,
+      `Ajuster le prix (avant taxes) : /admin › Ajuster le prix, ou POST ${PA_ORIGINE}/admin/ajustements { "id": "${d.id}", "lignes": [{ "nom": "…", "montant": 0 }] } (supplément positif, rabais négatif).`,
+      `Envoyer la soumission : /admin › Envoyer la soumission, ou POST ${PA_ORIGINE}/admin/soumission { "id": "${d.id}", "envoyer": true } (clé ADMIN_KEY) : le client reçoit le lien par courriel.`,
+      `Échéance promise au client : ${PA_ETUDE_H} h après la demande.`
+    ]
+  };
+}
+
+/**
+ * Panier sur mesure : statut « etude », fiche dans la file de production, courriels (client et LMS).
+ * o = { envoyerCourriel, catalogue, courriels } ; ctx.waitUntil pour les courriels.
+ */
+async function paMettreAlEtude(env, d, etude, o, ctx) {
+  const quand = new Date(), fiche = paFicheEtude(o.catalogue, d, etude, quand);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("etude", d.id),
+      env.DB.prepare("INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)").bind(cheminClient(d.id) + "/etude.json", texteBase64(JSON.stringify(fiche, null, 2)), "Demande à l'étude · " + d.id, quand.toISOString())
+    ]);
+  } catch (e) { console.log("Demande à l'étude :", e && e.message); }
+  const pied = paPied(o.courriels, d.id), p = d.donnees || {}, taches = [];
+  if (paCourriel(d.contact)) { const m = paCourrielEtude(o.catalogue, d, etude); taches.push(o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + pied })); }
+  const echeance = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeStyle: "short", timeZone: "America/Toronto" }).format(new Date(fiche.echeance));
+  taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
+    `Demande sur mesure ${d.id} : à l'étude. Soumission promise au client d'ici ${PA_ETUDE_H} h, soit avant le ${echeance}.`, "",
+    `À étudier : ${etude.map(x => `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
+    `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
+    `Point de départ : ${p.metier || "—"}`, `Total estimé (prix de départ) : ${fiche.calcul ? fiche.calcul.total + " $ avant taxes" : "—"}`, "",
+    `Message : ${p.message || "—"}`, "",
+    `Le panier et le message sont dans la file de production : ${cheminClient(d.id)}/etude.json.`,
+    "Pour envoyer : /admin › Ajuster le prix (au besoin), puis « Envoyer la soumission »."
+  ].join("\n") }));
+  ctx.waitUntil(Promise.allSettled(taches));
+}
+
+/** « Envoyer la soumission » (/admin) : le lien part au client par courriel. Retourne { envoye, a } ou { envoye: false, raison }. */
+async function paEnvoyerSoumission(env, d, url, so, o) {
+  if (so.statut === "acceptee") return { envoye: false, raison: "La soumission est déjà acceptée" };
+  if (!env.ZEPTO_TOKEN) return { envoye: false, raison: "Courriels pas encore branchés (ZEPTO_TOKEN)" };
+  if (!paCourriel(d.contact)) return { envoye: false, raison: "Le contact du client n'est pas un courriel" };
+  const c = paCommandeValide(o.catalogue, d);
+  if (!c) return { envoye: false, raison: "Soumission impossible à chiffrer" };
+  const m = paCourrielSoumission(o.catalogue, d, url, so, c, d.statut === "etude" ? "etude" : "nouvelle");
+  const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id) });
+  return r && r.ok ? { envoye: true, a: d.contact } : { envoye: false, raison: "ZeptoMail a répondu " + ((r && r.status) || "?") + (r && r.detail ? " : " + r.detail : "") };
+}
+
+/* ------------------------------------------------------------------ rappel doux, 48 h après la soumission */
+const PA_SQL_RAPPELS = "SELECT s.jeton, s.demande, s.cree, s.expire, s.statut, d.recu, d.statut AS statut_demande, d.entreprise, d.nom, d.contact, d.region, d.donnees, a.lignes AS ajustements " +
+  "FROM soumissions s JOIN demandes d ON d.id = s.demande LEFT JOIN ajustements a ON a.demande = s.demande " +
+  "LEFT JOIN soumission_rappels r ON r.cle = s.demande || '|' || s.cree " +
+  "WHERE r.cle IS NULL AND s.cree <= ?1 AND s.cree > ?2 AND (s.statut = 'acceptee' OR s.expire > ?3) AND d.statut NOT IN ('client', 'fermee') " +
+  "AND NOT EXISTS (SELECT 1 FROM soumissions s2 WHERE s2.demande = s.demande AND s2.cree > s.cree) " +
+  "AND NOT EXISTS (SELECT 1 FROM factures f WHERE f.demande = s.demande AND f.type IN ('depot', 'complet') AND f.statut = 'paid') " +
+  "ORDER BY s.cree LIMIT ?4";
+const paHeureQc = m => Number(new Intl.DateTimeFormat("en-CA", { hour: "numeric", hourCycle: "h23", timeZone: "America/Toronto" }).format(m));
+
+/** Un seul rappel par soumission ; seulement de jour ; une soumission vieille de plus de 7 jours n'est jamais relancée. */
+async function paRappels(env, o, maintenant = new Date()) {
+  if (!env.ZEPTO_TOKEN) return { saute: "sans_courriel" };
+  const h = paHeureQc(maintenant);
+  if (h < PA_HEURES[0] || h >= PA_HEURES[1]) return { saute: "hors_heures" };
+  await o.assurerTables(env);
+  const iso = ms => new Date(ms).toISOString();
+  const { results } = await env.DB.prepare(PA_SQL_RAPPELS).bind(iso(+maintenant - 48 * 3600e3), iso(+maintenant - 7 * 864e5), maintenant.toISOString(), PA_LOT_RAPPELS).all();
+  let envoyes = 0;
+  for (const x of results || []) {
+    const noter = ok => env.DB.prepare("INSERT OR IGNORE INTO soumission_rappels (cle, demande, envoye, ok) VALUES (?1, ?2, ?3, ?4)").bind(x.demande + "|" + x.cree, x.demande, maintenant.toISOString(), ok).run();
+    let d, c;
+    try { d = { id: x.demande, recu: x.recu, statut: x.statut_demande, entreprise: x.entreprise, nom: x.nom, contact: x.contact, region: x.region, donnees: JSON.parse(x.donnees || "{}"), ajustements: JSON.parse(x.ajustements || "[]") }; c = paCommandeValide(o.catalogue, d); } catch { c = null; }
+    if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
+    const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
+    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id) });
+    await noter(r && r.ok ? 1 : 0);                                          // noté même en échec : jamais deux rappels
+    if (r && r.ok) envoyes++;
+  }
+  return { envoyes, examines: (results || []).length };
+}
+
+/** Tâches planifiées du parcours : rappels aux 5 minutes, purge chaque jour. */
+async function paTache(env, o, cron, maintenant = new Date()) {
+  if (cron === "17 7 * * *") { await o.assurerTables(env); await env.DB.prepare("DELETE FROM soumission_rappels WHERE envoye < ?1").bind(new Date(+maintenant - 90 * 864e5).toISOString()).run(); return { purge: true }; }
+  return paRappels(env, o, maintenant);
+}
+
+/* ---- fin de parcours.js ---- */
+
+const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
 const LIMITE_PAR_IP = 5;          // demandes par tranche de 10 minutes
 const RETENTION_JOURS = 365;
@@ -4551,7 +4867,7 @@ async function envoyerCourriel(env, { a, nom, objet, corps, repondreA, repondreN
   return { ok: r.ok, status: r.status, detail };
 }
 
-async function notifier(env, d) {
+async function notifier(env, d, lien = null) {
   const mod = id => courriels.modeles.find(m => m.id === id);
   const vars = {
     prenom: d.nom.split(/\s+/)[0], entreprise: d.entreprise, code: d.ref, depart: d.metier || "—",
@@ -4561,14 +4877,16 @@ async function notifier(env, d) {
   const taches = [];
   if (estCourriel(d.contact)) {
     const m = mod("accuse_reception");
-    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) + pied }));
+    // Panier standard : la soumission (4 étapes, un seul lien) part tout de suite, à la place de l'accusé de réception.
+    const x = lien ? paCourrielSoumission(catalogue, lien.d, lien.url, lien.so, lien.c) : { objet: remplir(m.objet, vars), corps: remplir(m.texte, vars) };
+    taches.push(envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: x.objet, corps: x.corps + pied }));
   }
   const interne = [
     `Nouvelle demande ${d.ref}`, "",
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${d.metier || "—"}`, `Options : ${d.options || "—"}`,
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
-    `Message : ${d.message || "—"}`
+    `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
   ].join("\n");
   taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne }));
   return Promise.allSettled(taches);
@@ -4597,24 +4915,23 @@ async function recevoir(req, env, ctx) {
     "INSERT OR IGNORE INTO demandes (id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees, ip_hash) VALUES (?1, ?2, 'nouvelle', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"
   ).bind(ref, recu, demande.entreprise, demande.nom, demande.contact, demande.region, demande.total, demande.mensuel,
     JSON.stringify({ ...demande.projet, metier: demande.metier, message: demande.message, options_texte: demande.options }), ipHash).run();
-  // Kit de marque seul : soumission créée tout de suite, le client paie et télécharge sans attendre.
-  let soumission;
-  if (env.STRIPE_KEY) {
-    try {
-      // même appareil seulement : une référence devinée ne donne jamais accès à la soumission d'un autre
-      const proprio = await env.DB.prepare("SELECT ip_hash FROM demandes WHERE id = ?1").bind(ref).first();
-      const dd = proprio && proprio.ip_hash === ipHash ? await lireDemande(env, ref) : null;
-      if (dd && kitSeul(dd)) {
-        await assurerTables(env);
-        const so = await assurerSoumission(env, dd);
-        if (so.statut !== "acceptee") soumission = new URL(req.url).origin + "/s/" + so.jeton;
-      }
-    } catch (e) { console.log("Soumission automatique du kit :", e && e.message); }
-  }
-  if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true, ...(soumission ? { soumission } : {}) }, 200, h);
+  // Parcours (parcours.js) : panier standard (Kit de marque compris) → soumission tout de suite, le client paie sans attendre ;
+  // option « sur étude » → demande à l'étude, soumission envoyée après l'étude. Même appareil seulement :
+  // une référence devinée ne donne jamais accès à la soumission d'un autre.
+  let soumission, dd = null, c = null, so = null, etude = [];
+  try {
+    const proprio = await env.DB.prepare("SELECT ip_hash FROM demandes WHERE id = ?1").bind(ref).first();
+    dd = proprio && proprio.ip_hash === ipHash ? await lireDemande(env, ref) : null;
+    etude = dd ? paEtude(catalogue, dd.donnees) : [];
+    c = dd && !etude.length && env.STRIPE_KEY ? paCommandeValide(catalogue, dd) : null;
+    if (c) { so = await assurerSoumission(env, dd); if (so.statut !== "acceptee") soumission = new URL(req.url).origin + "/s/" + so.jeton; }
+  } catch (e) { console.log("Parcours de la demande :", e && e.message); }
+  const suite = { ...(soumission ? { soumission } : {}), ...(etude.length ? { etude: true } : {}) };
+  if (res.meta && res.meta.changes === 0) return json({ ok: true, ref, doublon: true, ...suite }, 200, h);
 
-  ctx.waitUntil(notifier(env, { ...demande, ref }).catch(() => {}));
-  return json({ ok: true, ref, ...(soumission ? { soumission } : {}) }, 201, h);
+  if (etude.length) await paMettreAlEtude(env, dd, etude, OUTILS_PA, ctx);
+  else ctx.waitUntil(notifier(env, { ...demande, ref }, soumission ? { url: soumission, d: dd, so, c } : null).catch(() => {}));
+  return json({ ok: true, ref, ...suite }, 201, h);
 }
 
 /* ------------------------------------------------------------------ administration */
@@ -4642,6 +4959,7 @@ async function assurerTables(env) {
   await modifTables(env);                                // demandes de modifications des forfaits (modif.js)
   await iaTables(env);                                   // assistant de clavardage IA (chat.js) : tables et réglages de la démo
   await pcTables(env);                                   // portail client (portail.js) : tables, portail de la démo
+  for (const q of PA_SQL) await env.DB.prepare(q).run();   // parcours (parcours.js) : rappels des soumissions
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -4691,7 +5009,7 @@ async function liste(req, env) {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null;
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
+    return { ...r, donnees, etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
   }) });
 }
 async function statut(req, env) {
@@ -4793,12 +5111,10 @@ async function assurerSoumission(env, d) {
   if (!so) {
     so = { jeton: nouveauJeton(), cree: maintenant.toISOString(), expire: new Date(+maintenant + VALIDITE_JOURS * 864e5).toISOString(), statut: "envoyee", accepte_le: null };
     await env.DB.prepare("INSERT INTO soumissions (jeton, demande, cree, expire, statut) VALUES (?1, ?2, ?3, ?4, 'envoyee')").bind(so.jeton, d.id, so.cree, so.expire).run();
-    if (d.statut === "nouvelle" || d.statut === "maquette") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
+    if (d.statut === "nouvelle" || d.statut === "maquette" || d.statut === "etude") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
   }
   return so;
 }
-/** Commande du Kit de marque seul (prix fixe, fichiers générés) : elle passe directement à la soumission et au paiement, sans intervention. */
-const kitSeul = d => avecKit(d) && d.donnees.depart === "marque" && !(d.donnees.options || []).length && !(d.donnees.forfaits_mensuels || []).length;
 /** Projet de site (pas seulement une marque) : il a un questionnaire de démarrage. */
 const projetSite = d => !!(d && d.donnees && d.donnees.depart && d.donnees.depart !== "marque");
 /** Note de la facture Stripe : où aller après le paiement (kit à télécharger, questionnaire de démarrage). */
@@ -4818,8 +5134,9 @@ async function adminSoumission(req, env) {
   const d = await lireDemande(env, b.id);
   if (!d) return json({ ok: false, erreur: "Demande introuvable." }, 404);
   try { if (!chiffrer(catalogue, d).lignes.length) return json({ ok: false, erreur: "Aucun article à soumettre pour cette demande." }, 400); } catch (e) { return erreur(e); }
-  const so = await assurerSoumission(env, d);
-  return json({ ok: true, url: new URL(req.url).origin + "/s/" + so.jeton, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
+  const so = await assurerSoumission(env, d), url = new URL(req.url).origin + "/s/" + so.jeton;
+  const envoi = b.envoyer === true ? await paEnvoyerSoumission(env, d, url, so, OUTILS_PA) : {};   // « Envoyer la soumission » : le lien part au client par courriel
+  return json({ ok: true, url, ...envoi, soumission: { cree: so.cree, expire: so.expire, statut: so.statut, accepte_le: so.accepte_le } });
 }
 
 /** Le kit est livrable si la demande comprend le Kit de marque et qu'un premier paiement (dépôt ou complet) est reçu. */
@@ -4931,7 +5248,9 @@ async function soumissionPublique(req, env, ctx, jeton) {
   let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
   const kit = avecKit(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/kit" : "";
   const depart = projetSite(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/depart" : "";
-  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart }));
+  const dep = depart ? await env.DB.prepare("SELECT soumis FROM departs WHERE demande = ?1").bind(d.id).first() : null;
+  const etat = { paye: kitPaye(fs), termine: !!(dep && dep.soumis), solde: fs.find(x => x.type === "solde" && x.statut !== "void") || null };
+  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart, ...etat }));
 
   if (so.statut !== "acceptee") {
     if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
@@ -5097,6 +5416,8 @@ async function adminSites(req, env) {
 
 /** Ce dont le module des rendez-vous (rdv.js) a besoin. */
 const OUTILS_RDV = { envoyerCourriel, hacher, autorise, assurerTables };
+/** Ce dont le parcours d'achat (parcours.js) a besoin. */
+const OUTILS_PA = { envoyerCourriel, assurerTables, catalogue, courriels };
 
 async function router(req, env, ctx) {
     const url = new URL(req.url);
@@ -5149,7 +5470,7 @@ export default {
   async scheduled(evt, env) {
     if (evt.cron === "17 7 * * *") {
       const limite = new Date(Date.now() - RETENTION_JOURS * 864e5).toISOString();
-      await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'maquette', 'soumission', 'fermee')").bind(limite).run();
+      await env.DB.prepare("DELETE FROM demandes WHERE recu < ?1 AND statut IN ('nouvelle', 'etude', 'maquette', 'soumission', 'fermee')").bind(limite).run();
       await assurerTables(env);
       await env.DB.prepare("DELETE FROM messages WHERE recu < ?1").bind(new Date(Date.now() - MESSAGES_JOURS * 864e5).toISOString()).run();
       await rvPurger(env);                               // rendez-vous : 90 jours après leur date
@@ -5163,6 +5484,7 @@ export default {
     try { await syncAuto(env); } catch (e) { console.log("Synchronisation Stripe :", e && e.message); }
     try { await verifierBranchements(env); } catch (e) { console.log("Vérification des branchements :", e && e.message); }
     try { if (env.GITHUB_TOKEN) { await assurerTables(env); const r = await pousserSortie(env); if (r.pousses || r.erreur) console.log("Production :", JSON.stringify(r)); } } catch (e) { console.log("File de production :", e && e.message); }
+    try { await paTache(env, OUTILS_PA, evt.cron); } catch (e) { console.log("Parcours (rappels des soumissions) :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }
