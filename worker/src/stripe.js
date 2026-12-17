@@ -4,7 +4,8 @@
  * Tout part de data/catalogue.json (la même source que le site) :
  *   - synchroniser()  crée ou met à jour les produits et les prix Stripe (prix de lancement et prix régulier),
  *                     repérés par des clés stables (« lookup keys ») : lms_<article>_lancement / _regulier.
- *   - lignesProjet()  recalcule côté serveur les lignes d'une demande (jamais les montants envoyés par le navigateur).
+ *   - lignesProjet()  recalcule côté serveur les lignes d'une demande (jamais les montants envoyés par le navigateur),
+ *                     ou reprend les lignes figées à l'émission de la soumission (option fige, voir figer.js).
  *   - facturer()      crée la facture Stripe (dépôt 50 %, solde ou paiement complet) avec TPS/TVQ ou TVH ;
  *                     Stripe l'envoie par courriel au client avec un lien de paiement.
  *   - abonner()       démarre les forfaits mensuels (facture envoyée chaque mois par Stripe).
@@ -155,7 +156,8 @@ export function validerAjustements(liste) {
   return out;
 }
 
-export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [] } = {}) {
+export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
+  if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
   const p = projet || {};
   const GAM = Object.fromEntries(cat.gammes.map(g => [g.id, g]));
   const OPT = {}; cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
@@ -187,6 +189,14 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   const total = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100;
   return { lignes, mensuels, total, site: !!site };
+}
+
+/** Lignes figées à l'émission de la soumission (figer.js), plus les ajustements de /admin : le catalogue du jour ne compte plus. */
+function lignesFigees(fige, ajustements) {
+  const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: l.nom, montant: l.montant }));
+  const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true }));
+  for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
+  return { lignes, mensuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
 }
 
 /** Part d'une ligne, en cents, selon le type de facture. Dépôt + solde = total exact, au cent près. */
@@ -228,7 +238,7 @@ const TITRES = {
  */
 export async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: d.fige });
   if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
   if (calc.total <= 0) throw new ErreurStripe("Le total après ajustements doit être positif.", 400, "total");
   if (type !== "complet" && !calc.site) throw new ErreurStripe("Une commande de marque seule se facture en un seul paiement (complet).", 400, "type");
@@ -261,19 +271,29 @@ export async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   return { facture: fin, client: cl, envoyee, total_serveur: calc.total };
 }
 
-/** Démarre les forfaits mensuels de la demande (prix repérés par leurs clés). */
+/**
+ * Démarre les forfaits mensuels de la demande (prix repérés par leurs clés).
+ * Prix figés (d.fige) : le prix Stripe de la clé s'il a encore le montant figé, sinon un prix propre à cet abonnement (price_data).
+ */
 export async function abonner(env, cat, d, { client } = {}) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu) });
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), fige: d.fige });
   if (!calc.mensuels.length) throw new ErreurStripe("Aucun forfait mensuel dans cette demande.", 400, "vide");
   const r = await appel(env, "GET", "prices", { lookup_keys: calc.mensuels.map(m => m.cle), active: "true", limit: 100 });
   const parCle = new Map((r.data || []).map(p => [p.lookup_key, p]));
-  const manquants = calc.mensuels.filter(m => !parCle.has(m.cle)).map(m => m.cle);
+  const item = m => {
+    const p = parCle.get(m.cle), montant = cents(m.montant);
+    if (p && (!m.fige || p.unit_amount === montant)) return { price: p.id };
+    if (m.fige && m.produit) return { price_data: { currency: "cad", product: m.produit, unit_amount: montant, recurring: { interval: "month" }, tax_behavior: "exclusive" } };
+    return null;
+  };
+  const items = calc.mensuels.map(item);
+  const manquants = calc.mensuels.filter((m, i) => !items[i]).map(m => m.cle);
   if (manquants.length) throw new ErreurStripe("Prix introuvables : synchronisez d'abord le catalogue (" + manquants.join(", ") + ").", 409, "sync");
   const taxes = await tauxTaxes(env, d.region);
   const cl = client || (await creerClient(env, d)).id;
   const s = await appel(env, "POST", "subscriptions", {
     customer: cl, collection_method: "send_invoice", days_until_due: 7,
-    items: calc.mensuels.map(m => ({ price: parCle.get(m.cle).id })),
+    items,
     default_tax_rates: taxes, description: `Forfaits mensuels · ${d.entreprise}`,
     metadata: { demande: d.id, type: "abonnement" }
   }, { idem: `lms-abonnement-${d.id}` });

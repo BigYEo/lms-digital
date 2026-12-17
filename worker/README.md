@@ -12,14 +12,15 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 - **Stripe** (dès que le secret `STRIPE_KEY` existe) :
   - bouton « Synchroniser le catalogue Stripe » : crée les produits et les prix depuis `data/catalogue.json` (prix de lancement et prix régulier, clés `lms_<article>_lancement` / `_regulier`) ;
   - changement de prix (nouvelle `version` du catalogue) : la synchronisation automatique (aux 5 minutes) crée un nouveau prix Stripe pour chaque montant changé, lui transfère la clé et retire l'ancien prix ; les abonnements déjà vendus gardent leur prix. Le 1er avril 2027, le prix par défaut de chaque produit passe au prix régulier sans créer de prix ;
-  - boutons « Facturer le dépôt (50 %) », « Facturer le solde », « Facturer la commande » (marque seule) : le serveur recalcule les lignes à partir du catalogue, ajoute TPS + TVQ (QC) ou TVH (ON), et Stripe envoie la facture au client avec un lien de paiement ;
-  - bouton « Démarrer les forfaits mensuels » : abonnement Stripe, facture envoyée chaque mois ;
+  - boutons « Facturer le dépôt (50 %) », « Facturer le solde », « Facturer la commande » (marque seule) : le serveur reprend les lignes **figées à la soumission** (voir « Prix figés » ; à défaut, le catalogue du jour, alors figé à cette facture), ajoute les ajustements, TPS + TVQ (QC) ou TVH (ON), et Stripe envoie la facture au client avec un lien de paiement ;
+  - bouton « Démarrer les forfaits mensuels » : abonnement Stripe aux montants figés, facture envoyée chaque mois ;
   - `/stripe/webhook` : une facture payée met à jour la page /admin, la demande passe à « client » après le dépôt, et un avis part vers info@ (si ZeptoMail est configuré).
 
 ## Soumission en ligne
 Un panier standard reçoit sa soumission dès la demande (voir « Parcours d'achat » plus bas). Sur /admin, « Créer la soumission en ligne »
 donne aussi un lien privé (valide 30 jours), par exemple après une soumission expirée.
-La page montre les lignes recalculées, les taxes, le dépôt, les forfaits mensuels et les conditions.
+La page montre les lignes figées à l'émission (voir « Prix figés »), les taxes, le dépôt, les forfaits mensuels, les conditions
+et « Prix garantis jusqu'au <échéance> » (« jusqu'à la livraison » une fois acceptée).
 Le client coche « J'accepte » : l'acceptation est enregistrée (date, empreinte d'IP), la facture du dépôt
 (ou du paiement complet pour une marque seule) est créée dans Stripe et il arrive sur la page de paiement.
 
@@ -88,6 +89,36 @@ et `etude: true` pour le sur mesure ; le message de fin et le bouton doivent sui
 
 **Stripe** : les moyens de paiement offerts sur la page de la facture sont ceux des réglages de facturation
 (Paramètres › Facturation › Factures › Moyens de paiement par défaut). Vérifier que Cartes, Apple Pay et Google Pay y sont activés.
+
+## Prix figés à la soumission (`src/figer.js`)
+
+Une soumission émise garde ses prix, même si `data/catalogue.json` change ou que les prix réguliers commencent (1er avril 2027).
+
+- **Ce qui est figé** (table `prix_figes`, une ligne par soumission, clé `<demande>|<émise le>`, jamais le jeton du lien) : articles,
+  quantités, montants unitaires, sous-total, taux et montants de taxes, dépôt (ou paiement complet) et solde, mensualités
+  (avec le produit Stripe), version du catalogue, période (`lancement` ou `regulier`) et source (`emission`, `acceptation`, `facture`,
+  `migration`, `migration_jour`). Montants des lignes en dollars, `base` en cents, **sans** les ajustements.
+- **Quand** : à l'émission de la soumission (`assurerSoumission` : panier standard dès la demande, ou « Créer / Envoyer la soumission »).
+  Facture créée sans soumission valide (facturation directe dans /admin) : figés à cette facture, au catalogue du jour (clé `d:<demande>`).
+- **Qui s'en sert** : la page `/s/<jeton>`, les courriels de soumission et de rappel, le dépôt, le solde, le paiement complet,
+  « Démarrer les forfaits mensuels » (prix Stripe de la clé s'il a encore le montant figé, sinon `price_data` au montant figé, propre
+  à cet abonnement), `commande.json` de la production (`prix_figes`), /admin (`calcul`, `prix_figes`) et `/admin/ajustements`.
+  Les **ajustements** de /admin s'ajoutent toujours par-dessus les lignes figées, au moment du calcul.
+- **Validité** (conditions, art. 2 : « Elle est valide 30 jours ») : prix garantis jusqu'à l'échéance de la soumission (30 jours,
+  `VALIDITE_JOURS`). Acceptée, ou facturée (dépôt, complet ou solde) : garantis **jusqu'à la livraison** (`engage_le`). Échue sans
+  acceptation ni facture : la nouvelle soumission est chiffrée au catalogue du jour et le dit en tête (« Cette soumission remplace
+  celle du …, expirée le … : elle est calculée aux prix en vigueur le … ») et dans le courriel ; l'ancien lien montre toujours
+  l'ancienne. La période suit toujours la date de réception de la demande (conditions, art. 2).
+- **Migration douce** : une demande qui a une soumission ou une facture mais aucune ligne figée est figée au premier accès
+  (page, /admin/facturer, webhook, rappel…), avec le catalogue qui était en vigueur quand on le retrouve : montant de la première
+  facture (dépôt ou complet), sinon total avant taxes affiché par le site à la demande, comparés à la grille du jour puis aux
+  grilles d'avant (`FG_HISTORIQUE` : 2026-12-16d à g). Sinon : catalogue du jour, `source: "migration_jour"`, et une ligne
+  `Prix figés (migration) : … figée au catalogue du jour …` dans le journal du Worker. Soumission déjà acceptée : engagée à sa date
+  d'acceptation ; facture déjà créée : à la date de la première facture.
+- **Prochain changement de grille** : rien à faire pour les nouvelles soumissions. `FG_HISTORIQUE` ne sert qu'aux demandes
+  d'avant cette mise à jour.
+- **Sous-requêtes** : +1 lecture D1 par accès à une demande ; +1 écriture à l'émission et à l'acceptation ; migration : +2 une seule fois ;
+  /admin : +1 pour toutes les demandes. Purge quotidienne : les lignes figées d'une demande détruite partent avec elle.
 
 ## État
 Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur `main` : dossier `/worker`, commande `npx wrangler deploy`. Base D1 `lms-demandes` reliée.

@@ -31,6 +31,7 @@ import { paCourrielSoumission, paPied } from "./parcours.js";
 import { MODIF_STATUTS, MODIF_MAX_NOTE, MODIF_MAX_MINUTES_APPEL, modifMois, modifCourrielSuivi } from "./modif.js";
 import { APERCU, idSiteDe, ID_SITE } from "./sites.js";
 import { texteBase64, cheminClient } from "./depart.js";
+import { fgRefiger, fgCle } from "./figer.js";
 
 export const RT_DOSSIER = "retours";
 export const RT_TYPES = ["modif_statut", "etude_soumission", "site_pret", "livraison_mensuelle"];
@@ -328,7 +329,10 @@ async function rtEtude(env, o, v, f) {
       f.noter({ maj: { total: calc.total } })]);
     d = { ...d, donnees, ajustements: v.sur_mesure };
   }
-  const so = await o.assurerSoumission(env, d), url = RT_ORIGINE + "/s/" + so.jeton, c = chiffrer(cat, d);
+  const avant = new Set((d.figes || []).map(r => r.cle));             // soumission déjà émise (et figée) avant cette étude ?
+  const so = await o.assurerSoumission(env, d), url = RT_ORIGINE + "/s/" + so.jeton;
+  if (so.statut !== "acceptee" && avant.has(fgCle(d.id, so.cree))) await fgRefiger(env, cat, d, so);   // étude revue avant l'acceptation : prix refigés (figer.js)
+  const c = chiffrer(cat, d);
   if (f.etapes.courriel === undefined) {
     const m = paCourrielSoumission(cat, d, url, so, c, "etude"), corps = rtAvecMessage(m.corps, v.message) + paPied(o.courriels, d.id);
     const courriel = RT_COURRIEL.test(d.contact || "") ? await rtCourriel(env, o, { a: d.contact, nom: d.nom, objet: m.objet, corps, priorite: "critique" }) : "sans_courriel";

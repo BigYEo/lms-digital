@@ -51,6 +51,7 @@ import { accTables, accRouter, accTache, accPourDepart } from "./acces.js";
 import { bqRouter, bqTables, bqPurger } from "./boutique.js";
 import { rtTables, rtTraiter, rtRouter, rtPurger } from "./retours.js";
 import { domTables, domQuotidien, domRouter } from "./domaines.js";
+import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger } from "./figer.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -235,6 +236,7 @@ async function assurerTables(env) {
   await accTables(env);                                  // accès aux comptes des clients : suivi et rappels J+3, J+7 (acces.js)
   await bqTables(env);                                   // boutique en ligne (boutique.js) : comptes Stripe Connect, produits, paniers, commandes
   await rtTables(env); await domTables(env);             // retours de la production (retours.js), rappels de domaines (domaines.js)
+  await fgTables(env);                                   // prix figés à l'émission de la soumission (figer.js)
   tablesPretes = true;
 }
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
@@ -246,7 +248,7 @@ async function lireDemande(env, id) {
   if (!r) return null;
   await assurerTables(env);
   const a = await env.DB.prepare("SELECT lignes FROM ajustements WHERE demande = ?1").bind(id).first();
-  return { ...r, donnees: JSON.parse(r.donnees || "{}"), ajustements: a ? JSON.parse(a.lignes || "[]") : [] };
+  return fgAttacher(env, catalogue, { ...r, donnees: JSON.parse(r.donnees || "{}"), ajustements: a ? JSON.parse(a.lignes || "[]") : [] });   // d.fige : prix figés (figer.js)
 }
 async function facturesDe(env, id) {
   const { results } = await env.DB.prepare("SELECT id, demande, type, statut, montant, url, numero, client, cree FROM factures WHERE demande = ?1 ORDER BY cree").bind(id).all();
@@ -271,6 +273,7 @@ async function liste(req, env) {
   const sync = { a_jour: E.sync_fait === signatureCatalogue(), curseur: Number(E.sync_curseur) || 0 };
   const { results: ss } = await env.DB.prepare("SELECT jeton, demande, cree, expire, statut, accepte_le FROM soumissions ORDER BY cree").all();
   const { results: aj } = await env.DB.prepare("SELECT demande, lignes FROM ajustements").all();
+  const figesDe = fgParDemande((await env.DB.prepare(FG_SQL_TOUS).all()).results);   // prix figés (figer.js)
   const { results: dps } = await env.DB.prepare("SELECT demande, maj, soumis FROM departs").all();
   const { results: nfs } = await env.DB.prepare("SELECT demande, COUNT(*) AS n FROM fichiers WHERE role = 'photo' GROUP BY demande").all();
   const { results: srt } = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(pousse) AS p FROM sortie").all();
@@ -283,9 +286,9 @@ async function liste(req, env) {
   const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
   return json({ ok: true, courriels: courrielsJour, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
-    let serveur = null;
-    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [] }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
+    let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
+    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
+    return { ...r, donnees, prix_figes: fgResume(fige), etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null };
   }) });
 }
 async function statut(req, env) {
@@ -312,6 +315,7 @@ async function adminFacturer(req, env) {
   const deja = fs.find(f => f.type === b.type && f.statut !== "void");
   if (deja) return json({ ok: false, erreur: "Cette facture existe déjà.", facture: deja }, 409);
   try {
+    await fgEngager(env, catalogue, d);                  // facturée : les prix figés valent jusqu'à la livraison (figés maintenant s'il n'y en a pas)
     const r = await facturer(env, catalogue, d, b.type, { client: (fs.find(f => f.client) || {}).client, note: await lienKit(env, d, new URL(req.url).origin) });
     const f = r.facture;
     await enregistrerFacture(env, { id: f.id, demande: d.id, type: b.type, statut: f.status || "open", montant: (f.total ?? f.amount_due ?? 0) / 100, url: f.hosted_invoice_url, numero: f.number, client: r.client });
@@ -371,7 +375,7 @@ async function adminAjustements(req, env) {
   if (fs.some(f => f.type !== "abonnement" && f.type !== "mensuel" && f.statut !== "void")) return json({ ok: false, erreur: "Une facture existe déjà : le prix ne peut plus changer (annule-la dans Stripe d'abord)." }, 409);
   const so = await env.DB.prepare("SELECT statut FROM soumissions WHERE demande = ?1 AND statut = 'acceptee' LIMIT 1").bind(d.id).first();
   if (so) return json({ ok: false, erreur: "La soumission est déjà acceptée : le prix ne peut plus changer." }, 409);
-  let calc; try { calc = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: lignes }); } catch (e) { return erreur(e); }
+  let calc; try { calc = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: lignes, fige: d.fige }); } catch (e) { return erreur(e); }
   if (calc.total <= 0) return json({ ok: false, erreur: "Le total après ajustements doit être positif." }, 400);
   await env.DB.prepare("INSERT INTO ajustements (demande, lignes, maj) VALUES (?1, ?2, ?3) ON CONFLICT(demande) DO UPDATE SET lignes = excluded.lignes, maj = excluded.maj")
     .bind(d.id, JSON.stringify(lignes), new Date().toISOString()).run();
@@ -387,6 +391,7 @@ async function assurerSoumission(env, d) {
   if (!so) {
     so = { jeton: nouveauJeton(), cree: maintenant.toISOString(), expire: new Date(+maintenant + VALIDITE_JOURS * 864e5).toISOString(), statut: "envoyee", accepte_le: null };
     await env.DB.prepare("INSERT INTO soumissions (jeton, demande, cree, expire, statut) VALUES (?1, ?2, ?3, ?4, 'envoyee')").bind(so.jeton, d.id, so.cree, so.expire).run();
+    await fgEmettre(env, catalogue, d, so);              // ses prix sont figés, garantis jusqu'à son échéance (figer.js)
     if (d.statut === "nouvelle" || d.statut === "maquette" || d.statut === "etude") await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("soumission", d.id).run();
   }
   return so;
@@ -436,9 +441,9 @@ async function kitClient(req, env, jeton) {
 /* ------------------------------------------------------------------ questionnaire de démarrage */
 const enFile = (env, chemin, contenuB64, message) => env.DB.prepare(SQL_SORTIE).bind(chemin, contenuB64, message, new Date().toISOString()).run();
 async function fileCommande(env, d, origine) {
-  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
+  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
-  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul,
+  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul, prix_figes: fgResume(d.fige),
     factures: await facturesDe(env, d.id), questionnaire: so ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString() };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
 }
@@ -520,6 +525,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
   if (!so) return introuvable();
   const d = await lireDemande(env, so.demande);
   if (!d) return introuvable();
+  fgSoumission(d, so);                                   // les prix figés de cette soumission (figer.js)
   let c; try { c = chiffrer(catalogue, d); } catch (e) { return pageHtml(pageMessage("Soumission indisponible", "Nous corrigeons un détail de votre soumission. Écrivez-nous et nous vous la renvoyons."), 500); }
   const fs = await facturesDe(env, d.id);
   let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
@@ -536,6 +542,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
     const quand = new Date().toISOString();
     const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
     await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
+    await fgEngager(env, catalogue, d, { so, quand });     // acceptée : ses prix valent jusqu'à la livraison (figer.js)
     so.statut = "acceptee"; so.accepte_le = quand;
     ctx.waitUntil(envoyerCourriel(env, {
       a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
@@ -767,6 +774,7 @@ export default {
       try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
       try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
+      try { await fgPurger(env); } catch (e) { console.log("Prix figés (purge) :", e && e.message); }   // lignes figées des demandes détruites
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
       try { await domQuotidien(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Domaines (rappels) :", e && e.message); } try { await rtPurger(env); } catch (e) { console.log("Retours (purge) :", e && e.message); }
@@ -780,8 +788,11 @@ export default {
     // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
     // Retours de la production (retours.js) : un fichier par passage (RETOURS_LOT), après la file de production et avant la surveillance.
-    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await rtTraiter(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Retours de production :", e && e.message); }
+    let rtBilan = null;
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); rtBilan = await rtTraiter(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Retours de production :", e && e.message); }
     // Surveillance des sites clients : en dernier, pour ne jamais priver Stripe ni la file de production de sous-requêtes.
-    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
+    // Un fichier de retour traité (une étude crée une soumission, fige ses prix et envoie des courriels) : la surveillance attend le
+    // passage suivant (5 minutes plus tard) pour que le total reste sous les 50 sous-requêtes du plan gratuit.
+    if (evt.cron === "*/5 * * * *" && !(rtBilan && rtBilan.traites > 0)) try { await assurerTables(env); await svVerifier(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance des sites :", e && e.message); }
   }
 };

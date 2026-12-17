@@ -28,20 +28,22 @@ export function taxes(cat, region, montantsCents) {
   return taux.map(([nom, pct]) => ({ nom, pct, montant: montantsCents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
 }
 
-/** Tout ce qu'affiche la soumission, en cents. */
+/** Tout ce qu'affiche la soumission, en cents. Prix figés (d.fige, figer.js) : leurs lignes et leurs taux, plus les ajustements. */
 export function chiffrer(cat, d) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements });
+  const f = d.fige && Array.isArray(d.fige.lignes) ? d.fige : null;
+  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: f });
+  const T = f && Array.isArray(f.taux) ? { taxes: { [d.region]: f.taux, QC: f.taux } } : cat;
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
   const sous = lignes.reduce((t, l) => t + l.cents, 0);
-  const tx = taxes(cat, d.region, lignes.map(l => l.cents));
+  const tx = taxes(T, d.region, lignes.map(l => l.cents));
   const total = sous + tx.reduce((t, x) => t + x.montant, 0);
   const premiers = lignes.map(l => part(l.montant, type));
-  const txP = taxes(cat, d.region, premiers);
+  const txP = taxes(T, d.region, premiers);
   const premier = premiers.reduce((a, b) => a + b, 0) + txP.reduce((t, x) => t + x.montant, 0);
   const mensuels = calc.mensuels.map(m => ({ ...m, cents: Math.round(m.montant * 100) }));
   const sousM = mensuels.reduce((t, m) => t + m.cents, 0);
-  const txM = taxes(cat, d.region, mensuels.map(m => m.cents));
+  const txM = taxes(T, d.region, mensuels.map(m => m.cents));
   return { calc, type, lignes, sous, tx, total, premier, reste: total - premier, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
 }
 
@@ -141,6 +143,11 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   const no = "S-" + d.id.replace(/^LMS-/, "");
   const acceptee = s.statut === "acceptee";
   const expiree = !acceptee && new Date(s.expire) < new Date();
+  // Prix figés (figer.js) : garantis jusqu'à l'échéance de la soumission, puis jusqu'à la livraison une fois acceptée ou facturée.
+  const fg = d.fige || null, engage = acceptee || !!(fg && fg.engage_le), garanti = (fg && fg.garanti_jusqu) || s.expire;
+  const lancement = fg ? fg.periode === "lancement" : enSolde(cat, d.recu);
+  const remplace = fg && fg.remplace && fg.remplace.emise && fg.remplace.expiree && !expiree && !acceptee
+    ? `<p class="projet">Cette soumission remplace celle du ${escS(dateLongue(fg.remplace.emise))}, expirée le ${escS(dateLongue(fg.remplace.expiree))} sans avoir été acceptée : elle est calculée aux prix en vigueur le ${escS(dateLongue(fg.emise || s.cree))}.</p>` : "";
   paye = paye || !!(f && f.statut === "paid");
   const rondes = g ? `${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}` : "";
 
@@ -167,14 +174,14 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     ${fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
     <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
   </ul>`;
-  const valide = `<p class="valide">Prix garantis jusqu'au ${escS(dateLongue(s.expire))}.</p>`;
+  const valide = `<p class="valide">${engage ? "Prix garantis jusqu'à la livraison." : `Prix garantis jusqu'au ${escS(dateLongue(garanti))}.`}</p>`;
   const recharger = `<p class="valide">Vous venez de payer ? La confirmation arrive en moins d'une minute : rechargez cette page.</p>`;
 
   // Un seul gros bouton par état.
   let action = "", enHaut = false;
   if (expiree) {
     enHaut = true;
-    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}.</div><p>Demandez-en une nouvelle : nous vous l'envoyons par courriel. Vous pouvez aussi appeler au ${escS(cat.contact.telephone)}.</p>
+    action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}.</div><p>Ses prix étaient garantis jusqu'à cette date. Demandez-en une nouvelle : elle sera calculée aux prix en vigueur le jour où nous l'émettons, et nous vous l'envoyons par courriel. Vous pouvez aussi appeler au ${escS(cat.contact.telephone)}.</p>
       <a class="btn" href="mailto:${escS(cat.contact.courriel)}?subject=${encodeURIComponent("Nouvelle soumission " + no + " · " + d.entreprise)}">${libelle("Demander une nouvelle soumission")}</a>`;
   } else if (!acceptee) {
     const bouton = env.STRIPE_KEY ? libelle(site ? "Accepter et payer le dépôt" : "Accepter et payer", c.premier) : libelle("Accepter la soumission");
@@ -216,6 +223,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   <div class="hd"><div class="logo"><i></i>${escS(e.nom_commercial)}</div><button class="imp np" type="button" onclick="print()">Imprimer ou PDF</button></div>
   <h1>Soumission ${escS(no)}</h1>
   <p class="meta">Pour <b>${escS(d.entreprise)}</b> · émise le ${escS(dateLongue(s.cree))} · ${acceptee ? `acceptée le ${escS(dateLongue(s.accepte_le))}` : `valide jusqu'au ${escS(dateLongue(s.expire))}`}</p>
+  ${remplace}
   ${etapes}
   ${enHaut ? bloc : ""}
   ${p.metier || g || fm ? `<p class="projet">${[p.metier ? `<b>Projet :</b> ${escS(p.metier)}` : "", g ? `gamme ${escS(g.nom)}` : fm ? escS(fm.nom) : "", p.domaine ? `domaine ${escS(p.domaine)}` : ""].filter(Boolean).join(" · ")}</p>` : ""}
@@ -226,7 +234,9 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
-    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près. ${enSolde(cat, d.recu) ? `Prix de lancement garantis pour ce projet, même si le travail se termine après le ${escS(cat.solde.fin_texte)}.` : "Prix réguliers affichés sur le site."}</li>
+    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près. ${lancement ? "Prix de lancement" : "Prix réguliers"} ${engage ? `garantis jusqu'à la livraison : le solde et les mensualités de démarrage suivent cette soumission, même si nos prix changent${lancement ? ` ou que le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`
+      : expiree ? `garantis jusqu'au ${escS(dateLongue(garanti))}, échéance de cette soumission.`
+      : `garantis jusqu'au ${escS(dateLongue(garanti))}. Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison${lancement ? `, même si le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`}</li>
     ${des}
     ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
     <li>Annulation et remboursement : voir les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions</a>. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
