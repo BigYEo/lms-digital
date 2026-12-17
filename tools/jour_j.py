@@ -34,6 +34,7 @@ BASE = "https://lmsdigital.ca/"
 HOTE = urlsplit(BASE).netloc
 LANG = "fr-CA"
 PRIVES = ("src", "tools", "worker", "data")            # dossiers du dépôt que robots.txt ferme aux robots
+ROBOTS_APERCU = ("facebookexternalhit", "Twitterbot", "LinkedInBot", "Slackbot-LinkExpanding", "WhatsApp", "Discordbot")
 IGNORES = (".git", "node_modules", "__pycache__")
 try:
     from zoneinfo import ZoneInfo
@@ -185,6 +186,10 @@ def verifier_site(dossier):
     res = [BASE + x for x in ("assets/css/site.css", "assets/js/site.js", "assets/fonts/instrument-sans.woff", "assets/img/partage-lms-digital.jpg", "favicon.svg")]
     R.verif(all(rp.can_fetch("Googlebot", x) for x in res), "robots.txt laisse lire les CSS, scripts, polices et images (rendu de la page)",
             [x for x in res if not rp.can_fetch("Googlebot", x)])
+    # Aperçus de liens : Facebook (et Messenger, Instagram), X, LinkedIn et Slack lisent robots.txt avant l'aperçu ; iMessage et WhatsApp non.
+    imgs = sorted({BASE + f.relative_to(dossier).as_posix() for f in (dossier / "assets/img").rglob("*.jpg")} | {BASE + "apple-touch-icon.png"})
+    fermes = [f"{ua} : {u}" for ua in ROBOTS_APERCU for u in list(pages) + imgs if not rp.can_fetch(ua, u)]
+    R.verif(not fermes, f"robots.txt laisse les robots d'aperçu ({', '.join(ROBOTS_APERCU)}) lire chaque page et chaque image de partage", fermes)
     sm = re.findall(r"(?im)^sitemap:\s*(\S+)", robots_txt)
     R.verif(sm == [BASE + "sitemap.xml"], f"robots.txt annonce le sitemap ({BASE}sitemap.xml)", [f"trouvé : {sm}"])
 
@@ -244,31 +249,48 @@ def verifier_site(dossier):
     og_img = {}
     def og(u, p):
         m = lambda k: (p.meta.get(k) or [""])[0]
-        manque = [k for k in ("og:type", "og:site_name", "og:locale", "og:url", "og:title", "og:description", "og:image", "og:image:alt", "twitter:card") if not m(k)]
+        manque = [k for k in ("og:type", "og:site_name", "og:locale", "og:url", "og:title", "og:description", "og:image", "og:image:secure_url", "og:image:type",
+                              "og:image:width", "og:image:height", "og:image:alt", "twitter:card", "twitter:image") if not m(k)]
         if manque: return "absent : " + ", ".join(manque)
         if m("og:url") != u: return f"og:url {m('og:url')} ≠ {u}"
         if m("og:locale") != LANG.replace("-", "_"): return f"og:locale {m('og:locale')}"
-        if m("twitter:card") not in ("summary", "summary_large_image"): return f"twitter:card {m('twitter:card')}"
+        if m("twitter:card") != "summary_large_image": return f"twitter:card {m('twitter:card')} (summary_large_image attendu : grande image)"
         img = m("og:image")
-        if not img.startswith(BASE): return f"og:image pas absolue : {img}"
+        if not img.startswith(BASE): return f"og:image pas absolue en https : {img}"
+        if m("og:image:secure_url") != img or m("twitter:image") != img: return f"og:image:secure_url / twitter:image ≠ og:image ({m('og:image:secure_url')}, {m('twitter:image')})"
+        if m("og:image:type") != "image/jpeg" or not img.split("?")[0].endswith(".jpg"): return f"og:image:type {m('og:image:type')} pour {img}"
+        if any(len(p.meta.get(k, [])) > 1 for k in ("og:image", "og:title", "og:url", "twitter:image")): return "balise Open Graph en double"
         f = fichier_de(dossier, img)
-        if not f: return f"og:image introuvable : {img}"
-        og_img[img] = (f, m("og:image:width"), m("og:image:height"))
+        if not f: return f"og:image introuvable sur le disque : {img}"
+        og_img.setdefault(img, (f, m("og:image:width"), m("og:image:height"), []))[3].append(nom(u))
+        if not any(r.endswith("apple-touch-icon.png") for r in p.ressources): return "apple-touch-icon absente (iMessage s'en sert comme icône)"
         return None
     pb = par_page(og)
     R.verif(not pb, "Balises Open Graph et Twitter complètes (og:url = canonique, image absolue qui existe)", pb)
     mauvaises = []
-    for img, (f, w, h) in og_img.items():
+    for img, (f, w, h, chez) in og_img.items():
         try:
             from PIL import Image
-            with Image.open(f) as im: taille = im.size
-            if taille != (int(w or 0), int(h or 0)): mauvaises.append(f"{img} : {taille[0]}×{taille[1]}, annoncée {w}×{h}")
-            elif taille[0] < 1200 or taille[1] < 600: mauvaises.append(f"{img} : {taille[0]}×{taille[1]} (1200×630 conseillé)")
+            with Image.open(f) as im: taille, fmt, mode, prog, icc = im.size, im.format, im.mode, bool(im.info.get("progressive") or im.info.get("progression")), im.info.get("icc_profile")
+            pb = []
+            if taille != (int(w or 0), int(h or 0)): pb.append(f"{taille[0]}×{taille[1]}, annoncée {w}×{h}")
+            elif taille != (1200, 630): pb.append(f"{taille[0]}×{taille[1]} (1200×630 attendu)")
+            if fmt != "JPEG" or mode != "RGB": pb.append(f"{fmt} {mode} (JPEG RGB attendu)")
+            if prog: pb.append("JPEG progressif (de base attendu : certains lecteurs d'aperçus les refusent)")
+            if icc and b"sRGB" not in icc and "sRGB".encode("utf-16-be") not in icc: pb.append("profil de couleur autre que sRGB")
+            if f.stat().st_size > 300 * 1024: pb.append(f"{f.stat().st_size // 1024} ko (300 ko au plus : WhatsApp ignore les images plus lourdes)")
+            if pb: mauvaises.append(f"{img} ({', '.join(chez[:2])}) : " + " ; ".join(pb))
         except ImportError:
             R.info("(Pillow absent : dimensions de l'image de partage non vérifiées)")
         except Exception as e:
             mauvaises.append(f"{img} : {e}")
-    R.verif(not mauvaises, "Image de partage aux dimensions annoncées (" + ", ".join(sorted({f"{w}×{h}" for _, w, h in og_img.values()})) + ")", mauvaises)
+    R.verif(not mauvaises, f"Images de partage ({len(og_img)} pour {sum(len(x[3]) for x in og_img.values())} pages) sur le disque : 1200×630 annoncé et réel, JPEG de base, sRGB, 300 ko au plus", mauvaises)
+    ico = dossier / "apple-touch-icon.png"
+    try:
+        from PIL import Image
+        with Image.open(ico) as im: R.verif(im.size == (180, 180) and im.format == "PNG", f"apple-touch-icon.png : PNG 180×180 (icône des aperçus iMessage)", [f"{im.format} {im.size}"])
+    except ImportError: pass
+    except OSError as e: R.verif(False, "apple-touch-icon.png lisible", [str(e)])
 
     def ld(u, p):
         if not p.jsonld: return "aucun bloc JSON-LD"

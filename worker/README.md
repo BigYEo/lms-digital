@@ -17,6 +17,24 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
   - bouton « Démarrer les forfaits mensuels » (ou retour `mise_en_ligne_faite` de la production, même fonction) : abonnement Stripe aux montants figés, facture envoyée chaque mois ;
   - `/stripe/webhook` : une facture payée met à jour la page /admin, la demande passe à « client » après le dépôt, et un avis part vers info@ (si ZeptoMail est configuré).
 
+## Liens de partage des aperçus (`src/partage.js`)
+`GET https://api.lmsdigital.ca/v?nom=<entreprise>&modele=<id>&ville=<ville>` : le lien à envoyer à un prospect. GitHub Pages sert les
+mêmes balises Open Graph pour `/sites/?nom=…` que pour `/sites/` ; ce lien a les siennes : `og:title` « Un exemple de site web pour
+<nom> », `og:description` (accroche et texte du modèle, ville, délai de la gamme), `og:image` = `https://lmsdigital.ca/assets/img/partage/modeles/<id>.jpg?v=<version du catalogue>`
+(faite par `tools/partage.py`, sans nom de prospect), `og:url` = le lien lui-même. Puis le visiteur arrive tout de suite sur
+`https://lmsdigital.ca/sites/` (ou `/boutique/` pour une boutique) avec les mêmes paramètres : meta refresh 0, `location.replace`
+(script autorisé par son empreinte dans la CSP) et un lien visible. Aucun suivi, aucune sous-requête, environ 10 µs de calcul.
+- Modèle absent du catalogue : image et titre génériques, paramètre retiré. Nom et ville : mêmes règles que `site.js` (caractères de
+  contrôle, invisibles et de direction retirés, 60 caractères), toujours échappés. Destination toujours construite sur
+  `https://lmsdigital.ca/` avec les paramètres validés : aucune redirection ouverte.
+- Robots d'aperçu (iMessage se présente comme `facebookexternalhit`, WhatsApp, Slack, LinkedIn, X, Discord, Telegram…) : même page,
+  mêmes balises, sans redirection automatique (Apple : les aperçus ne suivent ni les meta refresh ni le JavaScript ; Facebook lirait
+  sinon la page d'arrivée). `Vary: User-Agent`, `Cache-Control: public, max-age=3600`, `X-Robots-Tag: noindex, nofollow`.
+- `robots.txt` du serveur : `Allow: /v`, tout le reste fermé (Facebook, LinkedIn, X et Slack lisent robots.txt avant un aperçu).
+- Liste de liens : `python3 tools/liens_partage.py <liens.csv> <sortie.csv>` (sortie hors du dépôt, qui est public).
+- Un aperçu déjà vu reste en cache dans iMessage (par adresse) : pour en forcer un nouveau, envoyer l'adresse avec un paramètre de plus
+  (ex. `&r=2`), ignoré par le serveur et le site.
+
 ## Soumission en ligne
 Un panier standard reçoit sa soumission dès la demande (voir « Parcours d'achat » plus bas). Sur /admin, « Créer la soumission en ligne »
 donne aussi un lien privé (valide 30 jours), par exemple après une soumission expirée.
