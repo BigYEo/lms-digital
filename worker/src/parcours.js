@@ -1,0 +1,198 @@
+/**
+ * LMS Digital — parcours d'achat : de la demande au paiement, sans attendre personne.
+ *
+ * - Panier standard (aucune option « etude » du catalogue) : la soumission est créée dès la demande (index.js, recevoir) ;
+ *   le navigateur reçoit { soumission: <lien> } et le client reçoit le même lien par courriel, en 4 étapes.
+ * - Panier sur mesure (au moins une option « etude » : app de gestion, configurateur 3D, dropshipping…) : pas de soumission
+ *   tout de suite ; la demande passe « à l'étude », le client reçoit un accusé (soumission d'ici 24 h), LMS un avis,
+ *   et clients/<demande>/etude.json part dans la file de production (table sortie, comme depart.js).
+ *   Après l'étude : /admin › Ajuster le prix, puis « Envoyer la soumission » (POST /admin/soumission { id, envoyer: true }).
+ * - Rappel doux : un seul courriel, 48 h après la création d'une soumission ni payée ni expirée (tâche aux 5 minutes,
+ *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours.
+ * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
+ */
+import { chiffrer, soEtapes, enDollars, dateLongue } from "./soumission.js";
+import { lignesProjet, enSolde } from "./stripe.js";
+import { cheminClient, texteBase64 } from "./depart.js";
+
+export const PA_SQL = [
+  "CREATE TABLE IF NOT EXISTS soumission_rappels (cle TEXT PRIMARY KEY, demande TEXT NOT NULL, envoye TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0)"
+];
+export const PA_ORIGINE = "https://api.lmsdigital.ca";
+export const PA_LOT_RAPPELS = 3;
+const PA_HEURES = [9, 19];                       // fenêtre d'envoi des rappels, heure du Québec
+const PA_ETUDE_H = 24;                           // délai promis au client pour une soumission sur mesure
+
+const paCourriel = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(String(s || ""));
+const paPrenom = d => String(d.nom || "").trim().split(/\s+/)[0] || "";
+const paNo = d => "S-" + String(d.id).replace(/^LMS-/, "");
+const paRemplir = (modele, vars) => String(modele || "").replace(/\{([a-z_]+)\}/g, (m, k) => (vars[k] != null && vars[k] !== "" ? String(vars[k]) : m));
+/** Pied obligatoire (identification et désabonnement, Loi canadienne anti-pourriel). */
+export const paPied = (courriels, code) => "\n\n" + paRemplir(courriels.pied, { code });
+
+/** Options « sur étude » du panier (sites seulement : les options d'une marque seule ne sont pas facturées). */
+export function paEtude(cat, p) {
+  if (!p || !p.depart || p.depart === "marque") return [];
+  const opt = {}; for (const g of cat.options) for (const o of g.items) opt[o.id] = o;
+  return [...new Set(Array.isArray(p.options) ? p.options : [])].map(id => opt[id]).filter(o => o && o.etude);
+}
+/** Commande valide pour une soumission immédiate : des lignes connues du catalogue et un total positif. */
+export function paCommandeValide(cat, d) {
+  try { const c = chiffrer(cat, d); return c.lignes.length && c.total > 0 ? c : null; } catch { return null; }
+}
+
+/* ------------------------------------------------------------------ courriels */
+/**
+ * La soumission par courriel, en 4 étapes et un seul lien. Sert à l'envoi immédiat, à l'envoi après étude et au rappel.
+ * so = { cree, expire, statut } ; quand : "nouvelle" (défaut), "etude" (après étude) ou "rappel".
+ */
+export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
+  const site = c.type === "depot", acceptee = so.statut === "acceptee";
+  const et = soEtapes(c, d), fait = i => (acceptee && i < 2 ? " (fait)" : "");
+  const g = site ? cat.gammes.find(x => x.id === (d.donnees || {}).gamme) : null;
+  const total = enDollars(c.total), premier = enDollars(c.premier);
+  const intro = quand === "rappel"
+    ? (acceptee ? `Vous avez accepté la soumission de ${d.entreprise} : merci ! Il ne reste que ${site ? "le dépôt" : "le paiement"} (${premier}) pour démarrer.`
+      : `Petit rappel : la soumission de ${d.entreprise} vous attend toujours (${total} taxes incluses).`)
+    : quand === "etude" ? `Merci de votre patience : nous avons étudié votre projet. La soumission de ${d.entreprise} est prête : ${total} taxes incluses.`
+      : `Merci pour votre demande ! La soumission de ${d.entreprise} est prête : ${total} taxes incluses.`;
+  const quatre = site ? "4. Remplir le questionnaire de démarrage : textes, services, photos et domaine (environ 15 minutes)."
+    : et[3] === "Télécharger" ? "4. Télécharger votre Kit de marque, sur la même page, tout de suite après le paiement."
+      : "4. Démarrage : nous commençons votre projet et vous écrivons pour la suite.";
+  const corps = [
+    `Bonjour ${paPrenom(d)},`, "",
+    intro, "",
+    "Les étapes, toutes au même lien :",
+    `1. Vérifier la soumission : les lignes, les taxes et les conditions.${fait(0)}`,
+    `2. L'accepter en ligne : une case à cocher.${fait(1)}`,
+    `3. ${site ? "Payer le dépôt de 50 %" : "Payer la commande"} (${premier}) par carte, sur la page sécurisée de Stripe.`,
+    quatre, "",
+    "Votre soumission :", url, "",
+    [site ? `Le solde (${enDollars(c.reste)}) est payable seulement quand vous approuvez le site, avant la mise en ligne.` : "",
+      g ? `Production : ${g.delai} après le questionnaire, ${g.corrections} ronde${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}.` : "",
+      acceptee ? "" : `Soumission valide jusqu'au ${dateLongue(so.expire)}.`].filter(Boolean).join("\n"), "",
+    quand === "rappel" ? "Si le projet n'est plus d'actualité, aucun problème : c'est le seul rappel que vous recevrez.\n" : "",
+    "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
+    "L'équipe LMS Digital"
+  ].join("\n").replace(/\n{3,}/g, "\n\n");
+  const objet = quand === "rappel"
+    ? (acceptee ? `Dernière étape : ${site ? "le dépôt" : "le paiement"} pour ${d.entreprise}` : `Rappel : votre soumission ${paNo(d)} vous attend`)
+    : `Votre soumission ${paNo(d)} est prête · ${d.entreprise}`;
+  return { objet, corps };
+}
+
+/** Accusé de réception d'un panier sur mesure : délai de 24 h, ce qui se passe ensuite. */
+export function paCourrielEtude(cat, d, etude) {
+  const noms = etude.map(o => o.nom);
+  return {
+    objet: `Demande ${d.id} reçue : votre soumission d'ici ${PA_ETUDE_H} h`,
+    corps: [
+      `Bonjour ${paPrenom(d)},`, "",
+      `Merci ! Nous avons bien reçu le projet de ${d.entreprise} (code ${d.id}).`, "",
+      `Votre panier comprend du sur mesure : ${noms.join(", ")}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, "",
+      "La suite :",
+      `1. D'ici ${PA_ETUDE_H} h, vous recevez votre soumission par courriel, avec le prix exact et un seul lien.`,
+      "2. Vous la vérifiez et l'acceptez en ligne.",
+      "3. Vous payez le dépôt de 50 % par carte, sur la page sécurisée de Stripe.",
+      "4. Vous remplissez le questionnaire de démarrage (textes, photos, domaine), et la production commence.", "",
+      "Un détail utile pour l'étude (logiciels que vous utilisez, nombre d'utilisateurs, exemples que vous aimez) ? Répondez simplement à ce courriel.", "",
+      "L'équipe LMS Digital"
+    ].join("\n")
+  };
+}
+
+/** Fiche de l'étude pour la production quotidienne de Claude (clients/<demande>/etude.json). */
+export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
+  let calcul = null; try { calcul = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
+  const { message, ...panier } = d.donnees || {};
+  return {
+    type: "etude", demande: d.id, recu: d.recu, echeance: new Date(+maintenant + PA_ETUDE_H * 3600e3).toISOString(),
+    client: { entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region },
+    message: message || "",
+    options_etude: etude.map(o => ({ id: o.id, nom: o.nom, prix_depart: o.prix, mensuel_depart: o.mensuel ?? null, description: o.desc })),
+    panier, calcul,
+    a_faire: [
+      `Rédiger le cadrage dans clients/${d.id}/cadrage.md : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.`,
+      `Ajuster le prix (avant taxes) : /admin › Ajuster le prix, ou POST ${PA_ORIGINE}/admin/ajustements { "id": "${d.id}", "lignes": [{ "nom": "…", "montant": 0 }] } (supplément positif, rabais négatif).`,
+      `Envoyer la soumission : /admin › Envoyer la soumission, ou POST ${PA_ORIGINE}/admin/soumission { "id": "${d.id}", "envoyer": true } (clé ADMIN_KEY) : le client reçoit le lien par courriel.`,
+      `Échéance promise au client : ${PA_ETUDE_H} h après la demande.`
+    ]
+  };
+}
+
+/**
+ * Panier sur mesure : statut « etude », fiche dans la file de production, courriels (client et LMS).
+ * o = { envoyerCourriel, catalogue, courriels } ; ctx.waitUntil pour les courriels.
+ */
+export async function paMettreAlEtude(env, d, etude, o, ctx) {
+  const quand = new Date(), fiche = paFicheEtude(o.catalogue, d, etude, quand);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("etude", d.id),
+      env.DB.prepare("INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)").bind(cheminClient(d.id) + "/etude.json", texteBase64(JSON.stringify(fiche, null, 2)), "Demande à l'étude · " + d.id, quand.toISOString())
+    ]);
+  } catch (e) { console.log("Demande à l'étude :", e && e.message); }
+  const pied = paPied(o.courriels, d.id), p = d.donnees || {}, taches = [];
+  if (paCourriel(d.contact)) { const m = paCourrielEtude(o.catalogue, d, etude); taches.push(o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + pied })); }
+  const echeance = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeStyle: "short", timeZone: "America/Toronto" }).format(new Date(fiche.echeance));
+  taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
+    `Demande sur mesure ${d.id} : à l'étude. Soumission promise au client d'ici ${PA_ETUDE_H} h, soit avant le ${echeance}.`, "",
+    `À étudier : ${etude.map(x => `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
+    `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
+    `Point de départ : ${p.metier || "—"}`, `Total estimé (prix de départ) : ${fiche.calcul ? fiche.calcul.total + " $ avant taxes" : "—"}`, "",
+    `Message : ${p.message || "—"}`, "",
+    `Le panier et le message sont dans la file de production : ${cheminClient(d.id)}/etude.json.`,
+    "Pour envoyer : /admin › Ajuster le prix (au besoin), puis « Envoyer la soumission »."
+  ].join("\n") }));
+  ctx.waitUntil(Promise.allSettled(taches));
+}
+
+/** « Envoyer la soumission » (/admin) : le lien part au client par courriel. Retourne { envoye, a } ou { envoye: false, raison }. */
+export async function paEnvoyerSoumission(env, d, url, so, o) {
+  if (so.statut === "acceptee") return { envoye: false, raison: "La soumission est déjà acceptée" };
+  if (!env.ZEPTO_TOKEN) return { envoye: false, raison: "Courriels pas encore branchés (ZEPTO_TOKEN)" };
+  if (!paCourriel(d.contact)) return { envoye: false, raison: "Le contact du client n'est pas un courriel" };
+  const c = paCommandeValide(o.catalogue, d);
+  if (!c) return { envoye: false, raison: "Soumission impossible à chiffrer" };
+  const m = paCourrielSoumission(o.catalogue, d, url, so, c, d.statut === "etude" ? "etude" : "nouvelle");
+  const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id) });
+  return r && r.ok ? { envoye: true, a: d.contact } : { envoye: false, raison: "ZeptoMail a répondu " + ((r && r.status) || "?") + (r && r.detail ? " : " + r.detail : "") };
+}
+
+/* ------------------------------------------------------------------ rappel doux, 48 h après la soumission */
+const PA_SQL_RAPPELS = "SELECT s.jeton, s.demande, s.cree, s.expire, s.statut, d.recu, d.statut AS statut_demande, d.entreprise, d.nom, d.contact, d.region, d.donnees, a.lignes AS ajustements " +
+  "FROM soumissions s JOIN demandes d ON d.id = s.demande LEFT JOIN ajustements a ON a.demande = s.demande " +
+  "LEFT JOIN soumission_rappels r ON r.cle = s.demande || '|' || s.cree " +
+  "WHERE r.cle IS NULL AND s.cree <= ?1 AND s.cree > ?2 AND (s.statut = 'acceptee' OR s.expire > ?3) AND d.statut NOT IN ('client', 'fermee') " +
+  "AND NOT EXISTS (SELECT 1 FROM soumissions s2 WHERE s2.demande = s.demande AND s2.cree > s.cree) " +
+  "AND NOT EXISTS (SELECT 1 FROM factures f WHERE f.demande = s.demande AND f.type IN ('depot', 'complet') AND f.statut = 'paid') " +
+  "ORDER BY s.cree LIMIT ?4";
+const paHeureQc = m => Number(new Intl.DateTimeFormat("en-CA", { hour: "numeric", hourCycle: "h23", timeZone: "America/Toronto" }).format(m));
+
+/** Un seul rappel par soumission ; seulement de jour ; une soumission vieille de plus de 7 jours n'est jamais relancée. */
+export async function paRappels(env, o, maintenant = new Date()) {
+  if (!env.ZEPTO_TOKEN) return { saute: "sans_courriel" };
+  const h = paHeureQc(maintenant);
+  if (h < PA_HEURES[0] || h >= PA_HEURES[1]) return { saute: "hors_heures" };
+  await o.assurerTables(env);
+  const iso = ms => new Date(ms).toISOString();
+  const { results } = await env.DB.prepare(PA_SQL_RAPPELS).bind(iso(+maintenant - 48 * 3600e3), iso(+maintenant - 7 * 864e5), maintenant.toISOString(), PA_LOT_RAPPELS).all();
+  let envoyes = 0;
+  for (const x of results || []) {
+    const noter = ok => env.DB.prepare("INSERT OR IGNORE INTO soumission_rappels (cle, demande, envoye, ok) VALUES (?1, ?2, ?3, ?4)").bind(x.demande + "|" + x.cree, x.demande, maintenant.toISOString(), ok).run();
+    let d, c;
+    try { d = { id: x.demande, recu: x.recu, statut: x.statut_demande, entreprise: x.entreprise, nom: x.nom, contact: x.contact, region: x.region, donnees: JSON.parse(x.donnees || "{}"), ajustements: JSON.parse(x.ajustements || "[]") }; c = paCommandeValide(o.catalogue, d); } catch { c = null; }
+    if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
+    const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
+    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id) });
+    await noter(r && r.ok ? 1 : 0);                                          // noté même en échec : jamais deux rappels
+    if (r && r.ok) envoyes++;
+  }
+  return { envoyes, examines: (results || []).length };
+}
+
+/** Tâches planifiées du parcours : rappels aux 5 minutes, purge chaque jour. */
+export async function paTache(env, o, cron, maintenant = new Date()) {
+  if (cron === "17 7 * * *") { await o.assurerTables(env); await env.DB.prepare("DELETE FROM soumission_rappels WHERE envoye < ?1").bind(new Date(+maintenant - 90 * 864e5).toISOString()).run(); return { purge: true }; }
+  return paRappels(env, o, maintenant);
+}

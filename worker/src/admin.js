@@ -57,7 +57,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <style>
 .c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:var(--sh)}
 .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}.top b{font-size:17px}.amt{font-weight:700;font-size:17px;white-space:nowrap}.amt small{display:block;font-weight:500;font-size:12px;color:var(--mut);text-align:right}
-.st{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600;background:var(--hov);vertical-align:2px}.st.nouvelle{background:var(--acs);color:var(--acd)}.st.client{background:var(--oks);color:var(--ok)}
+.st{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;font-size:12px;font-weight:600;background:var(--hov);vertical-align:2px}.st.nouvelle,.st.etude{background:var(--acs);color:var(--acd)}.st.client{background:var(--oks);color:var(--ok)}
 .m{color:var(--mut);font-size:13px;margin:4px 0 10px;overflow-wrap:anywhere}
 .li{list-style:none;margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--bg);font-size:14px}.li li{display:flex;justify-content:space-between;gap:10px;padding:2px 0}.li li.t{border-top:1px solid var(--line);margin-top:4px;padding-top:6px;font-weight:600}.li li span:last-child{white-space:nowrap}
 .f{font-size:13.5px;margin:4px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.p{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:var(--hov)}
@@ -80,7 +80,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 </main>
 <script>
 {
-const S=["nouvelle","maquette","soumission","client","fermee"],SN={nouvelle:"Nouvelle",maquette:"Maquette",soumission:"Soumission",client:"Client",fermee:"Fermée"};
+const S=["nouvelle","etude","maquette","soumission","client","fermee"],SN={nouvelle:"Nouvelle",etude:"À l'étude",maquette:"Maquette",soumission:"Soumission",client:"Client",fermee:"Fermée"};
 const T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Forfaits mensuels",mensuel:"Mensualité",autre:"Facture"};
 const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée",uncollectible:"Irrécouvrable",active:"Actif",canceled:"Annulé",past_due:"En retard",draft:"Brouillon",incomplete:"Incomplet"};
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -102,8 +102,8 @@ function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
 const ouvert=fs.filter(f=>(f.statut==="open"||f.statut==="echec")&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
 const mens=fs.filter(f=>f.type==="abonnement"&&(f.statut==="active"||f.statut==="past_due")).reduce((t,f)=>t+(+f.montant||0),0);
-const nv=D.filter(d=>d.statut==="nouvelle").length,cours=D.filter(d=>d.statut==="maquette"||d.statut==="soumission").length;
-return [["hl",nv,"Nouvelles à traiter"],["",cours,"En maquette ou soumission"],["",D.filter(d=>d.statut==="client").length,"Clients"],["",$m(ouvert),"Factures à payer"],["",$m(paye),"Encaissé (taxes incl.)"],["",$m(mens)+" /mois","Forfaits actifs (avant taxes)"]]}
+const nv=D.filter(d=>d.statut==="nouvelle"||d.statut==="etude").length,cours=D.filter(d=>d.statut==="maquette"||d.statut==="soumission").length;
+return [["hl",nv,"Nouvelles ou à l'étude"],["",cours,"En maquette ou soumission"],["",D.filter(d=>d.statut==="client").length,"Clients"],["",$m(ouvert),"Factures à payer"],["",$m(paye),"Encaissé (taxes incl.)"],["",$m(mens)+" /mois","Forfaits actifs (avant taxes)"]]}
 function filtre(d){if(F==="actives"&&d.statut==="fermee")return false;if(F!=="actives"&&F!=="toutes"&&d.statut!==F)return false;if(!Q)return true;const h=(d.entreprise+" "+d.nom+" "+d.contact+" "+d.id).toLowerCase();return h.includes(Q)}
 function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&actif(f)),c=d.calcul||{},site=c.site,ms=c.mensuels||[];
 const em=/@/.test(d.contact),ct=em?'<a href="mailto:'+e(d.contact)+'">'+e(d.contact)+'</a>':'<a href="tel:'+e(String(d.contact).replace(/[^\d+]/g,""))+'">'+e(d.contact)+'</a>';
@@ -116,14 +116,14 @@ const kitOk=p0=>p0&&p0.marque&&p0.marque.forfait==="kit"&&p0.marque.design,paye=
 const kitTxt=kitOk(d.donnees)&&so?'<p class="f"><span class="p '+(paye?"paid":"open")+'">'+(paye?"Prêt":"Après paiement")+'</span>Kit de marque · <a href="'+e(so.url)+'/kit" target="_blank" rel="noopener">page de téléchargement</a> · <button class="lien" data-copie="'+e(so.url)+'/kit">copier le lien</button></p>':"";
 const dp=d.depart,estSite=d.donnees&&d.donnees.depart&&d.donnees.depart!=="marque";
 const depTxt=estSite&&so&&paye?'<p class="f"><span class="p '+(dp&&dp.soumis?"paid":"open")+'">'+(dp&&dp.soumis?"Reçu":dp?"Brouillon":"À remplir")+'</span>Questionnaire de démarrage'+(dp&&dp.soumis?' · '+e(new Date(dp.soumis).toLocaleDateString("fr-CA"))+' · '+(dp.photos||0)+' photo'+((dp.photos||0)>1?"s":""):"")+' · <a href="'+e(so.url)+'/depart" target="_blank" rel="noopener">ouvrir</a> · <button class="lien" data-copie="'+e(so.url)+'/depart">copier le lien</button></p>':"";
-const b=[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push('<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
+const b=[],et=d.etude||[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push(et.length&&!so?'<button class="btn so" data-soenv>Envoyer la soumission</button>':'<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
 if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
 const ajT=(c.lignes||[]).filter(l=>l.ajustement).reduce((t,l)=>t+l.montant,0),base=c.total!=null?Math.round((c.total-ajT)*100)/100:null;
 const ecart=base!=null&&d.total!=null&&Math.abs(base-d.total)>.01?'<p class="w">Le site a affiché '+e($m(d.total))+', le catalogue donne '+e($m(base))+' avant taxes : la facture utilisera le prix du catalogue.</p>':"";
 const p=d.donnees||{};
 return '<article class="c" data-id="'+e(d.id)+'"><div class="top"><div><b>'+e(d.entreprise)+'</b><span class="st '+e(d.statut)+'">'+e(SN[d.statut]||d.statut)+'</span></div><div class="amt">'+(c.total!=null?e($m(c.total)):"—")+'<small>avant taxes'+(d.mensuel?" · "+e($m(d.mensuel))+" /mois":"")+'</small></div></div>'+
 '<div class="m">'+e(d.nom)+' · '+ct+' · '+e(d.region==="ON"?"Ontario":"Québec")+' · reçue le '+e(new Date(d.recu).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"}))+' · '+e(d.id)+'</div>'+
-(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+kitTxt+depTxt+
+(c.erreur?'<p class="w">'+e(c.erreur)+'</p>':"")+((d.etude||[]).length?'<p class="f"><span class="p '+(d.soumission?"paid":"open")+'">Sur mesure</span>À étudier : '+e(d.etude.join(", "))+(d.soumission?"":' · ajuste le prix au besoin, puis « Envoyer la soumission » (cadrage : clients/'+e(d.id)+'/etude.json)')+'</p>':"")+ecart+(lignes?'<ul class="li">'+lignes+'</ul>':"")+ajHtml+soTxt+kitTxt+depTxt+
 fs.map(f=>'<p class="f"><span class="p '+e(f.statut)+'">'+e(FS[f.statut]||f.statut)+'</span>'+e(T[f.type]||f.type)+' · '+e($m(f.montant))+(f.type==="abonnement"?" /mois avant taxes":" taxes incl.")+(f.numero?' · '+e(f.numero):'')+(f.url?' · <a href="'+e(f.url)+'" target="_blank" rel="noopener">page de paiement</a>':'')+'</p>').join("")+
 '<div class="a"><select data-st aria-label="Statut de la demande">'+S.map(s=>'<option value="'+s+'"'+(s===d.statut?' selected':'')+'>'+SN[s]+'</option>').join("")+'</select>'+b.join("")+'</div>'+
 '<details><summary>Message et détails</summary>'+(p.metier?'<p><b>Point de départ :</b> '+e(p.metier)+'</p>':"")+(p.domaine?'<p><b>Domaine souhaité :</b> '+e(p.domaine)+'</p>':"")+(p.message?'<p><b>Message :</b> '+e(p.message)+'</p>':"")+'<pre>'+e(JSON.stringify(p,null,2))+'</pre></details></article>'}
@@ -135,7 +135,7 @@ const ml=MAIL&&MAILV&&!MAILV.ok?' · <i class="w"></i>Courriels : échec de l\'e
 const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
 el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml;
 const n=s=>D.filter(d=>d.statut===s).length;
-const CN={nouvelle:"Nouvelles",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
+const CN={nouvelle:"Nouvelles",etude:"À l'étude",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
 const v=D.filter(filtre);el("l").innerHTML=v.map(carte).join("")||'<div class="vide">'+(D.length?"Aucune demande dans ce filtre.":"Aucune demande pour l'instant. Elles arrivent ici dès qu'un client envoie le configurateur du site.")+'</div>'}
 el("login").addEventListener("submit",async ev=>{ev.preventDefault();K=el("k").value.trim();el("err").textContent="";if(await charger()){garder(K,el("mem").checked);el("k").value=""}});
@@ -151,6 +151,8 @@ const ao=ev.target.closest("[data-ajok]");if(ao){const id=ao.closest(".c").datas
 if(lignes.some(x=>!x.nom||isNaN(x.montant)||!x.montant)){toast("Chaque ligne a besoin d'une description et d'un montant non nul.");return}
 ao.disabled=true;const j=await api("/admin/ajustements",{id,lignes});ao.disabled=false;if(!j.ok){toast(j.erreur||"Erreur.");return}SALE=false;toast("Prix ajusté : nouveau total avant taxes "+$m(j.total)+".");charger();return}
 const cp=ev.target.closest("[data-copie]");if(cp){try{await navigator.clipboard.writeText(cp.dataset.copie);toast("Lien copié : colle-le dans ton courriel ou ton texto au client.")}catch(x){prompt("Copie ce lien :",cp.dataset.copie)}return}
+const se=ev.target.closest("[data-soenv]");if(se){const id=se.closest(".c").dataset.id;if(!confirm("Envoyer la soumission de "+id+" au client par courriel ? Vérifie d'abord le prix (Ajuster le prix)."))return;se.disabled=true;const j=await api("/admin/soumission",{id,envoyer:true});if(!j.ok){toast(j.erreur||"Erreur.");se.disabled=false;return}
+if(j.envoye)toast("Soumission envoyée à "+j.a+" : il l'accepte en ligne et paie le dépôt.");else{try{await navigator.clipboard.writeText(j.url)}catch(x){}prompt((j.raison||"Courriel non envoyé")+". Soumission créée : copie ce lien pour le client.",j.url)}charger();return}
 const sb=ev.target.closest("[data-so]");if(sb){sb.disabled=true;const id=sb.closest(".c").dataset.id;const j=await api("/admin/soumission",{id});if(!j.ok){toast(j.erreur||"Erreur.");sb.disabled=false;return}
 try{await navigator.clipboard.writeText(j.url);toast("Soumission créée et lien copié : envoie-le au client. Il l'accepte en ligne et paie le dépôt.")}catch(x){prompt("Soumission créée. Copie ce lien pour le client :",j.url)}charger();return}
 const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id,ab=bt.dataset.ab!==undefined;
