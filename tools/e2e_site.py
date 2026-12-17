@@ -234,7 +234,7 @@ def trousse(b):
         ok(not [u for u in reqs if any(c in u for c in CDN)], f"{quand} : requête vers un CDN : {[u for u in reqs if any(c in u for c in CDN)]}")
         ok(hotes <= {"api.lmsdigital.ca", "lmsdigital.ca"}, f"{quand} : autres hôtes contactés : {hotes}")
         vend = sorted({u.split("/assets/vendor/")[1] for u in reqs if "/assets/vendor/" in u})
-        ok(vend == ["jspdf-2.5.1/jspdf.umd.min.js", "jszip-3.10.1/jszip.min.js", "opentype.js-1.3.4/opentype.min.js", "svg2pdf.js-2.2.3/svg2pdf.umd.min.js"], f"{quand} : bibliothèques : {vend}")
+        ok(vend == ["jspdf-4.2.1/jspdf.umd.min.js", "jszip-3.10.1/jszip.min.js", "opentype.js-1.3.4/opentype.min.js", "svg2pdf.js-2.9.0/svg2pdf.umd.min.js"], f"{quand} : bibliothèques : {vend}")
     # 1. ordinateur : aperçu, téléchargement, fichiers du .zip
     pg, reqs = ouvrir(1280)
     pg.wait_for_selector("#go:not([disabled])", timeout=20000)
@@ -253,7 +253,7 @@ def trousse(b):
     for f, o in fichiers.items():
         if f.endswith(".svg"): ok(o.startswith(b"<svg xmlns=") and b"<path" in o and b"<text" not in o, f"{f} : SVG en contours")
         if f.endswith(".png"): ok(largeur(o) is not None and len(o) > 200, f"{f} : PNG illisible")
-        if f.endswith(".pdf"): ok(o.startswith(b"%PDF-") and b"jsPDF 2.5.1" in o and o.rstrip().endswith(b"%%EOF"), f"{f} : PDF de jsPDF 2.5.1")
+        if f.endswith(".pdf"): ok(o.startswith(b"%PDF-") and b"jsPDF 4.2.1" in o and o.rstrip().endswith(b"%%EOF"), f"{f} : PDF de jsPDF 4.2.1")
     for f in ("logo/polaire-deneigement-logo-couleur.png", "logo/polaire-deneigement-logo-blanc.png"):
         ok(f in fichiers and largeur(fichiers[f])[0] == 3000, f"{f} : 3000 px de large : {largeur(fichiers.get(f, b''))}")
     ok(largeur(fichiers.get("icones/polaire-deneigement-profil-facebook-instagram-1080.png", b"")) == (1080, 1080), "photo de profil 1080 × 1080")

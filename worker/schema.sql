@@ -18,6 +18,16 @@ CREATE INDEX IF NOT EXISTS idx_demandes_ip ON demandes (ip_hash, recu);
 -- Garde du schéma (src/fiabilite.js ; créée aussi automatiquement par le Worker) : version notée après la migration (cle = 'schema').
 -- idx_demandes_ip sert aussi la reconnaissance des doublons (même référence $.ref de donnees, même appareil, 30 minutes).
 CREATE TABLE IF NOT EXISTS meta (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL, maj TEXT NOT NULL);
+-- Événements Stripe déjà traités (src/fiabilite.js › fiUneFois ; créée aussi par le Worker) : un double de Stripe ne refait rien.
+-- Prise atomique sur la clé primaire avant tout effet ; fini : traitement terminé ; effacés après 35 jours (tâche quotidienne).
+CREATE TABLE IF NOT EXISTS stripe_evenements (
+  source TEXT NOT NULL,                       -- lms (/stripe/webhook) ou connect (/stripe/connect/webhook)
+  id     TEXT NOT NULL,                       -- evt_… de Stripe
+  type   TEXT,                                -- invoice.paid, checkout.session.completed…
+  recu   TEXT NOT NULL,                       -- date ISO de la prise (reprise permise après 5 minutes sans fin)
+  fini   TEXT,                                -- date ISO de la fin du traitement ; NULL : en cours (ou mort en route)
+  PRIMARY KEY (source, id)
+);
 
 -- Courriels : plafond commun du jour (src/envois.js ; créées aussi automatiquement par le Worker au premier usage)
 CREATE TABLE IF NOT EXISTS courriels_jour (    -- un compteur par jour (heure du Québec), réservé avant chaque envoi ; gardé 35 jours

@@ -21,7 +21,8 @@
  * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
  * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
  * GET/POST /admin/surveillance  surveillance des sites clients (src/surveillance.js) : état, disponibilité, réglages.
- * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
+ * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande ; chaque événement
+ *                            une seule fois (un double de Stripe : 200 sans rien refaire, fiabilite.js › fiUneFois).
  * GET  /sante                vérification simple.
  * GET  /v?nom=…&modele=…&ville=…  lien de partage d'un aperçu de prospection (src/partage.js) : aperçu du lien (Open Graph), puis lmsdigital.ca.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité) ;
@@ -56,7 +57,7 @@ import { bqRouter, bqTables, bqPurger } from "./boutique.js";
 import { rtTables, rtTraiter, rtRouter, rtPurger, RT_SQL_EN_LIGNE_TOUS, rtEnLigneParDemande } from "./retours.js";
 import { domTables, domQuotidien, domRouter } from "./domaines.js";
 import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger } from "./figer.js";
-import { fiAssurerSchema, fiVerifier, fiMemeAppareil, FI_LIMITE_JOUR, fiLireBorne, fiIp } from "./fiabilite.js";
+import { fiAssurerSchema, fiVerifier, fiMemeAppareil, FI_LIMITE_JOUR, fiLireBorne, fiIp, fiUneFois, fiPurgerEvenements } from "./fiabilite.js";
 import { csTables, csQuotidien, csRouter } from "./conservation.js";
 import { vpRouter } from "./vieprivee.js";
 import { PT_CHEMINS, ptPartage } from "./partage.js";
@@ -277,8 +278,10 @@ async function creerTables(env) {
   await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
   tablesPretes = true;
 }
+// Statut définitif (facture payée ou annulée, abonnement terminé) : jamais remplacé, même par un événement Stripe plus vieux arrivé
+// en retard (Stripe ne garantit pas l'ordre : invoice.finalized après invoice.paid remettrait sinon la facture « open »).
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
-  "ON CONFLICT(id) DO UPDATE SET statut = excluded.statut, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
+  "ON CONFLICT(id) DO UPDATE SET statut = CASE WHEN factures.statut IN ('paid', 'void', 'canceled', 'incomplete_expired') THEN factures.statut ELSE excluded.statut END, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
 const requeteFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
   .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString());
 const enregistrerFacture = (env, f) => requeteFacture(env, f).run();
@@ -674,8 +677,21 @@ async function webhook(req, env, ctx) {
   if (corps === null) return json({ ok: false, erreur: "Événement trop volumineux." }, 413);
   if (!(await verifierSignature(env.STRIPE_WEBHOOK_SECRET, req.headers.get("Stripe-Signature"), corps))) return json({ ok: false, erreur: "Signature invalide." }, 400);
   let ev; try { ev = JSON.parse(corps); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400); }
+  if (!ev || typeof ev !== "object") return json({ ok: false, erreur: "JSON invalide." }, 400);
   const o = (ev.data && ev.data.object) || {};
+  const utile = !!STATUT_FACTURE[ev.type] || (typeof ev.type === "string" && ev.type.startsWith("customer.subscription.") && !!(o.metadata && o.metadata.demande));
+  if (!utile) return json({ ok: true });                // événement qui ne nous sert pas : rien à faire ni à noter
   await assurerTables(env);
+  // Une seule fois par événement (fiabilite.js, fiUneFois) : un double de Stripe ne renvoie ni le « Merci » ni commande.json.
+  let x;
+  try { x = await fiUneFois(env, "lms", ev, () => traiterEvenement(req, env, ctx, ev, o)); }
+  catch (e) { console.log("Webhook Stripe " + String(ev.id || "").slice(0, 80) + " :", e && e.message); return json({ ok: false, erreur: "Erreur temporaire : Stripe renverra l'événement." }, 500); }
+  if (x.etat === "deja") return json({ ok: true, doublon: true });
+  if (x.etat === "en_cours") return json({ ok: false, erreur: "Événement en cours de traitement : Stripe le renverra." }, 409, { "Retry-After": "60" });
+  return json({ ok: true });
+}
+/** Effets d'un événement Stripe (facture, abonnement), une seule fois par événement (webhook). */
+async function traiterEvenement(req, env, ctx, ev, o) {
   if (STATUT_FACTURE[ev.type]) {
     // Versions récentes de l'API : les métadonnées d'abonnement sont dans parent.subscription_details.
     const meta = o.metadata || {};
@@ -720,7 +736,6 @@ async function webhook(req, env, ctx) {
     await enregistrerFacture(env, { id: o.id, demande: o.metadata.demande, type: "abonnement", statut: o.status || "active", client: o.customer });
     ctx.waitUntil(modifAbonnement(env, ev, { envoyerCourriel, origine: new URL(req.url).origin }).catch(e => console.log("Modifications (abonnement) :", e && e.message)));   // Tranquillité actif : lien des modifications
   }
-  return json({ ok: true });
 }
 
 /* ------------------------------------------------------------------ vérification automatique des branchements */
@@ -908,6 +923,7 @@ export default {
       try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
       try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
+      try { await fiPurgerEvenements(env, Date.now()); } catch (e) { console.log("Événements Stripe (purge) :", e && e.message); }   // ids des événements déjà traités, 35 jours
       try { await fgPurger(env); } catch (e) { console.log("Prix figés (purge) :", e && e.message); }   // lignes figées des demandes détruites
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }

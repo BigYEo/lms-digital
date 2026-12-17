@@ -22,7 +22,8 @@
  * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
  * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
  * GET/POST /admin/surveillance  surveillance des sites clients (src/surveillance.js) : état, disponibilité, réglages.
- * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande.
+ * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande ; chaque événement
+ *                            une seule fois (un double de Stripe : 200 sans rien refaire, fiabilite.js › fiUneFois).
  * GET  /sante                vérification simple.
  * GET  /v?nom=…&modele=…&ville=…  lien de partage d'un aperçu de prospection (src/partage.js) : aperçu du lien (Open Graph), puis lmsdigital.ca.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité) ;
@@ -1386,8 +1387,8 @@ const KIT_VENDOR = "https://lmsdigital.ca/assets/vendor/";
 const KIT_LIBS = [
   ["opentype.js-1.3.4/opentype.min.js", "sha384-3TaxGqyHrMuRIWY5Z5WHNIzgNRqGIUJE+mk6tm+g1wkm9Ux2kUyOLfy9AsNWXA6u"],
   ["jszip-3.10.1/jszip.min.js", "sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG"],
-  ["jspdf-2.5.1/jspdf.umd.min.js", "sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk"],
-  ["svg2pdf.js-2.2.3/svg2pdf.umd.min.js", "sha384-HoxAKaOOcVifYbcey45SDVl9ja1q3b04qwykef9f6tzQAkkmNNGH3lclNdTquUX9"]
+  ["jspdf-4.2.1/jspdf.umd.min.js", "sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3"],
+  ["svg2pdf.js-2.9.0/svg2pdf.umd.min.js", "sha384-vNyMZsDT/d+7kwFpauX34njiwXMRe3ZxsLNeO1NooSoUpIkeO77S39xRAJ4VQ+D2"]
 ];
 /** Script en ligne de la page (constant : la CSP l'autorise par son empreinte). */
 const KIT_SCRIPT = `
@@ -6376,7 +6377,8 @@ async function accAdmin(req, env, o) {
  *                                            (account link, type account_onboarding, à usage unique), puis redirection.
  * GET  /boutique/<site>/retour/<jeton>       retour de Stripe après l'inscription : statut relu et affiché.
  * POST /stripe/connect/webhook               événements des comptes connectés (signature STRIPE_CONNECT_WEBHOOK_SECRET) :
- *                                            checkout.session.* → commande (idempotente) et courriel au marchand ; account.* → statut.
+ *                                            checkout.session.* → commande (idempotente) et courriel au marchand ; account.* → statut ;
+ *                                            chaque événement une seule fois (un double : 200 sans rien refaire, fiabilite.js › fiUneFois).
  * Administration (clé ADMIN_KEY)
  * GET  /admin/boutique[?site=<id>]           boutiques, statut des comptes, produits, dernières commandes.
  * POST /admin/boutique/lien                  { site_id, courriel? } crée le compte connecté s'il manque, puis envoie le lien d'intégration.
@@ -6906,6 +6908,7 @@ async function bqWebhook(req, env, ctx, o) {
   for (const s of secrets) if (!ok && await verifierSignature(s, sig, corps)) ok = true;   // HMAC SHA-256, tolérance de 5 minutes
   if (!ok) return bqJson({ ok: false, erreur: "Signature invalide." }, 400);
   let ev; try { ev = JSON.parse(corps); } catch { return bqJson({ ok: false, erreur: "JSON invalide." }, 400); }
+  if (!ev || typeof ev !== "object") return bqJson({ ok: false, erreur: "JSON invalide." }, 400);
   const acct = typeof ev.account === "string" ? ev.account : "";
   if (!acct || !/^acct_[A-Za-z0-9]{1,64}$/.test(acct)) return bqJson({ ok: true, ignore: "sans compte connecté" });
   await o.assurerTables(env);
@@ -6914,6 +6917,18 @@ async function bqWebhook(req, env, ctx, o) {
   const test = row.acct_test === acct;
   const v = { ...bqVue(row), test, acct, statut: (test ? row.statut_test : row.statut) || "aucun", taxesIds: test ? row.taxes_test : row.taxes };
   const obj = (ev.data && ev.data.object) || {};
+  if (!BQ_EVENEMENTS.test(String(ev.type || ""))) return bqJson({ ok: true });     // événement qui ne nous sert pas : rien à noter
+  // Une seule fois par événement (fiabilite.js, fiUneFois) : un double de Stripe ne renvoie ni l'avis de déconnexion ni la commande.
+  let x;
+  try { x = await fiUneFois(env, "connect", ev, () => bqEvenement(env, ctx, o, v, obj, ev, test, acct)); }
+  catch (e) { console.log("Boutique : webhook " + String(ev.id || "").slice(0, 80) + " :", e && e.message); return bqJson({ ok: false, erreur: "Erreur temporaire : Stripe renverra l'événement." }, 500); }
+  if (x.etat === "deja") return bqJson({ ok: true, doublon: true });
+  if (x.etat === "en_cours") return bqJson({ ok: false, erreur: "Événement en cours de traitement : Stripe le renverra." }, 409, { "Retry-After": "60" });
+  return bqJson({ ok: true });
+}
+const BQ_EVENEMENTS = /^(account\.updated|account\.application\.deauthorized|checkout\.session\.(completed|async_payment_succeeded|async_payment_failed|expired))$/;
+/** Effets d'un événement d'un compte connecté (bqWebhook), une seule fois par événement. */
+async function bqEvenement(env, ctx, o, v, obj, ev, test, acct) {
   if (ev.type === "account.updated") await bqMajCompte(env, ctx, o, v, obj);
   else if (ev.type === "account.application.deauthorized") {
     await env.DB.prepare(BQ_SQL.deconnecter(test)).bind(acct, new Date().toISOString()).run();
@@ -6925,7 +6940,6 @@ async function bqWebhook(req, env, ctx, o) {
     const pa = obj.metadata && obj.metadata.panier;
     if (jetonValide(pa)) await env.DB.prepare(BQ_SQL.panierOublier).bind(pa, v.id).run();
   }
-  return bqJson({ ok: true });
 }
 
 /** Commande : enregistrée une seule fois par session (idempotente), courriel au marchand quand elle devient payée. */
@@ -8805,12 +8819,26 @@ async function fgPurger(env) { await env.DB.prepare(FG_SQL_PURGER).run(); }
  * 3. Corps des requêtes publiques lus avec une borne (fiLireBorne) : /demande, /f/<site>, /r/<site>, /c/<site>, panier de la
  *    boutique et webhooks Stripe. Un corps énorme est refusé (413) sans être chargé en mémoire.
  * 4. Appareil des limites anti-abus (fiIp) : IPv4, ou préfixe /64 en IPv6.
+ * 5. Événements Stripe reçus en double (fiUneFois : /stripe/webhook, index.js, et /stripe/connect/webhook, boutique.js). Stripe livre
+ *    « au moins une fois » : le même événement (même evt_…) peut arriver deux fois, parfois en même temps, et pas toujours dans l'ordre.
+ *    Avant, un double renvoyait le courriel « Merci » et réécrivait commande.json. Maintenant, chaque événement traité est noté
+ *    (table stripe_evenements, clé primaire : source + id) :
+ *    - prise atomique AVANT tout effet (INSERT … ON CONFLICT sur la clé primaire) : de deux livraisons simultanées, une seule gagne ;
+ *    - déjà traité : rien n'est refait, réponse 200 (Stripe arrête de le renvoyer) ;
+ *    - en cours ailleurs (pris il y a moins de FI_EVT_REPRISE_MIN minutes, pas fini) : 409, Stripe réessaie plus tard et trouve alors
+ *      l'événement fini (200 sans rien refaire) ; si le premier traitement est mort en route, ce nouvel essai le reprend ;
+ *    - erreur pendant le traitement : la prise est retirée et la réponse est 500 : le renvoi de Stripe refait tout ;
+ *    - isolat tué en plein traitement (plafond de CPU) : la prise reste sans fin ; un renvoi après FI_EVT_REPRISE_MIN minutes la reprend.
+ *    Ids effacés par la tâche quotidienne après FI_EVT_JOURS jours : Stripe ne renvoie plus un événement après 3 jours de nouveaux
+ *    essais, et son tableau de bord ne renvoie que les événements des 30 derniers jours. Aucun renseignement personnel : id, type, dates.
+ *    Désordre : un statut définitif de facture ou d'abonnement (paid, void, canceled, incomplete_expired) n'est jamais remplacé par
+ *    un événement plus vieux arrivé en retard (SQL_FACTURE, index.js) ; la commande d'une boutique ne revient jamais en arrière non plus.
  *
  * Tous les noms de ce module commencent par « fi » ou « FI_ » (le Worker est assemblé en un seul fichier), sauf VERSION_SCHEMA.
  */
 
 /** Version du schéma D1. À monter (AAAA-MM-JJ-n) à chaque création ajoutée ou changée dans assurerTables (index.js et modules). */
-const VERSION_SCHEMA = "2026-12-17-1";
+const VERSION_SCHEMA = "2026-12-17-2";
 
 const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
 const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)
@@ -8832,6 +8860,19 @@ const FI_SQL_VERIFIER = "SELECT (SELECT COUNT(*) FROM demandes WHERE ip_hash = ?
   "(SELECT COUNT(*) FROM demandes WHERE ip_hash = ?1 AND recu > ?5) AS jour";
 const FI_SQL_PROPRIO = "SELECT ip_hash, recu FROM demandes WHERE id = ?1";
 
+// Événements Stripe déjà traités (point 5). source : « lms » (/stripe/webhook) ou « connect » (/stripe/connect/webhook).
+const FI_EVT_JOURS = 35;                   // gardés 35 jours (Stripe : 3 jours de nouveaux essais, renvoi manuel sur 30 jours)
+const FI_EVT_REPRISE_MIN = 5;              // prise sans fin depuis 5 minutes : traitement mort en route, un renvoi le reprend
+const FI_EVT_ID = /^evt_[A-Za-z0-9_]{1,250}$/;
+const FI_SQL_EVT = "CREATE TABLE IF NOT EXISTS stripe_evenements (source TEXT NOT NULL, id TEXT NOT NULL, type TEXT, recu TEXT NOT NULL, fini TEXT, PRIMARY KEY (source, id))";
+// Prise : une seule livraison gagne (clé primaire) ; reprise seulement d'une prise pas finie et vieille de plus de 5 minutes.
+const FI_SQL_EVT_PRENDRE = "INSERT INTO stripe_evenements (source, id, type, recu) VALUES (?1, ?2, ?3, ?4) " +
+  "ON CONFLICT(source, id) DO UPDATE SET recu = excluded.recu WHERE stripe_evenements.fini IS NULL AND stripe_evenements.recu < ?5";
+const FI_SQL_EVT_ETAT = "SELECT fini FROM stripe_evenements WHERE source = ?1 AND id = ?2";
+const FI_SQL_EVT_FINIR = "UPDATE stripe_evenements SET fini = ?3 WHERE source = ?1 AND id = ?2";
+const FI_SQL_EVT_LACHER = "DELETE FROM stripe_evenements WHERE source = ?1 AND id = ?2 AND recu = ?3 AND fini IS NULL";
+const FI_SQL_EVT_PURGER = "DELETE FROM stripe_evenements WHERE recu < ?1";
+
 /** Compare deux versions « AAAA-MM-JJ-n » (n numérique : 2026-12-16-10 vient après 2026-12-16-9). */
 const fiComparer = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true });
 
@@ -8849,7 +8890,7 @@ async function fiAssurerSchema(env, creer, o = {}) {
   const avant = await fiLireVersion(env);
   if (!o.forcer && avant && fiComparer(avant, VERSION_SCHEMA) >= 0) return { a_jour: true, version: avant };
   await env.DB.prepare(FI_SQL_META).run();
-  for (const q of FI_SQL_DEMANDES) await env.DB.prepare(q).run();
+  for (const q of [...FI_SQL_DEMANDES, FI_SQL_EVT]) await env.DB.prepare(q).run();
   await creer(env);
   // Notée seulement après toutes les créations : une migration interrompue recommence au prochain isolat.
   if (!avant || fiComparer(avant, VERSION_SCHEMA) <= 0) await env.DB.prepare(FI_SQL_NOTER).bind(VERSION_SCHEMA, new Date().toISOString()).run();
@@ -8871,6 +8912,37 @@ async function fiVerifier(env, ipHash, ref, maintenant = Date.now()) {
 async function fiMemeAppareil(env, ref, ipHash, maintenant = Date.now()) {
   const p = await env.DB.prepare(FI_SQL_PROPRIO).bind(ref).first();
   return !!(p && p.ip_hash === ipHash && typeof p.recu === "string" && p.recu > new Date(maintenant - FI_DOUBLON_MIN * 60e3).toISOString());
+}
+
+/**
+ * Événement Stripe (signature déjà vérifiée) traité une seule fois (point 5). traiter() fait tout le travail de l'événement.
+ * Rend { etat: "traite", resultat } ; { etat: "deja" } (déjà traité : répondre 200 sans rien refaire) ; { etat: "en_cours" }
+ * (une autre livraison le traite : répondre 409, Stripe réessaiera) ; { etat: "sans_id", resultat } (id absent ou inattendu : traité
+ * sans garde, comme avant). Une erreur de traiter() retire la prise puis remonte (répondre 500 : Stripe renverra l'événement).
+ * Coût : 2 requêtes D1 (prise, fin) ; un double : 2 (prise refusée, état).
+ */
+async function fiUneFois(env, source, ev, traiter, maintenant = Date.now()) {
+  const id = ev && typeof ev.id === "string" && FI_EVT_ID.test(ev.id) ? ev.id : null;
+  if (!id) return { etat: "sans_id", resultat: await traiter() };
+  const quand = new Date(maintenant).toISOString();
+  const p = await env.DB.prepare(FI_SQL_EVT_PRENDRE).bind(source, id, String((ev && ev.type) || "").slice(0, 100), quand,
+    new Date(maintenant - FI_EVT_REPRISE_MIN * 60e3).toISOString()).run();
+  if (!(p && p.meta && p.meta.changes)) {
+    const x = await env.DB.prepare(FI_SQL_EVT_ETAT).bind(source, id).first();
+    return { etat: x && x.fini ? "deja" : "en_cours" };
+  }
+  let resultat;
+  try { resultat = await traiter(); }
+  catch (e) { await env.DB.prepare(FI_SQL_EVT_LACHER).bind(source, id, quand).run().catch(() => {}); throw e; }
+  // Le travail est fait : une panne ici ne doit pas faire échouer la réponse (la prise, vieille de 5 minutes, serait reprise).
+  try { await env.DB.prepare(FI_SQL_EVT_FINIR).bind(source, id, new Date().toISOString()).run(); }
+  catch (e) { console.log("Événement Stripe " + id + " : fin non notée :", e && e.message); }
+  return { etat: "traite", resultat };
+}
+
+/** Tâche quotidienne : ids d'événements Stripe de plus de FI_EVT_JOURS jours (une requête). */
+async function fiPurgerEvenements(env, maintenant = Date.now()) {
+  return env.DB.prepare(FI_SQL_EVT_PURGER).bind(new Date(maintenant - FI_EVT_JOURS * 864e5).toISOString()).run();
 }
 
 /**
@@ -10003,8 +10075,10 @@ async function creerTables(env) {
   await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
   tablesPretes = true;
 }
+// Statut définitif (facture payée ou annulée, abonnement terminé) : jamais remplacé, même par un événement Stripe plus vieux arrivé
+// en retard (Stripe ne garantit pas l'ordre : invoice.finalized après invoice.paid remettrait sinon la facture « open »).
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
-  "ON CONFLICT(id) DO UPDATE SET statut = excluded.statut, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
+  "ON CONFLICT(id) DO UPDATE SET statut = CASE WHEN factures.statut IN ('paid', 'void', 'canceled', 'incomplete_expired') THEN factures.statut ELSE excluded.statut END, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
 const requeteFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
   .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString());
 const enregistrerFacture = (env, f) => requeteFacture(env, f).run();
@@ -10400,8 +10474,21 @@ async function webhook(req, env, ctx) {
   if (corps === null) return json({ ok: false, erreur: "Événement trop volumineux." }, 413);
   if (!(await verifierSignature(env.STRIPE_WEBHOOK_SECRET, req.headers.get("Stripe-Signature"), corps))) return json({ ok: false, erreur: "Signature invalide." }, 400);
   let ev; try { ev = JSON.parse(corps); } catch { return json({ ok: false, erreur: "JSON invalide." }, 400); }
+  if (!ev || typeof ev !== "object") return json({ ok: false, erreur: "JSON invalide." }, 400);
   const o = (ev.data && ev.data.object) || {};
+  const utile = !!STATUT_FACTURE[ev.type] || (typeof ev.type === "string" && ev.type.startsWith("customer.subscription.") && !!(o.metadata && o.metadata.demande));
+  if (!utile) return json({ ok: true });                // événement qui ne nous sert pas : rien à faire ni à noter
   await assurerTables(env);
+  // Une seule fois par événement (fiabilite.js, fiUneFois) : un double de Stripe ne renvoie ni le « Merci » ni commande.json.
+  let x;
+  try { x = await fiUneFois(env, "lms", ev, () => traiterEvenement(req, env, ctx, ev, o)); }
+  catch (e) { console.log("Webhook Stripe " + String(ev.id || "").slice(0, 80) + " :", e && e.message); return json({ ok: false, erreur: "Erreur temporaire : Stripe renverra l'événement." }, 500); }
+  if (x.etat === "deja") return json({ ok: true, doublon: true });
+  if (x.etat === "en_cours") return json({ ok: false, erreur: "Événement en cours de traitement : Stripe le renverra." }, 409, { "Retry-After": "60" });
+  return json({ ok: true });
+}
+/** Effets d'un événement Stripe (facture, abonnement), une seule fois par événement (webhook). */
+async function traiterEvenement(req, env, ctx, ev, o) {
   if (STATUT_FACTURE[ev.type]) {
     // Versions récentes de l'API : les métadonnées d'abonnement sont dans parent.subscription_details.
     const meta = o.metadata || {};
@@ -10446,7 +10533,6 @@ async function webhook(req, env, ctx) {
     await enregistrerFacture(env, { id: o.id, demande: o.metadata.demande, type: "abonnement", statut: o.status || "active", client: o.customer });
     ctx.waitUntil(modifAbonnement(env, ev, { envoyerCourriel, origine: new URL(req.url).origin }).catch(e => console.log("Modifications (abonnement) :", e && e.message)));   // Tranquillité actif : lien des modifications
   }
-  return json({ ok: true });
 }
 
 /* ------------------------------------------------------------------ vérification automatique des branchements */
@@ -10634,6 +10720,7 @@ export default {
       try { await pcPurger(env); } catch (e) { console.log("Portail client (purge) :", e && e.message); }   // liens, sessions, clients retirés depuis 30 jours
       try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
+      try { await fiPurgerEvenements(env, Date.now()); } catch (e) { console.log("Événements Stripe (purge) :", e && e.message); }   // ids des événements déjà traités, 35 jours
       try { await fgPurger(env); } catch (e) { console.log("Prix figés (purge) :", e && e.message); }   // lignes figées des demandes détruites
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
