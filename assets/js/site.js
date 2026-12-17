@@ -739,7 +739,7 @@
         const rec = t ? t.recommandees.filter(o => OPT[o] && !inc.includes(o) && !incG.includes(o)) : [];
         const rangee = o => {
           const lockT = inc.includes(o.id), lockG = incG.includes(o.id), lock = lockT || lockG;
-          const px = lockT ? "inclus" : lockG ? `inclus · ${esc(GAM[s.gamme].nom)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
+          const px = lockT ? `avec ce template · ${fmt(o.prix)}` : lockG ? `inclus · ${esc(GAM[s.gamme].nom)}` : `${o.des ? "dès " : ""}${fmt(o.prix)}${o.mensuel ? `<em> + ${o.mensuel}${NB}$/mois</em>` : ""}`;
           const tag = o.etude && !lock ? '<span class="rec rec-e">sur étude</span>' : "";
           return ligne("data-o", o.id, lock || s.opts.includes(o.id), o.nom, o.desc + (o.etude && !lock ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : "");
         };
