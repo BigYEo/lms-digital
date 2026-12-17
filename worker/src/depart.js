@@ -292,7 +292,7 @@ input[type=text],input[type=tel],input[type=email],textarea{width:100%;margin-to
 input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:600px){.row2{grid-template-columns:1fr}}
 .svc{border:1px solid var(--line);border-radius:12px;padding:4px 14px 14px;margin-top:12px;position:relative}.svc .x{position:absolute;right:8px;top:8px}
-.choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.choix label{margin:0;font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+.choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.choix label{margin:0;font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}.choix input{flex:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-weight:600;font-size:16px;line-height:1;font-family:inherit;cursor:pointer}
 .btn.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}.btn.mini{min-height:36px;padding:0 12px;font-size:14px}.btn:disabled{opacity:.55;cursor:default}
 .drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;margin-top:10px;cursor:pointer}.drop.on{border-color:var(--ac);background:#FFF1EB}

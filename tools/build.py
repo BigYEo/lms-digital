@@ -283,10 +283,13 @@ R.update({"NOM": E(ENT["nom_commercial"]), "RAISON": E(ENT["raison_sociale"]), "
           "TEL": E(CON["telephone"]), "TEL_LIEN": E(CON["telephone_lien"]), "RESPONSABLE": E(ENT["responsable_rp"])})
 _ep = CON.get("endpoint") or ""
 ENDPOINT_CSP = (" " + re.match(r"https://[^/]+", _ep).group(0)) if re.match(r"https://[^/\s]+", _ep) else ""
-# Statistiques sans témoins (Cloudflare Web Analytics) : jeton public, ajouté seulement s'il est configuré
+# Statistiques sans témoins (Cloudflare Web Analytics) : jeton public, ajouté seulement s'il est configuré.
+# « async », pas « defer » : un script « defer » retarde DOMContentLoaded jusqu'à son arrivée ; si le serveur de statistiques
+# tarde ou ne répond pas (réseau d'entreprise, pare-feu), le créateur de marque, la barre du bas et la position rétablie au
+# rechargement (nav.js › defilement) attendraient avec lui. En « async », il arrive quand il peut, sans rien retenir.
 STATS_JETON = ((cat.get("statistiques") or {}).get("jeton_public") or "").strip()
 if STATS_JETON and not re.fullmatch(r"[a-f0-9]{32}", STATS_JETON): raise SystemExit("Jeton de statistiques invalide")
-R["STATS"] = (f'<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=\'{{"token": "{STATS_JETON}"}}\'></script>' if STATS_JETON else "")
+R["STATS"] = (f'<script async src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon=\'{{"token": "{STATS_JETON}"}}\'></script>' if STATS_JETON else "")
 STATS_CSP = (" https://static.cloudflareinsights.com", " https://cloudflareinsights.com") if STATS_JETON else ("", "")
 
 def remplacer(texte, valeurs):

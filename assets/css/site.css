@@ -792,7 +792,7 @@ s{text-decoration-thickness:1.5px;text-decoration-color:currentColor}
 .orow[aria-pressed=true] .ck{background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/13px no-repeat;box-shadow:none}
 .orow[aria-pressed=true] .p,.orow[aria-pressed=true] .op s{color:var(--mut)}
 .orow .rec{font:500 10px var(--fm);letter-spacing:.06em;text-transform:uppercase;color:var(--sigd);padding:2px 6px;border-radius:5px;background:color-mix(in srgb,var(--sig) 12%,transparent)}
-.orow.lock{cursor:default}
+.orow.lock{cursor:default;opacity:1}     /* texte lisible (contraste AA) : le cadenas et la raison disent déjà que la ligne est fixée */
 .orow.lock::after{content:none}
 .orow.lock .op{color:var(--sigd);text-transform:uppercase;font:600 11px var(--fm);letter-spacing:.06em}
 @media (min-width:760px){.orows{grid-template-columns:1fr 1fr}}
