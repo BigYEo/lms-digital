@@ -29,6 +29,7 @@
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
 import { ID_SITE } from "./sites.js";
+import { enBase64 } from "./depart.js";
 
 export const PC_DEMO = "demo-toiture";                 // démo vivante : https://api.lmsdigital.ca/p/demo-toiture
 export const PC_LIEN_MIN = 20;                         // lien magique : 20 minutes, une seule fois
@@ -179,16 +180,8 @@ function pcQuand(iso, fuseau) {
   return pcFormat("l|" + f, () => new Intl.DateTimeFormat("fr-CA", { timeZone: f, weekday: "long", day: "numeric", month: "long", year: "numeric" })).format(ms) + ", " + h + " h" + (m ? " " + String(m).padStart(2, "0") : "");
 }
 
-/** Base64 rapide (le Worker gratuit a environ 10 ms de calcul) : natif si offert, sinon table de conversion. */
-const PC_B64 = new TextEncoder().encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-export function pcVersBase64(o) {
-  if (typeof o.toBase64 === "function") return o.toBase64();
-  const n = o.length, out = new Uint8Array(Math.ceil(n / 3) * 4);
-  let i = 0, j = 0;
-  for (; i + 2 < n; i += 3) { const x = (o[i] << 16) | (o[i + 1] << 8) | o[i + 2]; out[j++] = PC_B64[x >> 18]; out[j++] = PC_B64[(x >> 12) & 63]; out[j++] = PC_B64[(x >> 6) & 63]; out[j++] = PC_B64[x & 63]; }
-  if (i < n) { const x = (o[i] << 16) | ((i + 1 < n ? o[i + 1] : 0) << 8); out[j++] = PC_B64[x >> 18]; out[j++] = PC_B64[(x >> 12) & 63]; out[j++] = i + 1 < n ? PC_B64[(x >> 6) & 63] : 61; out[j++] = 61; }
-  return new TextDecoder().decode(out);
-}
+/** Base64 rapide : la fonction commune de depart.js (native si offerte, sinon table). */
+export const pcVersBase64 = o => enBase64(o);
 /** Décode du base64 ; null s'il est invalide. */
 export function pcDeBase64(s) {
   try {

@@ -872,17 +872,29 @@ ${attente ? "" : `<script type="application/json" id="catalogue">${enJson(cat)}<
  * POST /s/<jeton>/depart/retirer      retire une photo pas encore envoyée en production
  * Tout ce qui est envoyé passe par la « sortie » : une file poussée vers le dépôt GitHub privé de production
  * dès que GITHUB_TOKEN et GITHUB_DEPOT existent (tâche planifiée aux 5 minutes).
+ * Un fichier de plus de PARTIE_OCTETS octets part en parties « nom.partie-1 », « nom.partie-2 »… (morceauxBase64, cheminsParties :
+ * partagés avec modif.js) ; la liste « parties » de questionnaire.json dit à la production quoi recoller (CONSIGNE_PARTIES).
  */
 const SQL_DEPART = [
   "CREATE TABLE IF NOT EXISTS departs (demande TEXT PRIMARY KEY, donnees TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL, soumis TEXT)",
-  "CREATE TABLE IF NOT EXISTS fichiers (id TEXT PRIMARY KEY, demande TEXT NOT NULL, role TEXT NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL, cree TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS fichiers (id TEXT PRIMARY KEY, demande TEXT NOT NULL, role TEXT NOT NULL, nom TEXT NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL, chemin TEXT NOT NULL, cree TEXT NOT NULL, parties INTEGER NOT NULL DEFAULT 1)",
   "CREATE INDEX IF NOT EXISTS idx_fichiers_demande ON fichiers (demande)",
   "CREATE TABLE IF NOT EXISTS sortie (id INTEGER PRIMARY KEY AUTOINCREMENT, chemin TEXT NOT NULL, contenu TEXT, message TEXT NOT NULL, cree TEXT NOT NULL, pousse INTEGER NOT NULL DEFAULT 0, essais INTEGER NOT NULL DEFAULT 0, erreur TEXT)"
 ];
+// Base créée avant les parties : la colonne s'ajoute (les anciens fichiers valent 1 : une seule ligne) ; déjà là, SQLite refuse (« duplicate column ») et on passe.
+const SQL_DEPART_COLONNES = ["ALTER TABLE fichiers ADD COLUMN parties INTEGER NOT NULL DEFAULT 1"];
+async function departColonnes(env) {
+  await Promise.allSettled(SQL_DEPART_COLONNES.map(async s => env.DB.prepare(s).run()));
+}
+const SQL_SORTIE = "INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)";
 const MAX_PHOTOS = 30;
 const MAX_OCTETS_FICHIER = 2_500_000;
 const TYPES_IMAGES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/svg+xml": "svg" };
 const LOT_SORTIE = 8;              // fichiers poussés par passage (limite de requêtes du Worker gratuit)
+// Octets par ligne de la file « sortie » : 1,2 Mo en base64, loin de la limite de 2 Mo d'une ligne D1 ; et chaque fichier poussé
+// reste sous 1 Mo, la taille que l'API Contents de GitHub lit avec le type par défaut (lecture du sha pour remplacer un fichier).
+// C'est aussi la cible des photos réduites dans le navigateur : une photo = une seule ligne dans le cas normal.
+const PARTIE_OCTETS = 900_000;
 
 const tD = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
 const COURRIEL_D = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
@@ -932,8 +944,43 @@ function typeReel(octets, annonce) {
   if (annonce === "image/svg+xml") { const s = new TextDecoder().decode(b.slice(0, 2000)).trimStart(); return /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(s); }
   return false;
 }
-const enBase64 = octets => { let s = ""; for (let i = 0; i < octets.length; i += 0x8000) s += String.fromCharCode(...octets.subarray(i, i + 0x8000)); return btoa(s); };
+/* Base64 rapide, partagé par toute la file de production (depart.js, modif.js, index.js). Plan gratuit : ~10 ms de CPU par requête.
+ * Uint8Array.prototype.toBase64 (natif) si le moteur l'a ; sinon une table de 4096 paires de caractères (12 bits → 2 caractères) :
+ * environ 20 fois moins de calcul que l'ancien btoa(String.fromCharCode(...)) (2,5 Mo : ~5 ms au lieu de ~115 ms, voir test.mjs). */
+const B64_ALPHABET = new TextEncoder().encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+let b64Paires = null;
+function enBase64(o) {
+  if (typeof o.toBase64 === "function") return o.toBase64();
+  if (!b64Paires) {                                          // paires écrites en Uint16 : dans l'ordre des octets de la machine
+    const petit = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1, A = B64_ALPHABET;
+    b64Paires = new Uint16Array(4096);
+    for (let i = 0; i < 4096; i++) b64Paires[i] = petit ? A[i >> 6] | (A[i & 63] << 8) : (A[i >> 6] << 8) | A[i & 63];
+  }
+  const A = B64_ALPHABET, P = b64Paires, n = o.length, r = n % 3, m = n - r, out = new Uint8Array(Math.ceil(n / 3) * 4), v = new Uint16Array(out.buffer, 0, out.length >> 1);
+  let j = 0;
+  for (let i = 0; i < m; i += 3) { const x = (o[i] << 16) | (o[i + 1] << 8) | o[i + 2]; v[j++] = P[x >> 12]; v[j++] = P[x & 4095]; }
+  let k = j * 2;
+  if (r === 1) { const x = o[m] << 16; out[k++] = A[x >> 18]; out[k++] = A[(x >> 12) & 63]; out[k++] = 61; out[k++] = 61; }
+  else if (r === 2) { const x = (o[m] << 16) | (o[m + 1] << 8); out[k++] = A[x >> 18]; out[k++] = A[(x >> 12) & 63]; out[k++] = A[(x >> 6) & 63]; out[k++] = 61; }
+  return new TextDecoder().decode(out);
+}
 const texteBase64 = texte => enBase64(new TextEncoder().encode(texte));
+/** Un fichier pour la file « sortie » : base64 de chaque partie de PARTIE_OCTETS octets au plus (une seule si le fichier est petit). */
+function morceauxBase64(octets) {
+  const m = [];
+  for (let k = 0; k < octets.length || k === 0; k += PARTIE_OCTETS) m.push(enBase64(octets.subarray(k, k + PARTIE_OCTETS)));
+  return m;
+}
+/** Chemins dans le dépôt : le fichier lui-même, ou « chemin.partie-1 » … « chemin.partie-n ». */
+const cheminsParties = (chemin, n) => n > 1 ? Array.from({ length: n }, (_, k) => chemin + ".partie-" + (k + 1)) : [chemin];
+/** Requêtes (pour un lot D1) qui retirent de la file un fichier pas encore poussé, avec toutes ses parties. */
+const retraitsSortie = (env, f) => cheminsParties(f.chemin, Number(f.parties) || 1)
+  .map(c => env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(c));
+/** Consigne pour la production (questionnaire.json, demande.json des modifications) quand un fichier arrive en parties. */
+const CONSIGNE_PARTIES = "Fichiers en parties : un fichier qui a une liste « parties » est arrivé en morceaux (une ligne de la base du serveur ne dépasse pas 2 Mo). " +
+  "Recolle exactement ces parties, dans l'ordre de la liste (ex. cat photo.jpg.partie-1 photo.jpg.partie-2 photo.jpg.partie-3 > photo.jpg), " +
+  "vérifie que le résultat fait « taille » octets, puis supprime ces .partie-*. N'utilise jamais un .partie-* absent de la liste (reste d'un fichier remplacé). " +
+  "Si une partie manque encore, attends la prochaine production.";
 
 const escD = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const jsonPage = o => JSON.stringify(o).replace(/</g, "\\u003c");
@@ -944,7 +991,7 @@ function pageDepart(cat, d, jeton, dep, fs) {
   const val = (k, def = "") => escD(x[k] ?? def);
   const tpl = (cat.templates || []).find(t => t.id === p.depart);
   const redac = (p.options || []).includes("redaction") || p.gamme === "haut";
-  const init = { donnees: { ...x, services: x.services && x.services.length ? x.services : [{ nom: "", texte: "" }] }, fichiers: fs.map(f => ({ id: f.id, nom: f.nom, role: f.role, taille: f.taille })), soumis: dep && dep.soumis || null, max: MAX_PHOTOS };
+  const init = { donnees: { ...x, services: x.services && x.services.length ? x.services : [{ nom: "", texte: "" }] }, fichiers: fs.map(f => ({ id: f.id, nom: f.nom, role: f.role, taille: f.taille })), soumis: dep && dep.soumis || null, max: MAX_PHOTOS, cible: PARTIE_OCTETS, limite: MAX_OCTETS_FICHIER };
   return `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Questionnaire de démarrage · LMS Digital</title>
 <style>
 :root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--er:#A11A1F;--ers:#FDECEC}
@@ -1048,23 +1095,33 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
   });
   addEventListener("beforeunload", function (e) { if (sale) { sauver(false).catch(function () {}); } });
 
-  /* photos : réduites à 2000 px dans le navigateur, envoyées une à une */
+  /* photos : réduites dans le navigateur (2000 px, JPEG, qualité baissée au besoin) jusqu'à I.cible octets, envoyées une à une ;
+     logo : jamais converti en JPEG (transparence), réduit seulement s'il dépasse la limite du serveur (I.limite) */
   var grille = document.getElementById("photos");
   function dessiner() {
     grille.innerHTML = fichiers.filter(function (f) { return f.role === "photo"; }).map(function (f) { return '<div class="ph">' + (f.url ? '<img src="' + f.url + '" alt="">' : '<img alt="">') + '<div>' + esc(f.nom) + '</div>' + (f.id ? '<button type="button" data-r="' + esc(f.id) + '" aria-label="Retirer la photo">×</button>' : "") + "</div>"; }).join("");
     var l = fichiers.find(function (f) { return f.role === "logo"; }); document.getElementById("logoNom").textContent = l ? "Reçu : " + l.nom : "";
   }
   grille.addEventListener("click", function (ev) { var id = ev.target.getAttribute("data-r"); if (!id) return; fetch(base + "/retirer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: id }) }).then(function (r) { return r.json(); }).then(function (j) { if (j.ok) { fichiers = fichiers.filter(function (f) { return f.id !== id; }); dessiner(); } else msg.textContent = j.erreur; }); });
-  function reduire(file) {
-    if (file.type === "image/svg+xml" || file.size < 400000) return Promise.resolve(file);
-    return new Promise(function (ok) {
-      var img = new Image(), u = URL.createObjectURL(file);
-      img.onload = function () { var m = 2000, k = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(function (b) { ok(b ? new File([b], file.name.replace(/\\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : file); }, "image/jpeg", 0.85); };
-      img.onerror = function () { URL.revokeObjectURL(u); ok(file); }; img.src = u;
-    });
+  function charger(file) { return new Promise(function (ok) { var img = new Image(), u = URL.createObjectURL(file); img.onload = function () { URL.revokeObjectURL(u); ok(img); }; img.onerror = function () { URL.revokeObjectURL(u); ok(null); }; img.src = u; }); }
+  function encoder(img, m, type, q) {
+    var k = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); return new Promise(function (ok) { c.toBlob(ok, type, q); });
+  }
+  async function reduire(file, role) {
+    var logo = role === "logo", courant = /^image\\/(jpeg|png|webp)$/.test(file.type);
+    if (file.type === "image/svg+xml" || (courant && (logo ? file.size <= I.limite : file.size < 400000))) return file;
+    var img = await charger(file); if (!img) return file;
+    var type = logo && file.type !== "image/jpeg" ? "image/png" : "image/jpeg", cible = logo ? I.limite : I.cible, meilleur = null;
+    var essais = logo ? [[2000, 0.9], [1200, 0.9]] : [[2000, 0.85], [2000, 0.75], [1600, 0.75], [1600, 0.65], [1280, 0.6]];
+    for (var i = 0; i < essais.length && !(meilleur && meilleur.size <= cible); i++) {
+      var b = await encoder(img, essais[i][0], type, essais[i][1]);
+      if (b && (!meilleur || b.size < meilleur.size)) meilleur = b;
+    }
+    return meilleur ? new File([meilleur], file.name.replace(/\\.[^.]+$/, "") + (type === "image/png" ? ".png" : ".jpg"), { type: type }) : file;
   }
   async function envoyerFichier(file, role) {
-    var f = await reduire(file);
+    var f = await reduire(file, role);
     var r = await fetch(base + "/fichier?role=" + role + "&nom=" + encodeURIComponent(file.name.slice(0, 80)), { method: "POST", headers: { "Content-Type": f.type || "application/octet-stream" }, body: f });
     var j = await r.json().catch(function () { return {}; }); if (!r.ok || !j.ok) throw new Error(j.erreur || "Envoi impossible");
     if (role === "logo") fichiers = fichiers.filter(function (x) { return x.role !== "logo"; });
@@ -1094,14 +1151,16 @@ async function pousserSortie(env, { lot = LOT_SORTIE } = {}) {
   if (!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(env.GITHUB_DEPOT)) return { pousses: 0, erreur: "GITHUB_DEPOT invalide" };
   const { results } = await env.DB.prepare("SELECT id, chemin, contenu, message FROM sortie WHERE pousse = 0 AND essais < 10 ORDER BY id LIMIT ?1").bind(lot).all();
   const h = { "Authorization": "Bearer " + String(env.GITHUB_TOKEN).trim(), "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "lms-demandes", "Content-Type": "application/json" };
+  // Corps écrit à la main : le base64 n'a rien à échapper, et JSON.stringify d'une partie de 1,2 Mo coûte ~1,5 ms de CPU (8 par passage).
+  const corps = (s, sha) => '{"message":' + JSON.stringify(s.message) + (sha ? ',"sha":' + JSON.stringify(sha) : "") + ',"content":"' + String(s.contenu || "") + '"}';
   let pousses = 0;
   for (const s of results || []) {
     const url = `https://api.github.com/repos/${env.GITHUB_DEPOT}/contents/${s.chemin.split("/").map(encodeURIComponent).join("/")}`;
     try {
-      let r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({ message: s.message, content: s.contenu }) });
-      if (r.status === 422 || r.status === 409) {             // le fichier existe déjà : on le remplace (sha requis)
+      let r = await fetch(url, { method: "PUT", headers: h, body: corps(s) });
+      if (r.status === 422 || r.status === 409) {             // le fichier existe déjà : on le remplace (sha requis ; lisible : chaque fichier poussé fait moins de 1 Mo)
         const g = await fetch(url, { headers: h }); const sha = g.ok ? (await g.json()).sha : null;
-        r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({ message: s.message, content: s.contenu, sha }) });
+        r = await fetch(url, { method: "PUT", headers: h, body: corps(s, sha) });
       }
       if (!r.ok) throw new Error("GitHub " + r.status);
       await env.DB.prepare("UPDATE sortie SET pousse = 1, contenu = NULL, erreur = NULL WHERE id = ?1").bind(s.id).run();
@@ -2410,8 +2469,8 @@ async function rvPurger(env, maintenant = Date.now()) {
  * Webhook Stripe             modifAbonnement() : un abonnement qui comprend le forfait Tranquillité devient actif → le lien part tout seul.
  * Tâche quotidienne          modifPurger() : demandes fermées depuis plus de 12 mois, fichiers déjà poussés, vieux compteurs.
  *
- * Fichiers : le vrai type est lu dans les octets (JPEG, PNG, WebP, GIF, PDF). Un fichier de plus de MODIF_MORCEAU octets part
- * en morceaux (« nom.partie-1 », « nom.partie-2 ») : une ligne de D1 ne dépasse jamais 2 Mo. demande.json arrive en dernier.
+ * Fichiers : le vrai type est lu dans les octets (JPEG, PNG, WebP, GIF, PDF). Un fichier de plus de PARTIE_OCTETS octets (depart.js) part
+ * en morceaux (« nom.partie-1 », « nom.partie-2 »…) : une ligne de D1 ne dépasse jamais 2 Mo. demande.json arrive en dernier.
  * Le jeton n'est gardé que haché (SHA-256). Aucune adresse IP n'est gardée.
  * Dépendances reçues de index.js (o) : envoyerCourriel, autorise, assurerTables.
  * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés modif / MODIF_.
@@ -2426,7 +2485,6 @@ const MODIF_MAX_DESCRIPTION = 4000;
 const MODIF_MAX_NOTE = 2000;
 const MODIF_MAX_MINUTES_APPEL = 600;
 const MODIF_RETENTION_JOURS = 365;           // demandes faites (ou hors forfait) : effacées 12 mois après leur fermeture
-const MODIF_MORCEAU = 1_400_000;             // octets par ligne de la file : 1,87 Mo en base64, sous la limite de 2 Mo d'une ligne D1
 const MODIF_MAX_OCTETS_REQUETE = 13_000_000;        // 5 × 2,5 Mo, plus les textes
 const MODIF_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "application/pdf": "pdf" };
 const MODIF_STATUTS = { recue: "Reçue", en_cours: "En cours", faite: "Faite", hors_forfait: "Hors forfait" };
@@ -2527,26 +2585,6 @@ function modifNomFichier(nom, type, n) {
   const base = String(nom || "fichier").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\.[a-z0-9]+$/, "")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "fichier";
   return String(n).padStart(2, "0") + "-" + base + "." + MODIF_TYPES[type];
-}
-
-/* Base64 rapide : environ 20 fois moins de calcul que btoa sur une chaîne binaire (plan gratuit : ~10 ms de CPU par requête). */
-const MODIF_B64 = new TextEncoder().encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-let modifPaires = null;
-function modifBase64(o) {
-  if (typeof o.toBase64 === "function") return o.toBase64();
-  if (!modifPaires) {                                        // 2 caractères pour chaque groupe de 12 bits, dans l'ordre des octets de la machine
-    const petit = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
-    if (!petit) return enBase64(o);
-    modifPaires = new Uint16Array(4096);
-    for (let i = 0; i < 4096; i++) modifPaires[i] = MODIF_B64[i >> 6] | (MODIF_B64[i & 63] << 8);
-  }
-  const n = o.length, r = n % 3, m = n - r, out = new Uint8Array(Math.ceil(n / 3) * 4), v = new Uint16Array(out.buffer, 0, out.length >> 1);
-  let j = 0;
-  for (let i = 0; i < m; i += 3) { const x = (o[i] << 16) | (o[i + 1] << 8) | o[i + 2]; v[j++] = modifPaires[x >> 12]; v[j++] = modifPaires[x & 4095]; }
-  let k = j * 2;
-  if (r === 1) { const x = o[m] << 16; out[k++] = MODIF_B64[x >> 18]; out[k++] = MODIF_B64[(x >> 12) & 63]; out[k++] = 61; out[k++] = 61; }
-  else if (r === 2) { const x = (o[m] << 16) | (o[m + 1] << 8); out[k++] = MODIF_B64[x >> 18]; out[k++] = MODIF_B64[(x >> 12) & 63]; out[k++] = MODIF_B64[(x >> 6) & 63]; out[k++] = 61; }
-  return new TextDecoder().decode(out);
 }
 
 /** Champs du formulaire (FormData) : { d, fichiers, piege, erreur }. Les fichiers ne sont pas encore lus. */
@@ -2774,21 +2812,20 @@ async function modifRecevoir(req, env, ctx, o, site, jeton) {
   if ((lim.ouvertes || 0) >= MODIF_MAX_OUVERTES) return echec(429, `Vous avez déjà ${MODIF_MAX_OUVERTES} demandes en attente. Attendez qu'elles soient faites, ou regroupez vos changements dans une demande existante en nous écrivant.`, d, fichiers.length > 0);
   if ((lim.ce_mois || 0) >= MODIF_MAX_MOIS) return echec(429, `Limite de ${MODIF_MAX_MOIS} demandes par mois atteinte. Écrivez-nous à info@lmsdigital.ca pour la suite.`, d, fichiers.length > 0);
 
-  // Fichiers : vrai type lu dans les octets, nom simplifié, encodés une seule fois (morceaux de MODIF_MORCEAU octets au plus).
+  // Fichiers : vrai type lu dans les octets, nom simplifié, encodés une seule fois (morceaux de PARTIE_OCTETS octets au plus, depart.js).
   const lus = [];
   for (const [i, f] of fichiers.entries()) {
     const octets = new Uint8Array(await f.arrayBuffer());
     const type = modifTypeReel(octets);
     if (!type) return echec(415, `« ${String(f.name || "fichier").slice(0, 80)} » n'est pas une image (JPG, PNG, WebP, GIF) ni un PDF valide.`, d, true);
-    const morceaux = [];
-    for (let k = 0; k < octets.length; k += MODIF_MORCEAU) morceaux.push(modifBase64(octets.subarray(k, k + MODIF_MORCEAU)));
+    const morceaux = morceauxBase64(octets);
     lus.push({ nom: modifNomFichier(f.name, type, i + 1), type, taille: octets.length, morceaux });
   }
   const utilisees = Number(lim.minutes) || 0, restantes = modifRestantes(utilisees), quand = maintenant.toISOString();
   for (let essai = 0; essai < 3; essai++) {
     const n = (Number(lim.ce_jour) || 0) + 1 + essai, numero = jour + "-" + n, id = site.id + "/" + numero, dossier = "clients/" + site.id + "/modifications/" + numero;
     const pieces = lus.map(f => ({ nom: f.nom, type: f.type, taille: f.taille, chemin: dossier + "/" + f.nom,
-      ...(f.morceaux.length > 1 ? { parties: f.morceaux.map((_, k) => dossier + "/" + f.nom + ".partie-" + (k + 1)) } : {}) }));
+      ...(f.morceaux.length > 1 ? { parties: cheminsParties(dossier + "/" + f.nom, f.morceaux.length) } : {}) }));
     const dem = { id, numero, dossier, urgence: d.urgence, page: d.page, description: d.description, fichiers: pieces };
     const fiche = modifFiche(site, dem, { quand, mois, utilisees, restantes });
     const q = [env.DB.prepare(MODIF_SQL_INSERER).bind(id, site.id, jour, n, mois, quand, d.urgence, d.page || null, d.description, JSON.stringify(pieces.map(p => ({ nom: p.nom, type: p.type, taille: p.taille, chemin: p.chemin }))))];
@@ -2822,7 +2859,7 @@ function modifFiche(site, dem, { quand, mois, utilisees, restantes }) {
     "Ne dépasse jamais le temps restant sans l'accord du client. Le temps compte dans le mois où tu fais le travail ; si tu as déjà travaillé pour ce site aujourd'hui ou si le mois a changé, lis le temps à jour avec GET /admin/modif. ",
     "Soumission : prix fixe d'après data/catalogue.json (ex. une page de plus = l'option « Page »), avec le travail prévu, dans la note. ",
     "Quand c'est fini (ou hors forfait), signale-le avec POST /admin/modif-statut (voir « suivi ») : statut, minutes réellement utilisées, et une note en français pour le client ; elle lui est envoyée par courriel.",
-    morceaux ? " Un fichier en « parties » arrive en morceaux : recolle-les dans l'ordre (cat nom.partie-1 nom.partie-2 > nom)." : ""
+    morceaux ? " " + CONSIGNE_PARTIES : ""
   ].join("");
   return {
     type: "modification", id: dem.id, numero: dem.numero, recue: quand,
@@ -3787,16 +3824,8 @@ function pcQuand(iso, fuseau) {
   return pcFormat("l|" + f, () => new Intl.DateTimeFormat("fr-CA", { timeZone: f, weekday: "long", day: "numeric", month: "long", year: "numeric" })).format(ms) + ", " + h + " h" + (m ? " " + String(m).padStart(2, "0") : "");
 }
 
-/** Base64 rapide (le Worker gratuit a environ 10 ms de calcul) : natif si offert, sinon table de conversion. */
-const PC_B64 = new TextEncoder().encode("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
-function pcVersBase64(o) {
-  if (typeof o.toBase64 === "function") return o.toBase64();
-  const n = o.length, out = new Uint8Array(Math.ceil(n / 3) * 4);
-  let i = 0, j = 0;
-  for (; i + 2 < n; i += 3) { const x = (o[i] << 16) | (o[i + 1] << 8) | o[i + 2]; out[j++] = PC_B64[x >> 18]; out[j++] = PC_B64[(x >> 12) & 63]; out[j++] = PC_B64[(x >> 6) & 63]; out[j++] = PC_B64[x & 63]; }
-  if (i < n) { const x = (o[i] << 16) | ((i + 1 < n ? o[i + 1] : 0) << 8); out[j++] = PC_B64[x >> 18]; out[j++] = PC_B64[(x >> 12) & 63]; out[j++] = i + 1 < n ? PC_B64[(x >> 6) & 63] : 61; out[j++] = 61; }
-  return new TextDecoder().decode(out);
-}
+/** Base64 rapide : la fonction commune de depart.js (native si offerte, sinon table). */
+const pcVersBase64 = o => enBase64(o);
 /** Décode du base64 ; null s'il est invalide. */
 function pcDeBase64(s) {
   try {
@@ -4634,6 +4663,7 @@ async function assurerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
+  await departColonnes(env);                             // fichiers : colonne « parties » (bases créées avant)
   for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
   await svColonnes(env);                                 // surveillance : colonnes de la lecture RDAP (bases créées avant)
   for (const [id, nom] of SITES_DEMO) await env.DB.prepare("INSERT OR IGNORE INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5)")
@@ -4841,7 +4871,7 @@ async function kitClient(req, env, jeton) {
 }
 
 /* ------------------------------------------------------------------ questionnaire de démarrage */
-const enFile = (env, chemin, contenuB64, message) => env.DB.prepare("INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)").bind(chemin, contenuB64, message, new Date().toISOString()).run();
+const enFile = (env, chemin, contenuB64, message) => env.DB.prepare(SQL_SORTIE).bind(chemin, contenuB64, message, new Date().toISOString()).run();
 async function fileCommande(env, d, origine) {
   let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
@@ -4861,7 +4891,7 @@ async function departClient(req, env, ctx, jeton, action) {
     ? pageHtml(pageMessage("Questionnaire de démarrage", "Le questionnaire sera disponible ici dès que votre dépôt est payé. Si vous venez de payer, rechargez la page dans une minute."))
     : json({ ok: false, erreur: "Le questionnaire s'ouvre après le dépôt." }, 403);
   const base = cheminClient(d.id);
-  const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
+  const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree, parties FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
   if (req.method === "GET" && !action) {
     const dep = await env.DB.prepare("SELECT donnees, soumis FROM departs WHERE demande = ?1").bind(d.id).first();
     return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers()));
@@ -4878,21 +4908,20 @@ async function departClient(req, env, ctx, jeton, action) {
     const nomOrig = (u.searchParams.get("nom") || "photo").slice(0, 80);
     const nom = role === "logo" ? "logo." + TYPES_IMAGES[type] : nomFichier(nomOrig, type, photos.length + 1 + fsx.filter(f => f.role === "retire").length);
     const chemin = base + (role === "logo" ? "/" : "/photos/") + nom;
-    if (role === "logo") for (const l of fsx.filter(f => f.role === "logo")) {
-      await env.DB.prepare("DELETE FROM fichiers WHERE id = ?1").bind(l.id).run();
-      await env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(l.chemin).run();
-    }
-    const id = nouveauJeton().slice(0, 16), quand = new Date().toISOString();
-    await env.DB.prepare("INSERT INTO fichiers (id, demande, role, nom, type, taille, chemin, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)").bind(id, d.id, role, nom, type, octets.length, chemin, quand).run();
-    await enFile(env, chemin, enBase64(octets), (role === "logo" ? "Logo" : "Photo") + " · " + d.id);
+    // Encodé une seule fois ; au-dessus de PARTIE_OCTETS, en parties « nom.partie-N » : une ligne D1 ne dépasse jamais 2 Mo. Tout ou rien (lot D1).
+    const morceaux = morceauxBase64(octets), chemins = cheminsParties(chemin, morceaux.length), etiquette = (role === "logo" ? "Logo" : "Photo") + " · " + d.id;
+    const id = nouveauJeton().slice(0, 16), quand = new Date().toISOString(), q = [];
+    if (role === "logo") for (const l of fsx.filter(f => f.role === "logo")) q.push(env.DB.prepare("DELETE FROM fichiers WHERE id = ?1").bind(l.id), ...retraitsSortie(env, l));
+    q.push(env.DB.prepare("INSERT INTO fichiers (id, demande, role, nom, type, taille, chemin, cree, parties) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)").bind(id, d.id, role, nom, type, octets.length, chemin, quand, morceaux.length));
+    morceaux.forEach((b64, k) => q.push(env.DB.prepare(SQL_SORTIE).bind(chemins[k], b64, etiquette + (morceaux.length > 1 ? ` (partie ${k + 1} sur ${morceaux.length})` : ""), quand)));
+    await env.DB.batch(q);
     return json({ ok: true, id, nom });
   }
   const b = await corpsJson(req);
   if (action === "retirer") {
     const f = b && typeof b.id === "string" && (await listeFichiers()).find(x => x.id === b.id);
     if (!f) return json({ ok: false, erreur: "Photo introuvable." }, 404);
-    await env.DB.prepare("UPDATE fichiers SET role = 'retire' WHERE id = ?1").bind(f.id).run();
-    await env.DB.prepare("DELETE FROM sortie WHERE chemin = ?1 AND pousse = 0").bind(f.chemin).run();
+    await env.DB.batch([env.DB.prepare("UPDATE fichiers SET role = 'retire' WHERE id = ?1").bind(f.id), ...retraitsSortie(env, f)]);
     return json({ ok: true });
   }
   if (!b) return json({ ok: false, erreur: "Questionnaire invalide." }, 400);
@@ -4905,7 +4934,9 @@ async function departClient(req, env, ctx, jeton, action) {
   await env.DB.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(demande) DO UPDATE SET donnees = excluded.donnees, maj = excluded.maj, soumis = COALESCE(excluded.soumis, departs.soumis)")
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
   if (b.final) {
-    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille })) };
+    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille,
+      ...(Number(f.parties) > 1 ? { parties: cheminsParties(f.chemin, Number(f.parties)) } : {}) })) };
+    if (fiche.fichiers.some(f => f.parties)) fiche.consigne_fichiers = CONSIGNE_PARTIES;
     // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
     const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire });
     if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj")
