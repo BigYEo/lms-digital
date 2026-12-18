@@ -9,8 +9,9 @@ rendues par ses propres fonctions (soumission /s/<jeton> à chaque état : à ac
 Trousse, acceptée, payée, expirée ; questionnaire de démarrage ; page d'accès aux comptes ; Trousse de marque /kit/exemple ;
 page des liens de partage /v). Pages des clients de nos clients, par le vrai Worker servi en local (tools/a11y_worker.mjs :
 SQLite, données fictives ; pages « v:<nom> ») : prise de rendez-vous, espace client, panier des boutiques (boutique.js sur une
-page d'exemple, Shadow DOM), désabonnement, demandes de modifications, /admin. Chaque page à 1280 px et à 390 px (cellulaire
-tactile), puis à 320 px (redimensionnement).
+page d'exemple, Shadow DOM), désabonnement, demandes de modifications, /admin, page de suivi d'une marque (propositions avec
+« J'approuve » et « Mes corrections », confirmation, erreur, série reçue, hors forfait, approuvée, finale, site avec marque).
+Chaque page à 1280 px et à 390 px (cellulaire tactile), puis à 320 px (redimensionnement).
 
 Règles (critère WCAG entre parenthèses) :
   lang (3.1.1), titre de la page (2.4.2), zoom permis (1.4.4), images avec alt (1.1.1), champs avec étiquette (1.3.1, 4.1.2),
@@ -28,7 +29,8 @@ départ, gamme, option cochée puis décochée, étapes suivantes, erreurs des c
 premier champ en erreur), aucun piège (le focus sort du configurateur et atteint le pied de page) ; questionnaire de démarrage
 et soumission : parcours complet au Tab, aucun piège, aucun élément focalisable jamais atteint (2.1.1). Worker vivant : chaque
 formulaire envoyé au clavier seulement, réponse annoncée, erreur liée au champ et focalisée, panier (dialogue modal : focus
-dedans, Tab qui boucle, Échap, focus rendu) ; --pages v:clavier pour ces parcours seuls.
+dedans, Tab qui boucle, Échap, focus rendu), marque (« J'approuve la proposition 2 », confirmation, puis « Mes corrections » :
+proposition aux flèches, liste, case, envoi annoncé) ; --pages v:clavier pour ces parcours seuls.
 
 Utilisation : python3 -m http.server 8765 (à la racine), puis python3 tools/a11y.py [--pages soumission/,guides/] [--rapide]
   Autre port, autre dossier : E2E_PORT=8794 E2E_DIR=/tmp/e2e-a11y python3 tools/a11y.py
@@ -97,7 +99,7 @@ def pages_worker():
 # Prise de rendez-vous, espace client, panier des boutiques (sur une page d'exemple d'un site client), désabonnement, demandes de
 # modifications, /admin : le vrai Worker sur une base SQLite avec des données fictives ; formulaires envoyés pour vrai, au clavier.
 API = "https://api.lmsdigital.ca"
-VIVANT_CHEMINS = ("/a11y-v/", "/r/", "/p/", "/m/", "/desabonnement", "/boutique.js", "/boutique/", "/admin")
+VIVANT_CHEMINS = ("/a11y-v/", "/r/", "/p/", "/m/", "/s/", "/desabonnement", "/boutique.js", "/boutique/", "/admin")
 HOTE_BOUTIQUE = "https://poterieexemple.ca/"
 # élément qui a vraiment le focus, même dans un Shadow DOM (tiroir du panier)
 ACTIF = "(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; })()"
@@ -352,7 +354,7 @@ class Audit:
     def vivants(self, b):
         V = self.vivant.parcours
         for nom, f in (("rdv", self.clavier_rdv), ("portail", self.clavier_portail), ("desabo", self.clavier_desabo), ("modif", self.clavier_modif),
-                       ("boutique", self.clavier_boutique), ("admin", self.clavier_admin)):
+                       ("boutique", self.clavier_boutique), ("admin", self.clavier_admin), ("marque", self.clavier_marque)):
             k = Clavier(self, "v:" + nom + " (clavier)")
             try: f(b, V, k)
             except Exception as e: k.ok(False, f"parcours interrompu : {str(e)[:160]}")
@@ -493,6 +495,30 @@ class Audit:
         k.ok(est("button.fermer"), "« Panier » au clavier : le tiroir ne s'ouvre pas ou le focus n'y est pas", ".lancer", "focus", "2.4.3")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(150)
         k.ok(est("button.lancer"), "Échap : le focus ne revient pas au bouton « Panier »", ".lancer", "focus", "2.4.3")
+        ctx.close()
+
+    def clavier_marque(self, b, V, k):
+        # « J'approuve la proposition 2 » au clavier : page de confirmation (rien de noté), « Oui, j'approuve », approbation annoncée
+        ctx, pg = self.ouvrir(b, API + V["marqueApprouver"]["url"], "cell")
+        k.ok(k.tab(pg, 'button[name="approuver"][value="2"]', 80), "« J'approuve la proposition 2 » jamais atteint au Tab", "button[name=approuver]")
+        k.envoyer(pg)
+        k.ok("Confirmer votre approbation" in k.texte(pg, "h1"), "« J'approuve » au clavier : pas de page de confirmation", "h1")
+        k.ok(k.tab(pg, "form button.btn"), "« Oui, j'approuve » jamais atteint au Tab", "form button")
+        k.envoyer(pg)
+        k.ok("Vous avez approuvé la proposition 2" in k.texte(pg, '[role="status"]'), "approbation au clavier : pas de confirmation annoncée", ".etat", "erreur-annonce", "4.1.3")
+        ctx.close()
+        # « Mes corrections » au clavier : proposition (flèches dans le groupe), liste, images, case, envoi ; série reçue, annoncée
+        ctx, pg = self.ouvrir(b, API + V["marqueCorriger"]["url"], "bureau")
+        k.ok(k.tab(pg, 'input[name="proposition"]', 80), "choix de la proposition jamais atteint au Tab", "input[name=proposition]")
+        pg.keyboard.press("ArrowRight")
+        k.ok(pg.evaluate("document.querySelector('input[name=proposition][value=\"2\"]').checked"), "flèche : « Proposition 2 » non choisie", "input[name=proposition]")
+        if k.ok(k.tab(pg, "#mq-texte", 8), "liste des changements jamais atteinte au Tab", "#mq-texte"): pg.keyboard.type("Le toit plus épais et le bleu plus foncé.")
+        k.ok(k.tab(pg, "#mo-fic", 2), "images jamais atteintes au Tab", "#mo-fic")
+        k.ok(k.tab(pg, 'input[name="confirme"]', 2), "case de confirmation jamais atteinte au Tab", "input[name=confirme]")
+        pg.keyboard.press("Space")
+        k.ok(k.tab(pg, "#mo-form button[type=submit]", 2), "« Envoyer mes corrections » jamais atteint (le champ piège ne doit pas l'être)", "#mo-form button")
+        k.envoyer(pg)
+        k.ok("sont reçues" in k.texte(pg, '[role="status"]'), "corrections au clavier : pas de confirmation annoncée", ".etat", "erreur-annonce", "4.1.3")
         ctx.close()
 
     def clavier_admin(self, b, V, k):
@@ -644,7 +670,7 @@ def verifier(p, errs, echecs, pages=None, rapide=False, base=None, dossier=None,
             for pg in liste[:3]: a.tab_complet(b, pg)
         if clavier:
             # formulaires au Tab de bout en bout (aucun piège, rien d'oublié), puis chaque formulaire envoyé au clavier seulement
-            for w in ("v:rdv", "v:portail-connexion", "v:portail-espace", "v:portail-admin", "v:portail-admin-client", "v:desabo", "v:modif", "v:boutique", "v:admin"): a.tab_complet(b, w)
+            for w in ("v:rdv", "v:portail-connexion", "v:portail-espace", "v:portail-admin", "v:portail-admin-client", "v:desabo", "v:modif", "v:boutique", "v:admin", "v:marque-propositions", "v:marque-hors-forfait"): a.tab_complet(b, w)
             a.tab_complet(b, "v:rdv", "cell")
             a.vivants(b)
     finally:

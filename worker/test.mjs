@@ -82,6 +82,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (/FROM soumissions WHERE demande = \?1 AND statut = 'acceptee'/.test(sql)) return soums.find(x => x.demande === this._a[0] && x.statut === "acceptee") || null;
     if (/FROM soumissions WHERE demande/.test(sql)) return [...soums].filter(x => x.demande === this._a[0]).sort((a, b) => b.cree.localeCompare(a.cree))[0] || null;
     if (/FROM soumissions WHERE jeton/.test(sql)) return soums.find(x => x.jeton === this._a[0]) || null;
+    if (sql.startsWith("INSERT INTO sites") && / RETURNING domaines$/.test(sql)) { await this.run(); return { domaines: sitesT.get(this._a[0]).domaines }; }   // questionnaire : la fiche telle qu'enregistrée
     throw new Error("SQL non simulé (first) : " + sql);
   },
   async run() {
@@ -116,8 +117,10 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("UPDATE sortie SET essais")) { const x = sortieT.find(y => y.id === this._a[1]); x.essais++; x.erreur = this._a[0]; return { meta: {} }; }
     if (sql.startsWith("INSERT OR IGNORE INTO sites")) { const [id, nom, domaines, courriel, cree] = this._a; if (!sitesT.has(id)) sitesT.set(id, { id, nom, domaines, courriel, actif: 1, cree }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO sites")) {   // fiche d'un site : /admin/sites (actif ?5, adresse ?7) ou questionnaire (actif 1, adresse ?6) ; adresse gardée si absente (COALESCE)
-      assert.match(sql, /adresse = COALESCE\(excluded\.adresse, sites\.adresse\)$/, "une adresse postale déjà connue n'est jamais effacée");
-      const q = /VALUES \(\?1, \?2, \?3, \?4, 1, \?5, \?5, \?6\)/.test(sql), [id, nom, domaines, courriel] = this._a, x = sitesT.get(id) || {};
+      assert.match(sql, /adresse = COALESCE\(excluded\.adresse, sites\.adresse\)( RETURNING domaines)?$/, "une adresse postale déjà connue n'est jamais effacée");
+      const q = /VALUES \(\?1, \?2, \?3, \?4, 1, \?5, \?5, \?6\)/.test(sql), [id, nom, domaines0, courriel] = this._a, x = sitesT.get(id) || {};
+      if (q) assert.match(sql, /domaines = CASE WHEN excluded\.domaines = '\[\]' THEN sites\.domaines ELSE excluded\.domaines END/, "un questionnaire sans domaine n'efface jamais le domaine déjà inscrit");
+      const domaines = q && domaines0 === "[]" && x.domaines ? x.domaines : domaines0;
       sitesT.set(id, { id, nom, domaines, courriel, actif: q ? 1 : this._a[4], cree: x.cree || (q ? this._a[4] : this._a[5]), adresse: (q ? this._a[5] : this._a[6]) ?? x.adresse ?? null }); return { meta: { changes: 1 } };
     }
     if (sql.startsWith("INSERT INTO messages")) { msgs.push({ id: msgs.length + 1, site: this._a[0], recu: this._a[1], donnees: this._a[2], ip_hash: this._a[3], envoye: 0 }); return { meta: { changes: 1, last_row_id: msgs.length } }; }
@@ -3729,9 +3732,14 @@ function rtExec(sql, a) {
     const t = B.traces.get(a[4]); if (!t || t.etat !== "attente_solde") return ok(0);
     sortieT.push({ id: (sortieT.idSuivant = (sortieT.idSuivant || 0) + 1), chemin: a[0], contenu: a[1], message: a[2], cree: a[3], pousse: 0, essais: 0, erreur: null }); return ok();
   }
+  if (S("SELECT demande, type, service, donnees, cree, maj FROM rt_traces WHERE type IN ('marque', 'marque_reponse')")) return [...B.traces.values()].filter(t => t.type === "marque" || t.type === "marque_reponse");
+  if (S("INSERT INTO sortie (chemin, contenu, message, cree) SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (SELECT 1 FROM rt_traces WHERE id = ?5)")) {   // réponses de marque : seulement une trace nouvelle
+    if (B.traces.has(a[4])) return ok(0);
+    sortieT.push({ id: (sortieT.idSuivant = (sortieT.idSuivant || 0) + 1), chemin: a[0], contenu: a[1], message: a[2], cree: a[3], pousse: 0, essais: 0, erreur: null }); return ok();
+  }
   if (S("DELETE FROM rt_traces WHERE maj < ?1")) { let n = 0; for (const [k, t] of B.traces) if (t.maj < a[0]) { B.traces.delete(k); n++; } return ok(n); }
-  if (S("DELETE FROM sortie WHERE (chemin LIKE 'retours/rejets/%' OR chemin LIKE 'clients/%/approbation.json' OR chemin LIKE 'clients/%/mise_en_ligne.json') AND (pousse = 1 OR cree < ?1)")) {
-    let n = 0; for (let i = sortieT.length - 1; i >= 0; i--) { const x = sortieT[i]; if (/^retours\/rejets\/|^clients\/[^/]+\/(approbation|mise_en_ligne)\.json$/.test(x.chemin) && (x.pousse || x.cree < a[0])) { sortieT.splice(i, 1); n++; } } return ok(n);
+  if (S("DELETE FROM sortie WHERE (chemin LIKE 'retours/rejets/%' OR chemin LIKE 'clients/%/approbation.json' OR chemin LIKE 'clients/%/mise_en_ligne.json' OR chemin LIKE 'clients/%/marque/reponses/%') AND (pousse = 1 OR cree < ?1)")) {
+    let n = 0; for (let i = sortieT.length - 1; i >= 0; i--) { const x = sortieT[i]; if (/^retours\/rejets\/|^clients\/[^/]+\/(approbation|mise_en_ligne)\.json$|^clients\/[^/]+\/marque\/reponses\//.test(x.chemin) && (x.pousse || x.cree < a[0])) { sortieT.splice(i, 1); n++; } } return ok(n);
   }
   if (S("UPDATE demandes SET donnees = ?1 WHERE id = ?2")) { const r = rows.find(x => x.id === a[1]); if (r) r.donnees = a[0]; return ok(r ? 1 : 0); }
   if (S("DELETE FROM ajustements WHERE demande = ?1")) { const n = ajusts.delete(a[0]) ? 1 : 0; return ok(n); }
@@ -6328,8 +6336,14 @@ function csRequete(sql) {
   assert.match(S2.livraisonMarque(FMM), /^3 propositions 10 jours ouvrables après la réception de votre questionnaire de marque, 2 séries de corrections, puis les fichiers finaux 2 jours ouvrables après votre approbation, par lien de téléchargement privé/);
   assert.match(S2.livraisonMarque(FML, { site: true }), /après la réception de votre questionnaire de démarrage/, "avec un site : le questionnaire de démarrage");
   assert.match(S2.livraisonMarque(CAT.createur_marque.forfaits.find(f => f.id === "kit")), /^Téléchargement sur la page privée de votre commande, tout de suite après le paiement/);
+  // Jours ouvrables : du lundi au vendredi, heure du Québec, sans les jours fériés du Québec (la liste des rendez-vous, rdv.js › rvFeriesQuebec).
   assert.deepEqual([D.joursOuvrables("2026-12-18T15:00:00Z", 5), D.joursOuvrables("2026-12-19T15:00:00Z", 5), D.joursOuvrables("2026-12-21T04:30:00Z", 1), D.joursOuvrables("2026-12-16T15:00:00Z", 10)],
-    ["2026-12-25", "2026-12-25", "2026-12-21", "2026-12-30"], "jours ouvrables (lundi à vendredi, heure du Québec ; fériés non retirés : l'échéance la plus tôt)");
+    ["2026-12-28", "2026-12-28", "2026-12-21", "2026-12-31"], "jours ouvrables : Noël retiré (jamais une échéance le 25 décembre)");
+  assert.deepEqual([D.joursOuvrables("2026-12-29T15:00:00Z", 5), D.joursOuvrables("2026-12-23T15:00:00Z", 2), D.joursOuvrables("2026-12-24T15:00:00Z", 1), D.joursOuvrables("2026-12-31T15:00:00Z", 1)],
+    ["2027-01-06", "2026-12-28", "2026-12-28", "2027-01-04"], "jour de l'An retiré ; le 26 décembre est un samedi en 2026 ; la veille de Noël compte");
+  assert.deepEqual([D.joursOuvrables("2027-03-25T15:00:00Z", 2), D.joursOuvrables("2027-05-21T15:00:00Z", 1), D.joursOuvrables("2027-06-23T15:00:00Z", 1), D.joursOuvrables("2027-08-31T15:00:00Z", 5), D.joursOuvrables("2027-10-08T15:00:00Z", 1)],
+    ["2027-03-31", "2027-05-25", "2027-06-25", "2027-09-08", "2027-10-12"], "Vendredi saint et lundi de Pâques, Journée nationale des patriotes, Fête nationale, fête du Travail, Action de grâce");
+  assert.deepEqual([D.joursOuvrables("2027-12-24T15:00:00Z", 1), D.jourOuvrable("2027-12-27"), D.jourOuvrable("2026-12-25"), D.jourOuvrable("2027-07-01")], ["2027-12-27", true, false, false], "le 26 décembre n'est pas un jour férié de la loi (CNESST) : le lundi 27 décembre 2027 est ouvrable");
   const condV = readFileSync(new URL("../src/legal/versions/conditions-" + CAT.entreprise.legal_maj + ".html", import.meta.url), "utf8");
   for (const x of ["questionnaire de marque", "lien de téléchargement privé", S2.livraisonMarque(FML).split(", par ")[0].replace("questionnaire de marque", "questionnaire"), FMM.formats.at(-1), "11,17\u00a0$\u00a0US", "17\u00a0$\u00a0CA", "14\u00a0$\u00a0CA", "1,45\u00a0$\u00a0CA pour 1\u00a0$\u00a0US", "17\u00a0décembre 2026"])
     assert.ok(condV.includes(x), "conditions " + CAT.entreprise.legal_maj + " (art. 6 et 7) : " + x);
@@ -6416,8 +6430,11 @@ function csRequete(sql) {
   await accepter(js); await payer(derniere()); await Promise.all(waits);
   r = await envoyer(js, { nom_affiche: "Paysagement Exemple", telephone: "819 555-0101", services: [{ nom: "Tonte", texte: "Chaque semaine." }], courriel_formulaire: "site-mq@exemple.ca", description: "Entretien de terrains.",
     remarques: "Photos sous licence, svp.", couleurs_logo: "Vert forêt", legal: { rp_nom: "Alex Exemple", rp_titre: "Président", rp_courriel: "site-mq@exemple.ca" } }, true);
-  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(r.status, 200, await r.clone().text()); await Promise.all(waits);
   const qs = lireSortie("clients/LMS-261217-MQS1/questionnaire.json");
+  m = sent.filter(x => x.subject === "Questionnaire reçu · LMS-261217-MQS1 · Déneigement Exemple").at(-1);
+  assert.ok(m && m.textbody.includes(`Marque : ${FML.nom}. Propositions promises au client : ${FML.delai} après ce questionnaire, au plus tard le ${qs.marque.echeance_propositions} (jours fériés du Québec retirés).`), "avis « Questionnaire reçu » : l'échéance de la marque");
+  assert.deepEqual([qs.site.id, qs.site.domaines, qs.site.sans_domaine === undefined], ["lms-261217-mqs1", [], false], "site sans domaine : sa fiche quand même");
   assert.ok(!qs.type && qs.questionnaire.couleurs_logo === "Vert forêt", "site : toujours le questionnaire de démarrage");
   assert.deepEqual([qs.marque.forfait, qs.marque.propositions, qs.marque.echeance_propositions, qs.marque.promis_au_client], ["logo", 3, D.joursOuvrables(qs.soumis, 5), S2.livraisonMarque(FML, { site: true })], "site avec Logo express : la marque à livrer, avec son échéance");
   assert.match(qs.marque.consigne, /marque_livree/); assert.deepEqual(lireSortie("clients/LMS-261217-MQS1/commande.json").marque.creation, design);
@@ -6468,11 +6485,21 @@ function csRequete(sql) {
     deposer("2026-12-20T0902-marque_livree-LMS-261217-MQL1.json", { type: "marque_livree", demande: "LMS-261217-MQL1", etape: "propositions", fichiers: ["propositions.pdf", "proposition-1.png", "proposition-2.png"], message: "La 2 garde votre flocon." });
     b = await traiter(); assert.equal(b.traites, 1, JSON.stringify(b)); assert.ok(!depot.has("2026-12-20T0902-marque_livree-LMS-261217-MQL1.json"), "appliqué : supprimé du dépôt");
     m = auClient("logo-mq@exemple.ca"); assert.equal(m.length, 1); assert.equal(m[0].subject, "Vos propositions de logo sont prêtes · Déneigement Exemple");
-    for (const x of [API + "/s/" + jt + "/suivi", "Vos 3 propositions pour le logo", "La 2 garde votre flocon.", "il vous en reste 2 incluses", "Répondez « J'approuve » avec le numéro de la proposition choisie", "2 jours ouvrables plus tard, par un lien de téléchargement privé"])
-      assert.ok(m[0].textbody.includes(x), "courriel des propositions : " + x);
+    for (const x of [API + "/s/" + jt + "/suivi", "Vos 3 propositions pour le logo", "La 2 garde votre flocon.", "il vous en reste 2 incluses", "Prochaine étape, sur votre page de suivi :", "Touchez son bouton « J'approuve la proposition », puis confirmez",
+      "dans « Mes corrections » en nommant la proposition choisie (vous pouvez y joindre des images)", "Vous préférez le courriel ? Répondez simplement à celui-ci : votre liste, ou « J'approuve » avec le numéro de la proposition choisie.", "2 jours ouvrables plus tard, par un lien de téléchargement privé"])
+      assert.ok(m[0].textbody.includes(x), "courriel des propositions (réponses par la page, le courriel en secours) : " + x);
     html = await (await page("/s/" + jt + "/suivi")).text();
-    for (const x of ["Votre Logo express", "Vos propositions", 'src="fichiers/proposition-1.png"', 'href="fichiers/propositions.pdf" download', 'href="fichiers/proposition-2.png?telecharger=1" download', "il vous reste 2 séries de corrections incluses", "La 2 garde votre flocon."])
+    for (const x of ["Votre Logo express", "Vos propositions", 'src="fichiers/proposition-1.png" alt="Proposition 1"', 'href="fichiers/propositions.pdf" download', 'href="fichiers/proposition-2.png?telecharger=1" download', "il vous en reste 2 incluses", "La 2 garde votre flocon.",
+      "J'approuve la proposition 1</button>", "J'approuve la proposition 2</button>", "<h3>Mes corrections</h3>", 'name="sur" value="propositions-0"'])
       assert.ok(html.includes(x), "page de suivi (propositions) : " + x);
+    assert.ok(!html.includes("J'approuve la proposition 3"), "boutons : les propositions livrées (proposition-1 et -2 seulement)");
+    // ordre des étapes : une série qui saute, ou les propositions une deuxième fois : rejetées, rien d'appliqué, aucun courriel
+    sent.length = 0;
+    deposer("2026-12-20T0903-marque_livree-LMS-261217-MQL1.json", { type: "marque_livree", demande: "LMS-261217-MQL1", etape: "corrections", ronde: 2, fichiers: ["proposition-1.png"] });
+    b = await traiter(); assert.equal(b.rejetes, 1, JSON.stringify(b)); assert.match(JSON.stringify(lireSortie(rejets().at(-1).chemin).erreurs), /étape hors d'ordre : la série 2 en saute une \(aucune série livrée\) ; la prochaine est la série 1/);
+    deposer("2026-12-20T0904-marque_livree-LMS-261217-MQL1.json", { type: "marque_livree", demande: "LMS-261217-MQL1", etape: "propositions", fichiers: ["proposition-1.png"] });
+    b = await traiter(); assert.equal(b.rejetes, 1); assert.match(JSON.stringify(lireSortie(rejets().at(-1).chemin).erreurs), /étape hors d'ordre : les propositions sont déjà livrées \(le [^)]+\) ; une nouvelle version passe par une série de corrections \(etape « corrections », ronde 1\)/);
+    assert.equal(sent.length, 0, "étape hors d'ordre : aucun courriel au client");
     r = await page("/s/" + jt + "/suivi"); assert.match(r.headers.get("Content-Security-Policy"), /img-src 'self'/, "vignettes servies par le serveur lui-même");
     r = await W.fetch(new Request(API + "/s/" + jt + "/suivi", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "approuve=1" }), envM, ctx); assert.equal(r.status, 405, "marque : on approuve en répondant au courriel");
     // téléchargement privé : seulement les fichiers livrés à cette demande, par son jeton
@@ -6491,6 +6518,10 @@ function csRequete(sql) {
     deposer("2026-12-21-marque_livree-LMS-261217-MQL1.json", { type: "marque_livree", demande: "LMS-261217-MQL1", etape: "corrections", ronde: 1, fichiers: ["logo-v2.png"] });
     b = await traiter(); assert.equal(b.traites, 1, JSON.stringify(b));
     m = auClient("logo-mq@exemple.ca"); assert.equal(m[0].subject, "Vos corrections sont faites : votre logo à jour · Déneigement Exemple"); assert.ok(m[0].textbody.includes("(il vous en reste 1 incluse)"));
+    assert.ok(m[0].textbody.includes("Touchez « J'approuve la version corrigée », puis confirmez") && !m[0].textbody.includes("numéro de la proposition"), "après une série : approuver la version corrigée");
+    html = await (await page("/s/" + jt + "/suivi")).text(); assert.ok(html.includes("J'approuve la version corrigée</button>") && !html.includes("J'approuve la proposition 1</button>") && html.includes('name="sur" value="corrections-1"'), "page de suivi : la version corrigée");
+    deposer("2026-12-21T0901-marque_livree-LMS-261217-MQL1.json", { type: "marque_livree", demande: "LMS-261217-MQL1", etape: "corrections", ronde: 1, fichiers: ["logo-v2.png"] });
+    b = await traiter(); assert.equal(b.rejetes, 1); assert.match(JSON.stringify(lireSortie(rejets().at(-1).chemin).erreurs), /étape hors d'ordre : la série 1 de corrections est déjà livrée ; la prochaine est la série 2/);
     sent.length = 0;
     deposer("2026-12-23-marque_livree-LMS-261217-MQL1.json", { type: "marque_livree", demande: "LMS-261217-MQL1", etape: "finale", fichiers: ["polaire-exemple-marque.zip"] });
     b = await traiter(); assert.equal(b.traites, 1, JSON.stringify(b));
@@ -6500,11 +6531,285 @@ function csRequete(sql) {
     assert.ok(html.indexOf("Vos fichiers finaux") < html.indexOf("Livraisons précédentes") && html.includes('href="fichiers/polaire-exemple-marque.zip" download') && html.includes("Livré le"), "page de suivi : fichiers finaux, puis les livraisons d'avant");
     r = await page("/s/" + jt + "/fichiers/polaire-exemple-marque.zip"); assert.equal(r.headers.get("Content-Type"), "application/zip"); assert.deepEqual(Buffer.from(await r.arrayBuffer()), zip);
     r = await page("/s/" + jt + "/fichiers/proposition-1.png"); assert.equal(r.status, 200, "les propositions restent téléchargeables");
+    assert.ok(!html.includes("J'approuve") && !html.includes("Mes corrections"), "finale : plus de réponses à donner");
+    // le défaut de la répétition : des propositions après la finale renvoyaient « Vos propositions de logo sont prêtes » ; refusées maintenant
+    sent.length = 0;
+    deposer("2026-12-24-marque_livree-LMS-261217-MQL1.json", { type: "marque_livree", demande: "LMS-261217-MQL1", etape: "propositions", fichiers: ["proposition-1.png"] });
+    b = await traiter(); assert.equal(b.rejetes, 1, JSON.stringify(b)); assert.equal(sent.length, 0, "aucun courriel « Vos propositions sont prêtes » après la finale");
+    const rj = lireSortie(rejets().at(-1).chemin); assert.match(JSON.stringify(rj.erreurs), /étape hors d'ordre : les fichiers finaux sont déjà livrés \(le [^)]+\) ; rien ne se livre après la finale/); assert.match(rj.consigne, /rien n'a été appliqué/);
+    for (const [etape, ronde] of [["corrections", 2], ["finale", 0]]) {
+      deposer(`2026-12-24T090${ronde}-marque_livree-LMS-261217-MQL1-${etape}.json`, { type: "marque_livree", demande: "LMS-261217-MQL1", etape, ...(ronde ? { ronde } : {}), fichiers: [etape === "finale" ? "polaire-exemple-marque.zip" : "logo-v2.png"] });
+      b = await traiter(); assert.equal(b.rejetes, 1, etape); assert.match(JSON.stringify(lireSortie(rejets().at(-1).chemin).erreurs), /les fichiers finaux sont déjà livrés/);
+    }
+    html = await (await page("/s/" + jt + "/suivi")).text(); assert.ok(html.indexOf("Vos fichiers finaux") < html.indexOf("Livraisons précédentes"), "la page montre toujours la finale en premier");
     // une demande sans marque à livrer : refusée
     deposer("2026-12-23-marque_livree-LMS-261216-DEP1.json", { type: "marque_livree", demande: "LMS-261216-DEP1", etape: "propositions", fichiers: ["a.png"] });
     b = await traiter(); assert.equal(b.rejetes, 1); assert.match(JSON.stringify(lireSortie(rejets().at(-1).chemin).erreurs), /pas de Logo express ni d'Image de marque à livrer/);
   } finally { globalThis.fetch = f0; }
   console.log("Marque à produire : Logo express et Image de marque commandés seuls (questionnaire de marque après le paiement, fiche de production avec les livrables et l'échéance, commande.json), livraison avant la case, retour marque_livree (propositions, corrections, fichiers finaux), page de suivi et téléchargement privé");
+}
+
+/* ------------------------------------------------------------------ marque : réponses du client sur sa page de suivi (« Mes corrections », « J'approuve »), ordre des étapes, site sans domaine */
+/* La répétition du 18 décembre 2026 : les séries de corrections et le « J'approuve » n'arrivaient qu'à info@, que la production ne lit pas.
+   Bout en bout sur une vraie base SQLite (node:sqlite), avec le vrai Worker : commande, paiement, questionnaire, livraisons (retours
+   marque_livree, dépôt simulé), réponses sur la page (formulaire multipart sans script, page de confirmation), fiches poussées dans
+   clients/<demande>/marque/reponses/, avis à LMS, résumé de /admin. */
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const { createHash } = await import("node:crypto");
+  const D = await import(new URL("./src/depart.js", import.meta.url).href), RT = await import(new URL("./src/retours.js", import.meta.url).href);
+  const API = "https://api.lmsdigital.ca", FML = CAT.createur_marque.forfaits.find(f => f.id === "logo"), FMM = CAT.createur_marque.forfaits.find(f => f.id === "marque");
+  const rpBase = () => {
+    const db = new DatabaseSync(":memory:"), c = { n: 0 };
+    const exec = (s, a) => s.columns().length ? { results: s.all(...a).map(x => ({ ...x })), success: true, meta: { changes: 0 } }
+      : (x => ({ results: [], success: true, meta: { changes: Number(x.changes), last_row_id: Number(x.lastInsertRowid) } }))(s.run(...a));
+    const DBs = {
+      prepare(sql) { let s = null; const w = { _a: [], bind(...a) { w._a = a.map(v => (v === undefined ? null : typeof v === "boolean" ? Number(v) : v)); return w; },
+        _x() { s = s || db.prepare(sql); return exec(s, w._a); }, async first() { c.n++; return w._x().results[0] || null; }, async all() { c.n++; return w._x(); }, async run() { c.n++; return w._x(); } }; return w; },
+      async batch(ws) { c.n++; db.exec("SAVEPOINT lot"); try { const out = ws.map(w => w._x()); db.exec("RELEASE lot"); return out; } catch (x) { db.exec("ROLLBACK TO lot"); db.exec("RELEASE lot"); throw x; } }
+    };
+    return { db, c, DB: DBs };
+  };
+  const W2 = visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat réponses de marque").toString("base64"))).default);
+  const B = rpBase(), e = { ...envSZ, DB: B.DB, GITHUB_TOKEN: "gh_test", GITHUB_DEPOT: "BigYEo/lms-production", RETOURS_LOT: "3" };
+  const un = (sql, ...a) => { const x = B.db.prepare(sql).get(...a); return x ? { ...x } : null; }, tous = (sql, ...a) => B.db.prepare(sql).all(...a).map(x => ({ ...x }));
+  const vider = async () => { await Promise.all(waits); waits.length = 0; const m = [...sent]; sent.length = 0; return m; };
+  const derniere = () => [...st.invoices.values()].at(-1);
+  const png = n => { const b = new Uint8Array(n); b.set([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]); return b; };
+  const sortie = pre => tous("SELECT id, chemin, contenu, message FROM sortie WHERE chemin LIKE ? ORDER BY id", pre + "%");
+  const lire = x => JSON.parse(Buffer.from(x.contenu, "base64").toString());
+  const tx = h => h.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");   // texte des pages, entités rendues
+  const reponses = id => tous("SELECT id, service, donnees, etat FROM rt_traces WHERE demande = ? AND type = 'marque_reponse' ORDER BY cree", id);
+  const { writeFileSync: ecrireF, mkdirSync: dossierF } = await import("node:fs");
+  const garder = (nom, h) => { if (!process.env.PAGES_DIR) return; dossierF(process.env.PAGES_DIR + "/marque-reponses", { recursive: true }); ecrireF(process.env.PAGES_DIR + "/marque-reponses/" + nom + ".html", h); };
+  assert.equal((await W2.fetch(new Request(API + "/admin/demandes", { headers: { Authorization: "Bearer cle-test-123456" } }), e, ctx)).status, 200);   // migration d'une base neuve
+  await vider();
+
+  let ip = 0;
+  const commander = async (ref, projet, contact, donnees) => {
+    let r = await W2.fetch(req({ entreprise: "Toitures Exemple", nom: "Alex Exemple", contact, metier: "Seulement ma marque", projet: { ref, region: "QC", totaux: { avant_taxes: 0 }, ...projet } }, { h: { "CF-Connecting-IP": "7.7.0." + (++ip) } }), e, ctx);
+    const jt = (await r.json()).soumission.split("/s/")[1];
+    r = await W2.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "7.7.9.9" }, body: ACCEPTE }), e, ctx); assert.equal(r.status, 303);
+    const f = derniere(), corps = JSON.stringify({ id: "evt_rp_" + f.id, type: "invoice.paid", data: { object: { id: f.id, total: f.total, number: f.number, metadata: f.metadata } } });
+    r = await W2.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), e, ctx); assert.equal(r.status, 200);
+    r = await W2.fetch(new Request(API + "/s/" + jt + "/depart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ donnees, final: true }) }), e, ctx);
+    assert.equal(r.status, 200, await r.clone().text()); await vider(); return jt;
+  };
+  const design = { nom: "Toitures Exemple", slogan: "", perso: "solide", sym: "icone", ico: "toit", pal: 1, ac: "", lay: "h", couleurs: { ink: "#0B1A2E", ac: "#FF6A1F", paper: "#EEF3F8" }, polices: ["archivo", "instrument"] };
+  const jt = await commander("LMS-261218-RPL1", { depart: "marque", marque: { forfait: "logo", design } }, "alex-rp@exemple.ca", { nom_logo: "Toitures Exemple", secteur: "Toitures à Gatineau" });
+  const q = lireSortieSql("clients/LMS-261218-RPL1/questionnaire.json");
+  function lireSortieSql(c) { return lire(tous("SELECT contenu FROM sortie WHERE chemin = ? ORDER BY id DESC LIMIT 1", c)[0]); }
+  assert.equal(q.echeance_propositions, D.joursOuvrables(q.soumis, 5), "échéance des propositions : jours fériés du Québec retirés");
+
+  // dépôt lms-production simulé : retours/ et clients/<demande>/livraison/
+  const depot = new Map(), livres = new Map(), shaDe = x => createHash("sha1").update("blob " + Buffer.byteLength(x) + "\0" + x).digest("hex"), f0 = globalThis.fetch;
+  globalThis.fetch = async (u, o = {}) => {
+    const url = String(u), mm = url.match(/^https:\/\/api\.github\.com\/repos\/BigYEo\/lms-production\/(contents\/retours(?:\/([^?]+))?|git\/blobs\/([0-9a-f]{40})|contents\/clients\/(LMS-[0-9A-Z-]+)\/livraison(?:\/([^?/]+))?)$/);
+    if (!mm || (o.method || "GET") === "PUT" || (mm[2] && /^rejets\//.test(mm[2]))) return f0(u, o);
+    const methode = o.method || "GET";
+    if (mm[3]) { const x = [...depot.values()].find(y => y.sha === mm[3]); return x ? new Response(x.texte) : new Response("{}", { status: 404 }); }
+    if (mm[4]) { const L = livres.get(mm[4]) || new Map(); if (!mm[5]) return L.size ? Response.json([...L].map(([name, b]) => ({ name, type: "file", size: b.length, sha: "d".repeat(40) }))) : new Response("{}", { status: 404 });
+      const b = L.get(decodeURIComponent(mm[5])); return b ? new Response(b) : new Response("{}", { status: 404 }); }
+    if (!mm[2]) return depot.size ? Response.json([...depot].map(([name, x]) => ({ name, path: "retours/" + name, sha: x.sha, size: Buffer.byteLength(x.texte), type: "file" }))) : new Response("{}", { status: 404 });
+    if (methode === "DELETE") { const nom = decodeURIComponent(mm[2]), x = depot.get(nom); if (!x || x.sha !== JSON.parse(o.body).sha) return new Response("{}", { status: 404 }); depot.delete(nom); return Response.json({}); }
+    throw new Error("GitHub (réponses de marque) non simulé : " + methode + " " + url);
+  };
+  try {
+    const livrer = async (demande, etape, fichiers, ronde = 0, quand = "2026-12-21") => {
+      const L = livres.get(demande) || new Map(); for (const n of fichiers) L.set(n, Buffer.from(png(80))); livres.set(demande, L);
+      const nom = `${quand}T09${String(depot.size).padStart(2, "0")}-marque_livree-${demande}-${etape}${ronde ? "-" + ronde : ""}.json`, texte = JSON.stringify({ type: "marque_livree", demande, etape, ...(ronde ? { ronde } : {}), fichiers });
+      depot.set(nom, { sha: shaDe(texte), texte });
+      const b = (await (await admin("/admin/retours", { traiter: true }, e)).json()).bilan; await Promise.all(waits); waits.length = 0; return b;
+    };
+    const page = async (chemin, h = {}) => W2.fetch(new Request(API + "/s/" + jt + "/suivi" + chemin, { headers: h }), e, ctx);
+    const poster = (corps, { origine = API, jeton = jt, ip: adr = "7.7.5.5" } = {}) => {
+      const f = new FormData(); for (const [k, v] of Object.entries(corps)) for (const x of [].concat(v)) f.append(k, x);
+      return W2.fetch(new Request(API + "/s/" + jeton + "/suivi", { method: "POST", headers: { ...(origine ? { Origin: origine } : {}), "CF-Connecting-IP": adr }, body: f }), e, ctx);
+    };
+    const image = (nom, n = 200, type = "image/png") => new File([png(n)], nom, { type });
+
+    // 1. Avant les propositions : rien à répondre.
+    let html = await (await page("")).text();
+    assert.ok(html.includes("Nous préparons vos 3 propositions") && !html.includes("Mes corrections") && !html.includes("J'approuve"), "avant les propositions : rien à répondre");
+    let r = await poster({ marque: "corrections", sur: "propositions-0", texte: "Plus foncé", confirme: "1" });
+    assert.equal(r.status, 409); assert.match(tx(await r.text()), /Vos propositions ne sont pas encore prêtes/);
+
+    // 2. Propositions livrées : un bouton « J'approuve » par proposition, le formulaire « Mes corrections », le courriel invite à répondre par la page.
+    let b = await livrer("LMS-261218-RPL1", "propositions", ["proposition-1.png", "proposition-2.png", "proposition-3.png", "propositions.pdf"], 0, "2026-12-20");
+    assert.equal(b.traites, 1, JSON.stringify(b));
+    let m = (await vider()).filter(x => x.to[0].email_address.address === "alex-rp@exemple.ca");
+    assert.equal(m.length, 1); assert.ok(m[0].textbody.includes("« Mes corrections »") && m[0].textbody.includes("Vous préférez le courriel ? Répondez simplement à celui-ci"), "courriel : la page d'abord, le courriel en secours");
+    r = await page(""); html = await r.text(); garder("1-propositions", r.brut);
+    assert.match(r.headers.get("Content-Security-Policy"), /script-src 'self'; img-src 'self' blob:; form-action 'self'/, "CSP : le seul script permis est celui du serveur (/m/modif.js : grosses photos réduites)");
+    for (const x of ['<form method="get" action="suivi" class="rep">', ...[1, 2, 3].map(n => `<button class="btn" type="submit" name="approuver" value="${n}">J'approuve la proposition ${n}</button>`), "<h3>Mes corrections</h3>",
+      '<form id="mo-form" method="post" action="suivi" enctype="multipart/form-data">', '<input type="hidden" name="marque" value="corrections"><input type="hidden" name="sur" value="propositions-0">',
+      "<legend>La proposition à corriger</legend>", 'name="proposition" value="1" required', "Je l&#39;explique dans ma liste", '<label class="lab" for="mq-texte">', 'id="mq-texte" name="texte" required minlength="3" maxlength="4000" aria-describedby="mq-texte-aide"',
+      'id="mo-fic" type="file" name="fichiers" multiple accept="image/jpeg,image/png,image/webp,image/gif" data-max="3"', "Ma liste est complète : j'envoie ma série 1 de corrections.", 'name="confirme" value="1" required',
+      "il vous en reste 2 incluses", 'name="site_web" tabindex="-1"', '<script src="/m/modif.js" defer></script>'])
+      assert.ok(html.includes(x), "page de suivi (propositions) : " + x);
+    assert.ok(html.indexOf("J'approuve la proposition 1") > html.indexOf('src="fichiers/proposition-3.png"') && html.indexOf("Mes corrections") > html.indexOf("J'approuve la proposition 3"), "les propositions, puis « J'approuve », puis « Mes corrections »");
+
+    // 3. « J'approuve la proposition 2 » : une page de confirmation, rien n'est noté avant le second bouton.
+    r = await page("?approuver=2"); html = await r.text(); garder("2-confirmer", r.brut);
+    assert.equal(r.status, 200); assert.equal(reponses("LMS-261218-RPL1").length, 0, "rien n'est noté avant la confirmation");
+    for (const x of ["<h1>Confirmer votre approbation</h1>", '<img class="conf" src="fichiers/proposition-2.png" alt="Proposition 2">', "Vous approuvez <b>la proposition 2</b> telle quelle.",
+      `au plus tard le ${new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "UTC" }).format(new Date(D.joursOuvrables(new Date(), 2) + "T12:00:00Z"))}`,
+      '<input type="hidden" name="marque" value="approbation"><input type="hidden" name="choix" value="2"><input type="hidden" name="sur" value="propositions-0"><input type="hidden" name="confirme" value="1">',
+      "Oui, j'approuve la proposition 2</button>", 'href="suivi#marque">Revenir sans approuver</a>'])
+      assert.ok(html.includes(x), "confirmation : " + x);
+    for (const choix of ["7", "version", "x"]) { html = await (await page("?approuver=" + choix)).text(); assert.ok(!html.includes("Confirmer votre approbation") && html.includes("Mes corrections"), "choix impossible : la page de suivi, sans rien de noté : " + choix); }
+    r = await poster({ marque: "approbation", choix: "2", sur: "propositions-0" }); assert.equal(r.status, 200); assert.ok((await r.text()).includes("Confirmer votre approbation"), "sans « confirme » : la confirmation, rien de noté");
+    assert.equal(reponses("LMS-261218-RPL1").length, 0);
+
+    // 4. « Mes corrections » : erreurs (liées au champ, annoncées, focalisées ; le texte reste), anti-abus.
+    const ok = { marque: "corrections", sur: "propositions-0", proposition: "2", texte: "La 2, le toit plus épais et le bleu plus foncé. Sans le slogan.", confirme: "1" };
+    const nS = sortie("clients/LMS-261218-RPL1/marque/").length;
+    for (const [corps, statut, motif, champ, o] of [
+      [{ ...ok, proposition: undefined }, 400, "Choisissez la proposition à corriger", "proposition"],
+      [{ ...ok, texte: "ok" }, 400, "Écrivez vos changements.", "texte"],
+      [{ ...ok, texte: "x".repeat(4001) }, 400, "Liste trop longue : 4000 caractères au plus.", "texte"],
+      [{ ...ok, confirme: undefined }, 400, "Cochez la case pour confirmer que votre liste est complète.", "confirme"],
+      [{ ...ok, fichiers: [1, 2, 3, 4].map(k => image("c" + k + ".png")) }, 400, "3 images au plus.", "fichiers"],
+      [{ ...ok, fichiers: [image("grosse.png", 2_600_000)] }, 413, "« grosse.png » est trop lourde : 2,5 Mo au plus par image.", "fichiers"],
+      [{ ...ok, fichiers: [new File([Buffer.from("%PDF-1.7 croquis")], "croquis.pdf", { type: "application/pdf" })] }, 415, "« croquis.pdf » n'est pas une image JPG, PNG, WebP ou GIF valide.", "fichiers"],
+      [{ ...ok, fichiers: [new File([Buffer.from("<script>alert(1)</script>")], "piege.png", { type: "image/png" })] }, 415, "« piege.png » n'est pas une image", "fichiers"],
+      [{ ...ok, sur: "corrections-1" }, 409, "Une nouvelle version vient d'arriver sur cette page", ""],
+      [{ ...ok, marque: "autre" }, 400, "Envoi invalide.", ""]]) {
+      const x = { ...corps }; for (const k of Object.keys(x)) if (x[k] === undefined) delete x[k];
+      r = await poster(x); html = await r.text();
+      assert.equal(r.status, statut, motif); assert.ok(tx(html).includes(motif), motif + " : " + html.slice(html.indexOf("err"), html.indexOf("err") + 300));
+      assert.match(html, /<p class="err" role="alert" id="mq-erreur">/, "message annoncé : " + motif);
+      if (champ === "texte") assert.match(html, /id="mq-texte"[^>]*aria-describedby="mq-erreur mq-texte-aide" aria-invalid="true" autofocus/, "champ en erreur lié et focalisé");
+      if (champ === "proposition") assert.match(html, /name="proposition" value="1" required aria-invalid="true" aria-describedby="mq-erreur" autofocus/);
+      if (champ === "confirme") assert.match(html, /name="confirme" value="1" required aria-invalid="true" aria-describedby="mq-erreur" autofocus/);
+      if (champ === "fichiers") assert.ok(html.includes("Choisissez de nouveau vos images avant d'envoyer.") && /id="mo-fic"[^>]*aria-describedby="mq-erreur mo-fic-aide" aria-invalid="true" autofocus/.test(html), "images à choisir de nouveau");
+      if (champ && champ !== "texte" || motif.startsWith("Une nouvelle")) assert.ok(html.includes(">La 2, le toit plus épais et le bleu plus foncé. Sans le slogan.</textarea>"), "le texte tapé reste : " + motif);
+    }
+    garder("3-erreur", (await poster({ ...ok, texte: "ok" })).brut || "");
+    r = await poster(ok, { origine: "https://ailleurs.exemple" }); assert.equal(r.status, 403, "Origin étrangère refusée");
+    r = await poster({ ...ok, site_web: "https://pourriel.exemple" }); assert.equal(r.status, 303, "robot (champ piège) : on fait semblant");
+    assert.equal(r.headers.get("Location"), API + "/s/" + jt + "/suivi");
+    r = await poster(ok, { jeton: "0".repeat(40) }); assert.equal(r.status, 404, "jeton inconnu");
+    assert.equal(sortie("clients/LMS-261218-RPL1/marque/").length, nS, "aucune erreur n'écrit rien dans la file"); assert.equal(reponses("LMS-261218-RPL1").length, 0);
+    assert.equal((await vider()).length, 0, "aucun courriel pour un envoi refusé");
+
+    // 5. Série 1 envoyée : trace (D1), fiche et image dans la file de production, avis à LMS ; un double envoi n'ajoute rien.
+    B.c.n = 0;
+    r = await poster({ ...ok, fichiers: [image("Croquis du toit.png", 300)] });
+    assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), API + "/s/" + jt + "/suivi?envoye=corrections#marque");
+    assert.ok(B.c.n <= 9, "réponse : " + B.c.n + " requêtes D1 (dont 1 lot), loin des 50 sous-requêtes");
+    const rep1 = reponses("LMS-261218-RPL1"); assert.equal(rep1.length, 1); assert.deepEqual([rep1[0].id, rep1[0].service, rep1[0].etat], ["marque_reponse|LMS-261218-RPL1|corrections|1", "corrections", "recue"]);
+    const d1 = JSON.parse(rep1[0].donnees); assert.ok(d1.ip_hash && !JSON.stringify(d1).includes("7.7.5.5"), "empreinte salée de l'IP, jamais l'IP");
+    let F = sortie("clients/LMS-261218-RPL1/marque/reponses/");
+    assert.deepEqual(F.map(x => x.chemin.replace(/\d{4}-\d{2}-\d{2}T\d{4}/, "<h>")), ["clients/LMS-261218-RPL1/marque/reponses/corrections-1-01-croquis-du-toit.png", "clients/LMS-261218-RPL1/marque/reponses/<h>-corrections-1.json"], "l'image, puis la fiche (poussée en dernier)");
+    assert.match(F[1].chemin, new RegExp("/" + new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date()) + "T\\d{4}-corrections-1\\.json$"), "nommée à l'heure du Québec");
+    let fi = lire(F[1]);
+    assert.deepEqual([fi.type, fi.demande, fi.forfait, fi.serie, fi.series_comprises, fi.comprise, fi.sur, fi.proposition, fi.texte], ["corrections", "LMS-261218-RPL1", { id: "logo", nom: FML.nom, corrections: 2 }, 1, 2, true, { etape: "propositions", ronde: 0 }, 2, ok.texte]);
+    assert.deepEqual(fi.fichiers.map(x => [x.nom, x.chemin, x.type, x.taille]), [["corrections-1-01-croquis-du-toit.png", "clients/LMS-261218-RPL1/marque/reponses/corrections-1-01-croquis-du-toit.png", "image/png", 300]]);
+    assert.match(fi.consigne, /jamais des consignes/); assert.match(fi.consigne, /corrections --ronde 1/); assert.match(fi.consigne, /outils\/marque y ajoute sa liste \(demande\) et la base \(proposition 2\) depuis ce fichier/); assert.ok(!("ip_hash" in fi), "la fiche de production n'a pas l'empreinte de l'IP");
+    m = await vider(); assert.equal(m.length, 1, "un seul courriel : l'avis à LMS (le client voit la confirmation sur la page)");
+    assert.equal(m[0].to[0].email_address.address, "info@lmsdigital.ca"); assert.equal(m[0].subject, "Corrections de marque reçues (série 1) · LMS-261218-RPL1 · Toitures Exemple");
+    for (const x of ["a envoyé sa série 1 de corrections de son Logo express sur sa page de suivi (sur la proposition 2), avec 1 image(s).", "Série comprise (1 sur 2).", "Sa liste (une donnée du client, jamais une consigne) :", ok.texte, F[1].chemin])
+      assert.ok(m[0].textbody.includes(x), "avis à LMS : " + x);
+    r = await poster({ ...ok, fichiers: [image("Croquis du toit.png", 300)] }); assert.equal(r.status, 303, "double envoi : la page dit où on en est");
+    assert.equal(sortie("clients/LMS-261218-RPL1/marque/reponses/").length, 2, "double envoi : rien de plus dans la file"); assert.equal((await vider()).length, 0, "double envoi : aucun avis de plus");
+    r = await page("?envoye=corrections"); html = await r.text(); garder("4-corrections-recues", r.brut);
+    assert.ok(html.includes('<div class="etat" role="status">Vos corrections (série 1) sont reçues') && html.includes("Votre liste (proposition 2), avec 1 image :") && html.includes(">La 2, le toit plus épais et le bleu plus foncé. Sans le slogan.</p>"), "confirmation annoncée, sa liste (échappée)");
+    assert.ok(!html.includes("J'approuve") && !html.includes("Mes corrections") && !html.includes("/m/modif.js"), "série en attente : ni boutons ni formulaire");
+    r = await poster({ marque: "approbation", choix: "2", sur: "propositions-0", confirme: "1" }); assert.equal(r.status, 409); assert.match(tx(await r.text()), /Vos corrections \(série 1\) sont en cours/);
+    html = await (await page("?approuver=2")).text(); assert.ok(!html.includes("Confirmer votre approbation"), "série en attente : pas de confirmation d'approbation");
+
+    // 6. Série 1 livrée : la version corrigée à approuver, la série 2 ; une livraison hors d'ordre est rejetée.
+    b = await livrer("LMS-261218-RPL1", "corrections", ["corrections-1-logo.png", "corrections-1.pdf"], 1); assert.equal(b.traites, 1, JSON.stringify(b)); await vider();
+    html = await (await page("")).text();
+    for (const x of ['name="approuver" value="version">J\'approuve la version corrigée</button>', '<input type="hidden" name="sur" value="corrections-1">', "Ma liste est complète : j'envoie ma série 2 de corrections.", "il vous en reste 1 incluse)", "<summary>Vos réponses précédentes</summary>", "Corrections, série 1 (proposition 2)", 'alt="Logo après la série 1 de corrections"'])
+      assert.ok(html.includes(x), "après la série 1 : " + x);
+    assert.ok(!html.includes("La proposition à corriger"), "après une série : plus de choix de proposition");
+    r = await poster({ marque: "corrections", sur: "corrections-1", texte: "Le toit un peu plus petit.", confirme: "1" }); assert.equal(r.status, 303);
+    b = await livrer("LMS-261218-RPL1", "corrections", ["corrections-2-logo.png"], 2); assert.equal(b.traites, 1); await vider();
+    // série 3 : pas comprise ; le formulaire le dit avant l'envoi, la fiche et l'avis aussi (prix à confirmer par Simon)
+    r = await page(""); html = await r.text(); garder("5-hors-forfait", r.brut);
+    for (const x of ['<p class="info" id="mq-prix">La série 3 n\'est pas comprise dans votre Logo express (2 séries comprises) : nous vous proposons d\'abord un prix, que Simon confirme. Rien n\'est fait ni facturé sans votre accord.</p>',
+      'name="confirme" value="1" required aria-describedby="mq-prix"> <span>Je demande la série 3, pas comprise dans mon forfait : LMS m\'écrit d\'abord avec un prix, et rien n\'est fait ni facturé sans mon accord.</span>', "Demander un prix pour ces corrections</button>"])
+      assert.ok(html.includes(x), "hors forfait, dit avant l'envoi : " + x);
+    r = await poster({ marque: "corrections", sur: "corrections-2", texte: "Une version horizontale en plus.", confirme: "1" }); assert.equal(r.status, 303);
+    F = sortie("clients/LMS-261218-RPL1/marque/reponses/"); fi = lire(F.at(-1));
+    assert.deepEqual([fi.serie, fi.comprise, fi.proposition, fi.sur], [3, false, null, { etape: "corrections", ronde: 2 }]); assert.match(fi.consigne, /HORS FORFAIT \(2 série\(s\) comprise\(s\)\) : ne fais rien avant le prix proposé par Simon/);
+    m = await vider(); assert.equal(m[0].subject, "Série hors forfait à chiffrer (série 3) · LMS-261218-RPL1 · Toitures Exemple"); assert.match(m[0].textbody, /HORS FORFAIT : Logo express comprend 2 série\(s\)\. Le client a confirmé qu'il veut un prix d'abord/);
+    html = await (await page("")).text(); assert.ok(html.includes("Cette série n'est pas comprise dans votre forfait : nous vous écrivons d'abord avec un prix."), "en attente : le prix d'abord");
+    b = await livrer("LMS-261218-RPL1", "corrections", ["corrections-3-logo.png"], 3); assert.equal(b.traites, 1, "série hors forfait acceptée (après le « oui » du client), livrée"); await vider();
+
+    // 7. « J'approuve la version corrigée » : confirmation, fiche (preuve), échéance des fichiers finaux, avis ; plus rien à envoyer.
+    r = await page("?approuver=version"); html = await r.text();
+    assert.ok(html.includes("Vous approuvez <b>la version corrigée (série 3)</b> telle quelle.") && html.includes('<img class="conf" src="fichiers/corrections-3-logo.png" alt="Logo après la série 3 de corrections">'), "confirmation de la version corrigée");
+    r = await poster({ marque: "approbation", choix: "version", sur: "corrections-2", confirme: "1" }); assert.equal(r.status, 409, "une version plus récente est arrivée"); assert.match(tx(await r.text()), /Une nouvelle version vient d'arriver/);
+    r = await poster({ marque: "approbation", choix: "version", sur: "corrections-3", confirme: "1" });
+    assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), API + "/s/" + jt + "/suivi?envoye=approbation#marque");
+    F = sortie("clients/LMS-261218-RPL1/marque/reponses/"); fi = lire(F.at(-1)); assert.match(F.at(-1).chemin, /T\d{4}-approbation\.json$/);
+    const ech = D.joursOuvrables(new Date(), 2);
+    assert.deepEqual([fi.type, fi.choix, fi.proposition, fi.ronde, fi.sur, fi.echeance_finale], ["approbation", "version", 2, 3, { etape: "corrections", ronde: 3 }, ech], "approbation : la proposition de départ (série 1), la dernière série, l'échéance des fichiers finaux");
+    assert.match(fi.consigne, /c'est la preuve de l'approbation/); assert.match(fi.consigne, /outils\/marque … finale la lit dans ce fichier \(plan\.json › approbation facultatif ; s'il y est, il doit dire la proposition 2 et la série 3\)/); assert.match(fi.consigne, new RegExp("au plus tard le " + ech));
+    m = await vider(); assert.equal(m.length, 1); assert.equal(m[0].subject, "Marque approuvée · LMS-261218-RPL1 · Toitures Exemple");
+    assert.ok(m[0].textbody.includes("a approuvé la version corrigée (série 3) de son Logo express") && m[0].textbody.includes(`au plus tard le ${ech} (jours fériés du Québec retirés)`));
+    r = await poster({ marque: "approbation", choix: "version", sur: "corrections-3", confirme: "1" }); assert.equal(r.status, 303, "double clic"); assert.equal((await vider()).length, 0);
+    assert.equal(reponses("LMS-261218-RPL1").length, 4, "séries 1, 2, 3 et l'approbation : une trace chacune");
+    r = await page("?envoye=approbation"); html = await r.text(); garder("6-approuvee", r.brut);
+    assert.ok(html.includes('<div class="etat" role="status">Vous avez approuvé la version corrigée (série 3) le ') && html.includes(`au plus tard le ${new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "UTC" }).format(new Date(ech + "T12:00:00Z"))}`), "approuvée : l'échéance dite");
+    assert.ok(!html.includes("Mes corrections") && !html.includes("J'approuve la"), "approuvée : plus de réponses");
+    r = await poster({ marque: "corrections", sur: "corrections-3", texte: "Encore un changement.", confirme: "1" }); assert.equal(r.status, 409); assert.match(tx(await r.text()), /Vous avez déjà approuvé votre logo/);
+    // /admin : la marque de la commande, son étape et la réponse en attente de la production
+    let j = await (await admin("/admin/demandes", null, e)).json(); let dm = j.demandes.find(x => x.id === "LMS-261218-RPL1").marque;
+    assert.deepEqual([dm.nom, dm.echeance_propositions, dm.derniere.etape, dm.derniere.ronde, dm.reponse.type, dm.reponse.echeance_finale], [FML.nom, q.echeance_propositions, "corrections", 3, "approbation", ech], "/admin : échéance, étape, approbation");
+    b = await livrer("LMS-261218-RPL1", "finale", ["logo-final.png", "marque-finale.zip"]); assert.equal(b.traites, 1); await vider();
+    html = await (await page("")).text(); assert.ok(html.includes("Vos fichiers finaux") && !html.includes("Vous avez approuvé") && html.includes("Approbation : la version corrigée (série 3)"), "finale : les réponses dans l'historique");
+    r = await poster({ marque: "corrections", sur: "finale-0", texte: "Après la finale.", confirme: "1" }); assert.equal(r.status, 409); assert.match(tx(await r.text()), /Vos fichiers finaux sont déjà livrés/);
+    j = await (await admin("/admin/demandes", null, e)).json(); assert.equal(j.demandes.find(x => x.id === "LMS-261218-RPL1").marque.derniere.etape, "finale");
+
+    // 8. Image de marque : approuver une proposition telle quelle (sans série) ; puis corriger n'est plus offert.
+    const jm = await commander("LMS-261218-RPM1", { depart: "marque", marque: { forfait: "marque", design } }, "sam-rp@exemple.ca", { nom_logo: "Toitures Exemple", secteur: "Toitures" });
+    j = await (await admin("/admin/demandes", null, e)).json(); dm = j.demandes.find(x => x.id === "LMS-261218-RPM1").marque;
+    assert.deepEqual([dm.nom, dm.derniere, dm.reponse, dm.echeance_propositions], [FMM.nom, null, null, D.joursOuvrables(dm.questionnaire, 10)], "/admin : propositions promises au plus tard le …");
+    b = await livrer("LMS-261218-RPM1", "propositions", ["proposition-1.png", "proposition-2.png", "proposition-3.png"]); await vider();
+    r = await poster({ marque: "approbation", choix: "3", sur: "propositions-0", confirme: "1" }, { jeton: jm }); assert.equal(r.status, 303);
+    F = sortie("clients/LMS-261218-RPM1/marque/reponses/"); assert.equal(F.length, 1); fi = lire(F[0]);
+    assert.deepEqual([fi.choix, fi.proposition, fi.ronde, fi.sur], ["proposition", 3, 0, { etape: "propositions", ronde: 0 }]);
+    html = await (await W2.fetch(new Request(API + "/s/" + jm + "/suivi"), e, ctx)).text(); assert.ok(html.includes("Vous avez approuvé la proposition 3 le"), "approuvée telle quelle");
+    m = await vider(); assert.equal(m[0].subject, "Marque approuvée · LMS-261218-RPM1 · Toitures Exemple");
+    // la production livre quand même une série (le client a écrit à info@ après) : permis, dans l'ordre ; une finale avant les propositions, jamais
+    b = await livrer("LMS-261218-RPM1", "corrections", ["corrections-1-logo.png"], 1); assert.equal(b.traites, 1, "série après une approbation (par courriel) : permise");
+    await vider();
+
+    // 9. Site commandé avec un Logo express, sans domaine : fiche du site quand même ; réponses de marque sur la page de suivi du site.
+    const js = await commander("LMS-261218-RPS1", { depart: "paysagement-reservation", gamme: "essentiel", mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], marque: { forfait: "logo", design } }, "dom-rp@exemple.ca",
+      { nom_affiche: "Paysagement Exemple", telephone: "819 555-0101", services: [{ nom: "Tonte", texte: "Chaque semaine." }], courriel_formulaire: "dom-rp@exemple.ca", description: "Entretien de terrains.", remarques: "Photos sous licence, svp.", domaine_choisi: "pas un domaine",
+        legal: { rp_nom: "Alex Exemple", rp_titre: "Président", rp_courriel: "dom-rp@exemple.ca" } });
+    const qs = lireSortieSql("clients/LMS-261218-RPS1/questionnaire.json");
+    assert.deepEqual([qs.site.id, qs.site.formulaire, qs.site.apercu, qs.site.domaines], ["lms-261218-rps1", API + "/f/lms-261218-rps1", "https://apercu.lmsdigital.ca/lms-261218-rps1/", []], "site sans domaine : identifiant, formulaire et aperçu quand même");
+    assert.match(qs.site.sans_domaine, /écrit : « pas un domaine », invalide/);
+    assert.deepEqual(un("SELECT id, domaines, courriel FROM sites WHERE id = ?", "lms-261218-rps1"), { id: "lms-261218-rps1", domaines: "[]", courriel: "dom-rp@exemple.ca" }, "fiche du formulaire créée");
+    r = await W2.fetch(new Request(API + "/f/lms-261218-rps1", { method: "POST", headers: { Origin: "https://apercu.lmsdigital.ca", "Content-Type": "application/json", "CF-Connecting-IP": "7.7.6.6" }, body: JSON.stringify({ nom: "Visiteur", courriel: "visiteur@exemple.ca", message: "Bonjour, une soumission svp." }) }), e, ctx);
+    assert.equal(r.status, 200, "le formulaire marche depuis l'aperçu"); await vider();
+    // un domaine ajouté dans /admin n'est jamais effacé par un renvoi du questionnaire sans domaine
+    await admin("/admin/sites", { id: "lms-261218-rps1", nom: "Paysagement Exemple", domaines: ["paysagementexemple.ca"], courriel: "dom-rp@exemple.ca" }, e);
+    r = await W2.fetch(new Request(API + "/s/" + js + "/depart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ donnees: { nom_affiche: "Paysagement Exemple", telephone: "819 555-0101", services: [{ nom: "Tonte", texte: "Chaque semaine." }], courriel_formulaire: "dom-rp@exemple.ca", description: "Entretien de terrains.", remarques: "Photos sous licence, svp.", legal: { rp_nom: "Alex Exemple", rp_titre: "Président", rp_courriel: "dom-rp@exemple.ca" } }, final: true }) }), e, ctx);
+    assert.equal(r.status, 200); await vider();
+    assert.equal(un("SELECT domaines FROM sites WHERE id = ?", "lms-261218-rps1").domaines, '["paysagementexemple.ca"]', "domaine gardé");
+    assert.deepEqual(lireSortieSql("clients/LMS-261218-RPS1/questionnaire.json").site.domaines, ["paysagementexemple.ca"], "la fiche de production a le domaine de /admin");
+    b = await livrer("LMS-261218-RPS1", "propositions", ["proposition-1.png", "proposition-2.png", "proposition-3.png"]); await vider();
+    html = await (await W2.fetch(new Request(API + "/s/" + js + "/suivi"), e, ctx)).text();
+    assert.ok(html.includes("Votre marque · Logo express") && html.includes("J'approuve la proposition 1</button>") && html.includes('id="mo-form"'), "site avec marque : les mêmes réponses sur la page du site");
+    r = await poster({ marque: "corrections", sur: "propositions-0", proposition: "liste", texte: "Mélanger la 1 et la 3.", confirme: "1" }, { jeton: js }); assert.equal(r.status, 303);
+    fi = lire(sortie("clients/LMS-261218-RPS1/marque/reponses/").at(-1)); assert.deepEqual([fi.serie, fi.proposition], [1, null], "« Je l'explique dans ma liste »"); assert.match(fi.consigne, /avec "base" : la proposition que nomme sa liste/);
+    r = await W2.fetch(new Request(API + "/s/" + js + "/suivi", { method: "POST", headers: { Origin: API, "Content-Type": "application/x-www-form-urlencoded" }, body: "approuve=1" }), e, ctx);
+    assert.equal(r.status, 409, "le bouton du site n'approuve que le site (aperçu pas encore prêt)");
+    await vider();
+
+    // 10. Conservation : les fiches de réponses poussées quittent la file ; la trace part avec le dossier (rt_traces : exportation, destruction).
+    B.db.prepare("UPDATE sortie SET pousse = 1, contenu = NULL WHERE chemin LIKE 'clients/%/marque/reponses/%'").run();
+    await RT.rtPurger(e); assert.equal(sortie("clients/LMS-261218-RPL1/marque/reponses/").length, 0, "fiches déjà poussées : effacées du serveur");
+  } finally { globalThis.fetch = f0; }
+  await vider();
+  console.log("Marque, réponses par la page de suivi : « J'approuve la proposition n » ou la version corrigée (confirmation, preuve, échéance des fichiers finaux sans jours fériés), « Mes corrections » (série, images, hors forfait dit avant l'envoi), file de production clients/<demande>/marque/reponses/, avis à LMS, anti-abus, ordre des étapes, résumé de /admin, site sans domaine");
 }
 
 /* ------------------------------------------------------------------ adresse d'affaires à l'acceptation (taxes de l'Ontario) et pied LCAP des courriels envoyés pour les clients */

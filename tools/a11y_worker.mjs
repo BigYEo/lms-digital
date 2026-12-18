@@ -2,13 +2,15 @@
 // et « désabonnement » de worker/test.mjs), avec des données fictives. Courriels et Stripe simulés : aucun appel réel.
 // Pages des clients de nos clients : prise de rendez-vous (/r/), espace client (/p/ : connexion, documents, factures, administration
 // par le commerce), panier des boutiques (/boutique.js sur une page d'exemple, pages d'intégration du marchand), désabonnement
-// (/desabonnement), demandes de modifications (/m/<jeton>) et /admin (usage interne).
+// (/desabonnement), demandes de modifications (/m/<jeton>), /admin (usage interne), et la page de suivi d'une marque (/s/<jeton>/suivi :
+// propositions avec « J'approuve » et « Mes corrections », confirmation, erreur, série reçue, hors forfait, approuvée, finale, site avec marque).
 //
 // Utilisation : node tools/a11y_worker.mjs → une ligne JSON sur la sortie : { port, pages: { nom: { url, temoins?, init?, hote? } }, parcours }
 // puis le serveur répond jusqu'à la fermeture de l'entrée standard. Les réponses à un POST (confirmation, erreurs) sont gardées et
 // servies à /a11y-v/<nom> ; tout le reste passe par le Worker, à chaque requête (formulaires et parcours au clavier pour vrai).
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
+import { deflateSync, crc32 } from "node:zlib";
 import { assembler } from "../worker/assembler.mjs";
 
 const RACINE = new URL("..", import.meta.url).pathname;
@@ -40,9 +42,22 @@ globalThis.fetch = async (u, o = {}) => {
     return Response.json({ error: { message: "non simulé" } }, { status: 400 });
   }
   if (o.body && String(o.body).includes('"textbody"')) { courriels.push(JSON.parse(o.body)); return new Response("{}", { status: 201 }); }
+  if (/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+\/contents\/clients\/[^/]+\/livraison\/[^/]+\.png$/.test(url)) return new Response(LOGO_PNG);   // fichiers de marque livrés
   return new Response("{}", { status: 404 });
 };
-const env = { DB, ADMIN_KEY: "cle-a11y-123456", SEL_IP: "sel-a11y", ZEPTO_TOKEN: "Zoho-enczapikey a11y", NOTIFIER: "info@lmsdigital.ca", COURRIELS_JOUR: "100000",
+/** Une vraie image PNG (vignettes des propositions) : fond clair, un « logo » foncé et une bande orange, dessinés pixel par pixel. */
+function pngReel(w, h) {
+  const px = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * (w * 3 + 1) + 1 + x * 3, logo = Math.abs(x - w / 2) < w / 6 && Math.abs(y - h / 2) < h / 4, bande = logo && y > h / 2 + h / 8;
+    px.set(bande ? [0xFF, 0x6A, 0x1F] : logo ? [0x0B, 0x1A, 0x2E] : [0xF4, 0xF6, 0xF8], i);
+  }
+  const bloc = (type, data) => { const l = Buffer.alloc(4); l.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]), c = Buffer.alloc(4); c.writeUInt32BE(crc32(td) >>> 0); return Buffer.concat([l, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), bloc("IHDR", ihdr), bloc("IDAT", deflateSync(px)), bloc("IEND", Buffer.alloc(0))]);
+}
+const LOGO_PNG = pngReel(320, 240);
+const env = { DB, ADMIN_KEY: "cle-a11y-123456", SEL_IP: "sel-a11y", ZEPTO_TOKEN: "Zoho-enczapikey a11y", NOTIFIER: "info@lmsdigital.ca", COURRIELS_JOUR: "100000", GITHUB_TOKEN: "gh_a11y", GITHUB_DEPOT: "lms/lms-production",
   STRIPE_CONNECT_KEY: "sk_test_a11y", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_a11y", ALLOWED_ORIGINS: "https://lmsdigital.ca" };
 const attentes = [], ctx = { waitUntil: p => attentes.push(Promise.resolve(p).catch(() => {})), passThroughOnException() {} };
 const vider = async () => { while (attentes.length) await Promise.all(attentes.splice(0)); };
@@ -182,6 +197,41 @@ parcours.boutique = { url: HOTE, hote: true };
 pages["admin"] = { url: "/admin" };
 pages["admin-app"] = { url: "/admin", attendre: "#app:not([hidden])", init: `try{sessionStorage.setItem("lms-admin",${JSON.stringify(env.ADMIN_KEY)})}catch(e){}` };
 parcours.admin = { url: "/admin", cle: env.ADMIN_KEY };
+
+// Page de suivi d'une marque (Logo express) : une commande payée par état, livraisons notées comme le retour marque_livree ; réponses envoyées pour vrai.
+const maintQ = new Date().toISOString(), design = { nom: "Toitures Exemple", slogan: "Toitures depuis 2009", perso: "solide", sym: "icone", ico: "toit", pal: 1, ac: "", lay: "h" };
+let nMq = 0;
+const commandeMarque = (livraisons = [], { site = false } = {}) => {
+  const id = "LMS-261218-MA" + String(++nMq).padStart(2, "0"), jt = jeton(), siteDonnees = { depart: "paysagement-reservation", gamme: "essentiel", mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], marque: { forfait: "logo", design } };
+  db.prepare("INSERT INTO demandes (id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees) VALUES (?, ?, 'client', 'Toitures Exemple', 'Alex Exemple', 'alex@exemple.ca', 'QC', NULL, 0, ?)")
+    .run(id, maintQ, JSON.stringify(site ? siteDonnees : { depart: "marque", marque: { forfait: "logo", design } }));
+  db.prepare("INSERT INTO soumissions (jeton, demande, cree, expire, statut, accepte_le) VALUES (?, ?, ?, ?, 'acceptee', ?)").run(jt, id, maintQ, new Date(Date.now() + 30 * 864e5).toISOString(), maintQ);
+  db.prepare("INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?, ?, ?, 'paid', 148.32, NULL, ?, 'cus_a11y', ?)").run("in_" + id, id, site ? "depot" : "complet", "LMS-" + nMq, maintQ);
+  db.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?, '{}', ?, ?, ?)").run(id, maintQ, maintQ, maintQ);
+  livraisons.forEach(([etape, ronde, fichiers], k) => {
+    const quand = new Date(Date.now() - (livraisons.length - k) * 864e5).toISOString();
+    db.prepare("INSERT INTO rt_traces (id, type, demande, site_id, service, mois, donnees, etat, cree, maj) VALUES (?, 'marque', ?, ?, ?, NULL, ?, 'envoye', ?, ?)")
+      .run(`marque|${id}|${etape}|${ronde}`, id, id.toLowerCase(), etape, JSON.stringify({ etape, ronde, fichiers: fichiers.map(nom => ({ nom, taille: nom.endsWith(".png") ? LOGO_PNG.length : 48000 })), message: k ? null : "La 1 garde votre toit ; la 2 le met dans un écusson ; la 3 est un mot seul." }), quand, quand);
+  });
+  return jt;
+};
+const PROPS = ["propositions", 0, ["proposition-1.png", "proposition-2.png", "proposition-3.png", "propositions.pdf"]];
+const multipartS = (chemin, champs) => { const f = new FormData(); for (const [k, v] of Object.entries(champs)) f.append(k, v); return appel(chemin, { method: "POST", headers: { Origin: API, "CF-Connecting-IP": "10.9.7.1" }, body: f }); };
+const jP = commandeMarque([PROPS]);
+pages["marque-propositions"] = { url: `/s/${jP}/suivi` };
+pages["marque-confirmer"] = { url: `/s/${jP}/suivi?approuver=2` };
+pages["marque-erreur"] = { url: await garder("marque-erreur", await multipartS(`/s/${jP}/suivi`, { marque: "corrections", sur: "propositions-0", proposition: "2", texte: "", confirme: "1" })) };
+const jR = commandeMarque([PROPS]);
+await multipartS(`/s/${jR}/suivi`, { marque: "corrections", sur: "propositions-0", proposition: "2", texte: "La 2, avec le toit plus épais et le bleu plus foncé.\nSans le slogan.", confirme: "1" });
+pages["marque-corrections-recues"] = { url: `/s/${jR}/suivi?envoye=corrections` };
+pages["marque-hors-forfait"] = { url: `/s/${commandeMarque([PROPS, ["corrections", 1, ["corrections-1-logo.png", "corrections-1.pdf"]], ["corrections", 2, ["corrections-2-logo.png", "corrections-2.pdf"]]])}/suivi` };
+const jA = commandeMarque([PROPS, ["corrections", 1, ["corrections-1-logo.png", "corrections-1-logo-fonce.png", "corrections-1.pdf"]]]);
+await multipartS(`/s/${jA}/suivi`, { marque: "approbation", choix: "version", sur: "corrections-1", confirme: "1" });
+pages["marque-approuvee"] = { url: `/s/${jA}/suivi?envoye=approbation` };
+pages["marque-finale"] = { url: `/s/${commandeMarque([PROPS, ["corrections", 1, ["corrections-1-logo.png"]], ["finale", 0, ["logo-final.png", "marque-finale.zip"]]])}/suivi` };
+pages["site-marque"] = { url: `/s/${commandeMarque([PROPS], { site: true })}/suivi` };
+parcours.marqueApprouver = { url: `/s/${commandeMarque([PROPS])}/suivi` };
+parcours.marqueCorriger = { url: `/s/${commandeMarque([PROPS])}/suivi` };
 
 /** Page d'un site client avec le panier : en-tête, produits avec « Ajouter au panier », prix du serveur. */
 const PAGE_HOTE = `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Boutique · Poterie Exemple</title>

@@ -59,7 +59,7 @@ import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtud
 import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
 import { accTables, accRouter, accTache, accPourDepart } from "./acces.js";
 import { bqRouter, bqTables, bqPurger } from "./boutique.js";
-import { rtTables, rtTraiter, rtRouter, rtPurger, RT_SQL_EN_LIGNE_TOUS, rtEnLigneParDemande } from "./retours.js";
+import { rtTables, rtTraiter, rtRouter, rtPurger, RT_SQL_EN_LIGNE_TOUS, rtEnLigneParDemande, RT_SQL_MARQUE_TOUS, rtEtatMarque } from "./retours.js";
 import { domTables, domQuotidien, domRouter } from "./domaines.js";
 import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger, fgRegion } from "./figer.js";
 import { fiAssurerSchema, fiVerifier, fiMemeAppareil, FI_LIMITE_JOUR, fiLireBorne, fiIp, fiUneFois, fiPurgerEvenements } from "./fiabilite.js";
@@ -350,6 +350,8 @@ async function liste(req, env) {
   const { results: nfs } = await env.DB.prepare("SELECT demande, COUNT(*) AS n FROM fichiers WHERE role = 'photo' GROUP BY demande").all();
   const { results: srt } = await env.DB.prepare("SELECT COUNT(*) AS n, SUM(pousse) AS p FROM sortie").all();
   const enLigneDe = rtEnLigneParDemande((await env.DB.prepare(RT_SQL_EN_LIGNE_TOUS).all()).results);   // sites mis en ligne (retour mise_en_ligne_faite)
+  const mqDe = {};                                       // livraisons et réponses de marque (retours.js), pour le résumé de chaque commande de marque
+  for (const x of (await env.DB.prepare(RT_SQL_MARQUE_TOUS).all()).results || []) (mqDe[x.demande] = mqDe[x.demande] || []).push(x);
   const depDe = Object.fromEntries((dps || []).map(x => [x.demande, { maj: x.maj, soumis: x.soumis }])), photosDe = Object.fromEntries((nfs || []).map(x => [x.demande, x.n]));
   const ajDe = Object.fromEntries((aj || []).map(x => [x.demande, JSON.parse(x.lignes || "[]")]));
   const origine = new URL(req.url).origin, soumDe = {};
@@ -362,8 +364,22 @@ async function liste(req, env) {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
-    return { ...r, donnees, prix_figes: fgResume(fige), etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null, en_ligne: enLigneDe[r.id] || null };
+    return { ...r, donnees, prix_figes: fgResume(fige), etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null, en_ligne: enLigneDe[r.id] || null, marque: marqueAdmin(donnees, depDe[r.id], mqDe[r.id] || []) };
   }) });
+}
+/**
+ * Résumé de la marque à produire d'une commande (Logo express, Image de marque, seule ou avec un site) pour /admin : questionnaire reçu,
+ * échéance des propositions (délai du forfait en jours ouvrables, fériés du Québec retirés, comme questionnaire.json), dernière livraison,
+ * réponse du client en attente (série envoyée par la page de suivi, ou approbation et échéance des fichiers finaux). null sans marque à produire.
+ */
+function marqueAdmin(donnees, dep, traces) {
+  const fm = forfaitMarque(catalogue, donnees, true);
+  if (!fm) return null;
+  const n = joursDe(fm.delai), E = rtEtatMarque(fm, traces), soumis = dep && dep.soumis || null;
+  const rep = E.approbation ? { type: "approbation", le: E.approbation.x.approuve_le || E.approbation.t.cree, echeance_finale: E.approbation.x.echeance_finale || null }
+    : E.attente ? { type: "corrections", serie: E.attente.x.serie, comprise: E.attente.x.comprise !== false, le: E.attente.x.recu_le || E.attente.t.cree } : null;
+  return { nom: fm.nom, questionnaire: soumis, echeance_propositions: soumis && n ? joursOuvrables(soumis, n) : null,
+    derniere: E.derniere ? { etape: E.derniere.x.etape, ronde: Number(E.derniere.x.ronde) || 0, le: E.derniere.t.maj } : null, reponse: rep };
 }
 async function statut(req, env) {
   if (!(await autorise(req, env))) return json({ ok: false, erreur: "Clé invalide." }, 401);
@@ -675,15 +691,26 @@ async function departClient(req, env, ctx, jeton, action) {
         echeance_propositions: n ? joursOuvrables(quand, n) : null, creation: (d.donnees.marque || {}).design || null,
         consigne: "Le logo se fait à partir de « creation » et des réponses du questionnaire (slogan, couleurs_logo, aime, logo actuel) ; propositions, corrections et fichiers finaux livrés par le retour marque_livree (fichiers dans clients/" + d.id + "/livraison/), à part de l'aperçu du site." }; }
     // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
+    // Sans domaine (pas encore choisi, ou mal écrit) : la fiche se crée quand même (identifiant, formulaire, aperçu), sans domaine ; un domaine
+    // déjà inscrit (par /admin, ou un questionnaire précédent) n'est jamais effacé par un renvoi sans domaine.
     // Adresse du questionnaire (complète, avec le code postal) : adresse postale du commerce au bas des courriels envoyés à ses clients (LCAP).
-    const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire,
-      adresse: adressePostaleValide(donnees.adresse) ? donnees.adresse : "" });
-    if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj, adresse) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5, ?6) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj, adresse = COALESCE(excluded.adresse, sites.adresse)")
-      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand, site.adresse).run();
-    fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/" } : null;
+    const { site, ecartes } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire,
+      adresse: adressePostaleValide(donnees.adresse) ? donnees.adresse : "" }, { domaineFacultatif: true });
+    let doms = site ? site.domaines : [];
+    if (site) {
+      const x = await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj, adresse) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5, ?6) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = CASE WHEN excluded.domaines = '[]' THEN sites.domaines ELSE excluded.domaines END, courriel = excluded.courriel, maj = excluded.maj, adresse = COALESCE(excluded.adresse, sites.adresse) RETURNING domaines")
+        .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand, site.adresse).first();
+      try { const l = JSON.parse((x && x.domaines) || "[]"); if (Array.isArray(l)) doms = l; } catch { /* fiche illisible : les domaines du questionnaire */ }
+    }
+    fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/", domaines: doms,
+      ...(doms.length ? {} : { sans_domaine: "Aucun domaine dans le questionnaire" + (ecartes ? ` (écrit : « ${ecartes.join(" », « ").slice(0, 120)} », invalide)` : "") + " : la fiche du site existe quand même (formulaire de contact et aperçu). Demander le domaine au client ; Simon l'ajoute dans /admin › Sites avant la mise en ligne (0.7)." }) } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
+    const mq = fiche.marque;
     ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
-      corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.\nLa production peut commencer : tout est dans la file de production.` }).catch(() => {}));
+      corps: [`${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.`,
+        mq ? `Marque : ${mq.nom}. Propositions promises au client : ${(forfaitMarque(catalogue, d.donnees, true) || {}).delai || "—"} après ce questionnaire, au plus tard le ${mq.echeance_propositions || "—"} (jours fériés du Québec retirés).` : "",
+        fiche.site && !doms.length ? "Aucun domaine valide dans le questionnaire : la fiche du site est créée sans domaine (formulaire et aperçu prêts) ; à ajouter dans /admin › Sites avant la mise en ligne." : "",
+        "La production peut commencer : tout est dans la file de production."].filter(Boolean).join("\n") }).catch(() => {}));
   }
   return json({ ok: true, final: !!b.final });
 }

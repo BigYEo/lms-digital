@@ -33,22 +33,29 @@ const DOMAINE = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{
 const COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const t = (v, max) => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
 
-/** Valide la fiche d'un site client (route d'administration). */
-export function validerSite(b) {
+/**
+ * Valide la fiche d'un site client (route d'administration : au moins un domaine valide).
+ * domaineFacultatif (questionnaire de démarrage) : un client qui n'a pas encore de domaine, ou qui en a écrit un mal formé, a quand même
+ * sa fiche (identifiant, formulaire de contact, aperçu) ; les domaines invalides sont écartés et rendus dans « ecartes » pour l'avis à LMS.
+ * Le formulaire marche alors depuis l'aperçu seulement (originesSite) ; le domaine s'ajoute dans /admin › Sites avant la mise en ligne.
+ */
+export function validerSite(b, { domaineFacultatif = false } = {}) {
   if (!b || typeof b !== "object") return { erreur: "Fiche invalide." };
   const id = t(b.id, 41).toLowerCase();
   if (!ID_SITE.test(id)) return { erreur: "Identifiant invalide : lettres minuscules, chiffres et traits d'union (ex. toitures-gagnon)." };
   const nom = t(b.nom, 120);
   if (!nom) return { erreur: "Nom de l'entreprise manquant." };
   const brut = Array.isArray(b.domaines) ? b.domaines : String(b.domaines || "").split(/[\s,]+/);
-  const domaines = [...new Set(brut.map(d => t(String(d), 253).toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "")).filter(Boolean))];
-  if (!domaines.length || domaines.length > 10 || !domaines.every(d => DOMAINE.test(d))) return { erreur: "Domaine invalide (ex. toituresgagnon.ca)." };
+  let domaines = [...new Set(brut.map(d => t(String(d), 253).toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "")).filter(Boolean))];
+  const ecartes = domaineFacultatif ? domaines.filter(d => !DOMAINE.test(d)) : [];
+  if (domaineFacultatif) domaines = domaines.filter(d => DOMAINE.test(d)).slice(0, 10);
+  else if (!domaines.length || domaines.length > 10 || !domaines.every(d => DOMAINE.test(d))) return { erreur: "Domaine invalide (ex. toituresgagnon.ca)." };
   const courriel = t(b.courriel, 254);
   if (!COURRIEL.test(courriel)) return { erreur: "Courriel du client invalide." };
   // Adresse postale du commerce (facultative ici ; exigée pour activer la prise de rendez-vous ou l'espace client) : une ligne, avec un code postal.
   const adresse = t(b.adresse, 200).replace(/\s*\n\s*/g, ", ") || null;
   if (adresse && !adressePostaleValide(adresse)) return { erreur: "Adresse postale invalide : numéro, rue, ville et code postal (une case postale convient)." };
-  return { site: { id, nom, domaines, courriel, adresse, actif: b.actif === false || b.actif === 0 ? 0 : 1 } };
+  return { site: { id, nom, domaines, courriel, adresse, actif: b.actif === false || b.actif === 0 ? 0 : 1 }, ...(ecartes.length ? { ecartes } : {}) };
 }
 /** Adresse postale complète : un numéro, des lettres et un code postal canadien (A1A 1A1). */
 export const adressePostaleValide = a => typeof a === "string" && a.length >= 10 && a.length <= 200 && /\d/.test(a) && /[A-Za-z][0-9][A-Za-z] ?[0-9][A-Za-z][0-9]/.test(a);

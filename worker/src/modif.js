@@ -215,10 +215,11 @@ export function modifPage(site, jeton, v) {
   return modifHtmlPage("Demandes de modifications · " + site.nom, `<div class="carte"><p class="mut small">LMS Digital · forfait Tranquillité</p><h1>Demandes de modifications</h1><p class="mut">${modifEsc(site.nom)}${dom ? " · " + modifEsc(dom) : ""}</p>${bandeau}${erreur}${temps}${form}${hist}${confid}</div>`, true);
 }
 
-/** Amélioration facultative : liste des fichiers choisis, photos de plus de 1,5 Mo réduites (2000 px, JPEG) avant l'envoi. */
+/** Amélioration facultative : liste des fichiers choisis, photos de plus de 1,5 Mo réduites (2000 px, JPEG) avant l'envoi. Aussi chargé par la page
+ *  de suivi (retours.js, « Mes corrections » de la marque : mêmes identifiants mo-form, mo-fic, mo-liste ; data-max du champ : le nombre de fichiers). */
 export const MODIF_SCRIPT = String.raw`(function(){"use strict";
 var f=document.getElementById("mo-form"),inp=document.getElementById("mo-fic"),z=document.getElementById("mo-liste");if(!f||!inp||!z)return;
-var b=f.querySelector("button[type=submit]"),MAX=${MODIF_MAX_FICHIERS},LIM=${MODIF_MAX_OCTETS_FICHIER},RED=/^image\/(jpeg|png|webp)$/;
+var b=f.querySelector("button[type=submit]"),MAX=+inp.getAttribute("data-max")||${MODIF_MAX_FICHIERS},LIM=${MODIF_MAX_OCTETS_FICHIER},RED=/^image\/(jpeg|png|webp)$/;
 function mo(n){return(n/1e6).toFixed(1).replace(".",",")+"\u00a0Mo"}
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function lister(){var l=[].slice.call(inp.files||[]),t=l.length>MAX?'<div class="rouge"><b>'+MAX+" fichiers au plus\u00a0: retirez-en "+(l.length-MAX)+".</b></div>":"";
