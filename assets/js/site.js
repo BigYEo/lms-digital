@@ -19,7 +19,6 @@
       CAT.createur_marque.forfaits.forEach(r); CAT.mise_en_ligne.forfaits.forEach(r); CAT.solde.termine = true;
     }
   } catch (e) { /* Intl indisponible : on garde le catalogue tel quel */ }
-  const BARRE = (p, r) => (r > p ? ` <s>${fmt(r)}</s>` : "");
   CONFIG.courriel = CAT.contact.courriel;
   CONFIG.endpoint = /^https:\/\//.test(CAT.contact.endpoint || "") ? CAT.contact.endpoint : "";
   const T = Object.fromEntries(CAT.templates.map(t => [t.id, t]));
@@ -47,7 +46,8 @@
   const docTop = el => el.getBoundingClientRect().top + scrollY;
   const prixTpl = t => GAM[t.gamme].prix + t.inclus.reduce((a, o) => a + OPT[o].prix, 0);
   const regTpl = t => GAM[t.gamme].regulier + t.inclus.reduce((a, o) => a + OPT[o].regulier, 0);
-  const pct = (p, r) => r ? Math.round((1 - p / r) * 100) : 0;
+  // rabais arrondi vers le bas (comme tools/build.py › pct) : la pastille ne promet jamais plus que le vrai rabais (55,7 % → 55 %)
+  const pct = (p, r) => r ? Math.floor((1 - p / r) * 100 + 1e-9) : 0;
   const U = LMSApercus.U;
   // Plusieurs pages : racine relative de la page (« ../ » dans un dossier) et mémoire de l'onglet partagée (nav.js)
   const RACINE = document.documentElement.dataset.racine || "";
@@ -641,7 +641,15 @@
   const RE_COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i;     // même règle que le serveur
   const fmtC = c => { const [e, d] = (Math.round(c) / 100).toFixed(2).split("."); return e.replace(/\B(?=(\d{3})+(?!\d))/g, NB) + "," + d + NB + "$"; };
   const pluriel = (n, mot) => `${n}${NB}${mot}${n > 1 ? "s" : ""}`;
-  const prom = o => !CAT.solde.termine && o.regulier > o.prix;     // prix barré seulement pendant le lancement
+  const prom = o => !CAT.solde.termine && o.regulier > o.prix;     // prix régulier à venir seulement pendant le lancement
+  // Prix régulier : un prix FUTUR (l'entreprise est nouvelle : aucun prix régulier encore pratiqué), en vigueur le lendemain de
+  // solde.fin. Jamais barré ; toujours annoncé avec sa date, et seulement là où la phrase entière tient (cartes du configurateur,
+  // résumé). Listes d'options et de forfaits : prix de lancement seul. Même texte que tools/build.py › reg_ligne.
+  // Loi sur la concurrence, art. 74.01(2) à (4) ; LPC, art. 225.
+  const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  const REG_DEBUT = (() => { const d = new Date(CAT.solde.fin + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + 1); const j = d.getUTCDate(); return `${j === 1 ? "1er" : j}${NB}${MOIS[d.getUTCMonth()]}${NB}${d.getUTCFullYear()}`; })();   // ne se coupe pas
+  const REG_LIBELLE = `Prix régulier à partir du ${REG_DEBUT}`;
+  const regLigne = (r, suf = "") => `<small class="px-r">${REG_LIBELLE}${NB}:${NB}${fmt(r)}${suf}</small>`;
   const AR = '<svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
   const STRIPE = "Paiement sécurisé par Stripe : carte de crédit, Apple Pay ou Google Pay.";
   const CHAMPS = {
@@ -660,7 +668,7 @@
       this.form = $("#cfgForm"); if (!this.form) return;
       this.sum = $("#cfgSum"); this.err = $("#cfgErr"); this.next = $("#cfgNext"); this.prev = $("#cfgPrev"); this.mini = $("#cfgMini"); this.live = $("#cfgLive");
       try { const s = JSON.parse(localStorage.getItem(CLE) || "null"); if (s && s.v === CAT.version && s.p === SCHEMA && s.st) this.st = this.valider({ ...this.st, ...s.st }); } catch (e) { /* stockage indisponible ou illisible */ }
-      const tag = (p, r) => `<em>dès ${fmt(p)}${prom({ prix: p, regulier: r }) ? ` <s>${fmt(r)}</s>` : ""}</em>`;
+      const tag = (p, r) => `<em>dès ${fmt(p)}</em>${prom({ prix: p, regulier: r }) ? regLigne(r) : ""}`;
       $("#cfgFilters").innerHTML = [["tous", "Tous"], ...CAT.categories.map(c => [c.id, c.nom])].map(([id, n]) => `<button type="button" data-f="${id}" aria-pressed="${id === "tous"}" class="${id === "tous" ? "on" : ""}">${esc(n)}</button>`).join("");
       $("#cfgTpls").innerHTML = CAT.templates.map(t => `<button type="button" class="tc" data-id="${t.id}" data-cat="${t.categorie}" aria-pressed="false"><img src="${U(t.apercu.photos[0], 480)}" alt="" loading="lazy" decoding="async">${prom({ prix: prixTpl(t), regulier: regTpl(t) }) ? `<span class="tc-off">−${pct(prixTpl(t), regTpl(t))} %</span>` : ""}<span class="tc-i"><b>${esc(t.metier)}</b><span>${esc(t.type)}</span><small>${esc(t.accroche)}</small>${tag(prixTpl(t), regTpl(t))}</span></button>`).join("")
         + `<button type="button" class="tc" data-id="sur-mesure" data-cat="tous" aria-pressed="false"><span class="tc-v">Sur mesure</span><span class="tc-i"><b>Sur mesure</b><span>À partir de vos références</span><small>Collez jusqu'à 3 sites que vous aimez, on dessine le vôtre.</small>${tag(GAM.minimaliste.prix, GAM.minimaliste.regulier)}</span></button>`
@@ -1012,14 +1020,15 @@
       const carte = (attr, id, on, o, rec) => `<button type="button" class="gc gc-r${rec ? " is-rec" : ""}" ${attr}="${id}" aria-pressed="${on}">
         ${rec ? '<span class="gc-rec">Recommandé</span>' : ""}
         <span class="gc-h"><b>${esc(o.nom)}</b>${prom(o) ? `<span class="gc-off">−${pct(o.prix, o.regulier)} %</span>` : ""}</span>
-        <strong>${o.plus ? "<small>dès</small> " : ""}${fmt(o.prix)}${prom(o) ? ` <s>${fmt(o.regulier)}</s>` : ""}</strong>
+        <strong>${o.plus ? "<small>dès</small> " : ""}${fmt(o.prix)}</strong>${prom(o) ? regLigne(o.regulier) : ""}
         <small class="gc-d">${esc(o.delai || "")}${o.corrections ? ` · ${pluriel(o.corrections, "série")} de corrections` : ""}</small>
         ${o.texte || o.pour ? `<span class="gc-t">${esc(o.texte || o.pour)}</span>` : ""}
         ${o.inclus ? `<span class="gc-l">${o.inclus.map(x => `<span>${CK}${esc(x)}</span>`).join("")}</span>` : ""}
         <span class="gc-sel">${on ? "Choisi" : "Choisir"}</span></button>`;
       // cls « lock » : vraiment obligatoire (coché, non modifiable, raison affichée à la place du prix) ; « mod » : recommandé avec le
       // modèle, coché d'avance mais modifiable. apres : note sous la description (HTML fixe, sans donnée du visiteur).
-      const ligne = (attr, id, on, nom, desc, px, reg, extra = "", cls = "", apres = "") => `<button type="button" class="oc orow${cls}" ${attr}="${id}" aria-pressed="${on}"${/\block\b/.test(cls) ? ' aria-disabled="true"' : ""}><span class="ck" aria-hidden="true"></span><span class="ot"><b>${esc(nom)}${extra}</b><small>${esc(desc)}</small>${apres}</span><span class="op">${px}${reg ? `<s>${reg}</s>` : ""}</span></button>`;
+      // rangées (options, marque, forfaits) : prix de lancement seul, jamais de prix régulier barré (voir regLigne)
+      const ligne = (attr, id, on, nom, desc, px, extra = "", cls = "", apres = "") => `<button type="button" class="oc orow${cls}" ${attr}="${id}" aria-pressed="${on}"${/\block\b/.test(cls) ? ' aria-disabled="true"' : ""}><span class="ck" aria-hidden="true"></span><span class="ot"><b>${esc(nom)}${extra}</b><small>${esc(desc)}</small>${apres}</span><span class="op">${px}</span></button>`;
       const aMarque = f => !!(s.marque && s.marque.forfait === f);
       const zone = $("#cfgOptsZone");
       if (s.depart === "marque") {
@@ -1059,7 +1068,7 @@
           const tag = o.etude && !lock && !modG ? '<span class="rec rec-e">sur étude</span>' : "";
           const sans = on ? "" : modG ? `<small class="o-sans">${esc(sansInclus(s.gamme, o.id))}</small>`
             : modT ? `<small class="o-sans">${esc((t.sans_option && t.sans_option[o.id]) || "Le modèle montrera cette section sans cette fonction.")}</small>` : "";
-          return ligne("data-o", o.id, on, o.nom, (modG ? descInclus(s.gamme, o) : o.desc) + (o.etude && !lock && !modG ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, lock || modT || modG || !prom(o) ? "" : fmt(o.regulier), tag, lock ? " lock" : modG ? " mod incg" : modT ? " mod" : "", sans);
+          return ligne("data-o", o.id, on, o.nom, (modG ? descInclus(s.gamme, o) : o.desc) + (o.etude && !lock && !modG ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, tag, lock ? " lock" : modG ? " mod incg" : modT ? " mod" : "", sans);
         };
         const autres = CAT.options.filter(g => g.groupe !== "Marque").map(g => ({ groupe: g.groupe, items: g.items.filter(o => !rec.includes(o.id) && !inc.includes(o.id) && !incG.includes(o.id)) })).filter(g => g.items.length);
         const n = autres.reduce((a, g) => a + g.items.length, 0) + CAT.createur_marque.forfaits.length;
@@ -1073,7 +1082,7 @@
           + (incG.length ? `<div class="og og-inc"><h4>Compris dans le ${esc(GAM[s.gamme].nom)}</h4><div class="orows">${incG.map(id => rangee(OPT[id])).join("")}</div></div>` : "")
           + `<details class="cfg-more"${ouvert ? " open" : ""}><summary>${inc.length || rec.length || incG.length ? "Voir toutes les autres options" : "Voir toutes les options"} <span>(${n})</span></summary>`
           + autres.map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="orows">${g.items.map(rangee).join("")}</div></div>`).join("")
-          + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix), prom(f) ? fmt(f.regulier) : "")).join("")}</div></div></details>`;
+          + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix))).join("")}</div></div></details>`;
       }
       // Mises en ligne offertes : avec une option qui vend (Boutique, Paiements), seulement la boutique (nécessaire, raison dite) ;
       // sans, toutes sauf la boutique (rien à brancher). Comme les gammes trop simples d'un modèle : pas offertes, la raison est dite.
@@ -1094,7 +1103,7 @@
       const ph = $("#cfgPlansHint"); if (ph) { ph.dataset.def = ph.dataset.def || ph.textContent; const b = exD && s.existant.plansFaits ? this.exBut() : null;
         ph.textContent = b && (b.forfaits || []).length ? `On a coché ${(b.forfaits || []).filter(f => PL[f]).map(f => PL[f].nom).join(" et ")} : c'est ce que vous vouliez pour votre site. Vous pouvez le retirer. Tous les forfaits sont sans engagement : annulables en tout temps, sans frais.` : ph.dataset.def; }
       if (exD) this.exPanes(carte, CK);
-      $("#cfgPlans").innerHTML = `<div class="orows">${CAT.forfaits.map(p => ligne("data-p", p.id, s.plans.includes(p.id), p.nom, p.texte, `${p.prix}${NB}$<em>/mois</em>`, prom(p) ? `${p.regulier}${NB}$` : "", p.id === "hebergement" ? '<span class="rec">recommandé</span>' : "")).join("")}</div>`;
+      $("#cfgPlans").innerHTML = `<div class="orows">${CAT.forfaits.map(p => ligne("data-p", p.id, s.plans.includes(p.id), p.nom, p.texte, `${p.prix}${NB}$<em>/mois</em>`, p.id === "hebergement" ? '<span class="rec">recommandé</span>' : "")).join("")}</div>`;
       $$("#cfgLikes button").forEach(b => b.setAttribute("aria-pressed", String(s.likes.includes(b.dataset.l))));
       this.marqueBoite();
       this.resume();
@@ -1105,17 +1114,16 @@
     // Écrans « Votre site actuel » (adresse, but, plateforme) et « Notre recommandation » (chiffrée avec les articles du catalogue, ou étude).
     exPanes(carte, CK) {
       const s = this.st, e = s.existant, b = this.exBut(), P = EXP[e.plateforme];
-      const mig = OPT[(EXB.refaire && EXB.refaire.option) || "migration"], exDes = GAM.essentiel.prix + (mig ? mig.prix : 0), exReg = GAM.essentiel.regulier + (mig ? mig.regulier : 0);
+      const mig = OPT[(EXB.refaire && EXB.refaire.option) || "migration"], exDes = GAM.essentiel.prix + (mig ? mig.prix : 0);
       const principal = x => PL[(x.forfaits || []).slice(-1)[0]];
       const btn = (attr, id, on, rec, titre, prix, sous, texte, L = []) => `<button type="button" class="gc gc-r gc-ex${rec ? " is-rec" : ""}" ${attr}="${id}" aria-pressed="${on}">
         ${rec ? '<span class="gc-rec">Recommandé</span>' : ""}<span class="gc-h"><b>${esc(titre)}</b></span>${prix ? `<strong>${prix}</strong>` : ""}
         ${sous ? `<small class="gc-d">${esc(sous)}</small>` : ""}${texte ? `<span class="gc-t">${esc(texte)}</span>` : ""}
         ${L.length ? `<span class="gc-l">${L.map(x => `<span>${CK}${x}</span>`).join("")}</span>` : ""}<span class="gc-sel">${on ? "Choisi" : "Choisir"}</span></button>`;
-      const barre = (p, r) => (prom({ prix: p, regulier: r }) ? ` <s>${fmt(r)}</s>` : "");
       $("#cfgExButs").innerHTML = EXI.buts.map(x => {
         const f = principal(x);
         return btn("data-exb", x.id, e.but === x.id, false, x.nom,
-          x.id === "refaire" ? `<small>dès</small> ${fmt(exDes)}${barre(exDes, exReg)}` : f ? `${fmt(f.prix)}<small>/mois</small>` : "",
+          x.id === "refaire" ? `<small>dès</small> ${fmt(exDes)}` : f ? `${fmt(f.prix)}<small>/mois</small>` : "",
           x.id === "refaire" ? "Design et migration · mise en ligne en sus" : f ? `Forfait ${f.nom} · sans engagement` : "", x.texte);
       }).join("");
       const zp = $("#cfgExPlatZone"); zp.hidden = !b || b.id === "refaire";
@@ -1127,9 +1135,9 @@
       const m = MEL[b.mise_en_ligne], fs = (b.forfaits || []).filter(f => PL[f]).map(f => PL[f]), mens = fs.reduce((a, f) => a + f.prix, 0), f0 = principal(b);
       const cartes = {
         demenager: () => btn("data-voie", "demenager", v === "demenager", rec === "demenager", b.id === "heberger" ? "Le déménager tel quel" : `${f0.nom}, votre site chez nous`,
-          `${fmt(m.prix)}${barre(m.prix, m.regulier)} <small>+ ${fmt(mens)}/mois</small>`, `Une fois, puis par mois dès la mise en ligne`, b.note || "Votre site copié tel quel, à votre nom, avec le cadenas HTTPS.",
+          `${fmt(m.prix)} <small>+ ${fmt(mens)}/mois</small>`, `Une fois, puis par mois dès la mise en ligne`, b.note || "Votre site copié tel quel, à votre nom, avec le cadenas HTTPS.",
           [`${esc(m.nom)} : ${fmt(m.prix)}, une fois`, ...fs.map(f => `Forfait ${esc(f.nom)} : ${fmt(f.prix)}/mois${(EXI.hebergent || []).includes(f.id) ? ", nécessaire : il héberge votre site" : ""}`)]),
-        refaire: () => btn("data-voie", "refaire", v === "refaire", rec === "refaire", "Le refaire sur un modèle", `<small>dès</small> ${fmt(exDes)}${barre(exDes, exReg)}`, "Design et migration · mise en ligne en sus",
+        refaire: () => btn("data-voie", "refaire", v === "refaire", rec === "refaire", "Le refaire sur un modèle", `<small>dès</small> ${fmt(exDes)}`, "Design et migration · mise en ligne en sus",
           `Un modèle pensé pour votre métier, hébergé chez nous. On récupère vos textes et vos photos.${fs.length ? ` Ensuite, ${fs.length > 1 ? "les forfaits" : "le forfait"} ${fs.map(f => f.nom).join(" et ")} : ${fmt(mens)}/mois.` : ""}`),
         etude: () => btn("data-voie", "etude", v === "etude", rec === "etude", "Une étude de votre site", "Soumission en 24 h", "Rien à payer d'ici là", EXI.etude)
       };
@@ -1172,7 +1180,6 @@
       const vig = t ? `<img src="${U(t.apercu.photos[0], 200)}" alt="">` : d0 ? `<span class="ph0 ph-logo">${LMSMarque.logo(s.marque.design, "fonce", { slogan: false })}</span>` : `<span class="ph0"></span>`;
       const titre = t ? t.metier : s.depart === "sur-mesure" ? "Site sur mesure" : exm === "refaire" ? "Votre site, refait" : exm ? "Votre site chez nous" : "Image de marque";
       const sous = t ? t.type : s.depart === "sur-mesure" ? "À partir de vos références" : exm ? (exH || "Site actuel") : "Créateur de marque";
-      const barre = (p, r) => !CAT.solde.termine && r > p ? `<s>${fmt(r)}</s> ` : "";
       const pay = !k.site
         ? `<div class="sum-pay"><span>À payer à la commande</span><b>${fmtC(k.premierC)}</b><small>taxes incluses${s.marque && s.marque.forfait === "kit" ? " · fichiers à télécharger tout de suite" : exm ? " · remboursé si votre site ne peut pas déménager tel quel" : ""}</small></div>`
         : etu.length
@@ -1180,10 +1187,10 @@
           : `<div class="sum-pay"><span>Aujourd'hui : dépôt de 50 %</span><b>${fmtC(k.premierC)}</b><small>taxes incluses · le solde (${fmtC(k.resteC)}) seulement quand vous approuvez votre site</small></div>`;
       this.sum.innerHTML = `<span class="kicker">Votre projet</span>
         <div class="sum-t">${vig}<div><b>${esc(titre)}</b><span>${esc(sous)}</span></div></div>
-        <ul class="sum-l">${k.lignes.map(([n, p, r]) => `<li><span>${esc(n)}</span><span>${barre(p, r)}${fmt(p)}</span></li>`).join("")}${exm && exH ? `<li><span>Domaine actuel : ${esc(exH)}</span><span>gardé</span></li>` : s.domaine && k.site ? `<li><span>Domaine : ${esc(s.domaine)}</span><span>inclus</span></li>` : ""}</ul>
+        <ul class="sum-l">${k.lignes.map(([n, p, r]) => `<li><span>${esc(n)}</span><span>${fmt(p)}</span></li>`).join("")}${exm && exH ? `<li><span>Domaine actuel : ${esc(exH)}</span><span>gardé</span></li>` : s.domaine && k.site ? `<li><span>Domaine : ${esc(s.domaine)}</span><span>inclus</span></li>` : ""}</ul>
         <div class="sum-sep"></div>
-        ${k.eco > 0 ? `<div class="sum-eco"><span>Vous économisez</span><b>${fmt(k.eco)}</b><em>−${pct(k.base, k.reg)} %</em></div>` : ""}
-        <div class="sum-tot"><span>Total avant taxes${!CAT.solde.termine && k.reg > k.base ? `<s>${fmt(k.reg)}</s>` : ""}</span><b id="sumTot">${fmt(this.affiche ?? k.base)}</b></div>
+        ${k.eco > 0 ? `<div class="sum-eco"><span>Vous économisez${regLigne(k.reg)}</span><b>${fmt(k.eco)}</b><em>−${pct(k.base, k.reg)} %</em></div>` : ""}
+        <div class="sum-tot"><span>Total avant taxes</span><b id="sumTot">${fmt(this.affiche ?? k.base)}</b></div>
         <p class="sum-n">${s.region === "ON" ? "TVH" : "TPS + TVQ"} : ${fmtC(k.txC)} · Total avec taxes : ${fmtC(k.totalC)}</p>
         ${pay}
         ${k.mens ? `<div class="sum-m"><span>Ensuite, par mois<small>dès la mise en ligne · sans engagement</small></span><b>${fmt(k.mens)}<small> + taxes</small></b></div>` : ""}
@@ -1286,7 +1293,7 @@
         `Références : ${refs.join("  ") || "aucune"}`,
         `Ce que j'aime : ${[...s.likes, v("aime")].filter(Boolean).join(" · ") || "-"}`,
         `Message : ${v("message") || "-"}`, "",
-        `Total avant taxes : ${fmt(k.base)}${k.eco > 0 ? ` (prix régulier ${fmt(k.reg)}, économie ${fmt(k.eco)})` : ""}`,
+        `Total avant taxes : ${fmt(k.base)}${k.eco > 0 ? ` (prix de lancement jusqu'au ${CAT.solde.fin_texte} ; ${REG_LIBELLE.toLowerCase()} : ${fmt(k.reg)}, économie de ${fmt(k.eco)})` : ""}`,
         k.mens ? `Ensuite : ${fmt(k.mens)} par mois` : ""
       ].filter(x => x !== "");
       const texte = lignes.join("\n");

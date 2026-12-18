@@ -693,6 +693,16 @@ s{text-decoration-thickness:1.5px;text-decoration-color:currentColor}
 .px b{color:inherit}
 .px s{color:var(--mut);font-weight:500}
 .off{display:inline-block;padding:4px 8px;border-radius:7px;background:var(--sig);color:#fff;font:600 12px/1 var(--fm);font-style:normal;letter-spacing:.02em;transform:rotate(-4deg);align-self:center;box-shadow:0 6px 14px -6px rgba(255,91,35,.7)}
+/* Prix régulier à venir, toujours avec sa date et jamais barré (tools/build.py › reg_ligne, site.js › regLigne) : sur sa propre ligne,
+   sous le prix de lancement et sa pastille. L'entreprise est nouvelle : c'est un prix futur (Loi sur la concurrence, art. 74.01). */
+.px-r{flex-basis:100%;display:block;margin-top:2px;font:400 13.5px/1.35 var(--fs);letter-spacing:0;text-transform:none;color:var(--mut)}
+.shops .px-r,.tier.pop .px-r,.gamme.pop .px-r{color:var(--nmut)}
+.chap-price .px-r{margin-top:6px}
+/* configurateur : cartes des modèles et des gammes (sous le prix), résumé (sous « Vous économisez ») */
+.tc-i small.px-r{margin:2px 0 0;font-size:12px;line-height:1.35;color:var(--mut)}
+.gc-r .px-r{margin-top:-4px;font-size:12.5px}
+.sum-eco>span{display:grid;gap:2px}
+.sum-eco .px-r{font-size:12.5px;color:#9BE3B4;opacity:.85}
 .chap-price .px b{font:700 44px/1.05 var(--fd);letter-spacing:-.035em}
 .chap-price .px s{font:500 21px var(--fd)}
 .chap-price b{display:inline}
