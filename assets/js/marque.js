@@ -51,6 +51,9 @@
     return .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
   }
   const sur = (hex, a = "#111111", b = "#FFFFFF") => lum(hex) > .38 ? a : b;
+  // texte lisible sur une couleur (nuancier) : celui des deux qui contraste le plus (WCAG 1.4.3)
+  const contraste = (x, y) => { const a = lum(x), b = lum(y); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
+  const lisible = c => contraste(c, "#111111") >= contraste(c, "#FFFFFF") ? "#111111" : "#FFFFFF";
   function mix(a, b, t) {
     const pa = [0, 2, 4].map(i => parseInt(a.slice(1).substr(i, 2), 16)), pb = [0, 2, 4].map(i => parseInt(b.slice(1).substr(i, 2), 16));
     return "#" + pa.map((v, i) => Math.round(v + (pb[i] - v) * t).toString(16).padStart(2, "0")).join("");
@@ -145,18 +148,18 @@
     presser("#bcPerso", st.perso); presser("#bcSym", st.sym); presser("#bcIco", st.ico); presser("#bcPal", st.ac ? -1 : st.pal); presser("#bcLay", st.lay);
     $("#bcIcoF").hidden = st.sym !== "icone";
     $("#bcAc").value = k.ac;
-    const t = (id, bg, fg, html, tag) => { const el = $(id); el.style.background = bg; el.style.color = fg; el.innerHTML = (tag ? `<span class="t-tag">${tag}</span>` : "") + html; };
+    const t = (id, bg, fg, html, tag) => { const el = $(id); el.style.background = bg; el.style.color = fg; el.innerHTML = (tag ? `<span class="t-tag">${tag}</span>` : "") + html; el.setAttribute("aria-label", `Aperçu, ${(tag || "").toLowerCase()}\u00a0: ${st.nom}`); };
     t("#bcMain", k.paper, k.ink, logo(st, "clair"), "Logo principal");
     t("#bcDark", k.ink, k.paper, logo(st, "fonce", { slogan: false }), "Sur fond foncé");
     const ic = st.sym === "mot"
       ? `<div class="appic" style="background:${k.ink};color:${k.paper}"><span style="font:${y.w} 34px/1 ${P[per.police].replace(/"/g, "'")};font-stretch:${y.st};letter-spacing:-.02em">${esc(parts(st.nom).init)}<span style="color:${k.ac}">.</span></span></div>`
       : `<div class="appic" style="background:${k.ink};color:${k.paper}"><span class="bl-s"><svg viewBox="0 0 64 64">${symbole(st, "fonce")}</svg></span></div>`;
     t("#bcAcc", k.ac, k.surAc, ic, "Icône de profil");
-    $("#bcSw").innerHTML = `<div class="sw">${[[k.ink, "Principale"], [k.ac, "Accent"], [k.paper, "Fond"], [k.mid, "Texte secondaire"]].map(([c, n]) => `<div style="background:${c};color:${sur(c)}"><span>${n}</span><b>${c.toUpperCase()}</b></div>`).join("")}</div>`;
+    $("#bcSw").innerHTML = `<div class="sw">${[[k.ink, "Principale"], [k.ac, "Accent"], [k.paper, "Fond"], [k.mid, "Texte secondaire"]].map(([c, n]) => `<div style="background:${c};color:${lisible(c)}"><span>${n}</span><b>${c.toUpperCase()}</b></div>`).join("")}</div>`;
     $("#bcType").innerHTML = `<span class="t-tag">Typographies</span><span class="aa" style="font-family:${P[per.police].replace(/"/g, "'")};font-weight:${y.w};font-stretch:${y.st}">Aa</span><b style="font-family:${P[per.police].replace(/"/g, "'")};font-weight:${y.w};font-stretch:${y.st};font-size:20px">${NOMS_POLICES[per.police]}</b><p style="font-family:${P[per.texte_police].replace(/"/g, "'")}">Texte : ${NOMS_POLICES[per.texte_police]}. Des soumissions claires, des clients rassurés.</p>`;
     const dom = slug(st.nom);
-    $("#bcCard").innerHTML = `<span class="t-tag">Cartes d'affaires</span><div class="cards2"><div class="bcard f" style="background:${k.ink};color:${k.paper}">${logo(st, "fonce", { slogan: false })}</div><div class="bcard b" style="background:${k.paper};color:${k.ink}"><span class="bar2" style="background:${k.ac}"></span><div class="who"><b>Votre nom</b><span>Propriétaire</span></div><div class="info">819 555-0100<br>bonjour@${dom}<br>${dom}</div></div></div>`;
-    $("#bcPost").innerHTML = `<span class="t-tag">Publication</span><div class="post" style="background:${k.ac};color:${k.surAc};--lf:${P[per.police].replace(/"/g, "'")};--lw:${y.w}">${logo(st, "accent", { slogan: false })}<p class="post-t" style="font-stretch:${y.st};text-transform:${y.tt === "lowercase" ? "none" : y.tt}">${esc(st.slogan || "Notre nouveau site est en ligne.")}</p><small>${dom}</small></div>`;
+    $("#bcCard").setAttribute("aria-label", `Aperçu, cartes d'affaires de ${st.nom}\u00a0: votre nom, téléphone, courriel et site ${dom}`); $("#bcCard").innerHTML = `<span class="t-tag">Cartes d'affaires</span><div class="cards2"><div class="bcard f" style="background:${k.ink};color:${k.paper}">${logo(st, "fonce", { slogan: false })}</div><div class="bcard b" style="background:${k.paper};color:${k.ink}"><span class="bar2" style="background:${k.ac}"></span><div class="who"><b>Votre nom</b><span>Propriétaire</span></div><div class="info">819 555-0100<br>bonjour@${dom}<br>${dom}</div></div></div>`;
+    $("#bcPost").setAttribute("aria-label", `Aperçu, publication pour les réseaux sociaux\u00a0: «\u00a0${st.slogan || "Notre nouveau site est en ligne."}\u00a0», ${dom}`); $("#bcPost").innerHTML = `<span class="t-tag">Publication</span><div class="post" style="background:${k.ac};color:${k.surAc};--lf:${P[per.police].replace(/"/g, "'")};--lw:${y.w}">${logo(st, "accent", { slogan: false })}<p class="post-t" style="font-stretch:${y.st};text-transform:${y.tt === "lowercase" ? "none" : y.tt}">${esc(st.slogan || "Notre nouveau site est en ligne.")}</p><small>${dom}</small></div>`;
     ["#bcMain", "#bcDark", "#bcAcc", "#bcCard", "#bcPost"].forEach(s => { const el = $(s); el.classList.remove("bump"); void el.offsetWidth; el.classList.add("bump"); });
     $("#bcUrl").textContent = dom;
     if (siteDirty) { siteDirty = false; site(); }

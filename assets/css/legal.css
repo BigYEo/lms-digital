@@ -10,7 +10,7 @@ html:focus-within{scroll-behavior:smooth}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.65 var(--fs);-webkit-font-smoothing:antialiased;overflow-x:clip}
 a{color:var(--sigd);text-underline-offset:3px}
 a:hover{color:var(--ink)}
-:focus-visible{outline:2px solid var(--sig);outline-offset:3px}
+:focus-visible{outline:2px solid var(--sigd);outline-offset:3px}
 ::selection{background:var(--sig);color:#fff}
 .lg-skip{position:fixed;left:12px;top:-60px;z-index:10;background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px}
 .lg-skip:focus{top:12px;color:#fff}

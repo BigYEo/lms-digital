@@ -3,6 +3,7 @@
 # La page de téléchargement de la Trousse (Worker, /kit/exemple) est ouverte aussi : fichiers fabriqués dans le navigateur, aucun CDN (trousse).
 # La soumission de la Trousse avant le paiement (contrat à distance, LPC) et la version permanente des conditions (contrat).
 # Utilisation : python3 -m http.server 8765 (à la racine du dépôt), puis python3 tools/e2e_site.py, puis E2E_DIR=/tmp/e2e node worker/test.mjs
+# Accessibilité (tools/a11y.py, WCAG 2.1 AA) : lancée à la fin, comme le défilement ; E2E_A11Y=0 pour sauter.
 # Autre port ou autre dossier (plusieurs copies en parallèle) : E2E_PORT=8781 E2E_DIR=/tmp/e2e-prix python3 tools/e2e_site.py
 # Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude
 # ou si un site actuel (« J'ai déjà un site ») ne peut pas être chiffré tout de suite (pas de gamme, pas en fichiers HTML).
@@ -10,6 +11,7 @@ import json, os, pathlib, sys
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright
 import e2e_defilement      # position de défilement : rechargement, retour, nouvelle visite (tools/e2e_defilement.py)
+import a11y                 # accessibilité (WCAG 2.1 AA) : audit maison de toutes les pages et du Worker (tools/a11y.py)
 PORT = os.environ.get("E2E_PORT", "8765")
 DOSSIER = os.environ.get("E2E_DIR", "/tmp/e2e")
 BASE = f"http://127.0.0.1:{PORT}/"
@@ -725,6 +727,7 @@ with sync_playwright() as p:
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
     if os.environ.get("E2E_DEFILEMENT", "1") != "0": e2e_defilement.verifier(p, errs, echecs)
+    if os.environ.get("E2E_A11Y", "1") != "0": a11y.verifier(p, errs, echecs, base=BASE)
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)
 print("charges capturées :", len(captures), "| erreurs :", errs[:5], "| échecs :", echecs)
 sys.exit(1 if errs or echecs or len(captures) != 10 else 0)

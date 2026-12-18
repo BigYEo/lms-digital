@@ -150,8 +150,8 @@ ${rp}
 <p class="mut small" style="margin:2px 0 0">La Loi 25 exige que son titre et ses coordonnées paraissent sur votre site. C'est en général le propriétaire : vérifiez ce qu'on a rempli pour vous.</p>
 ${rp}
 <p class="mut small">Remplissez aussi, plus haut : vos <b>heures d'ouverture</b> (section 3), et votre <b>adresse</b> avec la case « Afficher l'adresse » ou, si vous n'avez pas d'adresse publique, votre <b>territoire desservi</b> (section 1).${b.vente ? " Pour vendre en ligne, l'adresse d'affaires est obligatoire : elle paraît dans vos conditions de vente." : ""}</p>
-<p style="margin:20px 0 0;font-weight:600">Taxes${b.vente ? " *" : " <span class=\"mut small\" style=\"font-weight:400\">(facultatif)</span>"}</p>
-<div class="choix"><label><input type="radio" name="legal_taxes" data-legal="taxes" value="inscrit"${coche("taxes", "inscrit")}> Je suis inscrit aux fichiers de la ${b.on ? "TPS/TVH" : "TPS et de la TVQ"}</label>
+<p style="margin:20px 0 0;font-weight:600" id="qt_taxes">Taxes${b.vente ? " *" : " <span class=\"mut small\" style=\"font-weight:400\">(facultatif)</span>"}</p>
+<div class="choix" role="radiogroup" aria-labelledby="qt_taxes"><label><input type="radio" name="legal_taxes" data-legal="taxes" value="inscrit"${coche("taxes", "inscrit")}> Je suis inscrit aux fichiers de la ${b.on ? "TPS/TVH" : "TPS et de la TVQ"}</label>
 <label><input type="radio" name="legal_taxes" data-legal="taxes" value="non_inscrit"${coche("taxes", "non_inscrit")}> Je ne suis pas inscrit (petit fournisseur)</label></div>
 <div class="row2"><label>Numéro de ${tps}<span>Ex. : 123456789 RT0001</span><input type="text" data-legal="tps" maxlength="30" autocomplete="off" value="${v("tps")}"></label>
 ${b.on ? "" : `<label>Numéro de TVQ<span>Ex. : 1234567890 TQ0001</span><input type="text" data-legal="tvq" maxlength="30" autocomplete="off" value="${v("tvq")}"></label>`}</div>
@@ -367,7 +367,7 @@ main{max-width:760px;margin:0 auto;padding:28px 16px 60px}.doc{background:var(--
 h1{font-size:28px;line-height:1.15;margin:14px 0 6px}h2{font-size:18px;margin:26px 0 4px}.mut{color:var(--mut)}.small{font-size:13px}
 .choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.choix label{font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}.choix input{flex:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer;margin-top:20px}
-input:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}.etat{border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600;background:var(--oks);color:var(--ok)}a{color:var(--acd)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acd);outline-offset:2px}.etat{border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600;background:var(--oks);color:var(--ok)}a{color:var(--acd)}
 </style></head><body><main><div class="doc">
 <div class="logo"><i></i>LMS Digital</div>
 <h1>Donnez-nous accès à vos comptes</h1>

@@ -1345,7 +1345,7 @@ td small.desc{display:block;margin-top:2px;font-size:13px;line-height:1.45;color
 .nw{white-space:nowrap}.avant{margin:20px 0 0;padding:4px 0 0}.avant h2{margin-top:0}.avant ul.bon li{margin:6px 0}.action .avant{margin:4px 0 14px;padding:0}
 tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
 .paie{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.paie div{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
+.paie div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
 .paie span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}.paie .auj{background:var(--acs)}.paie .auj span:first-child{font-weight:600}.paie .auj b{font-size:19px}
 .paie small{display:block;font-size:12.5px;color:var(--mut);font-weight:400}
 /* action */
@@ -1360,14 +1360,14 @@ label.ok{display:flex;gap:12px;align-items:flex-start;font-size:15px;cursor:poin
 @media (min-width:640px){.btn{display:inline-flex;width:auto;min-width:340px}.btn .m{display:inline;font-size:inherit;font-weight:inherit;opacity:1}.btn .pt{display:inline}}
 .imp{position:relative;display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
 .imp::after{content:"";position:absolute;left:0;right:0;top:-4px;bottom:-4px}
-.btn:focus-visible,.imp:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.btn:focus-visible,.imp:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acd);outline-offset:2px}
 .rassure{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:9px;font-size:14px;color:var(--ink2)}
 .rassure li{display:flex;gap:10px;align-items:flex-start}.rassure svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--ok)}
 .valide{margin:14px 0 0;font-size:13.5px;color:var(--mut)}
 .etat{border-radius:12px;padding:12px 14px;margin:0 0 4px;background:var(--oks);color:var(--ok);font-weight:600}.err{background:#FDECEC;color:#A11A1F}
 /* adresse d'affaires (taxes et facture) */
 fieldset.adr{border:0;margin:14px 0 16px;padding:0}.adr legend{padding:0;font-weight:650;font-size:16px}.adr .aide{margin:2px 0 10px;font-size:14px;color:var(--ink2)}
-.adr label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}.adr input{display:block;width:100%;min-height:48px;padding:10px 12px;border:1px solid #C9C6BF;border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+.adr label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}.adr input{display:block;width:100%;min-height:48px;padding:10px 12px;border:1px solid #8A857B;border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
 .adr input[aria-invalid="true"]{border-color:#A11A1F;box-shadow:0 0 0 1px #A11A1F}.adr .fe{display:block;margin:4px 0 0;font-size:13.5px;color:#A11A1F}
 .adr2{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:0 10px}.adr .cp{text-transform:uppercase}
 .adr .note{margin:10px 0 0;font-size:12.5px;line-height:1.45;color:var(--mut)}
@@ -1695,7 +1695,7 @@ h1{font-size:30px;line-height:1.1;margin:16px 0 6px}h2{font-size:17px;margin:26p
 .ap{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:18px 0}.ap figure{margin:0;border-radius:12px;border:1px solid var(--line);padding:22px;display:grid;place-items:center;min-height:170px}
 .ap svg{width:100%;height:auto;max-height:150px}.ap figcaption{font-size:12.5px;color:var(--mut);margin-top:8px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 24px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-family:inherit;font-weight:600;font-size:16px;cursor:pointer}
-.btn:disabled{opacity:.5;cursor:default}.btn:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.btn:disabled{opacity:.5;cursor:default}.btn:focus-visible,a:focus-visible{outline:3px solid var(--acd);outline-offset:2px}
 .note{background:#FFF1EB;border-radius:12px;padding:12px 14px}footer{margin-top:22px;text-align:center;font-size:12.5px;color:var(--mut)}
 </style></head><body><main><div class="doc"><div class="logo"><i></i>LMS Digital</div>
 <h1>${titre}</h1><p class="mut">${escK(design.nom || "")}${nomClient ? " · " + escK(nomClient) : ""}</p>
@@ -2081,8 +2081,8 @@ main{max-width:820px;margin:0 auto;padding:28px 16px 80px}.doc{background:var(--
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac)}
 h1{font-size:28px;line-height:1.15;margin:14px 0 6px}h2{font-size:18px;margin:30px 0 4px;padding-top:18px;border-top:1px solid var(--line)}.mut{color:var(--mut)}.small{font-size:13px}
 label{display:block;margin:14px 0 0;font-weight:600;font-size:14.5px}label span{display:block;font-weight:400;color:var(--mut);font-size:13px}
-input[type=text],input[type=tel],input[type=email],textarea{width:100%;margin-top:6px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:inherit}textarea{min-height:96px;resize:vertical}
-input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+input[type=text],input[type=tel],input[type=email],textarea{width:100%;margin-top:6px;padding:12px 13px;border:1px solid #8A857B;border-radius:10px;font:inherit;background:#fff;color:inherit}textarea{min-height:96px;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible,.drop:focus-visible{outline:3px solid var(--acd);outline-offset:2px}html{scroll-padding-bottom:120px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:600px){.row2{grid-template-columns:1fr}}
 .svc{border:1px solid var(--line);border-radius:12px;padding:4px 14px 14px;margin-top:12px;position:relative}.svc .btn.x{position:absolute;right:8px;top:8px}.svc .btn.x::after{top:-7px;bottom:-3px}
 .choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.choix label{margin:0;font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}.choix input{flex:none}
@@ -2177,7 +2177,7 @@ function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   // section « Pour votre site » : questions courtes et facultatives du modèle (QUESTIONS_MODELE), juste après les services
   const champQ = q => {
     const n = "q_" + q.id, aide = q.aide ? `<span>${escD(q.aide)}</span>` : "";
-    if (q.type === "choix") return `<p class="qm-q">${escD(q.q)}</p><div class="choix">${q.choix.map(c => `<label><input type="radio" name="${n}" data-q="${q.id}" value="${escD(c)}"${rep[q.id] === c ? " checked" : ""}> ${escD(c)}</label>`).join("")}</div>`;
+    if (q.type === "choix") return `<p class="qm-q" id="qt_${q.id}">${escD(q.q)}</p><div class="choix" role="radiogroup" aria-labelledby="qt_${q.id}">${q.choix.map(c => `<label><input type="radio" name="${n}" data-q="${q.id}" value="${escD(c)}"${rep[q.id] === c ? " checked" : ""}> ${escD(c)}</label>`).join("")}</div>`;
     if (q.type === "lignes") return `<p class="qm-q">${escD(q.q)}</p>${aide ? `<p class="mut small" style="margin:2px 0 0">${escD(q.aide)}</p>` : ""}<div class="qm-l" data-ql="${q.id}" style="--n:${q.colonnes.length}"></div><button type="button" class="btn sec mini" data-qadd="${q.id}" style="margin-top:8px">+ Ajouter une ligne</button>`;
     if (q.type === "long") return `<label>${escD(q.q)}${aide}<textarea data-q="${q.id}" maxlength="${q.max || 2000}" style="min-height:${q.max ? 120 : 80}px">${escD(rep[q.id] || "")}</textarea></label>`;
     return `<label>${escD(q.q)}${aide}<input type="text" data-q="${q.id}" maxlength="300" value="${escD(rep[q.id] || "")}"></label>`;
@@ -2208,16 +2208,16 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 ${secModele}
 
 <h2>3. Pour vous joindre</h2>
-<div class="row2"><label>Téléphone public<input type="tel" name="telephone" maxlength="40" value="${val("telephone")}"></label>
-<label>Courriel public<input type="email" name="courriel_public" maxlength="160" value="${val("courriel_public")}"></label></div>
-<label>Adresse${vente ? " *" : ""}<span>${vente ? "Adresse d'affaires : obligatoire pour vendre en ligne" : "Facultatif"}</span><input type="text" name="adresse" maxlength="300" value="${val("adresse")}"></label>
+<div class="row2"><label>Téléphone public<input type="tel" name="telephone" maxlength="40" autocomplete="work tel" value="${val("telephone")}"></label>
+<label>Courriel public<input type="email" name="courriel_public" maxlength="160" autocomplete="work email" value="${val("courriel_public")}"></label></div>
+<label>Adresse${vente ? " *" : ""}<span>${vente ? "Adresse d'affaires : obligatoire pour vendre en ligne" : "Facultatif"}</span><input type="text" name="adresse" maxlength="300" autocomplete="street-address" value="${val("adresse")}"></label>
 <div class="choix"><label><input type="checkbox" name="afficher_adresse"${x.afficher_adresse ? " checked" : ""}> Afficher l'adresse sur le site, la carte et la fiche Google</label></div>
 <label>Heures d'ouverture${leg ? " *" : ""}<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24 h/24, 7 j/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
 <label>Vos pages Facebook, Instagram, LinkedIn…<span>Une adresse par ligne</span><textarea name="reseaux" maxlength="2400" style="min-height:70px">${escD((x.reseaux || []).join("\n"))}</textarea></label>
-<label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
-<p class="qm-q">Combien de temps garder les demandes reçues par votre site ?</p>
+<label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" autocomplete="work email" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
+<p class="qm-q" id="qt_conservation">Combien de temps garder les demandes reçues par votre site ?</p>
 <p class="mut small" style="margin:2px 0 0">Le temps de répondre, puis au plus cette durée : c'est écrit dans votre politique de confidentialité (Loi 25). Vous pourrez la changer plus tard.</p>
-<div class="choix">${DUREES_CONSERVATION.map(m => `<label><input type="radio" name="conservation_mois" value="${m}"${m === dureeC ? " checked" : ""}> ${m} mois${m === DUREE_CONSERVATION_DEFAUT ? " (recommandé)" : ""}</label>`).join("")}</div>
+<div class="choix" role="radiogroup" aria-labelledby="qt_conservation">${DUREES_CONSERVATION.map(m => `<label><input type="radio" name="conservation_mois" value="${m}"${m === dureeC ? " checked" : ""}> ${m} mois${m === DUREE_CONSERVATION_DEFAUT ? " (recommandé)" : ""}</label>`).join("")}</div>
 
 <h2>4. Photos et logo</h2>
 <p class="mut small">Vos réalisations, votre équipe, vos camions, votre local. Jusqu'à ${MAX_PHOTOS} photos ; elles sont réduites automatiquement. Envoyez seulement des photos qui vous appartiennent ou que vous avez le droit d'utiliser. Sous chaque photo, une légende facultative dit ce qu'elle montre (ex. : le nom d'un produit, le type de travaux, « menu »).</p>
@@ -2232,7 +2232,7 @@ ${secModele}
 <label>Vous avez déjà un domaine ?<span>Indiquez-le : on vous guidera pour le brancher.</span><input type="text" name="domaine_existant" maxlength="120" value="${val("domaine_existant", actuel)}"></label></div>
 
 <h2>6. Les textes</h2>
-${redac ? `<div class="choix"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi (inclus)</label></div>`
+${redac ? `<div class="choix" role="radiogroup" aria-label="Qui écrit les textes\u00a0?"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi (inclus)</label></div>`
   : redacRet ? `<p class="mut small" id="redacOpt">Vous avez choisi de fournir vos textes : ce sont ceux que vous écrivez ci-dessus. Nous les corrigeons et les mettons en page pour le Web, sans les réécrire. Vous changez d'idée ? La rédaction reste comprise dans votre ${escD((cat.gammes.find(g => g.id === p.gamme) || {}).nom || "gamme")}, sans frais : dites-le dans les remarques ci-dessous ou à info@lmsdigital.ca.</p>`
   : `<p class="mut small" id="redacOpt">Vos textes sont ceux que vous écrivez ci-dessus : nous les corrigeons et les mettons en forme pour le Web. Vous préférez qu'on les écrive pour vous ? ${oR ? `La ${escD(oR.nom.toLowerCase())} est offerte en option : ${escD(String(prixR))}${NB_D}$ par page, avant taxes (prix du catalogue). ` : ""}Demandez-la dans les remarques ci-dessous ou à info@lmsdigital.ca : on l'ajoute à votre projet sur une facture à part.</p>`}
 <label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>
@@ -6558,8 +6558,8 @@ ${rp}
 <p class="mut small" style="margin:2px 0 0">La Loi 25 exige que son titre et ses coordonnées paraissent sur votre site. C'est en général le propriétaire : vérifiez ce qu'on a rempli pour vous.</p>
 ${rp}
 <p class="mut small">Remplissez aussi, plus haut : vos <b>heures d'ouverture</b> (section 3), et votre <b>adresse</b> avec la case « Afficher l'adresse » ou, si vous n'avez pas d'adresse publique, votre <b>territoire desservi</b> (section 1).${b.vente ? " Pour vendre en ligne, l'adresse d'affaires est obligatoire : elle paraît dans vos conditions de vente." : ""}</p>
-<p style="margin:20px 0 0;font-weight:600">Taxes${b.vente ? " *" : " <span class=\"mut small\" style=\"font-weight:400\">(facultatif)</span>"}</p>
-<div class="choix"><label><input type="radio" name="legal_taxes" data-legal="taxes" value="inscrit"${coche("taxes", "inscrit")}> Je suis inscrit aux fichiers de la ${b.on ? "TPS/TVH" : "TPS et de la TVQ"}</label>
+<p style="margin:20px 0 0;font-weight:600" id="qt_taxes">Taxes${b.vente ? " *" : " <span class=\"mut small\" style=\"font-weight:400\">(facultatif)</span>"}</p>
+<div class="choix" role="radiogroup" aria-labelledby="qt_taxes"><label><input type="radio" name="legal_taxes" data-legal="taxes" value="inscrit"${coche("taxes", "inscrit")}> Je suis inscrit aux fichiers de la ${b.on ? "TPS/TVH" : "TPS et de la TVQ"}</label>
 <label><input type="radio" name="legal_taxes" data-legal="taxes" value="non_inscrit"${coche("taxes", "non_inscrit")}> Je ne suis pas inscrit (petit fournisseur)</label></div>
 <div class="row2"><label>Numéro de ${tps}<span>Ex. : 123456789 RT0001</span><input type="text" data-legal="tps" maxlength="30" autocomplete="off" value="${v("tps")}"></label>
 ${b.on ? "" : `<label>Numéro de TVQ<span>Ex. : 1234567890 TQ0001</span><input type="text" data-legal="tvq" maxlength="30" autocomplete="off" value="${v("tvq")}"></label>`}</div>
@@ -6775,7 +6775,7 @@ main{max-width:760px;margin:0 auto;padding:28px 16px 60px}.doc{background:var(--
 h1{font-size:28px;line-height:1.15;margin:14px 0 6px}h2{font-size:18px;margin:26px 0 4px}.mut{color:var(--mut)}.small{font-size:13px}
 .choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.choix label{font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}.choix input{flex:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer;margin-top:20px}
-input:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}.etat{border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600;background:var(--oks);color:var(--ok)}a{color:var(--acd)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acd);outline-offset:2px}.etat{border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600;background:var(--oks);color:var(--ok)}a{color:var(--acd)}
 </style></head><body><main><div class="doc">
 <div class="logo"><i></i>LMS Digital</div>
 <h1>Donnez-nous accès à vos comptes</h1>
@@ -10693,8 +10693,8 @@ ${renvoi}<meta property="og:type" content="website">
 <meta name="twitter:image:alt" content="${e(a.alt)}">
 <link rel="icon" href="${PT_SITE}favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="${PT_SITE}apple-touch-icon.png">
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F4F1EA;color:#121417;font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px;text-align:center}a{display:inline-block;margin-top:8px;padding:14px 22px;border-radius:999px;background:#121417;color:#F4F1EA;font-weight:600;text-decoration:none}a:focus-visible{outline:3px solid #FF5B23;outline-offset:3px}</style>
-</head><body><main><p>${l.nom ? `Ouverture de l'exemple de site pour <b>${e(l.nom)}</b>…` : "Ouverture de l'exemple de site…"}</p>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F4F1EA;color:#121417;font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px;text-align:center}a{display:inline-block;margin-top:8px;padding:14px 22px;border-radius:999px;background:#121417;color:#F4F1EA;font-weight:600;text-decoration:none}h1{font:inherit;margin:1em 0}a:focus-visible{outline:3px solid #B03A0B;outline-offset:3px}</style>
+</head><body><main><h1>${l.nom ? `Ouverture de l'exemple de site pour <b>${e(l.nom)}</b>…` : "Ouverture de l'exemple de site…"}</h1>
 <a id="aller" href="${c}">Voir l'exemple de site</a></main>${script}</body></html>`;
 }
 

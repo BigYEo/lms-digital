@@ -181,7 +181,7 @@ td small.desc{display:block;margin-top:2px;font-size:13px;line-height:1.45;color
 .nw{white-space:nowrap}.avant{margin:20px 0 0;padding:4px 0 0}.avant h2{margin-top:0}.avant ul.bon li{margin:6px 0}.action .avant{margin:4px 0 14px;padding:0}
 tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
 .paie{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.paie div{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
+.paie div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
 .paie span:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}.paie .auj{background:var(--acs)}.paie .auj span:first-child{font-weight:600}.paie .auj b{font-size:19px}
 .paie small{display:block;font-size:12.5px;color:var(--mut);font-weight:400}
 /* action */
@@ -196,14 +196,14 @@ label.ok{display:flex;gap:12px;align-items:flex-start;font-size:15px;cursor:poin
 @media (min-width:640px){.btn{display:inline-flex;width:auto;min-width:340px}.btn .m{display:inline;font-size:inherit;font-weight:inherit;opacity:1}.btn .pt{display:inline}}
 .imp{position:relative;display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
 .imp::after{content:"";position:absolute;left:0;right:0;top:-4px;bottom:-4px}
-.btn:focus-visible,.imp:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.btn:focus-visible,.imp:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--acd);outline-offset:2px}
 .rassure{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:9px;font-size:14px;color:var(--ink2)}
 .rassure li{display:flex;gap:10px;align-items:flex-start}.rassure svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--ok)}
 .valide{margin:14px 0 0;font-size:13.5px;color:var(--mut)}
 .etat{border-radius:12px;padding:12px 14px;margin:0 0 4px;background:var(--oks);color:var(--ok);font-weight:600}.err{background:#FDECEC;color:#A11A1F}
 /* adresse d'affaires (taxes et facture) */
 fieldset.adr{border:0;margin:14px 0 16px;padding:0}.adr legend{padding:0;font-weight:650;font-size:16px}.adr .aide{margin:2px 0 10px;font-size:14px;color:var(--ink2)}
-.adr label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}.adr input{display:block;width:100%;min-height:48px;padding:10px 12px;border:1px solid #C9C6BF;border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+.adr label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}.adr input{display:block;width:100%;min-height:48px;padding:10px 12px;border:1px solid #8A857B;border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
 .adr input[aria-invalid="true"]{border-color:#A11A1F;box-shadow:0 0 0 1px #A11A1F}.adr .fe{display:block;margin:4px 0 0;font-size:13.5px;color:#A11A1F}
 .adr2{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:0 10px}.adr .cp{text-transform:uppercase}
 .adr .note{margin:10px 0 0;font-size:12.5px;line-height:1.45;color:var(--mut)}

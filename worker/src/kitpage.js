@@ -89,7 +89,7 @@ h1{font-size:30px;line-height:1.1;margin:16px 0 6px}h2{font-size:17px;margin:26p
 .ap{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:18px 0}.ap figure{margin:0;border-radius:12px;border:1px solid var(--line);padding:22px;display:grid;place-items:center;min-height:170px}
 .ap svg{width:100%;height:auto;max-height:150px}.ap figcaption{font-size:12.5px;color:var(--mut);margin-top:8px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 24px;border-radius:12px;border:0;background:var(--ink);color:#fff;font-family:inherit;font-weight:600;font-size:16px;cursor:pointer}
-.btn:disabled{opacity:.5;cursor:default}.btn:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.btn:disabled{opacity:.5;cursor:default}.btn:focus-visible,a:focus-visible{outline:3px solid var(--acd);outline-offset:2px}
 .note{background:#FFF1EB;border-radius:12px;padding:12px 14px}footer{margin-top:22px;text-align:center;font-size:12.5px;color:var(--mut)}
 </style></head><body><main><div class="doc"><div class="logo"><i></i>LMS Digital</div>
 <h1>${titre}</h1><p class="mut">${escK(design.nom || "")}${nomClient ? " · " + escK(nomClient) : ""}</p>
