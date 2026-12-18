@@ -13,7 +13,7 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 | `/realisations/` | Jessiclean, Scellant XTRA, LMStrack | Nos réalisations |
 | `/soumission/` | Configurateur en 4 étapes et tous les prix (destination de « Obtenir mon prix ») | Votre prix, tout de suite |
 | `/faq/` | Toutes les questions, par sujet | Vos questions, nos réponses |
-| `/guides/` et 8 articles | Guides (prix, Loi 25, construction, Google, Facebook ou site, nom de domaine .ca, restaurants, déneigement), avec sources ; lien dans le pied de page et sur `/faq/`, hors navigation principale | Nos guides pour bien choisir |
+| `/guides/` et 11 articles | Guides (prix, Loi 25, construction, Google, Facebook ou site, nom de domaine .ca, restaurants, déneigement, paysagement, plomberie, électricité), avec sources ; lien dans le pied de page et sur `/faq/`, hors navigation principale | Nos guides pour bien choisir |
 | `/conditions.html`, `/confidentialite.html` | Pages légales (adresses inchangées) | — |
 
 ## Fichiers
