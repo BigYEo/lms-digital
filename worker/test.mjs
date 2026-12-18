@@ -2873,7 +2873,7 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   const tousP = [...CAT.gammes, ...Object.values(OPTp), ...CAT.mise_en_ligne.forfaits, ...CAT.createur_marque.forfaits, ...CAT.forfaits];
   for (const o of tousP) {
     for (const k of ["prix", "regulier", "mensuel", "mensuel_regulier"]) if (k in o) assert.ok(Number.isInteger(o[k]) && o[k] > 0, `${o.id}.${k} : entier positif`);
-    assert.ok(o.regulier >= o.prix, o.id + " : le prix régulier barré est au moins le prix de lancement");
+    assert.ok(o.regulier >= o.prix, o.id + " : le prix régulier (à venir) est au moins le prix de lancement");
     if ("mensuel" in o) assert.ok(o.mensuel_regulier >= o.mensuel, o.id + " : mensuel régulier ≥ mensuel de lancement");
   }
   for (const f of CAT.createur_marque.forfaits.filter(x => x.option)) {
