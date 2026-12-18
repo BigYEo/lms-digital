@@ -114,7 +114,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <h2>Conservation des renseignements (Loi 25)</h2><p class="sub" id="cs-maj">Chargement…</p><div class="a" style="margin:0 0 10px"><button class="btn" id="cs-go">Faire un passage maintenant</button></div><div id="cs-l"></div>
 <!-- Accès, portabilité et destruction sur demande (vieprivee.js) -->
 <div class="cs-b" id="vp"><h3>Demande d'une personne : copie ou destruction</h3><p class="m" style="margin:0 0 6px">Exporter : tout ce que le serveur garde sur une demande, en JSON (accès, portabilité ; à relire avant de le remettre). Détruire maintenant : la demande, son questionnaire, ses photos, son site et son dossier de production, tout de suite ; seules les factures restent (lois fiscales).</p>
-<div class="a" style="margin:0"><input id="vp-id" placeholder="LMS-AAMMJJ-XXXX" maxlength="15" autocomplete="off" spellcheck="false" aria-label="Code de la demande" style="height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:15px;width:190px"><button class="btn" id="vp-exp">Exporter (JSON)</button><button class="btn" id="vp-det">Détruire maintenant…</button></div></div>
+<div class="a" style="margin:0"><input id="vp-id" placeholder="LMS-AAMMJJ-XXXX ou courriel" maxlength="160" autocomplete="off" spellcheck="false" aria-label="Code de la demande, ou courriel d'une personne (exportation seulement)" style="height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:15px;width:240px"><button class="btn" id="vp-exp">Exporter (JSON)</button><button class="btn" id="vp-det">Détruire maintenant…</button></div></div>
 </section>
 </div>
 <div id="toast" role="status"></div>
@@ -127,7 +127,7 @@ const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 const el=id=>document.getElementById(id);
-let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null;
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null,DESABO=null;
 try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
 el("retour").href="__URL_CENTRE__";
 function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
@@ -137,7 +137,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;DESABO=j.desabonnements||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -176,7 +176,8 @@ const sy=!STRIPE?'<i class="w"></i>Stripe n\'est pas branché : ajoute STRIPE_KE
 const ml=MAIL&&MAILV&&!MAILV.ok?' · <i class="w"></i>Courriels : échec de l\'envoi ('+e(String(MAILV.status||""))+' '+e(MAILV.detail||"")+'), nouvel essai automatique aux 6 h <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Réessayer</button>':MAIL?' · <i class="ok"></i>Courriels automatiques branchés <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Envoyer un courriel test</button>':' · <i class="w"></i>Courriels automatiques pas encore branchés : colle ZEPTO_TOKEN dans Cloudflare';
 const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
 const cq=MAIL&&MAILQ?' · <i class="'+(MAILQ.aujourd_hui>=(MAILQ.seuils&&MAILQ.seuils.alerte||MAILQ.plafond)?"w":"ok")+'"></i>Courriels aujourd\'hui : '+e(String(MAILQ.aujourd_hui))+' sur '+e(String(MAILQ.plafond))+(MAILQ.attente?' · '+e(String(MAILQ.attente))+' en file (partent demain)':''):"";
-el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq;
+const ds=DESABO&&DESABO.total?' · <i class="ok"></i>Désabonnements : '+e(String(DESABO.total))+' ('+DESABO.sites.map(x=>e(x.nom)+' '+e(String(x.n))).join(", ")+')':"";
+el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq+ds;
 const n=s=>D.filter(d=>d.statut===s).length;
 const CN={nouvelle:"Nouvelles",etude:"À l'étude",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
@@ -481,10 +482,10 @@ liste("Archives comptables échues ("+v+")",b.archives_echues||[],x=>'<b>'+e(x)+
 '<p class="m">'+e((b.stats||{}).archives||0)+' archive(s) comptable(s) · '+e((b.stats||{}).dossiers_fermes||0)+' dossier(s) fermé(s) en attente de destruction · '+e((b.stats||{}).file_github||0)+' modification(s) en file pour le dépôt · '+e(b.sous_requetes)+' sous-requêtes au dernier passage.</p>'+regles}
 async function charger(){if($("app").hidden||!cle()){$("cs").hidden=true;return}const j=await api("/admin/conservation");$("cs").hidden=false;if(!j.ok){$("cs-maj").textContent=j.erreur||"Conservation indisponible.";return}rendre(j)}
 const VPID=/^LMS-\d{6}-[A-Z0-9]{4}$/,vpId=()=>($("vp-id").value||"").trim().toUpperCase();
-$("vp-exp").addEventListener("click",async()=>{const id=vpId();if(!VPID.test(id)){msg("Code de demande invalide (LMS-AAMMJJ-XXXX).");return}
-const r=await fetch("/admin/export?demande="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+cle()}});
+$("vp-exp").addEventListener("click",async()=>{const brut=($("vp-id").value||"").trim(),perso=brut.includes("@"),id=perso?brut:vpId();if(!perso&&!VPID.test(id)){msg("Code de demande invalide (LMS-AAMMJJ-XXXX), ou courriel d'une personne.");return}
+const r=await fetch(perso?"/admin/export?courriel="+encodeURIComponent(id):"/admin/export?demande="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+cle()}});
 if(!r.ok){let j={};try{j=await r.json()}catch(x){}msg(j.erreur||"Exportation impossible.");return}
-const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=u;a.download="export-"+id+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);msg("Exportation de "+id+" téléchargée : à relire avant de la remettre.")});
+const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=u;a.download=perso?"export-personne.json":"export-"+id+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);msg("Exportation "+(perso?"de la personne (rendez-vous, espace client, formulaires, désabonnements)":"de "+id)+" téléchargée : à relire avant de la remettre.")});
 $("vp-det").addEventListener("click",async()=>{const id=vpId();if(!VPID.test(id)){msg("Code de demande invalide (LMS-AAMMJJ-XXXX).");return}
 const t=prompt("Détruire TOUT DE SUITE la demande "+id+" et tout ce qui s'y rattache (soumission, questionnaire, photos, site et ses fonctions, dossier de production) ? Seules les factures restent (lois fiscales). C'est définitif.\n\nPour confirmer, retapez le code de la demande :");
 if(t===null)return;if(t.trim().toUpperCase()!==id){msg("Code différent : rien n'est détruit.");return}

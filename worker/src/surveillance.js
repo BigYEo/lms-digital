@@ -20,6 +20,7 @@
  * Tout le code finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés sv / SV_.
  */
 import { LMS_IDENT } from "./sites.js";
+import { DSB_LMS } from "./desabo.js";
 export const SQL_SURVEILLANCE = [
   "CREATE TABLE IF NOT EXISTS surveillance (site_id TEXT PRIMARY KEY, url TEXT, etat TEXT NOT NULL DEFAULT 'attente', depuis TEXT, echecs INTEGER NOT NULL DEFAULT 0, premier_echec TEXT, derniere_verif TEXT, ms INTEGER, code INTEGER, detail TEXT, methode TEXT, alerte INTEGER NOT NULL DEFAULT 0, en_ligne TEXT, surveiller INTEGER NOT NULL DEFAULT 1, rapport INTEGER NOT NULL DEFAULT 1, domaine_expire TEXT, maj TEXT, domaine_expire_source TEXT, domaine_verifie TEXT)",
   "CREATE TABLE IF NOT EXISTS surveillance_jours (site_id TEXT NOT NULL, jour TEXT NOT NULL, verifs INTEGER NOT NULL DEFAULT 0, reussites INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, jour))",
@@ -402,14 +403,16 @@ export async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}
     for (const s of prets.slice(0, budget)) {
       const c = svRapport(s, periode, { ...cpt[s.id], pannes: pannes.filter(p => p.site_id === s.id), messages: msgs[s.id] || 0, debut: debutI, maintenant });
       // « bas », jamais mis en file : un rapport non noté repart le lendemain (reprise étalée du module).
-      const r = await envoyer(env, { a: s.courriel, nom: s.nom, objet: c.objet, corps: c.corps, priorite: "bas", differer: false }).catch(() => ({}));
+      // Non essentiel (desabo.js › DSB_TYPES) : jamais envoyé à un client désabonné des courriels de LMS (une lecture D1, dans envoyerCourriel).
+      const r = await envoyer(env, { a: s.courriel, nom: s.nom, objet: c.objet, corps: c.corps, priorite: "bas", differer: false, desabo: { site: DSB_LMS, type: "lms_rapport_mensuel" } }).catch(() => ({}));
       if (r && r.plafond) break;                               // plafond commun atteint : la suite demain
+      if (r && r.exclu) { notes.push(noter(`rapport|${periode}|${s.id}`, s.id, "rapport", periode)); bilan.exclus = (bilan.exclus || 0) + 1; continue; }   // désabonné : noté, jamais renvoyé
       if (!(r && r.ok)) continue;                              // nouvel essai demain
       notes.push(noter(`rapport|${periode}|${s.id}`, s.id, "rapport", periode));
       copies.push({ s, c });
     }
   } finally { await svLot(env, notes); }
-  bilan.rapports = copies.length; bilan.restants = prets.length - copies.length;
+  bilan.rapports = copies.length; bilan.restants = prets.length - copies.length - (bilan.exclus || 0);
   if (copies.length) {
     const n = copies.length, reste = bilan.restants;
     await envoyer(env, { priorite: "bas", a: svNotifier(env), nom: "LMS Digital", objet: `Rapports mensuels envoyés · ${svNomMois(periode)} · ${n} site${n > 1 ? "s" : ""}`,

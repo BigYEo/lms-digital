@@ -524,7 +524,10 @@ async function pcEnvoyerLien(env, o, site, courriel, admin, origine) {
   await env.DB.prepare(PC_SQL_LIEN_CREER).bind(await o.hacher(jeton, "portail-lien"), site.id, client ? client.id : null, admin ? 1 : 0, pcIso(Date.now() + PC_LIEN_MIN * 60e3)).run();
   const url = origine + "/p/" + site.id + (admin ? "/admin" : "") + "/connexion/" + jeton;
   const c = pcCourrielLien(site, client ? client.nom : "", url, origine, admin);
-  return pcEnvoyer(env, o, { a: courriel, nom: client ? client.nom : pcNom(site), objet: c.objet, corps: c.corps, priorite: "critique", differer: false, ...(admin ? {} : { repondreA: site.courriel, repondreNom: pcNom(site) }) });
+  // Lien du client : essentiel (desabo.js › DSB_TYPES), il vient de le demander ; il part toujours, avec le lien « Se désabonner » du commerce.
+  // Lien du commerce (admin) : courriel de LMS à son client, pied et désabonnement de LMS.
+  return pcEnvoyer(env, o, { a: courriel, nom: client ? client.nom : pcNom(site), objet: c.objet, corps: c.corps, priorite: "critique", differer: false,
+    ...(admin ? {} : { repondreA: site.courriel, repondreNom: pcNom(site), desabo: { site: site.id, type: "portail_lien" } }) });
 }
 /** Lien magique : GET montre un bouton (les antivirus ouvrent les liens), POST consomme le lien et ouvre la session. */
 async function pcConsommerLien(req, env, o, site, jeton, admin) {
@@ -627,7 +630,9 @@ async function pcAviser(env, o, site, client, quoi, detail, origine) {
   const u = await env.DB.prepare(PC_SQL_AVIS).bind(pcIso(maintenant), client.id, site.id, pcIso(maintenant - PC_AVIS_MIN * 60e3)).run();
   if (!u || !u.meta || !u.meta.changes) return { groupe: true };
   const c = pcCourrielAvis(site, client, quoi, detail, origine);
-  return pcEnvoyer(env, o, { a: client.courriel, nom: client.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: pcNom(site), priorite: "normal" }, PC_RESERVE_AVIS);
+  // Non essentiel (desabo.js › DSB_TYPES) : jamais envoyé à une personne désabonnée de ce commerce (une lecture D1, dans envoyerCourriel).
+  return pcEnvoyer(env, o, { a: client.courriel, nom: client.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: pcNom(site), priorite: "normal",
+    desabo: { site: site.id, type: "portail_avis" } }, PC_RESERVE_AVIS);
 }
 const pcNon = (code, status = 400) => ({ ok: false, code, status });
 

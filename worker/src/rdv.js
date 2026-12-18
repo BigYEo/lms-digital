@@ -553,7 +553,8 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const cc = rvCourrielClient(site, reg, rdv, lienAnnuler), cm = rvCourrielCommerce(site, reg, rdv);
   ctx.waitUntil((async () => {
     // public : réservation d'un visiteur anonyme, dans la part des visiteurs du plafond commun (envois.js)
-    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique", public: true });
+    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique", public: true,
+      desabo: { site: site.id, type: "rdv_confirmation" } });          // essentiel (desabo.js › DSB_TYPES) : part toujours, avec le lien « Se désabonner »
     await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom, priorite: "normal", public: true });
   })().catch(e => console.log("Rendez-vous " + site.id + " : courriels :", e && e.message)));
   if (enJson) return rvJson({ ok: true, rdv: { id, service: svc.nom, debut, fin: c.fin, date: rvDateLongue(t, reg.fuseau), heure: c.heure }, annuler: lienAnnuler }, 201, h);
@@ -629,7 +630,8 @@ async function rvAdminAnnuler(req, env, ctx, o) {
   const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, f = rvFuseau(r.fuseau);
   const cc = rvCourrielAnnulationClient(site, f, r, new URL(req.url).origin), cm = rvCourrielAnnulation(site, f, r, true);
   ctx.waitUntil((async () => {
-    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
+    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique",
+      desabo: { site: site.id, type: "rdv_annulation" } });            // essentiel : sans cet avis, le client se déplacerait pour rien
     await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal" });
   })().catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
   return rvJson({ ok: true });
@@ -669,7 +671,7 @@ export async function rvRappels(env, o, maintenant = Date.now()) {
   if (!env.ZEPTO_TOKEN) return { saute: "sans_courriel" };
   await o.assurerTables(env);
   const { results } = await env.DB.prepare(RV_SQL_RAPPELS).bind(new Date(maintenant + 2 * 3600e3).toISOString(), new Date(maintenant + 24 * 3600e3).toISOString(), RV_RAPPELS_LOT).all();
-  let envoyes = 0;
+  let envoyes = 0, exclus = 0;
   // Plafond commun (envois.js) : un rappel est « normal » ; au plafond, il attend le prochain passage (pas la file d'attente).
   if ((results || []).length && !(await envoisPossible(env, "normal"))) { console.log("Rappels de rendez-vous : plafond commun des courriels atteint, reprise au prochain passage."); return { envoyes, plafond: true }; }
   for (const r of results || []) {
@@ -677,11 +679,14 @@ export async function rvRappels(env, o, maintenant = Date.now()) {
     const pris = await env.DB.prepare(RV_SQL_RAPPEL_PRIS).bind(r.id).run();
     if (!pris.meta || !pris.meta.changes) continue;                 // déjà pris par un autre passage
     const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
-    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "normal", differer: false });
+    // Non essentiel (desabo.js › DSB_TYPES) : jamais envoyé à une personne désabonnée de ce commerce (une lecture D1, dans envoyerCourriel).
+    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "normal", differer: false,
+      desabo: { site: site.id, type: "rdv_rappel" } });
     if (res && res.plafond) { await env.DB.prepare(RV_SQL_RAPPEL_RENDRE).bind(r.id).run(); console.log("Rappels de rendez-vous : plafond commun atteint, reprise au prochain passage."); break; }
-    if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));
+    if (res && res.exclu) exclus++;                                 // désabonné : rappel retenu, compté fait (jamais renvoyé)
+    else if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));
   }
-  return { envoyes };
+  return exclus ? { envoyes, exclus } : { envoyes };
 }
 /** Purge quotidienne : rendez-vous 90 jours après leur date, annulations dès que la date est passée, compteurs de plus de 7 jours. */
 export async function rvPurger(env, maintenant = Date.now()) {

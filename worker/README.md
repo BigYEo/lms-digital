@@ -291,7 +291,8 @@ Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur
 3. Paramètres du Worker :
    - liaison D1 : variable `DB` → base `lms-demandes` ;
    - variables : `ALLOWED_ORIGINS`, `NOTIFIER` (voir `wrangler.toml`) ;
-   - secrets : `ADMIN_KEY`, `SEL_IP` (et plus tard `ZEPTO_TOKEN`) ;
+   - secrets : `ADMIN_KEY`, `SEL_IP` (et plus tard `ZEPTO_TOKEN`) ; `SEL_IP` signe aussi les liens « Se désabonner » des courriels
+     (`src/desabo.js`) : le changer rend invalides les liens déjà envoyés (les exclusions, elles, restent) ;
    - déclencheur Cron : `17 7 * * *` ;
    - domaine personnalisé : `api.lmsdigital.ca`.
 4. Dans `data/catalogue.json`, mettre `contact.endpoint` à `https://api.lmsdigital.ca/demande`, puis `python3 tools/build.py` : le site l'utilise et la politique de sécurité (CSP) l'autorise.
@@ -354,9 +355,10 @@ Règlement du CRTC, art. 2 et 3). Registre juridique : « casl-transactionnels-s
 - **Au client d'un commerce** (rendez-vous : confirmation, rappel, annulation ; espace client : lien de connexion, avis de document ou de
   facture) : pied `sites.js › piedCommerce` : nom du commerce · son adresse postale (`sites.adresse`) · son courriel · son domaine ; « Courriel
   envoyé pour <commerce> par LMS Digital (13952983 Canada inc.), 1 Lanctot, Gatineau (Québec) J8Y 1B5, qui gère ses rendez-vous (son espace
-  client) en ligne » ; « Pour ne plus recevoir de messages non essentiels de <commerce>, répondez « ARRÊT » à ce courriel » (la réponse va au
-  commerce : `repondreA` = `sites.courriel`) ; rendez-vous : la phrase de conservation (90 jours). Le commerce traite chaque « ARRÊT » sans délai
-  (10 jours ouvrables au plus).
+  client) en ligne » ; « Pour ne plus recevoir de messages non essentiels de <commerce>, utilisez le lien ci-dessous ou répondez « ARRÊT » à ce
+  courriel » puis « Se désabonner : <lien> » (voir plus bas ; la réponse « ARRÊT » va au commerce : `repondreA` = `sites.courriel`) ; rendez-vous :
+  la phrase de conservation (90 jours). Le commerce traite chaque « ARRÊT » sans délai (10 jours ouvrables au plus) ; LMS peut le noter lui-même :
+  `POST /admin/desabonnements { "site": "<site>", "courriel": "<adresse>" }`.
 - **Adresse du commerce exigée** : `POST /admin/rdv-reglages` et `POST /admin/portail` refusent l'activation (400) tant que la fiche n'a pas
   d'adresse ; une mise en pause reste permise. `GET /admin/rdv` signale un site actif sans adresse (`avertissement`) ; les démos (sans adresse)
   gardent le nom du commerce, ses coordonnées et l'adresse de LMS.
@@ -367,6 +369,46 @@ Règlement du CRTC, art. 2 et 3). Registre juridique : « casl-transactionnels-s
   réponse ne vient pas à LMS (avis relayé : `repondreA` = un client du commerce ou un visiteur), le désabonnement passe par info@lmsdigital.ca.
 - Rapport mensuel des sites (`surveillance.js`) : `LMS_IDENT` et « répondez « désabonner » ».
 - Boutiques : le serveur n'écrit pas aux acheteurs (reçus envoyés par Stripe au nom du commerce) ; l'avis de commande va au marchand (pied de LMS).
+
+### Désabonnement automatique (`src/desabo.js`)
+
+Rien ne dépend plus d'un commerce qui oublierait une réponse « ARRÊT » : chaque courriel vers une adresse hors de LMS porte un lien signé.
+
+- **Lien** : `https://api.lmsdigital.ca/desabonnement?s=<site>&e=<empreinte>&x=<expiration>&t=<signature>`. `s` : `sites.id`, ou `_lms` pour les
+  courriels de LMS lui-même ; `e` : empreinte de l'adresse (SHA-256 de « lms-desabonnement|<adresse en minuscules> », 32 caractères ; jamais
+  l'adresse dans l'URL) ; `x` : expiration, **400 jours** (la loi : 60 au moins) ; `t` : HMAC-SHA256 de `s|e|x` (128 bits) avec le secret
+  existant `SEL_IP` (préfixe « desabonnement| » : rien de nouveau à créer). Sans `SEL_IP` : aucun lien, le pied garde « ARRÊT ».
+- **Pied** (`envoyerZepto`, file d'attente comprise) : la phrase « ARRÊT » / « désabonner » devient « …, utilisez le lien ci-dessous ou répondez
+  « ARRÊT » à ce courriel. », suivie de « Se désabonner : <lien> » (`dsbAjouterLien`). Jamais vers une adresse `@lmsdigital.ca` (une copie à
+  LMS n'a jamais le lien du client : un clic le désabonnerait).
+- **En-têtes** (RFC 2369 et 8058) : `List-Unsubscribe: <lien>` et `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, par le champ
+  `mime_headers` de l'API ZeptoMail. **À vérifier sur un vrai envoi** (Gmail › Afficher l'original) : si ZeptoMail refuse ces en-têtes (400 ou
+  422), le serveur refait l'envoi une fois sans eux, le note au journal (« ZeptoMail refuse les en-têtes List-Unsubscribe ») et l'isolat n'en
+  envoie plus ; le lien reste dans le pied.
+- **Page** : `GET` montre le commerce, ce qui s'arrête, ce qui continue et un bouton « Confirmer » ; il ne change **rien** (les antivirus et
+  les aperçus ouvrent les liens). `POST` (le bouton, ou le « Se désabonner » en un clic de Gmail, Outlook, Apple Mail : corps
+  `List-Unsubscribe=One-Click`) enregistre l'exclusion tout de suite, puis « C'est fait ». Lien modifié : 400 ; expiré : 410 ; les deux disent
+  de répondre « ARRÊT » ou d'écrire à info@. Aucun script, aucun témoin, CSP stricte (style par nonce), mêmes en-têtes que le portail.
+- **Table** `desabonnements (site_id, empreinte, quand, source)` (clé primaire site + empreinte ; source `lien`, `un_clic` ou `admin`) : jamais
+  l'adresse. **Jamais détruite** avec un dossier (`vieprivee.js`, `conservation.js`) : l'effacer ferait écrire de nouveau à la personne.
+- **Essentiel ou non** (`DSB_TYPES`, `msg.desabo = { site, type }`) : avant un courriel **non essentiel**, une seule lecture D1 (clé primaire) ;
+  personne désabonnée → rien n'est envoyé (`{ ok: false, exclu: true }`), aussi pour un courriel retenu la veille dans la file d'attente.
+
+  | Courriel | Type | Essentiel |
+  |---|---|---|
+  | Confirmation d'un rendez-vous qu'elle vient de prendre | `rdv_confirmation` | oui (avec le lien) |
+  | Annulation de son rendez-vous par le commerce ou LMS | `rdv_annulation` | oui |
+  | Rappel la veille | `rdv_rappel` | non : retenu (compté fait) |
+  | Lien de connexion qu'elle vient de demander (espace client) | `portail_lien` | oui |
+  | Avis « nouveau document » / « nouvelle facture » (espace client) | `portail_avis` | non : retenu |
+  | Rapport mensuel du site (LMS à son client) | `lms_rapport_mensuel` | non : retenu (noté, pas renvoyé) |
+  | Rappel d'une soumission jamais payée (`parcours.js`) | `lms_rappel_soumission` | non, **à brancher** dans `parcours.js` |
+  | Tout autre courriel de LMS (accusé, soumission, paiements, questionnaire, avis de destruction, domaines) | aucun | oui (avec le lien) |
+
+- **/admin** : ligne « Désabonnements : n (commerce n, …) » ; `GET /admin/desabonnements` : `{ total, sites: [{ site, nom, n, dernier }] }`,
+  jamais d'empreinte ni d'adresse ; `POST` `{ site, courriel }` note une réponse « ARRÊT » ou « désabonner » (source `admin`).
+- **Coût** : courriel essentiel : 0 requête D1 de plus (deux calculs SHA-256, quelques microsecondes) ; non essentiel : 1 lecture ; page : 1
+  lecture (GET) ou 1 lot (POST), aucun appel réseau.
 
 ## Courriels : plafond commun (`src/envois.js`)
 
@@ -932,8 +974,9 @@ import { csTables, csQuotidien, csRouter } from "./conservation.js";
 
 Pour répondre à une demande d'accès, de portabilité ou de destruction (Loi 25, art. 27 à 30 ; dossier de conformité, pièce 05, étapes 4 et 5). Aucune table : le module lit et détruit celles des autres.
 
-- `GET /admin/export?demande=LMS-AAMMJJ-XXXX` (clé `ADMIN_KEY`) : fichier JSON (`export-<demande>.json`, `lms-digital/export-1`) de **tout ce que le serveur garde** sur la demande, en un seul aller-retour D1 : `renseignements` (demande et panier, soumissions, ajustements, prix figés, rappels, questionnaire, fichiers, accès aux comptes, factures, traces de production, fermeture, avis de destruction, archive comptable, file de production) et `site` (fiche, messages du formulaire, modifications, surveillance, domaine, rendez-vous, assistant, portail, boutique), plus `omis`, `ailleurs` (dépôt de production, Stripe, Zoho Mail, logiciel comptable, journaux de Cloudflare) et `tronques` (plus de 1000 lignes). **Jamais copiés** : jetons des liens privés et de session (soumission, questionnaire, modifications, portail, boutique), jetons hachés, empreintes d'IP (leur présence est décrite), liens privés des factures Stripe et du portail, contenu des fichiers (chemins seulement) ; dans les colonnes JSON, les clés `ip_hash`, `jeton…`, `…_hash`, `token`, `secret` sont retirées. Après une destruction, l'exportation montre ce qui reste (factures, archive). Document interne : à relire avant de le remettre (les tables du site contiennent des renseignements des clients du commerce).
-- `POST /admin/detruire` `{ "demande": "LMS-…", "confirmation": "LMS-…" }` (clé `ADMIN_KEY` ; la confirmation doit être le code retapé) : destruction **immédiate**, avec les requêtes de `conservation.js` (`CS_SQL_ARCHIVER`, `CS_SQL_DETRUIRE`, `CS_SQL_SITE`), en **un seul lot D1** (tout ou rien) : la demande, ses tables liées (`soumissions`, `ajustements`, `departs`, `fichiers`, `prix_figes`, `acces_comptes`, `soumission_rappels`, `rt_traces`, `cs_dossiers`, `cs_avis`), sa file de production (`sortie`, rien ne sera poussé) et son site avec toutes ses tables. **Gardé** (lois fiscales, comme `conservation.js`) : factures numérotées et archive `cs_archives`, détruites par la conservation 6 ans après l'exercice ; les commandes de boutique gardent leurs 13 mois. **Refusée** (409) si un abonnement Stripe est encore actif : l'annuler d'abord. Marche aussi pendant la simulation (décision expresse). Dépôt de production : `clients/<demande>/` et `clients/<site>/` retirés tout de suite, en un commit (`csGithub` limité à ces deux dossiers, message « Destruction sur demande (Loi 25) », sans code de client) ; sans GitHub ou en erreur : `clients/<demande>` dans la file `cs_github`, et la réconciliation de la conservation le retire au passage suivant (mode réel). Rend `{ ok, demande, detruit (lignes par table), garde { factures, archive_comptable }, github }`. Coût : 2 allers-retours D1 (+1 pour la file), 7 appels GitHub au plus.
+- `GET /admin/export?demande=LMS-AAMMJJ-XXXX` (clé `ADMIN_KEY`) : fichier JSON (`export-<demande>.json`, `lms-digital/export-1`) de **tout ce que le serveur garde** sur la demande, en un aller-retour D1 (plus un pour `renseignements.desabonnements` : les désabonnements du contact, par l'empreinte de son courriel ; `site.desabonnements` : leur nombre pour les clients du commerce) : `renseignements` (demande et panier, soumissions, ajustements, prix figés, rappels, questionnaire, fichiers, accès aux comptes, factures, traces de production, fermeture, avis de destruction, archive comptable, file de production) et `site` (fiche, messages du formulaire, modifications, surveillance, domaine, rendez-vous, assistant, portail, boutique), plus `omis`, `ailleurs` (dépôt de production, Stripe, Zoho Mail, logiciel comptable, journaux de Cloudflare) et `tronques` (plus de 1000 lignes). **Jamais copiés** : jetons des liens privés et de session (soumission, questionnaire, modifications, portail, boutique), jetons hachés, empreintes d'IP (leur présence est décrite), liens privés des factures Stripe et du portail, contenu des fichiers (chemins seulement) ; dans les colonnes JSON, les clés `ip_hash`, `jeton…`, `…_hash`, `token`, `secret` sont retirées. Après une destruction, l'exportation montre ce qui reste (factures, archive). Document interne : à relire avant de le remettre (les tables du site contiennent des renseignements des clients du commerce).
+- `GET /admin/export?courriel=<adresse>` (clé `ADMIN_KEY`) : demande d'accès d'une personne qui n'est pas cliente de LMS (client d'un commerce) : `export-personne.json` (`lms-digital/export-personne-1`) avec ses désabonnements (commerce, date, comment ; jamais l'empreinte), ses rendez-vous, ses comptes d'espace client et ses messages du formulaire, sur tous les sites, en un aller-retour D1. Même champ dans /admin › Conservation (un courriel au lieu d'un code).
+- `POST /admin/detruire` `{ "demande": "LMS-…", "confirmation": "LMS-…" }` (clé `ADMIN_KEY` ; la confirmation doit être le code retapé) : destruction **immédiate**, avec les requêtes de `conservation.js` (`CS_SQL_ARCHIVER`, `CS_SQL_DETRUIRE`, `CS_SQL_SITE`), en **un seul lot D1** (tout ou rien) : la demande, ses tables liées (`soumissions`, `ajustements`, `departs`, `fichiers`, `prix_figes`, `acces_comptes`, `soumission_rappels`, `rt_traces`, `cs_dossiers`, `cs_avis`), sa file de production (`sortie`, rien ne sera poussé) et son site avec toutes ses tables. **Gardé** (lois fiscales, comme `conservation.js`) : factures numérotées et archive `cs_archives`, détruites par la conservation 6 ans après l'exercice ; les commandes de boutique gardent leurs 13 mois. **Refusée** (409) si un abonnement Stripe est encore actif : l'annuler d'abord. Marche aussi pendant la simulation (décision expresse). Dépôt de production : `clients/<demande>/` et `clients/<site>/` retirés tout de suite, en un commit (`csGithub` limité à ces deux dossiers, message « Destruction sur demande (Loi 25) », sans code de client) ; sans GitHub ou en erreur : `clients/<demande>` dans la file `cs_github`, et la réconciliation de la conservation le retire au passage suivant (mode réel). **Jamais détruits** : les désabonnements (`desabonnements`, une empreinte seulement : sinon on écrirait de nouveau à ces personnes). Rend `{ ok, demande, detruit (lignes par table), garde { factures, archive_comptable, desabonnements }, github }`. Coût : 2 allers-retours D1 (+1 pour la file), 7 appels GitHub au plus.
 - /admin › Conservation : champ « LMS-AAMMJJ-XXXX », bouton **Exporter (JSON)** (téléchargement) et **Détruire maintenant…** (il faut retaper le code ; un code différent ne détruit rien).
 
 ```js

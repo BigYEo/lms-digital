@@ -19,6 +19,8 @@ const visible = W0 => ({ ...W0, async fetch(...a) {
   x.brut = brut; PAGES_BRUTES.push({ url: String(a[0].url || a[0]), brut }); return x;
 } });
 const W = visible(W0);
+/** Corps d'un courriel sans le lien « Se désabonner » ajouté à l'envoi (desabo.js › dsbAjouterLien) : pour comparer à une copie interne. */
+const sansLienDesabo = t => t.replace(/, utilisez le lien ci-dessous ou (répondez|écrivez) /g, ", $1 ").replace(/\nSe désabonner : \S+/g, "");
 const courrielVu = m => { COURRIELS_BRUTS.push(m); return { ...m, brut: { subject: m.subject, textbody: m.textbody }, subject: (m.subject || "").replace(/\u00a0/g, " "), textbody: (m.textbody || "").replace(/\u00a0/g, " ") }; };
 const S = await import(new URL("./src/stripe.js", import.meta.url).href);
 const SO = await import(new URL("./src/soumission.js", import.meta.url).href);
@@ -336,6 +338,24 @@ function pcSim(sql, a) {
   if (S("DELETE FROM portail_envois WHERE jour < ?1")) return ok(pcEnlever([...pcEnv.keys()], k => k < a[0] && pcEnv.delete(k)));
   throw new Error("SQL du portail client non simulé : " + sql);
 }
+/* ------------------------------------------------------------------ D1 simulée : désabonnements (desabo.js) — table desabonnements */
+/* « site|empreinte » → { site_id, empreinte, quand, source }. Les sections sur une vraie base SQLite (« désabonnement », plus bas) font tourner le vrai SQL. */
+const dsbT = new Map();
+{ const avantDsb = DB.prepare; DB.prepare = sql => /\bdesabonnements\b/.test(sql) ? dsbRequete(sql) : avantDsb.call(DB, sql); }
+function dsbRequete(sql) { return { _a: [], bind(...a) { this._a = a; return this; },
+  async first() {
+    if (sql === "SELECT 1 AS x FROM desabonnements WHERE site_id = ?1 AND empreinte = ?2") return dsbT.has(this._a[0] + "|" + this._a[1]) ? { x: 1 } : null;
+    throw new Error("SQL des désabonnements non simulé (first) : " + sql);
+  },
+  async run() {
+    if (sql.startsWith("CREATE")) return { meta: {} };
+    if (sql.startsWith("INSERT INTO desabonnements")) { const k = this._a[0] + "|" + this._a[1]; if (dsbT.has(k)) return { meta: { changes: 0 } }; dsbT.set(k, { site_id: this._a[0], empreinte: this._a[1], quand: this._a[2], source: this._a[3] }); return { meta: { changes: 1 } }; }
+    throw new Error("SQL des désabonnements non simulé (run) : " + sql);
+  },
+  async all() {
+    if (/^SELECT d\.site_id, s\.nom, COUNT\(\*\) AS n/.test(sql)) { const g = {}; for (const x of dsbT.values()) { g[x.site_id] = g[x.site_id] || { site_id: x.site_id, nom: (sitesT.get(x.site_id) || {}).nom || null, n: 0, dernier: "" }; g[x.site_id].n++; if (x.quand > g[x.site_id].dernier) g[x.site_id].dernier = x.quand; } return { results: Object.values(g) }; }
+    throw new Error("SQL des désabonnements non simulé (all) : " + sql);
+  } }; }
 /* ------------------------------------------------------------------ D1 simulée : parcours d'achat (parcours.js) — rappels des soumissions */
 const paRappelsT = new Map();
 { const prepareAvantPa = DB.prepare; DB.prepare = sql => /soumission_rappels/.test(sql) ? paRequete(sql) : prepareAvantPa(sql); }
@@ -529,6 +549,7 @@ r = await W.fetch(new Request("https://api.lmsdigital.ca/demande", { method: "OP
 const env2 = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" }; waits.length = 0;
 r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-ZEP1", totaux: { avant_taxes: 79 } } }, { h: { "CF-Connecting-IP": "5.6.7.8" } }), env2, ctx);
 await Promise.all(waits); assert.equal(sent.length, 2);
+sent.sort((x, y) => Number(x.to[0].email_address.address === "info@lmsdigital.ca") - Number(y.to[0].email_address.address === "info@lmsdigital.ca"));   // envois simultanés : ordre d'arrivée libre
 assert.match(sent[0].subject, /LMS-261216-ZEP1/); assert.match(sent[0].textbody, /Bonjour Marc/); assert.match(sent[0].textbody, /13952983 Canada inc\./);
 assert.equal(sent[1].to[0].email_address.address, "info@lmsdigital.ca");
 
@@ -837,7 +858,7 @@ html = await (await dep()).text(); assert.match(html, /disponible ici dès que v
 assert.equal((await dep("POST", JSON.stringify({ donnees: {} }), "", { "Content-Type": "application/json" })).status, 403);
 r = await pub("POST", ACCEPTE, envSZ, jDep); const fDep = [...st.invoices.values()].at(-1);
 assert.ok(String(fDep.description).includes("/s/" + jDep + "/depart"), "la facture du dépôt donne le lien du questionnaire");
-sent.length = 0; waits.length = 0;
+await Promise.all(waits); sent.length = 0; waits.length = 0;
 r = await hook({ id: "evt_dep", type: "invoice.paid", data: { object: { id: fDep.id, total: fDep.total, metadata: { demande: "LMS-261216-DEP1", type: "depot" } } } }); await Promise.all(waits);
 assert.ok(sortieT.some(x => x.chemin === "clients/LMS-261216-DEP1/commande.json"), "commande payée envoyée en production");
 const cmd = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261216-DEP1/commande.json").contenu, "base64").toString()); assert.equal(cmd.projet.domaine, "toituresdemo.ca"); assert.ok(cmd.calcul.lignes.length);
@@ -859,7 +880,7 @@ assert.equal(r.status, 400); assert.match(j.erreur, /Il manque/); assert.ok(j.ma
 const reponses = { nom_affiche: "Toitures Démo", description: "Toitures en bardeaux depuis 1998.", telephone: "819 555-0100", courriel_formulaire: "marc@exemple.ca", services: [{ nom: "Réfection de toiture", texte: "Bardeaux et membrane" }, { nom: "" }], reseaux: "facebook.com/toituresdemo javascript:alert(1)", redaction: "nous",
   territoire: "Gatineau et Ottawa", heures: "Lundi au vendredi, 7 h à 17 h", legal: { nom_legal: "9999-9999 Québec inc.", neq: "1171234567", rp_nom: "Marc Gagnon", rp_titre: "Président", rp_courriel: "marc@exemple.ca" } };   // adapté : mise en ligne légale → champs légaux requis (acces.js)
 j = await (await dep("POST", JSON.stringify({ donnees: reponses }), "", { "Content-Type": "application/json" })).json(); assert.ok(j.ok && !j.final, "brouillon");
-sent.length = 0; waits.length = 0;
+await Promise.all(waits); sent.length = 0; waits.length = 0;
 j = await (await dep("POST", JSON.stringify({ donnees: reponses, final: true }), "", { "Content-Type": "application/json" })).json(); await Promise.all(waits); assert.ok(j.ok && j.final);
 const q = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261216-DEP1/questionnaire.json").contenu, "base64").toString());
 assert.equal(q.questionnaire.services.length, 1, "service vide ignoré"); assert.deepEqual(q.questionnaire.reseaux, ["https://facebook.com/toituresdemo"], "lien dangereux retiré");
@@ -897,7 +918,7 @@ r = await formu({ nom: "A", courriel: "a@b.ca", message: "Salut" }, { origin: "h
 r = await formu({ nom: "A", courriel: "a@b.ca", message: "Salut" }, { origin: "" }); assert.equal(r.status, 403, "sans origine : refusé");
 r = await formu({ nom: "A", courriel: "a@b.ca", message: "x" }, { id: "inconnu", json: true }); assert.equal(r.status, 404);
 r = await formu({ nom: "A", message: "Rappelez-moi" }, { json: true }); assert.equal(r.status, 400, "sans moyen de répondre : refusé");
-sent.length = 0; waits.length = 0;
+await Promise.all(waits); sent.length = 0; waits.length = 0;
 r = await formu({ nom: "Julie Roy", courriel: "julie@exemple.ca", telephone: "819 555-0142", message: "Bonjour, soumission pour ma toiture ?", "Type de toit": "Bardeaux" }, { json: true });
 j = await r.json(); assert.equal(r.status, 200); assert.ok(j.ok); await Promise.all(waits);
 assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "marc@toituresgagnon.ca", "transmis au client");
@@ -927,7 +948,7 @@ assert.ok(j.ok); assert.equal(sent.at(-1).to[0].email_address.address, "info@lms
 j = await (await admin("/admin/demandes", null, envF)).json(); assert.equal(j.courriel, true);
 
 /* ------------------------------------------------------------------ formulaires des sites de démonstration */
-sent.length = 0; waits.length = 0;
+await Promise.all(waits); sent.length = 0; waits.length = 0;
 r = await W.fetch(new Request("https://api.lmsdigital.ca/f/demo-toiture", { method: "POST", headers: { Origin: "https://apercu.lmsdigital.ca", "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "3.3.3.3", Referer: "https://apercu.lmsdigital.ca/demo-toiture/soumission/" }, body: "nom=Prospect&courriel=p%40exemple.ca&message=Essai" }), envF, ctx);
 await Promise.all(waits);
 assert.equal(r.status, 303); assert.equal(r.headers.get("Location"), "https://apercu.lmsdigital.ca/demo-toiture/soumission/?envoye=1#contact");
@@ -1012,7 +1033,11 @@ j = await (await admin("/admin/demandes", null, envV)).json(); assert.equal(j.co
   sent.length = 0; await jour(premier, envR);
   assert.equal(rapports().length, 1, "plafond du jour respecté"); assert.equal(rapports()[0].to[0].email_address.address, "client@electriciteb.ca");
   const copie = sent.find(m => /^Rapports mensuels envoyés/.test(m.subject));
-  assert.ok(copie && copie.to[0].email_address.address === "info@lmsdigital.ca", "copie à LMS"); assert.match(copie.textbody, /1 autre partira les jours suivants/); assert.ok(copie.textbody.includes(rapports()[0].textbody), "copie conforme");
+  assert.ok(copie && copie.to[0].email_address.address === "info@lmsdigital.ca", "copie à LMS"); assert.match(copie.textbody, /1 autre partira les jours suivants/);
+  // copie conforme, sauf le lien « Se désabonner » du client (ajouté à l'envoi, desabo.js) : un clic de LMS dans la copie le désabonnerait
+  assert.ok(copie.textbody.includes(sansLienDesabo(rapports()[0].textbody)), "copie conforme"); assert.ok(!copie.textbody.includes("/desabonnement?"), "la copie n'a pas le lien du client");
+  assert.match(rapports()[0].textbody, /Pour ne plus le recevoir, utilisez le lien ci-dessous ou répondez « désabonner »\.\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms&e=[0-9a-f]{32}&x=\d+&t=[0-9a-f]{32}$/, "rapport : lien de désabonnement de LMS");
+  assert.equal(rapports()[0].mime_headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
   const rB = rapports()[0].textbody;
   assert.match(rapports()[0].subject, new RegExp(nomMois)); assert.match(rB, /Disponibilité : 100\s%/); assert.match(rB, /Aucune interruption/); assert.match(rB, /aucun message reçu/); assert.match(rB, /819 921-2085/);
   assert.ok(rB.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5") && /répondez « désabonner »/.test(rB), "LCAP : adresse postale de LMS et désabonnement dans le rapport mensuel");
@@ -1152,7 +1177,7 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   html = await (await get(`/r/demo-toiture?service=inspection&date=${D}`)).text(); assert.equal((html.match(/name="debut"/g) || []).length, 8, "8 heures en boutons radio");
 
   // réservation sans JavaScript : confirmation au client, avis au commerce
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   const client = { service: "inspection", debut: libres[0].debut, nom: "Julie Tremblay", courriel: "Julie@Exemple.ca", telephone: "819 555-0101", note: "Bungalow, rue des Érables" };
   r = await post("/r/demo-toiture", client); html = await r.text(); await Promise.all(waits);
   assert.equal(r.status, 200, html.slice(0, 200)); assert.match(html, /Rendez-vous confirmé/); assert.match(html, /8 h à 9 h \(heure de l'Est\)/);
@@ -1191,7 +1216,7 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   r = await post("/r/demo-toiture", { ...client, courriel: "ip5@exemple.ca", debut: libres2[5].debut }, { ip: "2.2.9.9" }); assert.equal(r.status, 429); assert.match(await r.text(), /Trop de réservations/);
   // plafond quotidien de courriels : la réservation passe, les courriels attendent
   const jour = new Date().toISOString().slice(0, 10), deja = rvEnvois.get(jour);
-  rvEnvois.set(jour, 60); sent.length = 0; waits.length = 0;
+  await Promise.all(waits); rvEnvois.set(jour, 60); sent.length = 0; waits.length = 0;   // courriels des réservations précédentes : partis avant
   r = await post("/r/demo-toiture", { ...client, courriel: "plafond@exemple.ca", debut: libres2[5].debut }, { ip: "2.2.3.1" }); await Promise.all(waits);
   assert.equal(r.status, 200); assert.equal(sent.length, 0, "plafond atteint : aucun courriel");
   r = await post("/r/demo-toiture", { ...client, courriel: "plafond2@exemple.ca", debut: libres2[6].debut }, { ip: "2.2.3.2", env: { ...envR, RDV_COURRIELS_JOUR: "70" } }); await Promise.all(waits);
@@ -1203,7 +1228,7 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   assert.equal((await get("/r/demo-resto/annuler/" + jetonRv)).status, 404, "jeton d'un autre site refusé");
   r = await get("/r/demo-toiture/annuler/" + jetonRv); html = await r.text();
   assert.equal(r.status, 200); assert.match(html, /Annuler votre rendez-vous/); assert.match(html, /method="post"/); assert.equal(rv1.statut, "confirme", "ouvrir le lien n'annule rien");
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   html = await (await W.fetch(new Request(API + "/r/demo-toiture/annuler/" + jetonRv, { method: "POST", headers: { Origin: API } }), envR, ctx)).text(); await Promise.all(waits);
   assert.match(html, /Votre rendez-vous est annulé/); assert.equal(rv1.statut, "annule");
   assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca"); assert.match(sent[0].subject, /^Rendez-vous annulé/); assert.equal(sent[0].reply_to[0].address, "julie@exemple.ca");
@@ -1218,7 +1243,7 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   const demo = j.sites.find(s => s.id === "demo-toiture");
   assert.equal(demo.reglages.services[0].nom, "Inspection de toiture gratuite"); assert.equal(demo.lien, API + "/r/demo-toiture"); assert.equal(j.sites.find(s => s.id === "demo-resto").reglages, null);
   assert.equal(demo.rdv.length, rvRows.filter(x => x.statut === "confirme").length); assert.match(demo.rdv[0].quand, /, 8\u00a0h à 9\u00a0h$|, \d+\u00a0h à \d+\u00a0h$/);
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   const cible = rvRows.find(x => x.statut === "confirme");
   j = await (await admin("/admin/rdv/annuler", { id: cible.id }, envR)).json(); await Promise.all(waits);
   assert.ok(j.ok, j.erreur); assert.equal(cible.statut, "annule"); assert.equal(sent.length, 2);
@@ -1540,7 +1565,7 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   sitesT.get("garage-moreau").actif = 0; assert.equal((await pageM(jeton)).status, 403, "site inactif : page fermée"); sitesT.get("garage-moreau").actif = 1;
 
   // demande avec fichiers : type vérifié, mise en file vers la production, courriels
-  sent.length = 0; waits.length = 0; let nSortie = sortieT.length;
+  await Promise.all(waits); sent.length = 0; waits.length = 0; let nSortie = sortieT.length;
   r = await envoyer(jeton, { description: "Changer le numéro de téléphone pour le 819 555-0199 <b>partout</b>.", page: "Toutes les pages", urgence: "urgente", site_web: "" },
     [fichier(png(), "Capture écran.PNG", "image/png"), fichier(pdf(5000), "Nouveau tarif.pdf", "application/octet-stream")]);
   await Promise.all(waits);
@@ -1569,7 +1594,7 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   html = await (await pageM(jeton, envZ, "?envoye=" + encodeURIComponent("<script>alert(1)</script>"))).text(); assert.ok(!html.includes("alert(1)") && !html.includes('class="etat"'), "paramètre inconnu ignoré");
 
   // refus : faux type, SVG, trop de fichiers, trop lourd, description vide ou trop longue, robot, autre origine, mauvais jeton
-  const nDem = moDem.length; nSortie = sortieT.length; sent.length = 0; waits.length = 0;
+  const nDem = moDem.length; nSortie = sortieT.length; await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await envoyer(jeton, { description: "Voici la photo du camion", page: "Accueil" }, [fichier(new Uint8Array([1, 2, 3, 4, 5]), "camion.jpg", "image/jpeg")]);
   assert.equal(r.status, 415); html = await r.text(); assert.match(html, /« camion\.jpg » n&#39;est pas une image \(JPG, PNG, WebP, GIF\) ni un PDF valide/);
   assert.match(html, />Voici la photo du camion<\/textarea>/, "la description est gardée"); assert.match(html, /name="page" list="mo-pages" maxlength="120" placeholder="[^"]*" value="Accueil"/); assert.match(html, /Choisissez de nouveau vos fichiers/);
@@ -1616,7 +1641,7 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
     assert.equal(r.status, 503); assert.match(await r.text(), /n&#39;a pas pu être enregistrée/); assert.equal(moDem.length, nD, "panne de la base : page claire, rien d'enregistré"); }
 
   // suivi par la production : statut, minutes, note, courriel au client quand c'est fait
-  sent.length = 0;
+  await Promise.all(waits); sent.length = 0;
   assert.equal((await admin("/admin/modif-statut", { id: d1.id, statut: "termine" }, envZ)).status, 400, "statut inconnu");
   assert.equal((await admin("/admin/modif-statut", { id: "pas un id", statut: "faite" }, envZ)).status, 400);
   assert.equal((await admin("/admin/modif-statut", { id: "garage-moreau/2000-01-01-1", statut: "faite" }, envZ)).status, 404);
@@ -1670,7 +1695,7 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   const sub = (type, o = {}, avant) => hook({ id: "evt_" + Math.random().toString(16).slice(2), type, data: { object: { id: "sub_tranq", object: "subscription", status: "active", customer: "cus_x", metadata: { demande: "LMS-261216-DEP1", type: "abonnement" },
     items: { data: [{ price: { lookup_key: "lms_forfait_tranquillite_lancement" } }, { price: { lookup_key: "lms_forfait_hebergement_lancement" } }] }, ...o }, ...(avant ? { previous_attributes: avant } : {}) } });
   const liensAuto = () => sent.filter(m => /^Vos demandes de modifications/.test(m.subject));
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await sub("customer.subscription.created", { status: "incomplete" }); await Promise.all(waits); assert.equal(r.status, 200); assert.ok(!moLiens.has("lms-261216-dep1"), "pas encore actif : rien");
   r = await sub("customer.subscription.created"); await Promise.all(waits);
   assert.equal(r.status, 200); assert.ok(moLiens.has("lms-261216-dep1"), "lien créé tout seul"); assert.equal(liensAuto().length, 1);
@@ -1877,7 +1902,7 @@ const iaAppels = []; let iaRep = null;
   assert.equal((await W.fetch(new Request(API + "/c/demo-toiture"), envC, ctx)).status, 405);
 
   // réponse normale
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   iaRep = { texte: "Oui, nous desservons **Chelsea**. Pour un prix, écrivez-nous par le formulaire." };
   r = await poser(q1("Desservez-vous Chelsea ?")); j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 200, JSON.stringify(j)); assert.equal(j.ok, true); assert.equal(j.reponse, "Oui, nous desservons Chelsea. Pour un prix, écrivez-nous par le formulaire.", "Markdown retiré");
@@ -1940,7 +1965,7 @@ const iaAppels = []; let iaRep = null;
   r = await poser(q1("Encore une"), { ip: "7.7.8.2" }); assert.equal(r.status, 429); assert.match((await r.json()).erreur, /limite de questions pour aujourd'hui/);
 
   // erreurs de l'API : réponse polie ; clé refusée : avis à info@ une fois par jour
-  iaRep = { status: 529, type: "overloaded_error" }; sent.length = 0; waits.length = 0;
+  iaRep = { status: 529, type: "overloaded_error" }; await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await poser(q1("Bonjour"), { ip: "7.7.9.1" }); j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 503); assert.equal(j.indisponible, false); assert.match(j.erreur, /momentanément indisponible/); assert.equal(iaBD.cpt.get("demo-toiture|" + jour).erreurs, 1); assert.equal(sent.length, 0);
   iaRep = { status: 401, type: "authentication_error" };
@@ -1974,7 +1999,7 @@ const iaAppels = []; let iaRep = null;
   j = await (await admin("/admin/chat", { site_id: "toitures-gagnon", fiche: "Toitures Gagnon : couvreur à Gatineau.", plafond_mois: 10, couleur: "#ffd000", lien_contact: "https://toituresgagnon.ca/contact" }, envC)).json();
   assert.ok(j.ok, j.erreur); assert.equal(j.reglages.couleur, "#FFD000");
   cfg = cfgDe(await (await widget("toitures-gagnon")).text()); assert.equal(cfg.texte, "#18181B", "texte foncé sur couleur pâle"); assert.equal(cfg.contact, "https://toituresgagnon.ca/contact");
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   const avis80 = () => sent.filter(x => /80 % du plafond mensuel/.test(x.subject));
   for (let i = 1; i <= 10; i++) {
     r = await poser(q1("Question " + i), { site: "toitures-gagnon", origin: "https://www.toituresgagnon.ca", ip: "7.8.0." + i }); await Promise.all(waits);
@@ -2100,7 +2125,7 @@ const PC = await import(new URL("./src/portail.js", import.meta.url).href);
   for (const sc of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(sc.replace(/<\/?script>/g, ""));     // les scripts de /admin se lisent sans erreur
 
   // administration par lien magique (courriel du commerce : sites.courriel) ; aucune énumération
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await post("/p/demo-toiture/admin/connexion", { champs: { courriel: "Info@LMSdigital.ca" }, ip: "6.6.1.1" }); const rep1 = await r.text(); await attendre();
   assert.equal(r.status, 200); assert.match(rep1, /Vérifiez vos courriels/); assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca");
   assert.equal(sent[0].subject, "Lien de connexion · Administration de l'espace client"); assert.match(sent[0].textbody, /valide 20 minutes/);
@@ -2403,7 +2428,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   let r, j, html;
 
   // 1. Panier standard : soumission tout de suite, lien renvoyé, courriel de soumission (4 étapes, un seul lien) à la place de l'accusé
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await W.fetch(req(std, { h: { "CF-Connecting-IP": "3.1.1.1" } }), envP, ctx); j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.match(j.soumission || "", /^https:\/\/api\.lmsdigital\.ca\/s\/[0-9a-f]{40}$/, "panier standard : lien de soumission renvoyé"); assert.ok(!j.etude);
   const lienStd = j.soumission, jStd = lienStd.split("/s/")[1];
@@ -2424,7 +2449,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   j = await (await W.fetch(req({ ...std, projet: { ...std.projet, ref: "LMS-261216-PA04" } }, { h: { "CF-Connecting-IP": "3.1.1.4" } }), { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test" }, ctx)).json(); assert.ok(j.ok && !j.soumission, "sans Stripe : pas de soumission");
 
   // 3. Panier sur mesure : pas de soumission, « à l'étude », courriels, etude.json en file
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   const mes = { ...bonne, entreprise: "Déneigement Lavoie", nom: "Éric Lavoie", contact: "eric@exemple.ca", message: "40 clients, 3 camions, routes par secteur",
     projet: { ref: "LMS-261216-PA03", depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "boutique", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 129 + 149 + 129 + 1299 + 349 } } };
   r = await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx); j = await r.json(); await Promise.all(waits);
@@ -2495,7 +2520,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   html = await pageDe(jExp6); garder("6-expiree", html); assert.equal(ici(html), null); assert.ok(!/class="etapes"/.test(html)); assert.match(html, /a expiré le/); assert.match(html, /class="btn" href="mailto:info@lmsdigital\.ca\?subject=Nouvelle%20soumission%20S-261216-PA06/); assert.equal(gros(html), 1, "expirée : un bouton pour en demander une nouvelle");
   // Trousse de marque (inchangé) : étapes « Payer » et « Télécharger », courriel en 4 étapes
   html = await pageDe(jKit); assert.equal(ici(html), "Télécharger"); assert.match(html, /Fait : <\/span>Payer<\/li>/); assert.equal(faits(html), 3); assert.equal(gros(html), 1); assert.match(html, /Télécharger votre Trousse de marque/);
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   j = await (await W.fetch(req({ ...commandeKit, contact: "lea@exemple.ca", projet: { ...commandeKit.projet, ref: "LMS-261216-PA07" } }, { h: { "CF-Connecting-IP": "3.1.1.7" } }), envP, ctx)).json(); await Promise.all(waits);
   assert.match(j.soumission, /\/s\/[0-9a-f]{40}$/); const mKit = auClient("lea@exemple.ca")[0];
   assert.match(mKit.textbody, /3\. Payer la commande \(/); assert.match(mKit.textbody, /4\. Télécharger votre Trousse de marque/); assert.ok(!/solde/.test(mKit.textbody));
@@ -2816,7 +2841,7 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
 }
 
 { // bout en bout : un seul compteur pour tous les modules, lien magique jamais différé, file envoyée le lendemain, /admin, rappels, vérification
-  crVider(); const B = crBD(); sent.length = 0; waits.length = 0;
+  crVider(); const B = crBD(); await Promise.all(waits); sent.length = 0; waits.length = 0;
   const API = "https://api.lmsdigital.ca", jour = E.envoisJour(new Date());
   // COURRIELS_SEUIL_PUBLIC 100 : la part des visiteurs anonymes (testée à part, section « sécurité ») n'intervient pas ici
   const envQ = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test", COURRIELS_JOUR: "6", COURRIELS_SEUIL_ALERTE: "100", COURRIELS_SEUIL_PUBLIC: "100" };   // critique 6, normal 5, bas 4
@@ -3960,7 +3985,7 @@ function rtExec(sql, a) {
   r = await suivi(); assert.match(r.headers.get("Content-Security-Policy"), /default-src 'none'/); assert.equal(r.headers.get("X-Frame-Options"), "DENY");
   r = await suivi("POST", ""); assert.equal(r.status, 400, "case obligatoire"); assert.match(await r.text(), /Cochez la case/);
   r = await suivi("POST", "approuve=1", envR, { Origin: "https://ailleurs.example" }); assert.equal(r.status, 403, "autre origine refusée");
-  const nbF = st.invoices.size; sent.length = 0; waits.length = 0;
+  const nbF = st.invoices.size; await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await suivi("POST", "approuve=1", envR, { Origin: API }); await Promise.all(waits);
   assert.equal(r.status, 303); assert.equal(st.invoices.size, nbF + 1, "facture du solde créée");
   const fS = [...st.invoices.values()].at(-1); assert.equal(r.headers.get("Location"), fS.hosted_invoice_url); assert.equal(fS.metadata.type, "solde"); assert.equal(fS.total, soldeP, "le solde annoncé est celui facturé, au cent près");
@@ -4212,7 +4237,7 @@ function rtExec(sql, a) {
   const domClients = () => sent.filter(m => /dom\d\.(ca|com)$/.test(m.to[0].email_address.address));
   const domLms = () => sent.filter(m => m.to[0].email_address.address === "info@lmsdigital.ca" && /^Domaines : /.test(m.subject));
   assert.deepEqual([DM.domSeuil(61), DM.domSeuil(60), DM.domSeuil(46), DM.domSeuil(45), DM.domSeuil(31), DM.domSeuil(30), DM.domSeuil(null)], [null, 60, 60, 45, 45, null, null]);
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   await quotidien(T0);
   const c1 = domClients(); assert.deepEqual(c1.map(m => m.to[0].email_address.address).sort(), ["paul@dom1.ca", "paul@dom2.com", "paul@dom3.ca"], "J-60 : actifs et inactif avisés ; inconnu, trop loin, trop proche : non");
   const m1 = c1.find(m => m.to[0].email_address.address === "paul@dom1.ca");
@@ -4496,7 +4521,7 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   const { createHash } = await import("node:crypto");
   // Empreinte du schéma : toutes les créations de la migration (tables, index, colonnes, rangées de démonstration), triées.
   // Elle change → monte VERSION_SCHEMA (worker/src/fiabilite.js), puis recopie ici les deux valeurs données par le message d'erreur.
-  const FI_EMPREINTE = { version: "2026-12-17-3", hash: "55b2e748464324ab" };
+  const FI_EMPREINTE = { version: "2026-12-17-4", hash: "3857ebe4b7062682" };
   const envZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const projetFi = { depart: "toiture-soumission", gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } };
   const commande = (ref, o = {}) => ({ ...bonne, entreprise: "Toitures Fiables", nom: "Rémi Fiable", contact: "remi@exemple.ca", projet: { ref, ...projetFi, ...o } });
@@ -5065,7 +5090,7 @@ function csRequete(sql) {
   const corpsX = (ref, projet, o = {}) => ({ ...bonne, entreprise: "Plomberie Roy", nom: "Luc Roy", contact: "luc@exemple.ca", metier: "Site actuel (plomberieroy.ca) : Le déménager chez nous", message: "Site actuel : https://plomberieroy.ca/", options: "", ...o, projet: { ref, ...projet, totaux: { avant_taxes: 0 } } });
   const deX = id => { const x = { ...rows.find(r => r.id === id) }; x.donnees = JSON.parse(x.donnees); x.ajustements = []; return x; };
   const pageX = async (jt, Wx = W) => (await Wx.fetch(new Request(API + "/s/" + jt), envX, ctx)).text();
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   let r = await W.fetch(req(corpsX("LMS-261217-EX01", demX), { h: { "CF-Connecting-IP": "4.4.1.1" } }), envX, ctx), j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/, "déménagement : soumission tout de suite"); assert.ok(!j.etude);
   const jX = j.soumission.split("/s/")[1], cX1 = SO.chiffrer(CAT, deX("LMS-261217-EX01"));
@@ -5091,7 +5116,7 @@ function csRequete(sql) {
   // accepter → facture « complet » (Stripe) ; payée → fiche de production, courriel « prochaine étape », pas de questionnaire
   r = await pub("POST", ACCEPTE, envX, jX); assert.equal(r.status, 303); const fX1 = [...st.invoices.values()].at(-1);
   assert.equal(fX1.metadata.type, "complet"); assert.equal(fX1.total, cX1.total, "facture = soumission, au cent près");
-  sent.length = 0; waits.length = 0; const nSortie = sortieT.length;
+  await Promise.all(waits); sent.length = 0; waits.length = 0; const nSortie = sortieT.length;
   await hook({ id: "evt_ex1", type: "invoice.paid", data: { object: { id: fX1.id, total: fX1.total, metadata: { demande: "LMS-261217-EX01", type: "complet" } } } }); await Promise.all(waits);
   const cmdX = sortieT.slice(nSortie).find(x => x.chemin === "clients/LMS-261217-EX01/commande.json"); assert.ok(cmdX, "fiche de production en file");
   const cmd = JSON.parse(Buffer.from(cmdX.contenu, "base64").toString());
@@ -5107,7 +5132,7 @@ function csRequete(sql) {
   html = await pageX(jX); assert.match(html, /Paiement reçu\. Merci/);
 
   // 3. WordPress (ou Wix, ou « je ne sais pas ») : jamais de prix inventé ; étude, soumission en 24 h
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await W.fetch(req(corpsX("LMS-261217-EX03", etX, { metier: "Site actuel (plomberieroy.ca) : Le déménager chez nous · étude" }), { h: { "CF-Connecting-IP": "4.4.1.3" } }), envX, ctx); j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.deepEqual([j.etude, j.soumission], [true, undefined], "étude : pas de lien de paiement");
   assert.equal(rows.find(x => x.id === "LMS-261217-EX03").statut, "etude"); assert.ok(!soums.some(x => x.demande === "LMS-261217-EX03"));
@@ -5301,14 +5326,14 @@ function csRequete(sql) {
   };
   const ID = "LMS-280301-EXP1", SITE = ID.toLowerCase(), AUTRE = "LMS-280301-AUTR";
   B = await lzNeuve(); dossier(B.db, ID); dossier(B.db, AUTRE, { jeton: JET2 });
-  // a) Exportation : clé obligatoire ; code valide ; un seul aller-retour D1.
+  // a) Exportation : clé obligatoire ; code valide ; un aller-retour D1 (plus un pour les désabonnements du contact, desabo.js).
   assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID, null, "")).status, 401, "exportation sans clé : refusée");
   assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID, null, "mauvaise-cle-12345")).status, 401);
   assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID, { x: 1 })).status, 405);
   assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=LMS-1")).status, 400);
   assert.equal((await lzAdmin(B.W2, B.e, "/admin/export?demande=LMS-280301-ZZZZ")).status, 404, "rien de gardé : 404");
   B.c.n = 0; let r = await lzAdmin(B.W2, B.e, "/admin/export?demande=" + ID.toLowerCase());
-  assert.equal(r.status, 200); assert.equal(B.c.n, 1, "exportation : un seul aller-retour D1");
+  assert.equal(r.status, 200); assert.equal(B.c.n, 2, "exportation : un aller-retour D1 pour tout, un pour les désabonnements du contact");
   assert.equal(r.headers.get("Content-Disposition"), `attachment; filename="export-${ID}.json"`); assert.equal(r.headers.get("Cache-Control"), "no-store");
   const texteExport = await r.text(), x = JSON.parse(texteExport), R = x.renseignements, Si = x.site;
   assert.deepEqual([x.ok, x.format, x.demande, x.id_site], [true, "lms-digital/export-1", ID, SITE]);
@@ -5357,7 +5382,7 @@ function csRequete(sql) {
   assert.deepEqual(B.db.prepare("SELECT id FROM factures WHERE demande = ? ORDER BY id").all(ID).map(f => f.id), ["in_" + ID], "facture numérotée gardée ; brouillon et abonnement retirés");
   assert.deepEqual(un(B.db, "SELECT entreprise, region, total FROM cs_archives WHERE demande = ?", ID), { entreprise: "Plomberie Roy", region: "QC", total: 1000 }, "archive comptable, sans coordonnées");
   assert.deepEqual([jd.garde, jd.detruit.demandes, jd.detruit.soumissions, jd.detruit.factures_sans_numero, jd.detruit.file_production, jd.detruit.sites, jd.detruit.portail_morceaux],
-    [{ factures: 1, archive_comptable: true }, 1, 1, 2, 2, 1, 1]);
+    [{ factures: 1, archive_comptable: true, desabonnements: 0 }, 1, 1, 2, 2, 1, 1]);
   assert.deepEqual([jd.github.etat, jd.github.file], ["pas_branche", true]); assert.deepEqual(un(B.db, "SELECT raison FROM cs_github WHERE chemin = ?", "clients/" + ID), { raison: "destruction" }, "dépôt : dans la file de conservation.js");
   assert.equal(nb(B.db, "demandes", "id = ?", AUTRE) + nb(B.db, "soumissions", "demande = ?", AUTRE) + nb(B.db, "sites", "id = ?", AUTRE.toLowerCase()), 3, "l'autre dossier est intact");
   assert.equal(nb(B.db, "sites", "id LIKE 'demo-%'") > 0, true, "démos intactes");
@@ -5471,7 +5496,7 @@ function csRequete(sql) {
   for (const p of [{ depart: "sur-mesure", options: [] }, { depart: "toString" }, { depart: "existant" }, null, undefined]) assert.equal(S.optionsModele(CAT, p), null, "hors modèle : " + JSON.stringify(p));
 
   // 3. Bout en bout : demande sans les options du modèle → soumission au total du site, LMS averti, production sans ces fonctions
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   const corpsO = (ref, options, ip) => W.fetch(req({ ...bonne, entreprise: "Déneigement Exemple", nom: "Luc Exemple", contact: "luc.exemple@exemple.ca", metier: `${den.metier} : ${den.type}`, options: options.map(o => OPTO(o).nom).join(", "),
     projet: { ref, ...projO(options), totaux: { avant_taxes: S.lignesProjet(CAT, projO(options)).total } } }, { h: { "CF-Connecting-IP": ip } }), envO, ctx);
   let r = await corpsO("LMS-261217-OP01", [], "4.6.1.1"), j = await r.json(); await Promise.all(waits);
@@ -5490,7 +5515,7 @@ function csRequete(sql) {
   assert.deepEqual(cmdO.modele.sans_option, den.sans_option, "et ce que le site fait à la place (phrases du configurateur)");
   assert.ok(Array.isArray(cmdO.alertes) && cmdO.alertes.length === 1 && /^Aucun forfait qui héberge le site/.test(cmdO.alertes[0]), "aucun forfait d'hébergement : signalé à la production " + JSON.stringify(cmdO.alertes));
   // modèle complet : rien de retiré, aucune ligne de plus dans l'avis
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await corpsO("LMS-261217-OP02", ["soumission", "paiements"], "4.6.1.2"); await Promise.all(waits); assert.equal(r.status, 201);
   assert.ok(!sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca").textbody.includes("retirées"), "modèle complet : rien à signaler");
 
@@ -5639,7 +5664,7 @@ function csRequete(sql) {
   assert.deepEqual([S.alertesCommande(CAT, null), S.alertesCommande(CAT, "x")], [[], []]);
 
   // 4. Bout en bout : requête forgée (livraison directe sans Boutique, Express, Référencement local seul) → acceptée et corrigée, LMS averti, production aussi
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   const pF = { ref: "LMS-261217-COH1", ...pr("boutique-dropshipping", "essentiel", [], "express", ["seo"]) };
   let r = await W.fetch(req({ ...bonne, entreprise: "Onde Test", nom: "Léa Onde", contact: "lea.onde@exemple.ca", metier: "Boutique en ligne (livraison directe) : Boutique 1 produit", options: "", projet: { ...pF, totaux: { avant_taxes: 278 } } }, { h: { "CF-Connecting-IP": "4.7.1.1" } }), envC, ctx);
   let j = await r.json(); await Promise.all(waits);
@@ -5725,7 +5750,7 @@ function csRequete(sql) {
   assert.ok([true, false, true].every((v, i) => DPI.redactionComprise([pI(), pI({ inclus_retires: ["redaction"] }), { gamme: "essentiel", options: ["redaction"], inclus_retires: ["redaction"] }][i]) === v), "redactionComprise : payée, ou comprise et gardée");
 
   // 4. Bout en bout : Haut de gamme sans la Version anglaise → total du Haut de gamme, LMS averti, commande.json › gamme
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   const pE = { ref: "LMS-261217-INC1", ...pI({ inclus_retires: ["anglais"] }) };
   let r = await W.fetch(req({ ...bonne, entreprise: "Ampère Test", nom: "Lou Ampère", contact: "lou.ampere@exemple.ca", metier: "Électricité : Site local optimisé pour Google", options: "",
     projet: { ...pE, totaux: { avant_taxes: total } } }, { h: { "CF-Connecting-IP": "4.8.1.1" } }), envI, ctx);
@@ -5747,13 +5772,13 @@ function csRequete(sql) {
   assert.deepEqual([cmdE.gamme.inclus_retires, cmdE.gamme.inclus_gardes, cmdE.gamme.sans_inclus], [["anglais"], ["redaction"], { anglais: haut.sans_inclus.anglais }], "la production sait : site en français seulement, textes écrits par LMS");
   assert.deepEqual(cmdE.calcul.lignes.map(x => x.cle), ["gamme_haut", "mel_legale"]);
   // rien de retiré : la gamme est quand même dite à la production, sans ligne de plus dans l'avis
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await W.fetch(req({ ...bonne, entreprise: "Ampère Test", nom: "Lou Ampère", contact: "lou.ampere@exemple.ca", options: "", projet: { ref: "LMS-261217-INC3", ...pI({ inclus_retires: [] }), totaux: { avant_taxes: total } } }, { h: { "CF-Connecting-IP": "4.8.1.3" } }), envI, ctx);
   await Promise.all(waits); assert.equal(r.status, 201);
   assert.ok(!sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca").textbody.includes("retiré par le client"), "rien de retiré : rien à signaler");
 
   // 5. Sur mesure à l'étude (Configurateur 3D) en Haut de gamme, rédaction retirée : etude.json › gamme
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   const pEt = { ref: "LMS-261217-INC2", ...pI({ depart: "design-luxe", options: ["config3d"], inclus_retires: ["redaction"] }) };
   r = await W.fetch(req({ ...bonne, entreprise: "Studio Test", nom: "Ana Studio", contact: "ana.studio@exemple.ca", options: OPTI("config3d").nom, projet: { ...pEt, totaux: { avant_taxes: total + OPTI("config3d").prix } } }, { h: { "CF-Connecting-IP": "4.8.1.2" } }), envI, ctx);
   j = await r.json(); await Promise.all(waits);
@@ -5871,7 +5896,7 @@ function csRequete(sql) {
 
   // 1. Part des visiteurs anonymes du plafond commun : un robot qui remplit un formulaire (IP différente à chaque envoi) ne bloque
   //    jamais les courriels des vrais clients. COURRIELS_JOUR 10 → part des visiteurs 5 (COURRIELS_SEUIL_PUBLIC 50 % par défaut).
-  crVider(); const B = crBD(); sent.length = 0; waits.length = 0;
+  crVider(); const B = crBD(); await Promise.all(waits); sent.length = 0; waits.length = 0;
   const jour = E.envoisJour(new Date()), envP = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test", COURRIELS_JOUR: "10" };
   assert.equal(E.envoisLimitePublic(envP), 5); assert.equal(E.envoisLimitePublic({ ...envP, COURRIELS_SEUIL_PUBLIC: "30" }), 3); assert.equal(E.envoisLimitePublic({ ...envP, COURRIELS_SEUIL_PUBLIC: "abc" }), 5);
   let j = await (await admin("/admin/sites", { id: "secu-robot", nom: "Robot Test", domaines: ["robottest.ca"], courriel: "proprio@robottest.ca" }, envP)).json(); assert.ok(j.ok);
@@ -6155,7 +6180,7 @@ function csRequete(sql) {
   assert.ok(figeC(jK).engage_le && figeC(jK).conditions === V, "acceptée : la version acceptée reste notée avec ses prix");
   assert.ok(fK.footer.includes(`Conditions (version du ${V}) : ${URLC}`), "facture Stripe : la version acceptée");
   html = await pageC(jK); assert.ok(!html.includes("Avant d'accepter") && html.includes(`Conditions de service et de vente acceptées : <a href="${URLC}"`) && html.includes("ni reprise ni remboursée"), "acceptée : conditions acceptées et annulation dans « Bon à savoir »");
-  sent.length = 0; waits.length = 0;
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await payerC(fK); assert.equal(r.status, 200); await Promise.all(waits);
   assert.equal(sent.length, 2, "Trousse payée : le courriel au client (suite et contrat) et l'avis à LMS, rien de plus");
   m = auClientC("camille@exemple.ca"); assert.equal(m.length, 1, "un seul courriel au client");
@@ -6177,7 +6202,7 @@ function csRequete(sql) {
   const jL = await demanderC(W, "LMS-261217-LPL1", { depart: "marque", marque: { forfait: "logo", design: kitDesign } }, { contact: "logo@exemple.ca" });
   html = await pageC(jL); assert.ok(avant(html, "remboursement complet avant le début du travail", 'name="accepte"'), "Logo express : annulation avant la case");
   assert.ok(html.includes(hx(FML.inclus[0])) && !html.includes("ni reprise ni remboursée"), "Logo express : sa description, pas la règle de la Trousse");
-  await accepterC(jL); const fL = derniereC(); sent.length = 0; waits.length = 0; await payerC(fL); await Promise.all(waits);
+  await accepterC(jL); const fL = derniereC(); await Promise.all(waits); sent.length = 0; waits.length = 0; await payerC(fL); await Promise.all(waits);
   m = auClientC("logo@exemple.ca"); assert.equal(m.length, 1); assert.equal(m[0].subject, "Merci ! Logo express pour Entreprise Exemple");
   for (const t of [`Nous commençons votre projet (${FML.delai})`, "Votre contrat (exemplaire à conserver)", "- Marque : Logo express · " + fmtC(12900), `Délai : ${FML.delai} après le paiement.`, "Annulation et remboursement : remboursement complet avant le début du travail ; ensuite, on garde seulement le prix du travail fait.", URLC])
     assert.ok(m[0].textbody.includes(t), "Logo express : " + t);
@@ -6188,7 +6213,7 @@ function csRequete(sql) {
   html = await pageC(jS);
   for (const t of ["avant la réception de votre questionnaire de démarrage, vous pouvez annuler et le dépôt est remboursé en entier", "Les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables.", "Les mensualités se résilient en tout temps, sans frais, pour la fin du mois payé.", CAT.gammes.find(g => g.id === "minimaliste").inclus[0], CAT.mise_en_ligne.forfaits.find(f => f.id === "express").delai])
     assert.ok(html.includes(hx(t)), "site, page à accepter : " + t);
-  await accepterC(jS); const fS = derniereC(); sent.length = 0; waits.length = 0; await payerC(fS); await Promise.all(waits);
+  await accepterC(jS); const fS = derniereC(); await Promise.all(waits); sent.length = 0; waits.length = 0; await payerC(fS); await Promise.all(waits);
   assert.equal(sent.length, 2, "site payé : toujours 2 courriels (client et LMS), aucun de plus");
   m = auClientC("site@exemple.ca"); assert.equal(m.length, 1); assert.equal(m[0].subject, "Merci ! Prochaine étape pour le site de Entreprise Exemple");
   const cS = SO.chiffrer(CAT, { ...rows.find(x => x.id === "LMS-261217-LPS1"), donnees: JSON.parse(rows.find(x => x.id === "LMS-261217-LPS1").donnees), fige: figeC(jS), ajustements: [] });
@@ -6400,7 +6425,7 @@ function csRequete(sql) {
   const cmd = JSON.parse(Buffer.from(un("SELECT contenu FROM sortie WHERE chemin = ?", "clients/LMS-261217-ADR2/commande.json").contenu, "base64").toString("utf8"));
   assert.equal(cmd.region, "ON"); assert.ok(!("adresse_affaires" in cmd.projet) && !JSON.stringify(cmd).includes("K2P 0A1"), "l'adresse reste avec la demande, pas au dépôt de production");
   m = await vider(); const merciB = m.find(x => /^Merci ! Prochaine étape/.test(x.subject));
-  assert.match(merciB.textbody, /\n—\nLMS Digital · nom utilisé par 13952983 Canada inc\. \(NEQ 1177624757\)\n1 Lanctot, Gatineau \(Québec\) J8Y 1B5 · 819 921-2085 · info@lmsdigital\.ca\nVous recevez ce courriel à cause de votre demande LMS-261217-ADR2\. Pour ne plus recevoir de courriels de notre part, répondez « désabonner »\./, "LCAP : identification et désabonnement");
+  assert.match(merciB.textbody, /\n—\nLMS Digital · nom utilisé par 13952983 Canada inc\. \(NEQ 1177624757\)\n1 Lanctot, Gatineau \(Québec\) J8Y 1B5 · 819 921-2085 · info@lmsdigital\.ca\nVous recevez ce courriel à cause de votre demande LMS-261217-ADR2\. Pour ne plus recevoir de courriels de notre part, utilisez le lien ci-dessous ou répondez « désabonner »\.\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms&e=[0-9a-f]{32}&x=\d+&t=[0-9a-f]{32}\n/, "LCAP : identification et désabonnement (lien de LMS et réponse « désabonner »)");
   assert.equal(merciB.textbody.split("1 Lanctot, Gatineau").length, 3, "le vendeur (contrat) et le pied, une fois chacun : pas de second pied ajouté par le filet");
   // l'exemplaire du contrat (LPC, art. 54.7, parcours.js › paContrat) porte l'adresse d'affaires et les taxes recalculées, comme la facture
   for (const t of ["Votre contrat (exemplaire à conserver)", "Client : Entreprise Exemple · Marie Exemple · marie@exemple.ca\nAdresse d'affaires : 250, rue Exemple, Ottawa (ON) K2P 0A1\n",
@@ -6460,17 +6485,21 @@ function csRequete(sql) {
     "Courriel envoyé pour Déneigement Exemple par LMS Digital (13952983 Canada inc.), 1 Lanctot, Gatineau (Québec) J8Y 1B5, qui gère ses rendez-vous en ligne.\n" +
     "Vous recevez ce courriel parce que vous avez pris rendez-vous en ligne. Pour ne plus recevoir de messages non essentiels de Déneigement Exemple, répondez « ARRÊT » à ce courriel.\n" +
     "Vos coordonnées servent seulement à ce rendez-vous et sont effacées 90 jours après sa date.";
-  assert.equal(piedDe(conf.textbody), PIED_RDV, "confirmation : nom, adresse postale et coordonnées du commerce, qui envoie pour lui, « ARRÊT »");
+  // à l'envoi, envoyerZepto ajoute le lien « Se désabonner » du commerce sous la phrase « ARRÊT » (desabo.js › dsbAjouterLien) ; le reste du pied ne change pas
+  const LIEN_RDV = new RegExp("\\nSe désabonner : https://api\\.lmsdigital\\.ca/desabonnement\\?s=" + SITE + "&e=[0-9a-f]{32}&x=\\d+&t=[0-9a-f]{32}\\n");
+  assert.equal(sansLienDesabo(piedDe(conf.textbody)), PIED_RDV, "confirmation : nom, adresse postale et coordonnées du commerce, qui envoie pour lui, « ARRÊT »");
+  assert.match(piedDe(conf.textbody), /de Déneigement Exemple, utilisez le lien ci-dessous ou répondez « ARRÊT » à ce courriel\./); assert.match(conf.textbody, LIEN_RDV, "confirmation (essentielle) : lien du commerce");
   assert.equal(conf.reply_to[0].address, "bonjour@deneigementexemple.ca", "« ARRÊT » arrive au commerce"); assert.equal((conf.textbody.match(/1 Lanctot/g) || []).length, 1, "un seul pied");
   assert.match(conf.brut.textbody, /répondez «\u00a0ARRÊT\u00a0» à ce courriel/, "typographie : guillemets et espaces insécables");
-  assert.match(piedDe(avisC.textbody), /^—\nLMS Digital · nom utilisé par 13952983 Canada inc\. \(NEQ 1177624757\)\n1 Lanctot, Gatineau \(Québec\) J8Y 1B5 · 819 921-2085 · info@lmsdigital\.ca\nPour ne plus recevoir ces avis de notre part, écrivez « désabonner » à info@lmsdigital\.ca\./, "avis au commerce : pied de LMS");
+  assert.match(piedDe(avisC.textbody), /^—\nLMS Digital · nom utilisé par 13952983 Canada inc\. \(NEQ 1177624757\)\n1 Lanctot, Gatineau \(Québec\) J8Y 1B5 · 819 921-2085 · info@lmsdigital\.ca\nPour ne plus recevoir ces avis de notre part, utilisez le lien ci-dessous ou écrivez « désabonner » à info@lmsdigital\.ca\.\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms&/, "avis au commerce : pied et lien de LMS");
   // rappel la veille
   B.db.prepare("UPDATE rdv SET debut = ?, fin = ? WHERE site_id = ?").run(new Date(Date.now() + 20 * 3600e3).toISOString(), new Date(Date.now() + 20.5 * 3600e3).toISOString(), SITE);
   const rappelsVus = []; await RV.rvRappels(e, { envoyerCourriel: async (x, msg) => { rappelsVus.push(msg); return { ok: true }; }, assurerTables: async () => {} });
   assert.equal(rappelsVus.length, 1); assert.equal(piedDe(rappelsVus[0].corps), PIED_RDV, "rappel : même pied"); assert.equal(rappelsVus[0].repondreA, "bonjour@deneigementexemple.ca");
   // annulation par LMS : le client du commerce est avisé, avec le même pied
   r = await adm("/admin/rdv/annuler", { id: un("SELECT id FROM rdv WHERE site_id = ?", SITE).id }); assert.equal(r.status, 200);
-  m = await vider(); assert.equal(piedDe(m.find(x => x.to[0].email_address.address === "client@exemple.ca").textbody), PIED_RDV, "annulation : même pied");
+  m = await vider(); const annC = m.find(x => x.to[0].email_address.address === "client@exemple.ca").textbody;
+  assert.equal(sansLienDesabo(piedDe(annC)), PIED_RDV, "annulation : même pied"); assert.match(annC, LIEN_RDV, "annulation (essentielle) : lien du commerce");
 
   // 16. Espace client : lien de connexion et avis au client du commerce, même règle.
   const siteP = { id: SITE, nom: "Déneigement Exemple", nom_affiche: null, courriel: "bonjour@deneigementexemple.ca", domaines: '["deneigementexemple.ca"]', adresse: "45, rue Exemple, Gatineau (Québec) J8T 1A1" };
@@ -6482,6 +6511,263 @@ function csRequete(sql) {
   console.log(`Adresse d'affaires : demandée à l'acceptation (autocomplete, avis Loi 25), province du code postal, taxes recalculées et confirmées avant paiement (QC → ON et ON → QC), hors QC/ON comme avant et signalé, client Stripe avec adresse sans appel de plus, prix figés à la bonne province (+1 écriture D1, ${nD1} en tout), absente de commande.json, exportée et détruite avec la demande ; LCAP : pied du commerce (rendez-vous, rappel, annulation, espace client) et de LMS (filet), adresse exigée pour activer`);
 }
 
+/* ------------------------------------------------------------------ désabonnement des courriels (desabo.js) : lien signé, confirmation en POST, exclusions, List-Unsubscribe */
+/* LCAP, art. 6(2) et 11 : tout courriel commercial, et aussi transactionnel (art. 6(6) ne dispense que du consentement), offre un moyen de se
+   désabonner sans frais, valide au moins 60 jours ; la demande s'applique en 10 jours ouvrables au plus. Sur une vraie base SQLite (node:sqlite). */
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const DS = await import(new URL("./src/desabo.js", import.meta.url).href), EN = await import(new URL("./src/envois.js", import.meta.url).href);
+  const API = "https://api.lmsdigital.ca";
+  const dsBase = () => {
+    const db = new DatabaseSync(":memory:"), c = { n: 0, exclu: 0 };
+    const exec = (s, a) => s.columns().length ? { results: s.all(...a).map(x => ({ ...x })), success: true, meta: { changes: 0 } }
+      : (x => ({ results: [], success: true, meta: { changes: Number(x.changes), last_row_id: Number(x.lastInsertRowid) } }))(s.run(...a));
+    const DBs = {
+      prepare(sql) { if (sql === DS.DSB_SQL_EXCLU) c.exclu++; let s = null; const w = { _a: [], bind(...a) { w._a = a.map(v => (v === undefined ? null : typeof v === "boolean" ? Number(v) : v)); return w; },
+        _x() { s = s || db.prepare(sql); return exec(s, w._a); }, async first() { c.n++; return w._x().results[0] || null; }, async all() { c.n++; return w._x(); }, async run() { c.n++; return w._x(); } }; return w; },
+      async batch(ws) { c.n++; db.exec("SAVEPOINT lot"); try { const out = ws.map(w => w._x()); db.exec("RELEASE lot"); return out; } catch (x) { db.exec("ROLLBACK TO lot"); db.exec("RELEASE lot"); throw x; } }
+    };
+    return { db, c, DB: DBs };
+  };
+  const isolat = async n => visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat desabo " + n).toString("base64"))).default);
+  const W2 = await isolat(1), B = dsBase(), e = { ...env, ZEPTO_TOKEN: "Zoho-enczapikey test", DB: B.DB };
+  const un = (sql, ...a) => { const x = B.db.prepare(sql).get(...a); return x ? { ...x } : null; };
+  const lignes = () => B.db.prepare("SELECT site_id, empreinte, quand, source FROM desabonnements ORDER BY site_id, empreinte").all().map(x => ({ ...x }));
+  const vider = async () => { await Promise.all(waits); waits.length = 0; const m = [...sent]; sent.length = 0; return m; };
+  const adm = (chemin, corps, methode) => W2.fetch(new Request(API + chemin, { method: methode || (corps ? "POST" : "GET"),
+    headers: { Authorization: "Bearer cle-test-123456", ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
+  // html : la page telle quelle (moins les espaces insécables) ; texte : apostrophes et esperluettes décodées, pour lire les phrases
+  const page = async (url, o = {}) => { const r = await W2.fetch(new Request(url, o), o.env || e, ctx), html = await r.text(); return { r, html, texte: html.replace(/&#39;/g, "'").replace(/&amp;/g, "&") }; };
+  const poster = (url, corps = "", h = {}) => page(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", ...h }, body: corps });
+  const { writeFileSync: ecrireF, mkdirSync: dossierF } = await import("node:fs");
+  const garder = (nom, h) => { if (!process.env.PAGES_DIR) return; dossierF(process.env.PAGES_DIR + "/desabonnement", { recursive: true }); ecrireF(process.env.PAGES_DIR + "/desabonnement/" + nom + ".html", h); };
+  await vider();
+  // base neuve : la migration d'un isolat neuf crée la table (clé primaire site + empreinte, index sur l'empreinte)
+  assert.equal((await adm("/admin/demandes")).status, 200);
+  assert.deepEqual(B.db.prepare("PRAGMA table_info(desabonnements)").all().map(x => x.name), ["site_id", "empreinte", "quand", "source"], "table desabonnements : jamais de colonne d'adresse");
+  assert.ok(un("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_desabonnements_empreinte'"));
+  const SITE = "plomberie-exemple", NOM = "Plomberie Exemple", COMMERCE = "bonjour@plomberieexemple.ca";
+  let j = await (await adm("/admin/sites", { id: SITE, nom: NOM, domaines: ["plomberieexemple.ca"], courriel: COMMERCE, adresse: "12, rue Exemple, Gatineau (Québec) J8Y 1A1" })).json(); assert.ok(j.ok, j.erreur);
+  await vider();
+
+  // 1. Lien : signé (HMAC, secret SEL_IP), adresse jamais en clair (empreinte), valide 400 jours ; sans secret, aucun lien.
+  const UN = "client.un@exemple.ca", DEUX = "client.deux@exemple.ca", TROIS = "client.trois@exemple.ca";
+  const lien = await DS.dsbLien(e, SITE, " Client.Un@Exemple.ca "), q = new URL(lien).searchParams;
+  assert.match(lien, /^https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=plomberie-exemple&e=[0-9a-f]{32}&x=\d{10}&t=[0-9a-f]{32}$/);
+  assert.ok(!/client|exemple\.ca|%40|@/i.test(lien.replace(API, "")), "jamais l'adresse en clair dans l'URL");
+  assert.equal(q.get("e"), await DS.dsbEmpreinte(UN), "empreinte de l'adresse en minuscules, sans espaces");
+  assert.ok(Math.abs(Number(q.get("x")) - (Date.now() / 1000 + 400 * 86400)) < 60, "valide 400 jours (LCAP : au moins 60)");
+  assert.notEqual(new URL(await DS.dsbLien({ ...e, SEL_IP: "autre-sel" }, SITE, UN)).searchParams.get("t"), q.get("t"), "signature liée au secret");
+  assert.deepEqual([await DS.dsbLien({ ...e, SEL_IP: "" }, SITE, UN), await DS.dsbLien(e, "Mauvais site", UN), await DS.dsbLien(e, SITE, "  ")], ["", "", ""], "sans secret, site invalide ou adresse vide : aucun lien");
+  assert.equal(await DS.dsbLienPour(e, "info@LMSdigital.ca", null), "", "jamais vers une adresse de LMS");
+  assert.match(await DS.dsbLienPour(e, UN, null), /\?s=_lms&/, "sans commerce : courriels de LMS (« _lms »)");
+
+  // 2. GET : la page dit qui, ce qui s'arrête et ce qui continue ; bouton « Confirmer » en POST ; RIEN n'est enregistré (antivirus, aperçus).
+  let { r, html, texte } = await page(lien); garder("1-confirmer", r.brut);
+  assert.equal(r.status, 200);
+  for (const t of [NOM, "Se désabonner", "Confirmez pour ne plus recevoir les rappels et les avis non essentiels que Plomberie Exemple vous envoie par LMS Digital",
+    "confirmation d'un rendez-vous que vous prenez, lien de connexion que vous demandez", "Aucun témoin", "pas l'adresse elle-même"]) assert.ok(texte.includes(t), "page : « " + t + " »");
+  assert.ok(html.includes(`<form method="post" action="/desabonnement?s=${SITE}&amp;e=${q.get("e")}&amp;x=${q.get("x")}&amp;t=${q.get("t")}"><button class="btn">Confirmer</button></form>`), "un bouton « Confirmer » qui renvoie le même lien en POST");
+  assert.ok(!/<script|<link|<img|https:\/\/fonts/i.test(html), "aucun script, aucune ressource externe");
+  const csp = r.headers.get("Content-Security-Policy");
+  assert.match(csp, /^default-src 'none'; style-src 'nonce-[0-9a-f]{32}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'$/);
+  assert.ok(html.includes(`<style nonce="${csp.match(/nonce-([0-9a-f]{32})/)[1]}">`), "style permis par son nonce");
+  assert.deepEqual(["Cache-Control", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options", "Strict-Transport-Security", "X-Robots-Tag", "Cross-Origin-Opener-Policy"].map(h => r.headers.get(h)),
+    ["no-store", "nosniff", "no-referrer", "DENY", "max-age=31536000", "noindex, nofollow", "same-origin"], "mêmes en-têtes de sécurité que les autres pages");
+  assert.equal(r.headers.get("Set-Cookie"), null, "aucun témoin");
+  assert.match(r.brut, /Se désabonner<\/h1>/); assert.ok(!/ :/.test(r.brut.replace(/<[^>]+>/g, "").replace(/https?:/g, "")), "typographie : espace insécable avant « : »");
+  assert.equal((await page(lien, { method: "HEAD" })).r.status, 200);
+  assert.deepEqual(lignes(), [], "GET et HEAD : rien d'enregistré");
+
+  // 3. Lien falsifié ou incomplet : 400, rien d'enregistré, l'autre moyen (« ARRÊT », info@) est donné.
+  const avec = (k, v) => { const u = new URL(lien); v == null ? u.searchParams.delete(k) : u.searchParams.set(k, v); return u.href; };
+  const autreE = await DS.dsbEmpreinte(DEUX), t1 = q.get("t");
+  for (const [quoi, u] of [["signature changée", avec("t", (t1[0] === "a" ? "b" : "a") + t1.slice(1))], ["autre personne", avec("e", autreE)], ["autre commerce", avec("s", "demo-toiture")],
+    ["expiration repoussée", avec("x", String(Number(q.get("x")) + 86400))], ["sans signature", avec("t", null)], ["signature trop courte", avec("t", t1.slice(0, 16))], ["site invalide", avec("s", "../admin")]]) {
+    for (const methode of ["GET", "POST"]) {
+      ({ r, texte } = methode === "GET" ? await page(u) : await poster(u, "List-Unsubscribe=One-Click"));
+      assert.equal(r.status, 400, quoi + " (" + methode + ")"); assert.match(texte, /Ce lien de désabonnement n'est pas valide/); assert.match(texte, /répondez « ARRÊT » au courriel reçu, ou écrivez à info@lmsdigital\.ca/);
+    }
+  }
+  garder("2-invalide", r.brut);
+  assert.deepEqual(lignes(), [], "lien falsifié : rien d'enregistré");
+
+  // 4. Lien expiré (400 jours passés) : 410 et l'autre moyen ; à 60 jours, toujours valide.
+  const vieux = await DS.dsbLien(e, SITE, UN, Date.now() - 401 * 864e5);
+  ({ r, texte } = await page(vieux)); garder("3-expire", r.brut);
+  assert.equal(r.status, 410); assert.match(texte, /Ce lien de désabonnement a expiré/); assert.match(texte, /valide 400 jours/); assert.match(texte, /info@lmsdigital\.ca/);
+  assert.equal((await poster(vieux)).r.status, 410); assert.deepEqual(lignes(), [], "lien expiré : rien d'enregistré");
+  assert.equal((await page(await DS.dsbLien(e, SITE, UN, Date.now() - 61 * 864e5))).r.status, 200, "61 jours après l'envoi : toujours valide");
+  assert.equal((await page(lien, { method: "PUT" })).r.status, 405);
+
+  // 5. POST (bouton « Confirmer ») : exclusion enregistrée tout de suite ; empreinte seulement ; deux fois : une seule ligne ; puis « déjà désabonné ».
+  B.c.n = 0; ({ r, html, texte } = await poster(lien)); garder("4-fait", r.brut);
+  assert.equal(r.status, 200); assert.match(texte, /C'est fait/); assert.match(html, /Vous ne recevrez plus les rappels et les avis non essentiels que Plomberie Exemple/); assert.match(html, /en vigueur tout de suite/);
+  assert.equal(B.c.n, 1, "POST : un seul aller-retour D1 (lot : exclusion et nom du commerce)");
+  let L = lignes(); assert.equal(L.length, 1); assert.deepEqual([L[0].site_id, L[0].empreinte, L[0].source], [SITE, q.get("e"), "lien"]);
+  assert.ok(Math.abs(Date.parse(L[0].quand) - Date.now()) < 60e3, "date de l'exclusion");
+  assert.ok(!JSON.stringify(B.db.prepare("SELECT * FROM desabonnements").all()).includes("client"), "jamais l'adresse dans la base");
+  assert.equal((await poster(lien)).r.status, 200); assert.equal(lignes().length, 1, "deux fois : une seule exclusion");
+  ({ r, html } = await page(lien)); assert.match(html, /Vous êtes déjà désabonné/); assert.ok(!html.includes("Confirmer</button>"), "déjà fait : plus de bouton");
+  // désabonnement en un clic du logiciel de courriel (RFC 8058), sans Origin ni témoin
+  const lienTrois = await DS.dsbLien(e, SITE, TROIS);
+  ({ r } = await poster(lienTrois, "List-Unsubscribe=One-Click")); assert.equal(r.status, 200);
+  assert.equal(un("SELECT source FROM desabonnements WHERE empreinte = ?", await DS.dsbEmpreinte(TROIS)).source, "un_clic");
+  // courriels de LMS lui-même
+  ({ r, texte: html } = await page(await DS.dsbLien(e, "_lms", "julie@exemple.ca"))); assert.match(html, /les courriels non essentiels de LMS Digital, comme le rapport mensuel de votre site/); assert.match(html, /factures, paiements/);
+
+  // 6. Pied : la phrase « ARRÊT » / « désabonner » reçoit le lien ; sans phrase, le lien va à la fin.
+  const L0 = "https://api.lmsdigital.ca/desabonnement?s=x&e=1&x=2&t=3";
+  assert.equal(DS.dsbAjouterLien("Bonjour\n\n—\nA · B\nPour ne plus recevoir de messages non essentiels de A, répondez « ARRÊT » à ce courriel.\nGardé 90 jours.", L0),
+    "Bonjour\n\n—\nA · B\nPour ne plus recevoir de messages non essentiels de A, utilisez le lien ci-dessous ou répondez « ARRÊT » à ce courriel.\nSe désabonner : " + L0 + "\nGardé 90 jours.");
+  assert.match(DS.dsbAjouterLien("x\nPour ne plus recevoir ces avis de notre part, écrivez « désabonner » à info@lmsdigital.ca.", L0), /utilisez le lien ci-dessous ou écrivez « désabonner » à info@lmsdigital\.ca\.\nSe désabonner : /);
+  assert.match(DS.dsbAjouterLien("x\nPour ne plus le recevoir, répondez «\u00a0désabonner\u00a0».", L0), /utilisez le lien ci-dessous ou répondez « désabonner »\.\nSe désabonner : /, "espaces insécables tolérées");
+  assert.equal(DS.dsbAjouterLien("Bonjour.\n", L0), "Bonjour.\n\nSe désabonner : " + L0); assert.equal(DS.dsbAjouterLien("Bonjour.", ""), "Bonjour.");
+  // le courriel cité d'un client plus haut ne compte pas : c'est la dernière phrase (le pied) qui reçoit le lien
+  assert.ok(DS.dsbAjouterLien("« répondez « ARRÊT » à ce courriel. »\n—\nPour ne plus, répondez « ARRÊT » à ce courriel.", L0).startsWith("« répondez « ARRÊT » à ce courriel. »\n—\nPour ne plus, utilisez le lien"));
+  // essentiel ou non : la liste est explicite ; un type inconnu est traité comme non essentiel
+  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => v).map(([k]) => k), ["rdv_confirmation", "rdv_annulation", "portail_lien"]);
+  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => !v).map(([k]) => k), ["rdv_rappel", "portail_avis", "lms_rapport_mensuel", "lms_rappel_soumission"]);
+  assert.equal(DS.dsbEssentiel("inconnu"), false);
+
+  // 7. Rendez-vous : confirmation (essentielle) envoyée même à une personne désabonnée, avec le lien et les en-têtes ; rappel (non essentiel) retenu.
+  const jours = Object.fromEntries(["lun", "mar", "mer", "jeu", "ven", "sam", "dim"].map(x => [x, ["08:00-17:00"]]));
+  assert.equal((await adm("/admin/rdv-reglages", { site_id: SITE, services: [{ nom: "Estimation", duree_min: 30 }], horaires: jours, pas_min: 30, delai_h: 0, horizon_j: 60, feries: false })).status, 200);
+  const D = RV.rvPlusJours(RV.rvLocal(Date.now(), "America/Toronto").date, 2);
+  const libres = (await (await W2.fetch(new Request(`${API}/r/${SITE}/creneaux?service=estimation&date=${D}`), e, ctx)).json()).creneaux;
+  const reserver = (courriel, i) => W2.fetch(new Request(API + "/r/" + SITE, { method: "POST", headers: { Origin: API, "CF-Connecting-IP": "6.7.0." + i, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ service: "estimation", debut: libres[i].debut, nom: "Client " + i, courriel, telephone: "819 555-010" + i }).toString() }), e, ctx);
+  await vider(); B.c.exclu = 0;
+  assert.equal((await reserver(UN, 0)).status, 200); assert.equal((await reserver(DEUX, 1)).status, 200);
+  let m = await vider();
+  const confUn = m.find(x => x.to[0].email_address.address === UN), confDeux = m.find(x => x.to[0].email_address.address === DEUX);
+  assert.ok(confUn && confDeux, "confirmations envoyées aux deux, désabonné compris (essentielle)"); assert.equal(B.c.exclu, 0, "courriel essentiel : aucune lecture des exclusions");
+  const lienUn = confUn.textbody.match(/\nSe désabonner : (\S+)\n/)[1];
+  assert.equal(new URL(lienUn).searchParams.get("e"), q.get("e")); assert.equal(new URL(lienUn).searchParams.get("s"), SITE);
+  assert.match(confUn.textbody, /de Plomberie Exemple, utilisez le lien ci-dessous ou répondez « ARRÊT » à ce courriel\.\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?/, "le lien « Se désabonner » et « ARRÊT »");
+  assert.equal(confUn.reply_to[0].address, COMMERCE, "« ARRÊT » arrive toujours au commerce");
+  assert.deepEqual(confUn.mime_headers, { "List-Unsubscribe": "<" + lienUn + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" }, "en-têtes List-Unsubscribe (RFC 2369 et 8058)");
+  assert.match(confUn.brut.textbody, /\nSe désabonner\u00a0: https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=plomberie-exemple&e=[0-9a-f]{32}&x=\d+&t=[0-9a-f]{32}\n/, "typographie : l'adresse du lien reste intacte");
+  const avisCommerce = m.find(x => x.to[0].email_address.address === COMMERCE && /^Nouveau rendez-vous/.test(x.subject));
+  assert.match(avisCommerce.textbody, /\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms&/, "avis au commerce : lien des courriels de LMS"); assert.ok(avisCommerce.mime_headers);
+  const versLms = m.find(x => /@lmsdigital\.ca$/.test(x.to[0].email_address.address));
+  if (versLms) assert.ok(!versLms.mime_headers && !versLms.textbody.includes("/desabonnement?"), "vers LMS : ni lien ni en-têtes");
+  // rappel la veille (tâche aux 5 minutes, vrai envoyerCourriel) : retenu pour la personne désabonnée, envoyé à l'autre avec le lien
+  B.db.prepare("UPDATE rdv SET debut = ?, fin = ? WHERE courriel = ?").run(new Date(Date.now() + 20 * 3600e3).toISOString(), new Date(Date.now() + 20.5 * 3600e3).toISOString(), UN);
+  B.db.prepare("UPDATE rdv SET debut = ?, fin = ? WHERE courriel = ?").run(new Date(Date.now() + 21 * 3600e3).toISOString(), new Date(Date.now() + 21.5 * 3600e3).toISOString(), DEUX);
+  B.c.exclu = 0; let journal;
+  [, journal] = await (async () => { const l = console.log, jl = []; console.log = (...a) => jl.push(a.join(" ")); try { return [await W2.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.now() }, e), jl]; } finally { console.log = l; } })();
+  m = await vider(); const rappels = m.filter(x => /^Rappel : rendez-vous/.test(x.subject));
+  assert.deepEqual(rappels.map(x => x.to[0].email_address.address), [DEUX], "rappel (non essentiel) : jamais à la personne désabonnée");
+  assert.match(rappels[0].textbody, /\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=plomberie-exemple&/); assert.ok(rappels[0].mime_headers["List-Unsubscribe"]);
+  assert.equal(B.c.exclu, 2, "une seule lecture D1 par courriel non essentiel");
+  assert.deepEqual(B.db.prepare("SELECT courriel, rappel_envoye FROM rdv WHERE site_id = ? ORDER BY courriel").all(SITE).map(x => [x.courriel, x.rappel_envoye]), [[DEUX, 1], [UN, 1]], "rappel retenu : compté fait, jamais renvoyé");
+  assert.ok(journal.some(x => /Désabonnement : courriel non essentiel \(rdv_rappel\) retenu pour plomberie-exemple\./.test(x)) && !journal.join("\n").includes(UN), "journal : jamais l'adresse");
+
+  // 8. Espace client : lien de connexion (essentiel) envoyé avec le lien ; avis de facture (non essentiel) retenu pour la personne désabonnée.
+  assert.equal((await adm("/admin/portail", { site_id: SITE, actif: true })).status, 200);
+  const cli = {};
+  for (const [c, n] of [[UN, "Client Un"], [DEUX, "Client Deux"]]) { j = await (await adm("/p/" + SITE + "/admin/client", { nom: n, courriel: c })).json(); assert.ok(j.ok, JSON.stringify(j)); cli[c] = j.client.id; }
+  await vider(); B.c.exclu = 0;
+  for (const c of [UN, DEUX]) { j = await (await adm("/p/" + SITE + "/admin/facture", { client: cli[c], titre: "Facture 2026-001", montant: "120,00" })).json(); assert.ok(j.ok, JSON.stringify(j)); }
+  m = await vider();
+  assert.deepEqual(m.filter(x => /^Nouvelle facture/.test(x.subject)).map(x => x.to[0].email_address.address), [DEUX], "avis de facture (non essentiel) : retenu pour la personne désabonnée");
+  assert.equal(B.c.exclu, 2, "une lecture D1 par avis");
+  r = await W2.fetch(new Request(API + "/p/" + SITE + "/connexion", { method: "POST", headers: { Origin: API, "CF-Connecting-IP": "6.7.1.1", "Content-Type": "application/x-www-form-urlencoded" }, body: "courriel=" + encodeURIComponent(UN) }), e, ctx);
+  assert.equal(r.status, 200); m = await vider();
+  const lienCo = m.find(x => /^Votre lien de connexion/.test(x.subject));
+  assert.ok(lienCo && lienCo.to[0].email_address.address === UN, "lien de connexion (essentiel) : envoyé à la personne désabonnée");
+  assert.match(lienCo.textbody, /utilisez le lien ci-dessous ou répondez « ARRÊT » à ce courriel\.\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=plomberie-exemple&/); assert.ok(lienCo.mime_headers);
+
+  // 9. File d'attente : un courriel non essentiel retenu par le plafond garde son site et son type, et il est revérifié avant de partir.
+  const brut = async () => ({ ok: true, status: 201 });
+  for (const c of [UN, DEUX]) {
+    const x = await EN.envoisEnvoyer({ ...e, COURRIELS_JOUR: "1" }, { a: c, nom: "Client", objet: "Rappel en file", corps: "Bonjour", priorite: "normal", desabo: { site: SITE, type: "rdv_rappel" } }, brut);
+    assert.deepEqual([x.plafond, x.differe], [true, true]);
+  }
+  assert.deepEqual(B.db.prepare("SELECT message FROM courriels_attente ORDER BY id").all().map(x => JSON.parse(x.message).desabo), [{ site: SITE, type: "rdv_rappel" }, { site: SITE, type: "rdv_rappel" }], "file : désabonnement gardé");
+  await (async () => { const l = console.log; console.log = () => {}; try { await W2.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.now() + 864e5 }, e); } finally { console.log = l; } })();
+  m = (await vider()).filter(x => x.subject === "Rappel en file");
+  assert.deepEqual(m.map(x => x.to[0].email_address.address), [DEUX], "file : la personne désabonnée entre-temps ne reçoit rien");
+  assert.match(m[0].textbody, /\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=plomberie-exemple&/, "file : lien du commerce ajouté au départ"); assert.ok(m[0].mime_headers);
+  assert.equal(un("SELECT COUNT(*) AS n FROM courriels_attente").n, 0, "file : les deux retirés");
+
+  // 10. /admin : nombre d'exclusions par site, jamais les adresses ni les empreintes ; une réponse « ARRÊT » se note à la main.
+  r = await W2.fetch(new Request(API + "/admin/desabonnements"), e, ctx); assert.equal(r.status, 401);
+  assert.equal((await adm("/admin/desabonnements", { site: SITE, courriel: "pas un courriel" })).status, 400);
+  assert.equal((await adm("/admin/desabonnements", { site: "inconnu-xyz", courriel: DEUX })).status, 404);
+  j = await (await adm("/admin/desabonnements", { site: SITE, courriel: "Client.Deux@Exemple.ca" })).json(); assert.deepEqual([j.ok, j.deja], [true, false]);
+  j = await (await adm("/admin/desabonnements", { site: SITE, courriel: DEUX })).json(); assert.deepEqual([j.ok, j.deja], [true, true], "déjà noté");
+  j = await (await adm("/admin/desabonnements", { site: "_lms", courriel: "julie@exemple.ca" })).json(); assert.ok(j.ok);
+  assert.equal(un("SELECT source FROM desabonnements WHERE empreinte = ?", await DS.dsbEmpreinte(DEUX)).source, "admin");
+  const tAdmin = await (await adm("/admin/desabonnements")).text(); j = JSON.parse(tAdmin);
+  assert.deepEqual([j.total, j.sites.map(x => [x.site, x.nom, x.n])], [4, [[SITE, NOM, 3], ["_lms", "LMS Digital", 1]]]);
+  const tDem = await (await adm("/admin/demandes")).text();
+  assert.deepEqual(JSON.parse(tDem).desabonnements.sites.map(x => x.n), [3, 1], "/admin/demandes : nombre par site pour la page");
+  for (const t of [tAdmin, tDem]) assert.ok(!t.includes(q.get("e")) && !t.includes("client.un"), "jamais l'empreinte ni l'adresse");
+  const pageAdm = await (await W2.fetch(new Request(API + "/admin"), e, ctx)).text();
+  assert.ok(pageAdm.includes("DESABO=j.desabonnements||null") && pageAdm.includes("Désabonnements : '+e(String(DESABO.total))"), "page /admin : ligne des désabonnements");
+  assert.ok(pageAdm.includes('"/admin/export?courriel="') && pageAdm.includes('placeholder="LMS-AAMMJJ-XXXX ou courriel"'), "page /admin : exportation par courriel");
+
+  // 11. Demande d'accès d'une personne : ses désabonnements (commerce, date, comment), sans l'empreinte ; aussi ses rendez-vous et son espace client.
+  r = await adm("/admin/export?courriel=" + encodeURIComponent("Client.Un@Exemple.ca")); assert.equal(r.status, 200);
+  assert.equal(r.headers.get("Content-Disposition"), 'attachment; filename="export-personne.json"');
+  const tx = await r.text(), x = JSON.parse(tx);
+  assert.equal(x.format, "lms-digital/export-personne-1");
+  assert.deepEqual(x.renseignements.desabonnements.map(d => [d.site, d.par]), [[NOM + " (" + SITE + ")", "lien « Se désabonner »"]]);
+  assert.ok(x.renseignements.desabonnements[0].depuis && x.renseignements.rendez_vous.length === 1 && x.renseignements.espace_client[0].nom === "Client Un");
+  assert.ok(!tx.includes(q.get("e")) && !/"(jeton|jeton_hash|ip_hash|id_hash|empreinte)"/.test(tx), "ni empreinte, ni jeton, ni empreinte d'IP");
+  assert.equal((await adm("/admin/export?courriel=inconnu@exemple.ca")).status, 404); assert.equal((await adm("/admin/export?courriel=pas-un-courriel")).status, 400);
+  // par la demande : les désabonnements du contact (courriels de LMS) et le nombre de ceux des clients du commerce
+  const ID = "LMS-261217-DSB1", SID = ID.toLowerCase(), Q = new Date().toISOString();
+  B.db.prepare("INSERT INTO demandes (id, recu, statut, entreprise, nom, contact, region, total, mensuel, donnees) VALUES (?, ?, 'client', 'Plomberie Roy', 'Julie Roy', 'julie@exemple.ca', 'QC', 500, 0, '{}')").run(ID, Q);
+  B.db.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree) VALUES (?, 'Plomberie Roy', '[\"plomberieroy.ca\"]', 'julie@exemple.ca', 1, ?)").run(SID, Q);
+  for (const c of [UN, TROIS]) assert.ok((await (await adm("/admin/desabonnements", { site: SID, courriel: c })).json()).ok);
+  B.c.n = 0; const xd = await (await adm("/admin/export?demande=" + ID)).json();
+  assert.equal(B.c.n, 2, "exportation : le lot, puis les désabonnements du contact");
+  assert.deepEqual(xd.renseignements.desabonnements.map(d => [d.site, d.par]), [["LMS Digital (courriels de LMS)", "réponse « ARRÊT » ou « désabonner » notée par LMS"]], "contact : ses désabonnements");
+  assert.equal(xd.site.desabonnements.nombre, 2, "site : le nombre, pas les empreintes"); assert.ok(xd.omis.some(t => /Désabonnements : seule une empreinte/.test(t)));
+
+  // 12. Destruction sur demande : tout part, SAUF les exclusions (une empreinte seulement) : sinon on écrirait de nouveau à ces personnes.
+  const avant = lignes();
+  j = await (async () => { const l = console.log; console.log = () => {}; try { return await (await adm("/admin/detruire", { demande: ID, confirmation: ID })).json(); } finally { console.log = l; } })();
+  assert.ok(j.ok, JSON.stringify(j)); assert.deepEqual(j.garde, { factures: 0, archive_comptable: false, desabonnements: 2 });
+  assert.deepEqual([un("SELECT COUNT(*) AS n FROM demandes WHERE id = ?", ID).n, un("SELECT COUNT(*) AS n FROM sites WHERE id = ?", SID).n], [0, 0], "demande et site détruits");
+  assert.deepEqual(lignes(), avant, "destruction : les empreintes des exclusions restent (site du dossier et LMS)");
+  assert.equal((await adm("/admin/export?courriel=" + encodeURIComponent(TROIS))).status, 200, "après la destruction, la personne peut encore savoir qu'elle est exclue");
+  // la conservation (tâche quotidienne) n'y touche pas non plus
+  const CSM2 = await import(new URL("./src/conservation.js", import.meta.url).href);
+  assert.ok(![...CSM2.CS_SQL_SITE].some(s => /desabonnements/.test(s)), "conservation.js : jamais la table desabonnements");
+
+  // 13. En-têtes refusés par ZeptoMail (400) : un seul nouvel essai sans eux, et l'isolat n'en envoie plus ; le lien reste dans le pied.
+  const W3 = await isolat(3), f0 = globalThis.fetch, essais = [];
+  globalThis.fetch = async (u, o = {}) => {
+    if (/zeptomail|zohocloud/.test(String(u)) || (o.body && String(o.body).includes('"textbody"'))) {
+      const b = JSON.parse(o.body); essais.push(!!b.mime_headers);
+      if (b.mime_headers) return new Response(JSON.stringify({ error: { message: "Invalid mime_headers" } }), { status: 400 });
+    }
+    return f0(u, o);
+  };
+  const formulaire = n => W3.fetch(new Request(API + "/f/" + SITE, { method: "POST", headers: { Origin: "https://plomberieexemple.ca", "CF-Connecting-IP": "6.7.2." + n, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ nom: "Visiteur " + n, courriel: "visiteur" + n + "@exemple.ca", message: "Bonjour" }) }), e, ctx);
+  try {
+    await vider();
+    j = await (async () => { const l = console.log, jl = []; console.log = (...a) => jl.push(a.join(" ")); try { await formulaire(1); await Promise.all(waits); return jl; } finally { console.log = l; } })();
+    assert.deepEqual(essais, [true, false], "refusé avec les en-têtes : un seul nouvel essai, sans eux"); assert.ok(j.some(t => /ZeptoMail refuse les en-têtes List-Unsubscribe/.test(t)));
+    await formulaire(2); await Promise.all(waits);
+    assert.deepEqual(essais, [true, false, false], "ensuite : plus d'en-têtes dans cet isolat (une seule requête)");
+    m = await vider(); assert.equal(m.length, 2); assert.ok(m.every(x => /\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms&/.test(x.textbody) && !x.mime_headers), "le lien reste dans le pied");
+  } finally { globalThis.fetch = f0; }
+
+  // 14. Sans SEL_IP : aucun lien (le pied garde « ARRÊT »), la page refuse tout lien.
+  const eSans = { ...e, SEL_IP: "" };
+  assert.equal((await page(lien, { env: eSans })).r.status, 400);
+  r = await W2.fetch(new Request(API + "/p/" + SITE + "/connexion", { method: "POST", headers: { Origin: API, "CF-Connecting-IP": "6.7.1.2", "Content-Type": "application/x-www-form-urlencoded" }, body: "courriel=" + encodeURIComponent(DEUX) }), eSans, ctx);
+  m = await vider(); const sansLien = m.find(x => /^Votre lien de connexion/.test(x.subject));
+  assert.ok(sansLien && !sansLien.textbody.includes("Se désabonner") && !sansLien.mime_headers && /de Plomberie Exemple, répondez « ARRÊT » à ce courriel\./.test(sansLien.textbody), "sans secret : « ARRÊT » seulement");
+
+  console.log("Désabonnement (LCAP) : lien signé de 400 jours (empreinte, jamais l'adresse), page sans script ni témoin, GET sans effet, POST et un clic (RFC 8058) enregistrent, lien falsifié ou expiré refusé ; non essentiels retenus (rappel, avis, file d'attente : une lecture D1), essentiels envoyés avec le lien ; List-Unsubscribe (repli sans en-têtes) ; /admin par site ; exportation par courriel ou demande ; destruction qui garde l'empreinte");
+}
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0, nbInclE2E = 0;
 if (process.env.E2E_DIR) {

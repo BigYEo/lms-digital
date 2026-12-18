@@ -24,6 +24,9 @@
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande ; chaque événement
  *                            une seule fois (un double de Stripe : 200 sans rien refaire, fiabilite.js › fiUneFois).
  * GET  /sante                vérification simple.
+ * GET/POST /desabonnement    lien signé « Se désabonner » des courriels (src/desabo.js) : GET montre « Confirmer », POST exclut
+ *                            (aussi le désabonnement en un clic des logiciels de courriel, List-Unsubscribe-Post).
+ * GET/POST /admin/desabonnements  nombre d'exclusions par site ; POST { site, courriel } : note une réponse « ARRÊT ».
  * GET  /v?nom=…&modele=…&ville=…  lien de partage d'un aperçu de prospection (src/partage.js) : aperçu du lien (Open Graph), puis lmsdigital.ca.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité) ;
  *                            surveillance : rappels de renouvellement des domaines et rapport mensuel aux clients (le 1er).
@@ -61,6 +64,7 @@ import { fiAssurerSchema, fiVerifier, fiMemeAppareil, FI_LIMITE_JOUR, fiLireBorn
 import { csTables, csQuotidien, csRouter } from "./conservation.js";
 import { vpRouter } from "./vieprivee.js";
 import { PT_CHEMINS, ptPartage } from "./partage.js";
+import { dsbRouter, dsbTables, dsbExclu, dsbLienPour, dsbAjouterLien, dsbEntetes, dsbParSite } from "./desabo.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -125,27 +129,46 @@ function remplir(modele, vars) {
 }
 
 /**
- * Tous les courriels passent ici : plafond commun du jour (src/envois.js, COURRIELS_JOUR), puis ZeptoMail.
- * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file) }.
+ * Tous les courriels passent ici : désabonnement (src/desabo.js), plafond commun du jour (src/envois.js, COURRIELS_JOUR), puis ZeptoMail.
+ * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file),
+ *         desabo: { site, type } (courriel au nom d'un commerce, ou de LMS ; desabo.js › DSB_TYPES dit s'il est essentiel) }.
+ * LCAP : un courriel NON essentiel n'est jamais envoyé à une personne désabonnée (une lecture D1) : { ok: false, exclu: true }.
  */
-async function envoyerCourriel(env, msg) { return envoisEnvoyer(env, msg, envoyerZepto); }
+async function envoyerCourriel(env, msg) { return (await dsbExclu(env, msg)) || envoisEnvoyer(env, msg, envoyerZepto); }
+/** File d'attente (envois.js) : un courriel non essentiel retenu hier par le plafond est revérifié avant de partir. */
+async function envoyerFile(env, msg) { return (await dsbExclu(env, msg)) || envoyerZepto(env, msg); }
 /** Objet et noms d'un courriel : une seule ligne, sans caractère de contrôle (nom ou entreprise tapés par un visiteur). */
 const uneLigne = (v, max = 200) => String(v ?? "").replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, " ").trim().slice(0, max);
-async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
+/** ZeptoMail a refusé une fois les en-têtes List-Unsubscribe (mime_headers) : cet isolat envoie sans eux (le lien reste dans le pied). */
+let zeptoSansEntetes = false;
+async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom, desabo }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   objet = uneLigne(objet, 300); nom = uneLigne(nom, 120); repondreNom = uneLigne(repondreNom, 120);
   corps = piedLcap(a, corps, repondreA);
-  const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
+  // LCAP : lien de désabonnement signé sous la phrase « ARRÊT » / « désabonner » du pied (desabo.js), pour toute adresse hors de LMS
+  const lien = await dsbLienPour(env, a, desabo);
+  if (lien) corps = dsbAjouterLien(corps, lien);
+  const message = {
+    from: { address: courriels.expediteur.adresse, name: courriels.expediteur.nom },
+    reply_to: [repondreA ? { address: repondreA, name: repondreNom || repondreA } : { address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
+    to: [{ email_address: { address: a, name: nom || a } }],
+    subject: typoTexte(objet),           // typographie québécoise (typo.js) : « Total : 129 $ » ne se coupe jamais avant « : » ou « $ »
+    textbody: typoTexte(corps)
+  };
+  // Désabonnement en un clic (RFC 2369 et 8058) : List-Unsubscribe et List-Unsubscribe-Post, par mime_headers de ZeptoMail.
+  const essai = entetes => fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": env.ZEPTO_TOKEN },
-    body: JSON.stringify({
-      from: { address: courriels.expediteur.adresse, name: courriels.expediteur.nom },
-      reply_to: [repondreA ? { address: repondreA, name: repondreNom || repondreA } : { address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
-      to: [{ email_address: { address: a, name: nom || a } }],
-      subject: typoTexte(objet),           // typographie québécoise (typo.js) : « Total : 129 $ » ne se coupe jamais avant « : » ou « $ »
-      textbody: typoTexte(corps)
-    })
+    body: JSON.stringify(entetes ? { ...message, mime_headers: dsbEntetes(lien) } : message)
   });
+  const avecEntetes = !!lien && !zeptoSansEntetes;
+  let r = await essai(avecEntetes);
+  if (avecEntetes && (r.status === 400 || r.status === 422)) {
+    // Requête refusée : peut-être les en-têtes personnalisés. Un seul nouvel essai sans eux ; s'il passe, cet isolat n'en envoie plus.
+    const r2 = await essai(false);
+    if (r2.ok) { zeptoSansEntetes = true; console.log("ZeptoMail refuse les en-têtes List-Unsubscribe (mime_headers, " + r.status + ") : courriels envoyés sans eux ; le lien reste dans le pied."); }
+    r = r2;
+  }
   let detail = "";
   if (!r.ok) { try { const x = await r.json(); detail = (x.error && (x.error.details || []).map(d => d.message).join(" ")) || (x.error && x.error.message) || ""; } catch { /* réponse non JSON */ } }
   return { ok: r.ok, status: r.status, detail };
@@ -278,6 +301,7 @@ async function creerTables(env) {
   await rtTables(env); await domTables(env);             // retours de la production (retours.js), rappels de domaines (domaines.js)
   await fgTables(env);                                   // prix figés à l'émission de la soumission (figer.js)
   await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
+  await dsbTables(env);                                  // désabonnements (desabo.js) : empreintes des adresses exclues, par site
   tablesPretes = true;
 }
 // Statut définitif (facture payée ou annulée, abonnement terminé) : jamais remplacé, même par un événement Stripe plus vieux arrivé
@@ -331,7 +355,8 @@ async function liste(req, env) {
   const s0 = (srt || [])[0] || {};
   const cv = (et || []).find(x => x.cle === "courriel_verif");
   const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
-  return json({ ok: true, courriels: courrielsJour, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const desabonnements = await dsbParSite(env);          // nombre d'exclusions par site (desabo.js), jamais les adresses
+  return json({ ok: true, courriels: courrielsJour, desabonnements, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
@@ -905,6 +930,7 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables, envoyerCourriel }); if (cs) return cs; }
+    if (url.pathname === "/desabonnement" || url.pathname === "/admin/desabonnements") { const ds = await dsbRouter(req, env, ctx, { autorise, assurerTables }); if (ds) return ds; }
     if (url.pathname === "/admin/export" || url.pathname === "/admin/detruire") { const vp = await vpRouter(req, env, ctx, { autorise, assurerTables }); if (vp) return vp; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
@@ -960,7 +986,7 @@ export default {
     try { await paTache(env, OUTILS_PA, evt.cron); } catch (e) { console.log("Parcours (rappels des soumissions) :", e && e.message); }
     try { await accTache(env, OUTILS_ACC, evt.cron, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Accès aux comptes (suivi, rappels J+3 et J+7) :", e && e.message); }
     // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
-    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerFile, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
     // Retours de la production (retours.js) : un fichier par passage (RETOURS_LOT), après la file de production et avant la surveillance.
     let rtBilan = null;
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); rtBilan = await rtTraiter(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Retours de production :", e && e.message); }
