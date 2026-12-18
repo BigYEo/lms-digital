@@ -12,7 +12,7 @@
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul, soConditions, soDescription, soAnnulation, soAnnulationTexte, adrDe, adrTexte } from "./soumission.js";
-import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires } from "./stripe.js";
+import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires, forfaitMarque, livraisonMarque } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
 
@@ -71,6 +71,7 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
   const sa = site ? null : paSiteActuel(cat, d.donnees);
   const quatre = site ? "4. Remplir le questionnaire de démarrage : textes, services, photos et domaine (environ 15 minutes)."
     : et[3] === "Télécharger" ? "4. Télécharger votre Trousse de marque, sur la même page, tout de suite après le paiement."
+      : et[3] === "Questionnaire" ? (fm => `4. Remplir le questionnaire de marque (environ 5 minutes), juste après le paiement. Puis ${fm.propositions} propositions en ${fm.delai}, vos corrections, et vos fichiers par lien de téléchargement privé.`)(forfaitMarque(cat, d.donnees || {}, true) || { propositions: 3, delai: "quelques jours" })
       : sa ? `4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (${sa.domaine || "site actuel"}), puis nous le mettons en ligne chez nous. Les mensualités commencent à la mise en ligne.`
         : "4. Démarrage : nous commençons votre projet et vous écrivons pour la suite.";
   const corps = [
@@ -135,9 +136,11 @@ export function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
   const melD = !site && modeExistant(p) === "demenager" ? cat.mise_en_ligne.forfaits.find(x => x.id === p.mise_en_ligne) : null;
   const taxes = L => L.map(t => `${t.nom} (${String(t.pct).replace(".", ",")} %) : ${enDollars(t.montant)}`);
   const s = n => (n > 1 ? "s" : "");
+  // Logo express et Image de marque : délais, propositions, corrections, mode de livraison et formats (LPC, art. 54.4 i et j ; stripe.js › livraisonMarque)
+  const fmP = forfaitMarque(cat, p, true), livr = fmP ? livraisonMarque(fmP) : "";
   const delai = g ? `production en ${g.delai} après votre questionnaire de démarrage, ${g.corrections} série${s(g.corrections)} de corrections incluse${s(g.corrections)} ; mise en ligne après votre approbation et le solde`
     : fm && fm.id === "kit" ? "fichiers à télécharger tout de suite après le paiement, sur la page de votre commande"
-      : fm && fm.delai ? `${fm.delai} après le paiement`
+      : fm && fm.delai && !livr ? `${fm.delai} après le paiement`
         : melD ? `${melD.delai.replace(/^En ligne/, "en ligne")} après la réception de vos accès (domaine et fichiers du site)` : "";
   const paiement = `${enDollars(paye ?? c.premier)}${numero ? ` (facture ${numero})` : ""}`;
   return [
@@ -153,6 +156,7 @@ export function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
       ...c.mensuels.flatMap(m => { const x = soDescription(cat, d, m); return [`- ${m.nom} · ${enDollars(m.cents)} par mois`, ...(x ? [`  ${x}`] : [])]; })] : []), "",
     `Paiement : par carte, sur la page sécurisée de Stripe ; facture officielle par courriel. Prix en dollars canadiens${site || c.mensuels.length ? ", garantis jusqu'à la livraison (solde et mensualités compris)" : ""}.`,
     ...(delai ? [`Délai : ${delai}.`] : []),
+    ...(livr ? [`${site ? "Livraison de votre marque" : "Délai et livraison"} : ${site ? livraisonMarque(fmP, { site }) : livr}`] : []),
     `Annulation et remboursement : ${soAnnulationTexte(soAnnulation(cat, d, c))}`,
     `Conditions de service et de vente acceptées, version du ${cv.date} (texte permanent) : ${cv.url}`,
     ...(so ? [`Votre soumission, à imprimer ou à enregistrer en PDF : ${PA_ORIGINE}/s/${so.jeton}`] : [])
@@ -163,9 +167,10 @@ export function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
  * Le courriel au client après le premier paiement (dépôt ou paiement complet ; index.js, webhook) : merci, la suite (questionnaire,
  * Trousse à télécharger, accès au site actuel, ou début du travail), puis l'exemplaire du contrat (paContrat). Un seul courriel
  * par paiement : la suite et le contrat voyagent ensemble (plafond commun des courriels, envois.js).
- * o = { montant (dollars), numero (facture Stripe), origine, site, demenage, kit }. null : rien à envoyer.
+ * o = { montant (dollars), numero (facture Stripe), origine, site, demenage, kit, marque }. null : rien à envoyer.
+ * marque : Logo express ou Image de marque commandés seuls (stripe.js › marqueAProduire) : le lien du questionnaire de marque (depart.js).
  */
-export function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine = PA_ORIGINE, site = false, demenage = false, kit = false } = {}) {
+export function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine = PA_ORIGINE, site = false, demenage = false, kit = false, marque = false } = {}) {
   if (!d || !paCourriel(d.contact) || (site && !so)) return null;
   let c = null; try { c = chiffrer(cat, d); } catch { /* commande illisible : le merci part quand même, sans le détail */ }
   const p = d.donnees || {}, fm = p.marque ? cat.createur_marque.forfaits.find(x => x.id === p.marque.forfait) : null, u = so ? `${origine}/s/${so.jeton}` : "";
@@ -179,6 +184,10 @@ export function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine =
   } else if (site) {
     suite = ["Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
       u + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt."];
+  } else if (marque && so && fm) {
+    objet = `Merci ! Prochaine étape pour votre ${fm.nom} · ${d.entreprise}`;
+    suite = ["Prochaine étape : remplissez le questionnaire de marque (le nom à mettre dans le logo, votre secteur, vos goûts et vos exemples). Comptez 5 minutes ; vos réponses sont gardées à mesure.",
+      u + "/depart", "", `Dès qu'il est envoyé, nous préparons vos ${fm.propositions} propositions (${fm.delai}) et vous les envoyons par courriel. Vos fichiers finaux vous arrivent ensuite par un lien de téléchargement privé.`];
   } else if (kit && so) {
     objet = `Votre Trousse de marque est prête · ${d.entreprise}`;
     suite = ["Vos fichiers sans filigrane se téléchargent tout de suite, sur la page de votre commande :", u + "/kit", "Gardez-en une copie sur votre ordinateur."];

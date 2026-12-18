@@ -148,6 +148,22 @@ et le courriel du questionnaire envoyé par le webhook.
   Trousse à télécharger, accès au site actuel, ou début du travail), puis l'exemplaire du contrat (`paContrat`) : parties, lignes, taxes, total,
   paiement, mensualités, délai, annulation, lien permanent des conditions acceptées et de la soumission imprimable. Un site n'en reçoit pas un de
   plus qu'avant (le « Merci » du dépôt l'emporte) ; la Trousse, le Logo express et l'Image de marque reçoivent enfin le leur.
+- livraison des fichiers de marque (LPC, art. 54.4 i et j) : `catalogue.json › createur_marque.forfaits[]` (`livraison`, `formats`, et pour le Logo
+  express et l'Image de marque `propositions`, `corrections`, `delai_final`) ; une phrase (`stripe.js › livraisonMarque`) dans « Avant d'accepter »,
+  « Bon à savoir » et l'exemplaire du contrat, la même que l'article 7 des conditions (`tools/build.py › MARQUE_FORFAITS`).
+
+**Marque à produire** (Logo express, Image de marque complète ; `stripe.js › forfaitMarque(cat, p, true)`, `marqueAProduire` pour une marque seule) :
+1. Soumission : étape 4 « Questionnaire », livraison dite avant la case, « Après le paiement » en 4 étapes.
+2. Paiement (webhook) : `commande.json` en file (bloc `marque` : livrables, création du client ; `a_faire` : attendre le questionnaire, livrer par
+   `marque_livree`) et le courriel après paiement (`paCourrielPaye`, `marque: true`) donne le lien `/s/<jeton>/depart`. Aucun courriel de plus.
+3. Questionnaire de marque (même route, même table `departs`, mêmes fichiers et même file que le questionnaire de démarrage ; `depart.js ›
+   pageMarque`, `QUESTIONS_MARQUE`) : nom à mettre dans le logo et secteur (obligatoires), slogan, ce qu'on garde de la création, couleurs et styles
+   aimés et à éviter, exemples, logo actuel et `MAX_IMAGES_MARQUE` images ; Image de marque : cartes et papeterie, véhicule. À l'envoi :
+   `questionnaire.json` de type `marque` (`ficheMarque` : `forfait`, `livrables`, `echeance_propositions` = délai du forfait en jours ouvrables après
+   la réception, `creation`, `questions`, `fichiers`, `consigne`) et un avis à LMS (priorité basse). Avec un site, `questionnaire.json › marque` donne
+   les mêmes livrables et l'échéance.
+4. Livraison : retour `marque_livree` (section « Retours de la production ») ; page de suivi `/s/<jeton>/suivi` (section « Votre marque ») et
+   téléchargement privé `GET /s/<jeton>/fichiers/<nom>`.
 
 **Rappel doux** (tâche aux 5 minutes, de 9 h à 19 h, heure du Québec, 3 par passage) : un seul courriel, 48 h après la création d'une
 soumission ni payée ni expirée (acceptée sans paiement : « Dernière étape : le dépôt »), si la demande n'est ni « client » ni « fermée ».
@@ -302,7 +318,7 @@ Après le dépôt, le client donne tout ce qu'il faut pour produire son site (te
 
 | Route | Rôle |
 |---|---|
-| `GET /s/<jeton>/depart` | Le questionnaire (brouillon gardé sur le serveur), ouvert une fois le dépôt payé. |
+| `GET /s/<jeton>/depart` | Le questionnaire (brouillon gardé sur le serveur), ouvert une fois le dépôt payé. Logo express ou Image de marque commandés seuls : le questionnaire de marque, ouvert une fois la commande payée (section « Parcours d'achat », « Marque à produire »). |
 | `POST /s/<jeton>/depart` | `{ "donnees": {…}, "final": true }` : brouillon, ou envoi final (vérifie ce qui manque, écrit `questionnaire.json`, crée la fiche du formulaire du site). |
 | `POST /s/<jeton>/depart/fichier?role=photo\|logo&nom=…` | Une image, corps brut avec son `Content-Type` : JPEG, PNG ou WebP (SVG pour le logo seulement), 2,5 Mo au plus, vrai type lu dans les octets ; 30 photos au plus. |
 | `POST /s/<jeton>/depart/retirer` | `{ "id" }` : retire une photo de la file (si elle n'est pas encore poussée). |
@@ -822,6 +838,7 @@ La production quotidienne (Claude, tâche planifiée) n'a **pas** l'`ADMIN_KEY`.
 | `site_pret` | Aperçu prêt (`https://apercu.lmsdigital.ca/<id du site>/…`) : courriel au client avec le lien, les séries de corrections qui restent (gamme) et le lien d'approbation ; le solde annoncé est calculé comme la facture Stripe du solde (au cent près). |
 | `livraison_mensuelle` | Livraison d'un forfait mensuel (service, mois, résumé, liens) : courriel au client et trace en D1 (une par client, service et mois), visible dans /admin et sur la page de suivi du client. |
 | `mise_en_ligne_faite` | Site en ligne (`url`, `domaine`, `domaine_expire_le`, `message` facultatif). Refusé sans le feu vert de `mise_en_ligne.json` (approbation `feu_vert` ; seule autre voie : site actuel déménagé tel quel, payé comptant) ou si `domaine` n'est pas le domaine enregistré de la fiche du site. Trace `en_ligne` (statut « En ligne » dans /admin et sur la page de suivi) ; échéance inscrite comme « Domaine expire le » de /admin (`surveillance.js › svSqlEcheance` : source `manuel`, rappels de l'ancienne échéance effacés si elle recule ; `domaines.js` en tire les rappels J-60 et J-45) ; forfaits mensuels démarrés par `demarrerForfaits` (index.js), la fonction du bouton « Démarrer les forfaits mensuels » : un abonnement déjà noté (même annulé) est laissé tel quel, clé d'idempotence Stripe `lms-abonnement-<demande>` ; courriel « `<domaine>` est en ligne ! » (modèle `site_en_ligne` de `data/courriels.json`, priorité « normal », une seule fois par demande ; lien d'avis Google seulement si la variable `AVIS_GOOGLE` est une adresse https) ; avis à LMS (forfaits démarrés, déjà démarrés, aucun, ou NON démarrés et pourquoi). Un nouveau fichier pour la même demande ne met à jour que l'échéance et l'adresse. |
+| `marque_livree` | Logo express ou Image de marque (seule ou avec un site, payée) : `etape` `propositions`, `corrections` (avec `ronde` 1, 2…) ou `finale` (au moins un `.zip`), `fichiers` (1 à 20 noms en minuscules, `.svg`, `.png`, `.jpg`, `.pdf`, `.zip`) déjà poussés dans `clients/<demande>/livraison/` (vérifié : 1 liste GitHub ; absent : rejeté), `message` facultatif. Trace `marque\|<demande>\|<etape>\|<ronde>` et courriel au client avec le lien de sa page de suivi (séries de corrections qui restent, « J'approuve », fichiers finaux à garder). Sur la page de suivi : vignettes des images et chaque fichier à télécharger par `GET /s/<jeton>/fichiers/<nom>` (seulement un fichier livré à cette demande ; lu dans le dépôt privé, 1 sous-requête, jamais gardé ; images `inline`, PDF et .zip `attachment`, CSP `sandbox`). Le fichier reste téléchargeable tant que le dossier existe (au moins 90 jours après la dernière livraison : conservation). |
 | `acces_recu` | Accès aux comptes (`plateforme` : `google` ou `meta`, `statut` : `recu` ou `refuse`, `note` facultative) : même effet que « Reçu » ou « Remettre à faire » de /admin (`acces.js › accMarquer` : état, `acces.json` en file, un seul lot D1) ; `recu` arrête les rappels J+3 et J+7 ; `refuse` remet l'accès à `attente` et avise LMS. La note paraît sur la carte du client dans /admin › Accès aux comptes (alerte pour `refuse`). |
 
 Formats complets, avec un exemple par type : `README.md` du dépôt `lms-production`.
@@ -856,6 +873,9 @@ import { rtTables, rtTraiter, rtRouter, rtPurger } from "./retours.js";
 Cloudflare Registrar renouvelle les domaines et débite la carte de LMS environ 30 jours avant l'échéance. La date d'échéance vient de la surveillance (lecture RDAP ou saisie dans /admin). Chaque jour, après la surveillance, à **60 puis 45 jours** de l'échéance (jamais à 30 jours ou moins : les alertes de la surveillance prennent le relais) :
 
 - **Abonnement d'hébergement actif** (demande liée à la fiche, forfait Hébergement ou Tranquillité, abonnement Stripe `active`, `trialing` ou `past_due`) : le client apprend que le renouvellement est fait pour lui, « compris dans votre abonnement » pour un .ca, au prix coûtant pour les autres extensions (conditions, art. 6) ; LMS reçoit le montant prévu (prix coûtants indicatifs de Cloudflare : .ca 9,19 $ US, .com 11,17 $ US, variable `DOMAINES_PRIX_USD`, ex. `{"ca":9.5}`), la date du débit et le rappel de vérifier la carte.
+  Le client lit aussi l'estimation en $ CA (LPC, art. 54.4 : il paie en dollars canadiens) : `domCad`, au taux fixe prudent de `catalogue.json › domaines`
+  (`taux_usd_cad`, `taux_date`), arrondie au dollar supérieur, comme l'article 6 des conditions et le forfait Hébergement (avant le paiement). Prix et taux
+  sont aussi dans `catalogue.json › domaines.prix_usd` (test.mjs vérifie qu'ils concordent) ; les changer change les conditions (nouvelle version datée).
 - **Abonnement inactif** : le client apprend que le domaine expirera sauf s'il réactive l'hébergement, le fait renouveler au prix coûtant ou le transfère (code gratuit), avec un lien de réponse prêt pour chaque choix et le lien des conditions ; LMS reçoit la date où couper le renouvellement automatique dans Cloudflare.
 - **Statut inconnu** (fiche sans demande liée) : le client n'est pas avisé ; LMS est avisée et peut forcer le statut dans /admin › Domaines.
 

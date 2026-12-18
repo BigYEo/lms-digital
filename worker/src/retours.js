@@ -4,7 +4,7 @@
  * La production (Claude, tâche planifiée quotidienne) n'a pas l'ADMIN_KEY : elle écrit un fichier JSON par événement
  * dans retours/ du dépôt privé lms-production, nommé <date>-<type>-<id>.json. Le Worker lit ce dossier par l'API GitHub
  * (secret GITHUB_TOKEN, comme la file de production), valide chaque fichier strictement, l'applique, puis le supprime
- * du dépôt. Types : modif_statut, etude_soumission, site_pret, livraison_mensuelle, mise_en_ligne_faite, acces_recu
+ * du dépôt. Types : modif_statut, etude_soumission, site_pret, livraison_mensuelle, mise_en_ligne_faite, acces_recu, marque_livree
  * (formats : README de lms-production). Les deux derniers font ce que seul /admin faisait : site en ligne (forfaits mensuels
  * démarrés comme le bouton de /admin, échéance du domaine inscrite comme « Domaine expire le ») et accès aux comptes reçu.
  *
@@ -18,6 +18,10 @@
  * réponse écrite dans retours/rejets/<nom> (par la file « sortie ») pour que la production corrige, puis supprimé.
  *
  * Client : GET/POST /s/<jeton>/suivi : aperçu du site, approbation (puis facture du solde et paiement Stripe), livraisons mensuelles.
+ * Marque (Logo express, Image de marque complète, seule ou avec le site) : retour marque_livree (propositions, corrections, fichiers
+ * finaux déposés dans clients/<demande>/livraison/), section « Votre marque » de la page de suivi, et GET /s/<jeton>/fichiers/<nom> :
+ * le fichier, lu dans le dépôt privé par l'API GitHub (une sous-requête), seulement s'il a été livré à cette demande. Lien privé :
+ * le jeton de la soumission (160 bits) ; aucun fichier n'est public.
  * Approbation : clients/<demande>/approbation.json dans la file de production ; solde payé (vérifié aux heures) :
  * clients/<demande>/mise_en_ligne.json, le feu vert de la mise en ligne.
  * Admin : GET /admin/retours (fichiers traités ou rejetés, traces), POST /admin/retours { "traiter": true } (un passage tout de suite).
@@ -27,7 +31,7 @@
  * assurerSoumission, enregistrerFacture, demarrerForfaits, catalogue, courriels.
  * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés rt / RT_.
  */
-import { lignesProjet, enSolde, articles, facturer, part, modeExistant } from "./stripe.js";
+import { lignesProjet, enSolde, articles, facturer, part, modeExistant, forfaitMarque } from "./stripe.js";
 import { chiffrer, taxes, enDollars, jetonValide } from "./soumission.js";
 import { paCourrielSoumission, paPied } from "./parcours.js";
 import { MODIF_STATUTS, MODIF_MAX_NOTE, MODIF_MAX_MINUTES_APPEL, modifMois, modifCourrielSuivi } from "./modif.js";
@@ -38,7 +42,7 @@ import { ACC_TYPES, accMarquer } from "./acces.js";
 import { svSqlEcheance, svDomaineRacine, svJour } from "./surveillance.js";
 
 export const RT_DOSSIER = "retours";
-export const RT_TYPES = ["modif_statut", "etude_soumission", "site_pret", "livraison_mensuelle", "mise_en_ligne_faite", "acces_recu"];
+export const RT_TYPES = ["modif_statut", "etude_soumission", "site_pret", "livraison_mensuelle", "mise_en_ligne_faite", "acces_recu", "marque_livree"];
 /** <date>-<type>-<id>.json ; date AAAA-MM-JJ, ou AAAA-MM-JJTHHMM pour ordonner plusieurs événements du même jour. */
 export const RT_NOM = new RegExp("^(\\d{4}-\\d{2}-\\d{2})(?:T\\d{4})?-(" + RT_TYPES.join("|") + ")-([A-Za-z0-9][\\w.-]{0,79})\\.json$");
 export const RT_LOT = 1;                    // nouveaux fichiers par passage (variable RETOURS_LOT, de 1 à 3)
@@ -65,6 +69,12 @@ export const RT_ECHEANCE_ANS = 10;          // un registraire enregistre un doma
 /** acces_recu.statut → état de l'accès, comme les boutons de /admin : « Reçu », « Remettre à faire ». */
 export const RT_ACCES_ETATS = { recu: "recu", refuse: "attente" };
 const RT_SIGNATURE = ["L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"];
+/** marque_livree : étapes, fichiers (dans clients/<demande>/livraison/ du dépôt de production) et leur type servi au client. */
+export const RT_MARQUE_ETAPES = ["propositions", "corrections", "finale"];
+export const RT_MARQUE_MAX_FICHIERS = 20;
+export const RT_MARQUE_FICHIER = /^[a-z0-9][a-z0-9._-]{0,79}\.(svg|png|jpg|pdf|zip)$/;
+const RT_MARQUE_TYPES = { svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", pdf: "application/pdf", zip: "application/zip" };
+export const RT_MARQUE_DOSSIER = "livraison";
 
 export const RT_SQL_TABLES = [
   "CREATE TABLE IF NOT EXISTS rt_fichiers (chemin TEXT NOT NULL, sha TEXT NOT NULL, type TEXT, etat TEXT NOT NULL DEFAULT 'en_cours', etapes TEXT NOT NULL DEFAULT '{}', essais INTEGER NOT NULL DEFAULT 0, pris TEXT, recu TEXT NOT NULL, maj TEXT NOT NULL, detail TEXT, supprime INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chemin, sha))",
@@ -247,6 +257,22 @@ export function rtValider(o, cat, nom = "", maintenant = new Date()) {
     else if (domOk && hote !== dom && !hote.endsWith("." + dom)) erreurs.push(`« url » : le site en ligne doit être sur le domaine ${dom} (ici ${hote})`);
     rtEcheance(o.domaine_expire_le, maintenant, erreurs);
     Object.assign(v, { demande: o.demande, url: u, domaine: dom, domaine_expire_le: o.domaine_expire_le, message: rtChaine(o.message, "message", 1, RT_MAX_TEXTE, erreurs) });
+    ident = String(o.demande || "");
+  } else if (o.type === "marque_livree") {
+    rtCles(o, ["type", "demande", "etape", "ronde", "fichiers", "message"], ["demande", "etape", "fichiers"], erreurs);
+    if (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande)) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
+    if (!RT_MARQUE_ETAPES.includes(o.etape)) erreurs.push("« etape » : propositions (premier envoi), corrections (après une série du client) ou finale (fichiers finaux, après son approbation)");
+    const ronde = o.ronde === undefined ? (o.etape === "corrections" ? null : 0) : o.ronde;
+    if (o.etape === "corrections" ? !(Number.isInteger(ronde) && ronde >= 1 && ronde <= 10) : ronde !== 0) erreurs.push("« ronde » : le numéro de la série de corrections faite (1 à 10) pour corrections ; absente (ou 0) pour propositions et finale");
+    const fichiers = [];
+    if (!Array.isArray(o.fichiers) || !o.fichiers.length || o.fichiers.length > RT_MARQUE_MAX_FICHIERS) erreurs.push(`« fichiers » : liste de 1 à ${RT_MARQUE_MAX_FICHIERS} noms de fichiers déposés dans clients/<demande>/${RT_MARQUE_DOSSIER}/`);
+    else o.fichiers.forEach((x, i) => {
+      if (typeof x !== "string" || !RT_MARQUE_FICHIER.test(x)) erreurs.push(`fichier ${i + 1} : nom en minuscules, chiffres, « . », « _ » ou « - », extension svg, png, jpg, pdf ou zip (ex. proposition-1.png, marque-finale.zip)`);
+      else if (fichiers.includes(x)) erreurs.push(`fichier ${i + 1} : « ${x} » en double`);
+      else fichiers.push(x);
+    });
+    if (o.etape === "finale" && Array.isArray(o.fichiers) && !o.fichiers.some(x => typeof x === "string" && /\.zip$/.test(x))) erreurs.push("« fichiers » : la livraison finale réunit les fichiers dans un .zip (conditions, art. 7)");
+    Object.assign(v, { demande: o.demande, etape: o.etape, ronde, fichiers, message: rtChaine(o.message, "message", 1, RT_MAX_TEXTE, erreurs) });
     ident = String(o.demande || "");
   } else if (o.type === "acces_recu") {
     rtCles(o, ["type", "demande", "plateforme", "statut", "note"], ["demande", "plateforme", "statut"], erreurs);
@@ -626,7 +652,62 @@ async function rtAcces(env, o, v, f) {
   return { resume: `${v.plateforme} : ${v.statut} (${m.avant} → ${m.etat})` };
 }
 
-const RT_APPLIQUER = { modif_statut: rtModif, etude_soumission: rtEtude, site_pret: rtSitePret, livraison_mensuelle: rtLivraison, mise_en_ligne_faite: rtEnLigne, acces_recu: rtAcces };
+/* ------------------------------------------------------------------ marque : propositions, corrections, fichiers finaux */
+/** Le courriel au client d'une livraison de marque (marque_livree). fm : forfait de marque ; lien : page de suivi. */
+export function rtCourrielMarque(d, fm, v, lien) {
+  const s = n => (n > 1 ? "s" : ""), reste = Math.max(0, Number(fm.corrections) - (v.etape === "corrections" ? v.ronde : 0));
+  const corr = reste > 0 ? `- Des changements ? Répondez simplement à ce courriel avec votre liste, en une seule fois${v.etape === "propositions" ? ", en nommant la proposition choisie" : ""} : c'est une série de corrections (il vous en reste ${reste} incluse${s(reste)}).`
+    : "- Des changements ? Répondez à ce courriel avec votre liste : vos séries de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail (rien sans votre accord).";
+  const mot = v.message ? ["Un mot de notre équipe :", v.message, ""] : [];
+  if (v.etape === "finale") return {
+    objet: `Vos fichiers de marque sont prêts · ${d.entreprise}`,
+    corps: [`Bonjour ${rtPrenom(d.nom)},`, "", `Votre ${fm.nom} est terminé : vos fichiers finaux sont prêts à télécharger sur votre page de suivi.`, lien, "", ...mot,
+      "Téléchargez-les et gardez-en une copie : ce lien reste actif au moins 90 jours. Il est personnel : ne le partagez pas.", "",
+      "Merci de votre confiance ! Une question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.", "", ...RT_SIGNATURE].join("\n") };
+  return {
+    objet: v.etape === "propositions" ? `Vos propositions de logo sont prêtes · ${d.entreprise}` : `Vos corrections sont faites : votre logo à jour · ${d.entreprise}`,
+    corps: [`Bonjour ${rtPrenom(d.nom)},`, "",
+      v.etape === "propositions" ? `Vos ${fm.propositions} propositions pour le logo de ${d.entreprise} sont prêtes. Voyez-les sur votre page de suivi :` : `Vos corrections (série ${v.ronde}) sont faites : voici le logo de ${d.entreprise} à jour, sur votre page de suivi :`,
+      lien, "", ...mot, "Prochaine étape :", corr,
+      `- Tout vous convient ? Répondez « J'approuve »${v.etape === "propositions" ? " avec le numéro de la proposition choisie" : ""} : vos fichiers finaux vous arrivent ${fm.delai_final} plus tard, par un lien de téléchargement privé.`, "",
+      "Ce lien est personnel : ne le partagez pas.", "Une question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.", "", ...RT_SIGNATURE].join("\n") };
+}
+/**
+ * marque_livree : la production a déposé des fichiers dans clients/<demande>/livraison/ (propositions, version corrigée, fichiers finaux).
+ * Vérifie la commande (forfait de marque à produire, payée) et que chaque fichier est bien dans le dépôt (une liste GitHub), garde la
+ * trace (page de suivi, et la liste des fichiers que le client peut télécharger), puis envoie le lien de la page de suivi au client.
+ */
+async function rtMarque(env, o, v, f) {
+  const cat = o.catalogue, d = await o.lireDemande(env, v.demande);
+  if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
+  const fm = forfaitMarque(cat, d.donnees, true);
+  if (!fm) return { rejet: ["cette demande n'a pas de Logo express ni d'Image de marque à livrer"] };
+  if (d.statut === "fermee") return { rejet: ["la demande est fermée"] };
+  if (v.etape === "corrections" && v.ronde > Number(fm.corrections) + 5) return { rejet: [`« ronde » ${v.ronde} : ${fm.nom} comprend ${fm.corrections} séries de corrections ; au-delà, un prix avant tout travail (Simon)`] };
+  const idt = `marque|${d.id}|${v.etape}|${v.ronde}`, quand = new Date().toISOString();
+  if (!f.etapes.maj) {
+    const fs = await o.facturesDe(env, d.id);
+    if (!rtPaye(fs)) return { rejet: ["la commande n'est pas encore payée : rien ne se livre avant le paiement"] };
+    const r = await rtGh(env, "GET", "contents/" + cheminClient(d.id) + "/" + RT_MARQUE_DOSSIER);
+    if (r.status === 404) return { rejet: [`dossier ${cheminClient(d.id)}/${RT_MARQUE_DOSSIER}/ introuvable dans le dépôt : y déposer les fichiers (et pousser) avant le retour`] };
+    if (!r.ok) throw new Error("liste GitHub " + r.status);
+    const l = await r.json().catch(() => null), vus = new Map((Array.isArray(l) ? l : []).filter(x => x && x.type === "file").map(x => [x.name, x]));
+    const absents = v.fichiers.filter(n => !vus.has(n));
+    if (absents.length) return { rejet: absents.map(n => `fichier absent du dépôt : ${cheminClient(d.id)}/${RT_MARQUE_DOSSIER}/${n} (dépose-le et pousse-le avant le retour)`) };
+    const donnees = { etape: v.etape, ronde: v.ronde, fichiers: v.fichiers.map(n => ({ nom: n, taille: Number(vus.get(n).size) || null })), message: v.message || null };
+    await rtLot(env, [env.DB.prepare(RT_SQL_TRACE).bind(idt, "marque", d.id, idSiteDe(d.id), v.etape, null, JSON.stringify(donnees), null, quand), f.noter({ maj: true })]);
+  }
+  if (f.etapes.courriel === undefined) {
+    const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+    const m = rtCourrielMarque(d, fm, v, so ? RT_ORIGINE + "/s/" + so.jeton + "/suivi" : "(lien de votre page de suivi : écrivez-nous)");
+    const courriel = so && RT_COURRIEL.test(d.contact || "") ? await rtCourriel(env, o, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal" }) : "sans_courriel";
+    await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_ETAT).bind(idt, courriel, quand), f.noter({ courriel })]);
+    if (!rtParti(courriel)) await rtAvisNonParti(env, o, d, courriel, m.objet, m.corps);
+  }
+  return { resume: `${fm.nom} : ${v.etape}${v.etape === "corrections" ? " " + v.ronde : ""} · ${v.fichiers.length} fichier(s) · courriel ${f.etapes.courriel}` };
+}
+
+const RT_APPLIQUER = { modif_statut: rtModif, etude_soumission: rtEtude, site_pret: rtSitePret, livraison_mensuelle: rtLivraison, mise_en_ligne_faite: rtEnLigne, acces_recu: rtAcces, marque_livree: rtMarque };
 
 /* ------------------------------------------------------------------ passage (tâche aux 5 minutes) */
 /** Réponse à la production pour un fichier rejeté : retours/rejets/<nom>, poussé par la file « sortie ». */
@@ -764,6 +845,9 @@ label.ok{display:flex;gap:12px;align-items:flex-start;margin-top:12px;cursor:poi
 .etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:12px 14px;margin:12px 0;font-weight:600}.err{background:var(--errs);color:var(--err);border-radius:12px;padding:12px 14px;margin:12px 0;font-weight:600}
 .note{background:var(--bg);border-radius:10px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 ul.liv{list-style:none;margin:8px 0 0;padding:0}ul.liv li{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 10px}ul.liv p{white-space:pre-wrap;overflow-wrap:anywhere}
+.mq{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin:12px 0 0;padding:0;list-style:none}.mq li{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
+.mq img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#fff}.mq p{margin:0;padding:8px 10px;font-size:14px;overflow-wrap:anywhere}
+details.av{margin-top:14px}details.av summary{cursor:pointer;font-weight:600}
 footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}
 </style>`;
 function rtPage(titre, corps) {
@@ -771,11 +855,37 @@ function rtPage(titre, corps) {
     `<body><main>${corps}<footer>LMS Digital · <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> · 819 921-2085</footer></main></body></html>`;
 }
 const rtHtml = (html, status = 200) => new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY",
-  "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } });
+  "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } });
 const rtMessage = (titre, texte, status = 200) => rtHtml(rtPage(titre, `<div class="carte"><p class="mut small">LMS Digital</p><h1>${rtEsc(titre)}</h1><p>${rtEsc(texte)}</p></div>`), status);
+
+/**
+ * Marque (Logo express, Image de marque complète) sur la page de suivi : la dernière livraison (images en vignettes, chaque fichier à
+ * télécharger), la suite (corrections, approbation), puis les livraisons d'avant. Liens relatifs : /s/<jeton>/fichiers/<nom>.
+ * "" sans forfait de marque à produire.
+ */
+export function rtBlocMarque(cat, d, traces) {
+  const fm = forfaitMarque(cat, d.donnees, true);
+  if (!fm) return "";
+  const seule = d.donnees.depart === "marque", s = n => (n > 1 ? "s" : "");
+  const L = traces.filter(t => t.type === "marque").sort((a, b) => b.maj.localeCompare(a.maj));
+  const h = `<h2>${seule ? "Votre " + rtEsc(fm.nom) : "Votre marque · " + rtEsc(fm.nom)}</h2>`;
+  if (!L.length) return h + `<p>Nous préparons vos ${rtEsc(fm.propositions)} propositions : vous recevez un courriel dès qu'elles sont prêtes, et elles s'afficheront ici.</p>`;
+  const titre = x => x.etape === "finale" ? "Vos fichiers finaux" : x.etape === "propositions" ? "Vos propositions" : `Après la série ${rtEsc(x.ronde)} de corrections`;
+  const fichiers = x => `<ul class="mq">${(x.fichiers || []).filter(f => RT_MARQUE_FICHIER.test(f.nom || "")).map(f => {
+    const img = /\.(png|jpg|svg)$/.test(f.nom), u = "fichiers/" + encodeURIComponent(f.nom);
+    return `<li>${img ? `<img src="${rtEsc(u)}" alt="${rtEsc(f.nom)}" loading="lazy">` : ""}<p><a href="${rtEsc(u)}${img ? "?telecharger=1" : ""}" download>${rtEsc(f.nom)}</a>${f.taille ? ` <span class="mut">(${rtEsc(Math.max(1, Math.round(f.taille / 1024)))} Ko)</span>` : ""}</p></li>`; }).join("")}</ul>`;
+  const [a, ...avant] = L, x = rtLire(a.donnees), reste = Math.max(0, Number(fm.corrections) - (x.etape === "corrections" ? Number(x.ronde) || 0 : 0));
+  const suite = x.etape === "finale" ? `<div class="etat">Livré le ${rtEsc(rtDate(a.maj))}. Merci !</div><p>Téléchargez vos fichiers et gardez-en une copie : ce lien reste actif au moins 90 jours.</p>`
+    : `<p>${reste > 0 ? `Des changements ? Répondez au courriel avec votre liste, en une seule fois (il vous reste ${rtEsc(reste)} série${s(reste)} de corrections incluse${s(reste)}).` : "Des changements ? Répondez au courriel : vos séries de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail."} Tout vous convient ? Répondez « J'approuve »${x.etape === "propositions" ? " avec le numéro de la proposition choisie" : ""} : vos fichiers finaux arrivent ${rtEsc(fm.delai_final)} plus tard.</p>`;
+  return h + `<h3 style="margin:14px 0 0;font-size:16px">${titre(x)} <span class="mut small" style="font-weight:400">· ${rtEsc(rtDate(a.maj))}</span></h3>` +
+    (x.message ? `<p class="note small">${rtEsc(x.message)}</p>` : "") + fichiers(x) + suite +
+    (avant.length ? `<details class="av"><summary>Livraisons précédentes</summary>${avant.map(t => { const y = rtLire(t.donnees); return `<h3 style="margin:14px 0 0;font-size:15px">${titre(y)} <span class="mut small" style="font-weight:400">· ${rtEsc(rtDate(t.maj))}</span></h3>${fichiers(y)}`; }).join("")}</details>` : "");
+}
 
 /** Page de suivi. e = { d, fs, traces, erreur } */
 export function rtPageSuivi(cat, d, e) {
+  if (d.donnees && d.donnees.depart === "marque") return rtPage("Suivi de votre marque", `<div class="carte"><p class="mut small">LMS Digital · suivi de votre marque</p><h1>${rtEsc(d.entreprise)}</h1>${rtBlocMarque(cat, d, e.traces)}
+<p class="small mut" style="margin-top:22px">Ce lien est personnel : ne le partagez pas. Une question ? Répondez à nos courriels ou appelez au 819 921-2085.</p></div>`);
   const ap = e.traces.filter(t => t.type === "apercu").sort((a, b) => b.maj.localeCompare(a.maj))[0] || null;
   const a = ap ? rtLire(ap.donnees) : null, appr = e.traces.find(t => t.type === "approbation"), el = e.traces.find(t => t.type === "en_ligne");
   const { reste, solde, soldeF } = rtSuite(cat, d, e.fs, a ? a.ronde : 0);
@@ -805,7 +915,7 @@ export function rtPageSuivi(cat, d, e) {
   const liv = e.traces.filter(t => t.type === "livraison").sort((x, y) => (y.mois || "").localeCompare(x.mois || ""));
   const livs = liv.length ? `<h2>Livraisons mensuelles</h2><ul class="liv">${liv.map(t => { const x = rtLire(t.donnees), fo = cat.forfaits.find(z => z.id === t.service);
     return `<li><b>${rtEsc(fo ? fo.nom : t.service)} · ${rtEsc(RT_MOIS.test(t.mois || "") ? rtNomMois(t.mois) : t.mois)}</b><p class="small">${rtEsc(x.resume)}</p>${(x.liens || []).map(l => `<p class="small"><a href="${rtEsc(l.url)}" target="_blank" rel="noopener">${rtEsc(l.titre)}</a></p>`).join("")}</li>`; }).join("")}</ul>` : "";
-  return rtPage("Suivi de votre site", `<div class="carte"><p class="mut small">LMS Digital · suivi de votre site</p><h1>${rtEsc(d.entreprise)}</h1>${bloc}${livs}
+  return rtPage("Suivi de votre site", `<div class="carte"><p class="mut small">LMS Digital · suivi de votre site</p><h1>${rtEsc(d.entreprise)}</h1>${bloc}${rtBlocMarque(cat, d, e.traces)}${livs}
 <p class="small mut" style="margin-top:22px">Ce lien est personnel : ne le partagez pas. Une question ? Répondez à nos courriels ou appelez au 819 921-2085.</p></div>`);
 }
 
@@ -814,13 +924,14 @@ async function rtSuivi(req, env, ctx, o, jeton) {
   if (!jetonValide(jeton)) return introuvable();
   await o.assurerTables(env);
   const so = await env.DB.prepare("SELECT jeton, demande, statut FROM soumissions WHERE jeton = ?1").bind(jeton).first();
-  const d = so && await o.lireDemande(env, so.demande);
-  if (!d || !rtProjetSite(d)) return introuvable();
+  const d = so && await o.lireDemande(env, so.demande), cat = o.catalogue;
+  const seule = !!(d && d.donnees && d.donnees.depart === "marque" && forfaitMarque(cat, d.donnees, true));     // Logo express, Image de marque
+  if (!d || !(rtProjetSite(d) || seule)) return introuvable();
   const fs = await o.facturesDe(env, d.id);
-  if (!rtPaye(fs)) return rtMessage("Suivi de votre site", "Cette page s'ouvre après le dépôt. Si vous venez de payer, rechargez-la dans une minute.");
+  if (!rtPaye(fs)) return rtMessage(seule ? "Suivi de votre marque" : "Suivi de votre site", `Cette page s'ouvre après ${seule ? "le paiement" : "le dépôt"}. Si vous venez de payer, rechargez-la dans une minute.`);
   const traces = (await env.DB.prepare(RT_SQL_TRACES_DEMANDE).bind(d.id).all()).results || [];
-  const cat = o.catalogue;
   if (req.method !== "POST") return rtHtml(rtPageSuivi(cat, d, { fs, traces }));
+  if (seule) return rtMessage("Suivi de votre marque", "Pour approuver votre logo, répondez « J'approuve » au courriel de vos propositions.", 405);
   const soi = new URL(req.url).origin, origine = req.headers.get("Origin");
   if (origine && origine !== "null" && origine !== soi) return rtMessage("Envoi refusé", "Cette approbation ne vient pas de votre page de suivi.", 403);
   const ap = traces.filter(t => t.type === "apercu").sort((a, b) => b.maj.localeCompare(a.maj))[0];
@@ -859,6 +970,30 @@ async function rtSuivi(req, env, ctx, o, jeton) {
   return rtHtml(rtPageSuivi(cat, d, { fs, traces }));
 }
 
+/**
+ * GET /s/<jeton>/fichiers/<nom> : un fichier de marque livré à cette demande (trace marque_livree), lu dans le dépôt privé de production
+ * (contents/clients/<demande>/livraison/<nom>, contenu brut, une sous-requête) et transmis tel quel, sans être gardé. Images affichées
+ * dans la page de suivi (« ?telecharger=1 » : enregistrées) ; PDF et .zip toujours enregistrés. SVG et le reste : CSP « sandbox »,
+ * aucun script possible dans l'origine de /admin. Lien privé : le jeton de la soumission.
+ */
+async function rtFichierMarque(req, env, o, jeton, nom) {
+  const introuvable = () => rtMessage("Fichier introuvable", "Ce lien n'est pas valide, ou le fichier n'est plus disponible. Écrivez-nous : on vous le renvoie.", 404);
+  if (!jetonValide(jeton) || !RT_MARQUE_FICHIER.test(nom)) return introuvable();
+  await o.assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande, statut FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  const d = so && await o.lireDemande(env, so.demande);
+  if (!d || !forfaitMarque(o.catalogue, d.donnees, true)) return introuvable();
+  if (!rtPaye(await o.facturesDe(env, d.id))) return introuvable();
+  const traces = (await env.DB.prepare(RT_SQL_TRACES_DEMANDE).bind(d.id).all()).results || [];
+  if (!traces.some(t => t.type === "marque" && (rtLire(t.donnees).fichiers || []).some(f => f && f.nom === nom))) return introuvable();
+  if (!env.GITHUB_TOKEN || !RT_DEPOT.test(env.GITHUB_DEPOT || "")) return introuvable();
+  const r = await rtGh(env, "GET", "contents/" + cheminClient(d.id) + "/" + RT_MARQUE_DOSSIER + "/" + encodeURIComponent(nom), { brut: true });
+  if (!r.ok) { if (r.body) try { await r.body.cancel(); } catch { /* déjà lu */ } return introuvable(); }
+  const ext = nom.split(".").pop(), image = ["png", "jpg", "svg"].includes(ext) && new URL(req.url).searchParams.get("telecharger") !== "1";
+  return new Response(r.body, { headers: { "Content-Type": RT_MARQUE_TYPES[ext], "Content-Disposition": `${image ? "inline" : "attachment"}; filename="${nom}"`,
+    "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" } });
+}
+
 /* ------------------------------------------------------------------ administration */
 async function rtAdmin(req, env, o) {
   if (!(await o.autorise(req, env))) return rtJson({ ok: false, erreur: "Clé invalide." }, 401);
@@ -880,5 +1015,7 @@ export async function rtRouter(req, env, ctx, o) {
   if (p === "/admin/retours" && (m === "GET" || m === "POST")) return rtAdmin(req, env, o);
   const s = p.match(/^\/s\/([^/]+)\/suivi$/);
   if (s && (m === "GET" || m === "POST")) return rtSuivi(req, env, ctx, o, s[1]);
+  const fi = p.match(/^\/s\/([^/]+)\/fichiers\/([^/]{1,100})$/);
+  if (fi && m === "GET") return rtFichierMarque(req, env, o, fi[1], fi[2]);
   return null;
 }

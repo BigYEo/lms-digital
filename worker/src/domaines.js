@@ -28,7 +28,8 @@ export const DOM_SEUILS = [60, 45];              // jours avant l'échéance
 export const DOM_PLANCHER = 30;                  // à 30 jours ou moins : Cloudflare a renouvelé (ou va le faire) ; plus de rappel au client
 export const DOM_DEBIT_JOURS = 30;               // Cloudflare Registrar débite environ 30 jours avant l'échéance
 export const DOM_LOT = 5;                        // courriels aux clients par jour au plus (3 sous-requêtes chacun ; 50 par passage), la suite le lendemain
-/** Prix coûtant indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026) ; variable DOMAINES_PRIX_USD (JSON) pour les changer. */
+/** Prix coûtant indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026) ; variable DOMAINES_PRIX_USD (JSON) pour les changer.
+ *  Les mêmes que data/catalogue.json › domaines.prix_usd (test.mjs le vérifie), d'où vient aussi le taux de l'estimation en $ CA (domCad). */
 export const DOM_PRIX_USD = { ca: 9.19, com: 11.17 };
 export const DOM_FORFAITS = ["tranquillite", "hebergement"];   // forfaits qui comprennent l'hébergement (Tranquillité d'abord : il le comprend)
 export const DOM_ACTIFS = ["active", "trialing", "past_due"];  // statuts Stripe d'un abonnement encore en vigueur
@@ -66,6 +67,15 @@ const domDecale = (jour, n) => new Date(domUtc(jour) + n * 864e5).toISOString().
 let domF = null;
 const domDate = jour => (domF || (domF = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "UTC" }))).format(domUtc(jour) + 12 * 3600e3);
 const domUsd = x => new Intl.NumberFormat("fr-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x) + "\u00a0$\u00a0US";
+/**
+ * Estimation en $ CA d'un prix du registraire en $ US (LPC, art. 54.4 : le client paie en dollars canadiens) : taux fixe prudent de
+ * catalogue.json › domaines (taux_usd_cad, taux_date), arrondie au dollar supérieur ; même calcul que tools/build.py › dom_cad
+ * (conditions, art. 6). null sans prix ou sans taux.
+ */
+export function domCad(catalogue, usd) {
+  const taux = catalogue && catalogue.domaines && Number(catalogue.domaines.taux_usd_cad);
+  return typeof usd === "number" && usd > 0 && taux > 0 ? Math.ceil(Math.round(usd * taux * 1e6) / 1e6) : null;
+}
 const domLire = s => { try { return JSON.parse(s || "null"); } catch { return null; } };
 const domPrenom = nom => String(nom || "").trim().split(/\s+/)[0] || "";
 /** Prix coûtant indicatif d'une extension (DOMAINES_PRIX_USD peut le changer), ou null. */
@@ -97,7 +107,8 @@ export function domLigne(env, x, aujourdhui, catalogue) {
     expire: x.domaine_expire || null, source_date: x.domaine_expire ? (x.domaine_expire_source === "rdap" ? "rdap" : "manuel") : null,
     jours: x.domaine_expire ? domEcart(aujourdhui, x.domaine_expire) : null, debit_prevu: x.domaine_expire ? domDecale(x.domaine_expire, -DOM_DEBIT_JOURS) : null,
     demande: x.demande || null, client_nom: x.client_nom || "", courriel: a, statut, source, force: x.force || null, forfait, forfait_nom: nomForfait,
-    retard: abonnements.includes("past_due"), compris: statut === "actif" && tld === "ca", prix_usd: tld ? domPrix(env, tld) : null
+    retard: abonnements.includes("past_due"), compris: statut === "actif" && tld === "ca", prix_usd: tld ? domPrix(env, tld) : null,
+    prix_cad: tld ? domCad(catalogue, domPrix(env, tld)) : null
   };
 }
 /** Seuil du jour (60 ou 45), ou null : seulement entre 30 jours (exclus) et 60 jours (inclus). */
@@ -110,7 +121,7 @@ export function domSeuil(jours) {
 /* ------------------------------------------------------------------ courriels */
 const domMailto = (sujet) => "mailto:info@lmsdigital.ca?subject=" + encodeURIComponent(sujet);
 export function domCourrielClient(l) {
-  const prix = l.prix_usd != null ? `environ ${domUsd(l.prix_usd)} par année` : "au prix du registraire";
+  const prix = l.prix_usd != null ? `environ ${domUsd(l.prix_usd)} par année${l.prix_cad ? `, soit environ ${l.prix_cad}\u00a0$\u00a0CA, facturés en dollars canadiens au taux du jour` : ""}` : "au prix du registraire";
   const pied = ["", "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"];
   if (l.statut === "actif") return {
     objet: `Votre domaine ${l.domaine} sera renouvelé · rien à faire`,

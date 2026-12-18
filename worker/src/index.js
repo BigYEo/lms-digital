@@ -18,6 +18,8 @@
  * GET  /s/<jeton>/kit        Trousse de marque du client (fichiers fabriqués dans son navigateur), une fois payé.
  * GET  /kit/exemple          exemple public de la Trousse de marque (marque fictive).
  * GET/POST /s/<jeton>/depart questionnaire de démarrage du client (après le dépôt) : textes, services, photos, domaine.
+ *                            Logo express ou Image de marque commandés seuls : questionnaire de marque (après le paiement).
+ * GET  /s/<jeton>/fichiers/<nom> fichier de marque livré (retour marque_livree), lu dans le dépôt privé (retours.js).
  * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
  * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
  * GET/POST /admin/surveillance  surveillance des sites clients (src/surveillance.js) : état, disponibilité, réglages.
@@ -39,11 +41,11 @@ import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
 // typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
 import { typoTexte, typoHtml } from "./typo.js";
-import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires } from "./stripe.js";
+import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS, adrValider, adrRegion, adrDe, adrTexte, ADR_NOMS } from "./soumission.js";
 import { pageKit, cspKit, DESIGN_EXEMPLE } from "./kitpage.js";
-import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, MAX_OCTETS_SVG, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, svgActif, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
+import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, MAX_OCTETS_SVG, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, svgActif, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie, MAX_IMAGES_MARQUE, validerMarque, manquantsMarque, ficheMarque, pageMarque, joursOuvrables, joursDe } from "./depart.js";
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, SQL_SITES_COLONNES, adressePostaleValide, piedLcap, MESSAGES_JOURS, LIMITE_MESSAGES, LIMITE_MESSAGES_JOUR, LIMITE_MESSAGES_SITE_JOUR, SQL_LIMITES_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
@@ -461,15 +463,18 @@ async function assurerSoumission(env, d) {
 }
 /** Projet de site (pas seulement une marque) : il a un questionnaire de démarrage. Un site actuel déménagé tel quel (ou à l'étude) n'en a pas. */
 const projetSite = d => !!(d && d.donnees && d.donnees.depart && d.donnees.depart !== "marque" && !["demenager", "etude"].includes(modeExistant(d.donnees)));
+/** Logo express ou Image de marque commandés seuls : questionnaire de marque (depart.js › pageMarque), fiches de production, fichiers par lien privé. */
+const projetMarque = d => !!(d && marqueAProduire(catalogue, d.donnees));
 /** Site actuel déménagé tel quel (« J'ai déjà un site », payé comptant) : fiche de production, pas de questionnaire. */
 const projetDemenage = d => !!(d && d.donnees && modeExistant(d.donnees) === "demenager");
-/** Note de la facture Stripe : où aller après le paiement (kit à télécharger, questionnaire de démarrage). */
+/** Note de la facture Stripe : où aller après le paiement (kit à télécharger, questionnaire de démarrage ou de marque). */
 async function lienKit(env, d, origine) {
-  if (!avecKit(d) && !projetSite(d)) return "";
+  if (!avecKit(d) && !projetSite(d) && !projetMarque(d)) return "";
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
   if (!so) return "";
   const u = origine + "/s/" + so.jeton;
-  return [avecKit(d) ? "téléchargez votre Trousse de marque ici : " + u + "/kit" : "", projetSite(d) ? "remplissez le questionnaire de démarrage de votre site ici : " + u + "/depart" : ""].filter(Boolean).join(" ; ");
+  return [avecKit(d) ? "téléchargez votre Trousse de marque ici : " + u + "/kit" : "", projetSite(d) ? "remplissez le questionnaire de démarrage de votre site ici : " + u + "/depart" : "",
+    projetMarque(d) ? "remplissez le questionnaire de marque ici : " + u + "/depart" : ""].filter(Boolean).join(" ; ");
 }
 
 async function adminSoumission(req, env) {
@@ -542,11 +547,18 @@ async function fileCommande(env, d, origine) {
   const sa = paSiteActuel(catalogue, d.donnees);
   // L'adresse d'affaires (facture, taxes) ne sert pas à la production : elle reste avec la demande, pas dans le dépôt de production.
   const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: (({ adresse_affaires, ...p }) => p)(d.donnees || {}), calcul, prix_figes: fgResume(d.fige),
-    factures: await facturesDe(env, d.id), questionnaire: so && projetSite(d) ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString(),
+    factures: await facturesDe(env, d.id), questionnaire: so && (projetSite(d) || projetMarque(d)) ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString(),
+    ...((fm => fm ? { marque: { forfait: fm.id, nom: fm.nom, propositions: fm.propositions, corrections: fm.corrections, delai_propositions: fm.delai, delai_final: fm.delai_final,
+      formats: fm.formats || [], promis_au_client: livraisonMarque(fm, { site: projetSite(d) }), creation: (d.donnees.marque || {}).design || null,
+      livraison: `Fichiers dans clients/${d.id}/livraison/, puis le retour marque_livree (README de lms-production) : le client les télécharge sur sa page de suivi.` } } : null)(forfaitMarque(catalogue, d.donnees, true)) || {}),
     ...(sa ? { site_actuel: sa } : {}),
     ...((mo => mo ? { modele: mo } : {})(optionsModele(catalogue, d.donnees))),     // options du modèle gardées et retirées : produire sans les sections retirées
     ...((gi => gi ? { gamme: gi } : {})(inclusGamme(catalogue, d.donnees))),        // comprises dans la gamme (Haut de gamme) : gardées, ou retirées (à ne pas produire)
     alertes: alertesCommande(catalogue, d.donnees),                                  // à vérifier avant de produire (mise en ligne corrigée, site hébergé ailleurs…)
+    ...(projetMarque(d) ? { a_faire: [
+      "Attendre clients/" + d.id + "/questionnaire.json : le questionnaire de marque, que le client remplit juste après le paiement (lien dans « questionnaire »). Le délai promis court à partir de sa réception.",
+      "Ensuite, suivre sa « consigne » : propositions, corrections et fichiers finaux, livrés par le retour marque_livree (README de lms-production ; jamais de route /admin)."
+    ] } : {}),
     ...(sa && sa.mode === "demenager" ? { a_faire: [
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
       `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,
@@ -562,16 +574,21 @@ async function departClient(req, env, ctx, jeton, action) {
   await assurerTables(env);
   const so = await env.DB.prepare("SELECT jeton, demande, statut FROM soumissions WHERE jeton = ?1").bind(jeton).first();
   const d = so && await lireDemande(env, so.demande);
-  if (!d || !projetSite(d)) return introuvable();
+  // Site : questionnaire de démarrage. Logo express ou Image de marque commandés seuls : questionnaire de marque (même route, même brouillon,
+  // mêmes fichiers, même file de production ; depart.js › pageMarque, validerMarque, ficheMarque).
+  const fm = d && projetMarque(d) ? forfaitMarque(catalogue, d.donnees, true) : null;
+  if (!d || !(projetSite(d) || fm)) return introuvable();
   const fs = await facturesDe(env, d.id);
   if (!kitPaye(fs)) return req.method === "GET"
-    ? pageHtml(pageMessage("Questionnaire de démarrage", "Le questionnaire sera disponible ici dès que votre dépôt est payé. Si vous venez de payer, rechargez la page dans une minute."))
-    : json({ ok: false, erreur: "Le questionnaire s'ouvre après le dépôt." }, 403);
+    ? pageHtml(fm ? pageMessage("Questionnaire de marque", "Le questionnaire sera disponible ici dès que votre paiement est reçu. Si vous venez de payer, rechargez la page dans une minute.")
+      : pageMessage("Questionnaire de démarrage", "Le questionnaire sera disponible ici dès que votre dépôt est payé. Si vous venez de payer, rechargez la page dans une minute."))
+    : json({ ok: false, erreur: fm ? "Le questionnaire s'ouvre après le paiement." : "Le questionnaire s'ouvre après le dépôt." }, 403);
   const base = cheminClient(d.id);
   const listeFichiers = async () => (await env.DB.prepare("SELECT id, role, nom, type, taille, chemin, cree, parties FROM fichiers WHERE demande = ?1 ORDER BY cree").bind(d.id).all()).results || [];
   if (req.method === "GET" && !action) {
     const dep = await env.DB.prepare("SELECT donnees, soumis FROM departs WHERE demande = ?1").bind(d.id).first();
-    return pageHtml(pageDepart(catalogue, d, jeton, dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null, await listeFichiers(), await accPourDepart(env, d, catalogue)));
+    const x = dep ? { donnees: JSON.parse(dep.donnees), soumis: dep.soumis } : null;
+    return pageHtml(fm ? pageMarque(catalogue, d, jeton, x, await listeFichiers()) : pageDepart(catalogue, d, jeton, x, await listeFichiers(), await accPourDepart(env, d, catalogue)));
   }
   if (req.method !== "POST") return json({ ok: false, erreur: "Méthode non permise." }, 405);
   if (action === "fichier") {
@@ -582,8 +599,8 @@ async function departClient(req, env, ctx, jeton, action) {
     if (!typeReel(octets, type)) return json({ ok: false, erreur: "Ce fichier n'est pas une image valide." }, 415);
     if (type === "image/svg+xml" && octets.length > MAX_OCTETS_SVG) return json({ ok: false, erreur: "Logo SVG trop lourd (1 Mo au plus). Envoyez-le en PNG." }, 413);
     if (type === "image/svg+xml" && svgActif(octets)) return json({ ok: false, erreur: "Ce logo SVG contient du code ou des liens externes. Exportez-le de nouveau en SVG simple (sans script), ou envoyez-le en PNG." }, 415);
-    const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
-    if (role === "photo" && photos.length >= MAX_PHOTOS) return json({ ok: false, erreur: `${MAX_PHOTOS} photos au plus. Retirez-en une pour en ajouter une autre.` }, 409);
+    const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo"), max = fm ? MAX_IMAGES_MARQUE : MAX_PHOTOS;
+    if (role === "photo" && photos.length >= max) return json({ ok: false, erreur: `${max} ${fm ? "images" : "photos"} au plus. Retirez-en une pour en ajouter une autre.` }, 409);
     const nomOrig = (u.searchParams.get("nom") || "photo").slice(0, 80);
     const nom = role === "logo" ? "logo." + TYPES_IMAGES[type] : nomFichier(nomOrig, type, photos.length + 1 + fsx.filter(f => f.role === "retire").length);
     const chemin = base + (role === "logo" ? "/" : "/photos/") + nom;
@@ -605,20 +622,33 @@ async function departClient(req, env, ctx, jeton, action) {
   }
   if (!b) return json({ ok: false, erreur: "Questionnaire invalide." }, 400);
   if (JSON.stringify(b).length > 60000) return json({ ok: false, erreur: "Questionnaire trop long." }, 413);
-  const { donnees, erreur: er } = validerDepart(b.donnees, d);     // la commande dit si « Écrivez-les pour moi » est permis, et les questions du modèle
+  // la commande dit si « Écrivez-les pour moi » est permis, et les questions du modèle ; marque : les questions du forfait
+  const { donnees, erreur: er } = fm ? validerMarque(b.donnees, fm) : validerDepart(b.donnees, d);
   if (er) return json({ ok: false, erreur: er }, 400);
   const fsx = await listeFichiers(), photos = fsx.filter(f => f.role === "photo");
-  if (b.final) { const m = manquants(donnees, photos.length, d); if (m.length) return json({ ok: false, erreur: "Il manque : " + m.join(", ") + ".", manquants: m }, 400); }
+  if (b.final) { const m = fm ? manquantsMarque(donnees, fm) : manquants(donnees, photos.length, d); if (m.length) return json({ ok: false, erreur: "Il manque : " + m.join(", ") + ".", manquants: m }, 400); }
   const quand = new Date().toISOString();
   await env.DB.prepare("INSERT INTO departs (demande, donnees, cree, maj, soumis) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(demande) DO UPDATE SET donnees = excluded.donnees, maj = excluded.maj, soumis = COALESCE(excluded.soumis, departs.soumis)")
     .bind(d.id, JSON.stringify(donnees), quand, b.final ? quand : null).run();
-  if (b.final) {
+  if (b.final && fm) {
+    // Questionnaire de marque : la fiche part à la production (ce qu'il faut livrer, échéance des propositions) ; LMS est avisée.
+    const fiche = ficheMarque(catalogue, d, donnees, fsx, quand);
+    if (fiche.fichiers.some(f => f.parties)) fiche.consigne_fichiers = CONSIGNE_PARTIES;
+    await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de marque · " + d.id);
+    ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire de marque reçu · ${d.id} · ${d.entreprise}`,
+      corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de marque (${fm.nom}) : ${photos.length} image(s)${fsx.some(f => f.role === "logo") ? " et son logo actuel" : ""}.\nPropositions promises au client : ${fm.delai}, au plus tard le ${fiche.echeance_propositions || "—"}. Tout est dans la file de production.` }).catch(() => {}));
+  } else if (b.final) {
     const leg = donnees.legendes || {}, qm = questionsModeleFiche(d.donnees, donnees.modele);
     const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, ...(qm ? { questions_modele: qm } : {}), consigne: CONSIGNE_QUESTIONNAIRE,
       fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille,
       ...(f.role === "photo" && leg[f.id] ? { legende: leg[f.id] } : {}),
       ...(Number(f.parties) > 1 ? { parties: cheminsParties(f.chemin, Number(f.parties)) } : {}) })) };
     if (fiche.fichiers.some(f => f.parties)) fiche.consigne_fichiers = CONSIGNE_PARTIES;
+    // Logo express ou Image de marque avec le site : ce qu'il faut livrer et l'échéance des propositions (délai du forfait après ce questionnaire)
+    { const fmS = forfaitMarque(catalogue, d.donnees, true), n = fmS ? joursDe(fmS.delai) : null;
+      if (fmS) fiche.marque = { forfait: fmS.id, nom: fmS.nom, propositions: fmS.propositions, corrections: fmS.corrections, formats: fmS.formats || [], promis_au_client: livraisonMarque(fmS, { site: true }),
+        echeance_propositions: n ? joursOuvrables(quand, n) : null, creation: (d.donnees.marque || {}).design || null,
+        consigne: "Le logo se fait à partir de « creation » et des réponses du questionnaire (slogan, couleurs_logo, aime, logo actuel) ; propositions, corrections et fichiers finaux livrés par le retour marque_livree (fichiers dans clients/" + d.id + "/livraison/), à part de l'aperçu du site." }; }
     // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
     // Adresse du questionnaire (complète, avec le code postal) : adresse postale du commerce au bas des courriels envoyés à ses clients (LCAP).
     const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire,
@@ -646,10 +676,12 @@ async function soumissionPublique(req, env, ctx, jeton) {
   const fs = await facturesDe(env, d.id);
   let f = fs.find(x => x.type === c.type && x.statut !== "void") || null;
   const kit = avecKit(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/kit" : "";
-  const depart = projetSite(d) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/depart" : "";
+  const depart = (projetSite(d) || projetMarque(d)) && kitPaye(fs) ? new URL(req.url).origin + "/s/" + jeton + "/depart" : "";
   const dep = depart ? await env.DB.prepare("SELECT soumis FROM departs WHERE demande = ?1").bind(d.id).first() : null;
   const etat = { paye: kitPaye(fs), termine: !!(dep && dep.soumis), solde: fs.find(x => x.type === "solde" && x.statut !== "void") || null };
-  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart, ...etat }));
+  // Marque : la page de suivi (propositions, puis fichiers à télécharger : retours.js) une fois le questionnaire de marque reçu.
+  const suivi = projetMarque(d) && etat.termine ? new URL(req.url).origin + "/s/" + jeton + "/suivi" : "";
+  if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart, suivi, ...etat }));
 
   const acceptee = so.statut === "acceptee";
   if (!acceptee && new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
@@ -741,12 +773,12 @@ async function traiterEvenement(req, env, ctx, ev, o) {
           await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("client", demande).run();
           await assurerTables(env);
           const dp = await lireDemande(env, demande), origine = new URL(req.url).origin;
-          // Site (questionnaire) ou site actuel déménagé tel quel (accès) : la fiche part à la production.
-          if (dp && (projetDemenage(dp) || projetSite(dp))) await fileCommande(env, dp, origine);
+          // Site (questionnaire), site actuel déménagé tel quel (accès) ou marque à produire (questionnaire de marque) : la fiche part à la production.
+          if (dp && (projetDemenage(dp) || projetSite(dp) || projetMarque(dp))) await fileCommande(env, dp, origine);
           // Un seul courriel au client (parcours.js › paCourrielPaye) : merci, la suite (questionnaire, Trousse, accès, début du travail)
           // et l'exemplaire du contrat (LPC, art. 54.7) : soumission acceptée, taxes, annulation, version des conditions acceptée.
           const so = dp && await env.DB.prepare("SELECT jeton, cree, expire, statut, accepte_le FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
-          const m = dp && paCourrielPaye(catalogue, dp, so || null, { montant, numero: o.number || "", origine, site: projetSite(dp), demenage: projetDemenage(dp), kit: avecKit(dp) });
+          const m = dp && paCourrielPaye(catalogue, dp, so || null, { montant, numero: o.number || "", origine, site: projetSite(dp), demenage: projetDemenage(dp), kit: avecKit(dp), marque: projetMarque(dp) });
           if (m) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: m.objet, corps: m.corps + paPied(courriels, dp.id) }).catch(() => {}));
         }
         ctx.waitUntil(envoyerCourriel(env, {
@@ -894,7 +926,7 @@ async function router(req, env, ctx) {
       return si ? pageHtml(pageMerci(si)) : json({ ok: false, erreur: "Introuvable." }, 404);
     }
     if (mf && !mf[2] && (req.method === "POST" || req.method === "OPTIONS")) return contactSite(req, env, ctx, mf[1]);
-    if (/^\/s\/[^/]+\/suivi$|^\/admin\/(retours|domaines)$/.test(url.pathname)) { const x = (await rtRouter(req, env, ctx, OUTILS_RT)) || (await domRouter(req, env, ctx, OUTILS_RT)); if (x) return x; }
+    if (/^\/s\/[^/]+\/(suivi|fichiers\/[^/]{1,100})$|^\/admin\/(retours|domaines)$/.test(url.pathname)) { const x = (await rtRouter(req, env, ctx, OUTILS_RT)) || (await domRouter(req, env, ctx, OUTILS_RT)); if (x) return x; }
     const md = url.pathname.match(/^\/s\/([^/]+)\/depart(?:\/(fichier|retirer))?$/);
     if (md && (req.method === "GET" || req.method === "POST")) return departClient(req, env, ctx, md[1], md[2] || "");
     if (url.pathname === "/admin/acces" || /^\/s\/[^/]+\/acces$/.test(url.pathname)) { const ac = await accRouter(req, env, ctx, OUTILS_ACC); if (ac) return ac; }
