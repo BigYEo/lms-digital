@@ -16,6 +16,7 @@
 import { accLegalValider, accLegalManquants, accLegalBesoin, accLegalSection, accBlocAcces } from "./acces.js";
 import { enSolde, optionsDeGamme, inclusRetires, forfaitMarque, livraisonMarque } from "./stripe.js";
 import { TYPO_CLIENT } from "./typo.js";
+import { rvFeriesQuebec } from "./rdv.js";
 
 export const SQL_DEPART = [
   "CREATE TABLE IF NOT EXISTS departs (demande TEXT PRIMARY KEY, donnees TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL, soumis TEXT)",
@@ -235,11 +236,17 @@ export function validerMarque(o, fm) {
 }
 /** Ce qu'il faut absolument pour dessiner : vérifié seulement à l'envoi final. */
 export const manquantsMarque = (d, fm) => questionsMarque(fm).filter(q => q.requis && !d[q.id]).map(q => q.requis);
-/** Date (AAAA-MM-JJ) n jours ouvrables (lundi à vendredi) après le jour de « quand », heure du Québec. Jours fériés non retirés : l'échéance la plus tôt. */
+/** Jour ouvrable : du lundi au vendredi, sauf les jours fériés du Québec (rdv.js › rvFeriesQuebec, la liste de la CNESST des rendez-vous). */
+export const jourOuvrable = iso => { const w = new Date(iso + "T12:00:00Z").getUTCDay(); return w !== 0 && w !== 6 && !rvFeriesQuebec(Number(iso.slice(0, 4))).has(iso); };
+/**
+ * Date (AAAA-MM-JJ) n jours ouvrables après le jour de « quand », heure du Québec : seul calcul des délais promis aux clients en jours
+ * ouvrables (échéance des propositions de marque, fichiers finaux après l'approbation). Les jours fériés du Québec sont retirés
+ * (jamais une échéance le 25 décembre ou le 1er janvier) ; le 26 décembre n'en est pas un (CNESST).
+ */
 export function joursOuvrables(quand, n) {
   const j = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(quand));
   let t = Date.UTC(+j.slice(0, 4), +j.slice(5, 7) - 1, +j.slice(8, 10));
-  for (let k = 0; k < n;) { t += 864e5; const w = new Date(t).getUTCDay(); if (w !== 0 && w !== 6) k++; }
+  for (let k = 0; k < n;) { t += 864e5; if (jourOuvrable(new Date(t).toISOString().slice(0, 10))) k++; }
   return new Date(t).toISOString().slice(0, 10);
 }
 /** « 5 jours ouvrables » → 5 ; null si le délai ne se compte pas en jours ouvrables. */
