@@ -28,7 +28,7 @@
  * Fichiers en base64 dans D1, en morceaux de 1,5 million de caractères (D1 refuse toute valeur de plus de 2 Mo).
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
-import { ID_SITE } from "./sites.js";
+import { ID_SITE, piedCommerce } from "./sites.js";
 import { enBase64 } from "./depart.js";
 import { envoisPossible } from "./envois.js";
 import { fiIp } from "./fiabilite.js";
@@ -83,7 +83,7 @@ const PC_SQL_REGLER = "INSERT INTO portail_reglages (site_id, actif, nom_affiche
 const PC_SQL_LISTE_LMS = "SELECT s.id, s.nom, s.courriel, s.actif AS site_actif, g.actif, g.nom_affiche, g.couleur, g.maj, " +
   "(SELECT COUNT(*) FROM portail_clients c WHERE c.site_id = s.id AND c.retire IS NULL) AS clients, (SELECT COALESCE(SUM(d.taille), 0) FROM portail_documents d WHERE d.site_id = s.id) AS octets " +
   "FROM sites s LEFT JOIN portail_reglages g ON g.site_id = s.id ORDER BY s.nom";
-const PC_SQL_SITE = "SELECT s.id, s.nom, s.courriel, s.actif AS site_actif, g.actif AS pc_actif, g.nom_affiche, g.couleur FROM sites s JOIN portail_reglages g ON g.site_id = s.id WHERE s.id = ?1";
+const PC_SQL_SITE = "SELECT s.id, s.nom, s.courriel, s.domaines, s.adresse, s.actif AS site_actif, g.actif AS pc_actif, g.nom_affiche, g.couleur FROM sites s JOIN portail_reglages g ON g.site_id = s.id WHERE s.id = ?1";
 const PC_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM portail_demandes WHERE ip_hash = ?1 AND quand > ?2) AS par_ip, (SELECT COUNT(*) FROM portail_demandes WHERE cle = ?3 AND quand > ?4) AS par_cle";
 const PC_SQL_ESSAIS_CLE = "SELECT COUNT(*) AS n FROM portail_demandes WHERE cle = 'admin-cle' AND ip_hash = ?1 AND quand > ?2";
 const PC_SQL_NOTER = "INSERT INTO portail_demandes (site_id, cle, ip_hash, quand) VALUES (?1, ?2, ?3, ?4)";
@@ -409,6 +409,8 @@ function pcHistoriqueHtml(rangs, site) {
 
 /* ------------------------------------------------------------------ courriels */
 const PC_PIED = "Espace client sécurisé par LMS Digital (lmsdigital.ca).";
+/** Pied des courriels aux clients du commerce (LCAP : nom, adresse postale et coordonnées du commerce, LMS qui envoie pour lui, « ARRÊT »). */
+const pcPiedClient = site => piedCommerce({ ...site, nom: pcNom(site) }, "son espace client", `Vous recevez ce courriel parce que vous avez un espace client chez ${pcNom(site)}.`);
 const pcLignes = l => l.filter(x => x !== null && x !== undefined).join("\n");
 export function pcCourrielLien(site, nom, url, origine, admin) {
   const n = pcNom(site);
@@ -418,14 +420,14 @@ export function pcCourrielLien(site, nom, url, origine, admin) {
   return { objet: `Votre lien de connexion · Espace client de ${n}`, corps: pcLignes([`Bonjour ${pcPrenom(nom)},`, "",
     `Voici votre lien pour ouvrir votre espace client de ${n} :`, url, "",
     `Il est valide ${PC_LIEN_MIN} minutes et ne sert qu'une fois. Pas de mot de passe à retenir : demandez un nouveau lien quand vous voulez à ${origine}/p/${site.id}`, "",
-    "Vous n'avez rien demandé ? Ignorez ce courriel : personne ne peut entrer sans ce lien.", "", "—", PC_PIED]) };
+    "Vous n'avez rien demandé ? Ignorez ce courriel : personne ne peut entrer sans ce lien.", "", pcPiedClient(site)]) };
 }
 export function pcCourrielAvis(site, client, quoi, detail, origine) {
   const n = pcNom(site), doc = quoi === "document";
   return { objet: `${doc ? "Nouveau document" : "Nouvelle facture"} dans votre espace client · ${n}`, corps: pcLignes([`Bonjour ${pcPrenom(client.nom)},`, "",
     `${n} a ${doc ? "déposé un document" : "ajouté une facture"} dans votre espace client : « ${detail} ».`, "",
     `Pour ${doc ? "le" : "la"} consulter, ouvrez votre espace client : ${origine}/p/${site.id}`, "Vous recevrez un lien de connexion par courriel (aucun mot de passe).", "",
-    `Une question ? Répondez à ce courriel : il ira directement à ${n}.`, "", "—", PC_PIED]) };
+    `Une question ? Répondez à ce courriel : il ira directement à ${n}.`, "", pcPiedClient(site)]) };
 }
 export function pcCourrielMessage(site, client, corps, origine) {
   return { objet: `Message de ${client.nom} · Espace client`.slice(0, 200), corps: pcLignes([`${client.nom} (${client.courriel}) vous a écrit depuis l'espace client de ${pcNom(site)} :`, "",
@@ -786,8 +788,10 @@ async function pcAdminLms(req, env, o) {
     let b; try { b = await req.json(); } catch { b = null; }
     const { reglages: g, erreur } = pcValiderReglages(b);
     if (erreur) return pcJson({ ok: false, erreur }, 400);
-    const s = await env.DB.prepare("SELECT id, nom FROM sites WHERE id = ?1").bind(g.site_id).first();
+    const s = await env.DB.prepare("SELECT id, nom, adresse FROM sites WHERE id = ?1").bind(g.site_id).first();
     if (!s) return pcJson({ ok: false, erreur: "Site introuvable : créez d'abord sa fiche (POST /admin/sites)." }, 404);
+    // LCAP : les courriels aux clients du commerce donnent son adresse postale ; pas d'activation sans elle.
+    if (g.actif && !s.adresse) return pcJson({ ok: false, erreur: "Adresse postale du commerce manquante : ajoutez-la à la fiche du site (POST /admin/sites, champ adresse, avec le code postal). Elle paraît au bas des courriels envoyés à ses clients (Loi canadienne anti-pourriel)." }, 400);
     await env.DB.prepare(PC_SQL_REGLER).bind(g.site_id, g.actif, g.nom_affiche, g.couleur, pcIso(Date.now()), g.nom_change, g.couleur_change).run();
     return pcJson({ ok: true, site_id: g.site_id, actif: !!g.actif, lien: origine + "/p/" + g.site_id, admin: origine + "/p/" + g.site_id + "/admin" });
   }

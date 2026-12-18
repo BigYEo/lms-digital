@@ -1279,7 +1279,7 @@
       donnees.projet.ref = code; donnees.projet.date = re.date;
       const lignes = [
         `Demande ${code}`, "",
-        `Entreprise : ${v("entreprise")}`, `Nom : ${v("nom")}`, `Courriel : ${v("courriel")}`, tel ? `Téléphone : ${tel}` : "", `Région : ${s.region === "ON" ? "Ontario" : "Québec"}`, "",
+        `Entreprise : ${v("entreprise")}`, `Nom : ${v("nom")}`, `Courriel : ${v("courriel")}`, tel ? `Téléphone : ${tel}` : "", `Province de l'entreprise : ${s.region === "ON" ? "Ontario" : "Québec"}`, "",
         `Point de départ : ${depart}`,
         exu ? `Site actuel : ${exu} (${EXP[s.existant.plateforme] ? EXP[s.existant.plateforme].nom : "plateforme non précisée"})` : "",
         site ? `Design : gamme ${GAM[s.gamme].nom} (${fmt(GAM[s.gamme].prix)})` : "",
@@ -1359,23 +1359,23 @@
         kicker = `Trousse prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre Trousse de marque est prête.`;
         intro = `Acceptez la soumission, payez en ligne (${P(r.premierC)} taxes incluses) et téléchargez vos fichiers tout de suite.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Payer et télécharger ma trousse${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel.`;
-        suite = etapes([["Vérifier", "Relisez votre soumission : la trousse, les taxes et le total."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["Télécharger", esc(FM.kit.inclus.join(" · ")) + "."]]);
+        suite = etapes([["Vérifier", "Relisez votre soumission : la trousse, les taxes et le total."], ["Accepter", "L'adresse de votre entreprise (pour la facture), puis « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["Télécharger", esc(FM.kit.inclus.join(" · ")) + "."]]);
       } else if (r.lien && r.kind === "existant") {
         kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
         intro = `Elle reprend exactement votre commande : <b>${P(r.premierC)}</b> taxes incluses, payable en ligne. Les mensualités commencent seulement à la mise en ligne.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Voir ma soumission et payer${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel ; elle reste valide 30 jours.`;
-        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et les mensualités."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`],
+        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et les mensualités."], ["Accepter", "L'adresse de votre entreprise (pour la facture), puis « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`],
           ["On déménage votre site", `On vous écrit pour l'accès à votre domaine${r.hote ? ` (${esc(r.hote)})` : ""}. ${r.delai ? esc(r.delai) + " après vos accès" : "En ligne rapidement"} ; votre site actuel reste en ligne jusque-là.`]]);
       } else if (r.lien && r.kind === "marque") {
         kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
         intro = `Elle reprend exactement votre commande : ${P(r.premierC)} taxes incluses, payable en ligne.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Voir ma soumission et payer${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel ; elle reste valide 30 jours.`;
-        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et le total."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["On peaufine votre marque", `${esc(r.delai)}, à partir de votre création. Vous approuvez, puis tous les fichiers sont à vous.`]]);
+        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et le total."], ["Accepter", "L'adresse de votre entreprise (pour la facture), puis « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["On peaufine votre marque", `${esc(r.delai)}, à partir de votre création. Vous approuvez, puis tous les fichiers sont à vous.`]]);
       } else if (r.lien) {
         kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
         intro = `Elle reprend exactement votre projet. Pour commencer, payez le dépôt de 50 % : <b>${P(r.premierC)}</b> taxes incluses. Le solde, seulement quand votre site vous plaît.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Voir ma soumission et payer le dépôt${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel ; elle reste valide 30 jours.`;
-        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et le dépôt."], ["Accepter", "Cochez « J'accepte » : nos conditions de service s'appliquent."], ["Payer le dépôt", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["Questionnaire", `Vos textes, vos services et vos photos. Puis l'aperçu de votre site en ${esc(r.delai)}${corr}.`]])
+        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et le dépôt."], ["Accepter", "L'adresse de votre entreprise (pour la facture), puis « J'accepte » : nos conditions de service s'appliquent."], ["Payer le dépôt", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["Questionnaire", `Vos textes, vos services et vos photos. Puis l'aperçu de votre site en ${esc(r.delai)}${corr}.`]])
           + `<p class="done-apres">Ensuite, vous payez le solde (${P(r.resteC)}) seulement quand vous approuvez votre site, et on le met en ligne à votre nom.</p>`;
       } else {
         kicker = `Demande reçue · <span class="nw">${esc(r.ref)}</span>`; titre = merci;
