@@ -414,11 +414,11 @@ Rien ne dépend plus d'un commerce qui oublierait une réponse « ARRÊT » : ch
   |---|---|---|
   | Confirmation d'un rendez-vous qu'elle vient de prendre | `rdv_confirmation` | oui (avec le lien) |
   | Annulation de son rendez-vous par le commerce ou LMS | `rdv_annulation` | oui |
-  | Rappel la veille | `rdv_rappel` | non : retenu (compté fait) |
+  | Rappel la veille | `rdv_rappel` | non : retenu (compté fait). Déjà désabonnée à la réservation : ni promis dans la confirmation, ni prévu (lu avec les limites de la réservation, aucune requête de plus) |
   | Lien de connexion qu'elle vient de demander (espace client) | `portail_lien` | oui |
   | Avis « nouveau document » / « nouvelle facture » (espace client) | `portail_avis` | non : retenu |
   | Rapport mensuel du site (LMS à son client) | `lms_rapport_mensuel` | non : retenu (noté, pas renvoyé) |
-  | Rappel d'une soumission jamais payée (`parcours.js`) | `lms_rappel_soumission` | non, **à brancher** dans `parcours.js` |
+  | Rappel doux d'une soumission ni payée ni expirée, 48 h après (`parcours.js › paRappels`) | `lms_rappel_soumission` | non : retenu (noté, jamais renvoyé) |
   | Tout autre courriel de LMS (accusé, soumission, paiements, questionnaire, avis de destruction, domaines) | aucun | oui (avec le lien) |
 
 - **/admin** : ligne « Désabonnements : n (commerce n, …) » ; `GET /admin/desabonnements` : `{ total, sites: [{ site, nom, n, dernier }] }`,

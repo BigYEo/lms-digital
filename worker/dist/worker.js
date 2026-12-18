@@ -3109,6 +3109,8 @@ function piedLcap(a, corps, repondreA) {
  * Heures : calculées dans le fuseau du site (America/Toronto) avec Intl, heure avancée comprise ; enregistrées en UTC (ISO).
  * Jours fériés du Québec (Loi sur les normes du travail, liste de la CNESST) exclus automatiquement, calculés pour toute
  *   année (réglage « feries », vrai par défaut ; « feries_26dec » ajoute le 26 décembre). Les « conges » s'y ajoutent.
+ * Désabonnement (desabo.js) : le rappel de la veille n'est pas essentiel ; une personne désabonnée de ce commerce ne le reçoit pas.
+ *   La réservation le sait dans la même lecture que ses limites (RV_SQL_LIMITES) : la confirmation ne promet alors aucun rappel.
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
 
@@ -3155,7 +3157,9 @@ const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horai
 const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec FROM rdv_reglages ORDER BY site_id";
 const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.adresse AS site_adresse, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, g.feries, g.feries_26dec FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
 const RV_SQL_OCCUPES = "SELECT debut, fin FROM rdv WHERE site_id = ?1 AND statut = 'confirme' AND fin > ?2 AND debut < ?3";
-const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip";
+// Limites et désabonnement dans la même lecture (aucune requête de plus) : désabonnée de ce commerce, la personne n'aura pas de rappel.
+const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip, " +
+  "(SELECT 1 FROM desabonnements WHERE site_id = ?1 AND empreinte = ?6) AS desabonne";
 // Vérifie le chevauchement dans la même instruction que l'insertion (atomique) ; l'index unique (site_id, debut) est le filet de sécurité.
 const RV_SQL_INSERER = "INSERT INTO rdv (id, site_id, service, debut, fin, nom, courriel, telephone, note, statut, jeton_hash, rappel_envoye, ip_hash, cree) " +
   "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'confirme', ?10, ?11, ?12, ?13 WHERE NOT EXISTS (SELECT 1 FROM rdv WHERE site_id = ?2 AND statut = 'confirme' AND debut < ?5 AND fin > ?4)";
@@ -3624,13 +3628,15 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const date = rvLocal(t, reg.fuseau).date, debut = new Date(t).toISOString();
   const c = rvCreneaux(reg, svc, date, maintenant).find(x => x.debut === debut);
   if (!c) return echec(409, "Cette heure n'est pas offerte. Choisissez-en une autre.", date);
-  const ipHash = await o.hacher(fiIp(req), env.SEL_IP);      // IPv6 : préfixe /64 (fiabilite.js)
-  const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString()).first();
+  const [ipHash, empreinte] = await Promise.all([o.hacher(fiIp(req), env.SEL_IP), dsbEmpreinte(d.courriel)]);      // IPv6 : préfixe /64 (fiabilite.js)
+  const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString(), empreinte).first();
   if (lim && lim.par_courriel >= RV_MAX_PAR_COURRIEL) return echec(429, `Vous avez déjà ${RV_MAX_PAR_COURRIEL} rendez-vous à venir avec ${site.nom}. Annulez-en un ou communiquez directement avec le commerce.`, date);
   if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, `Trop de réservations depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${site.nom}.`, date);
   const jeton = [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, "0")).join("");
   const id = "rv_" + [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, "0")).join("");
-  const rappel = t - maintenant >= RV_RAPPEL_MIN_H * 3600e3;          // pris moins de 30 h d'avance : la confirmation suffit
+  // Rappel la veille : pas pour un rendez-vous pris moins de 30 h d'avance (la confirmation suffit), ni pour une personne désabonnée
+  // de ce commerce (non essentiel, desabo.js) ; la confirmation ne le promet alors pas, et le rendez-vous est noté sans rappel.
+  const rappel = t - maintenant >= RV_RAPPEL_MIN_H * 3600e3 && !(lim && lim.desabonne);
   const rdv = { id, service: svc.nom, debut, fin: c.fin, nom: d.nom, courriel: d.courriel, telephone: d.telephone, note: d.note, rappel };
   let res;
   try {
@@ -5866,7 +5872,8 @@ async function pcPurger(env, maintenant = Date.now()) {
  *   et clients/<demande>/etude.json part dans la file de production (table sortie, comme depart.js).
  *   Après l'étude : /admin › Ajuster le prix, puis « Envoyer la soumission » (POST /admin/soumission { id, envoyer: true }).
  * - Rappel doux : un seul courriel, 48 h après la création d'une soumission ni payée ni expirée (tâche aux 5 minutes,
- *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours.
+ *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours. Non essentiel (desabo.js ›
+ *   DSB_TYPES, « lms_rappel_soumission ») : jamais envoyé à une personne désabonnée des courriels de LMS (une lecture D1, dans envoyerCourriel).
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 
@@ -6136,7 +6143,7 @@ async function paRappels(env, o, maintenant = new Date()) {
   await o.assurerTables(env);
   const iso = ms => new Date(ms).toISOString();
   const { results } = await env.DB.prepare(PA_SQL_RAPPELS).bind(iso(+maintenant - 48 * 3600e3), iso(+maintenant - 7 * 864e5), maintenant.toISOString(), PA_LOT_RAPPELS).all();
-  let envoyes = 0;
+  let envoyes = 0, exclus = 0;
   for (const x of results || []) {
     const noter = ok => env.DB.prepare("INSERT OR IGNORE INTO soumission_rappels (cle, demande, envoye, ok) VALUES (?1, ?2, ?3, ?4)").bind(x.demande + "|" + x.cree, x.demande, maintenant.toISOString(), ok).run();
     let d, c;
@@ -6147,12 +6154,14 @@ async function paRappels(env, o, maintenant = new Date()) {
     } catch { c = null; }
     if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
     const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
-    // public : adresse jamais vérifiée (soumission ni acceptée ni payée, créée par un visiteur anonyme) : part des visiteurs
-    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal", public: true });
-    await noter(r && r.ok ? 1 : 0);                                          // noté même en échec : jamais deux rappels
-    if (r && r.ok) envoyes++;
+    // public : adresse jamais vérifiée (soumission ni acceptée ni payée, créée par un visiteur anonyme) : part des visiteurs.
+    // Non essentiel (desabo.js › DSB_TYPES) : retenu pour une personne désabonnée des courriels de LMS.
+    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal", public: true,
+      desabo: { site: DSB_LMS, type: "lms_rappel_soumission" } });
+    await noter(r && r.ok ? 1 : 0);                                          // noté même en échec ou retenu : jamais deux rappels
+    if (r && r.ok) envoyes++; else if (r && r.exclu) exclus++;
   }
-  return { envoyes, examines: (results || []).length };
+  return { envoyes, examines: (results || []).length, ...(exclus ? { exclus } : {}) };
 }
 
 /** Tâches planifiées du parcours : rappels aux 5 minutes, purge chaque jour. */
@@ -10778,7 +10787,7 @@ const DSB_TYPES = {
   // Courriels de LMS Digital à ses propres clients (site « _lms »). Sans msg.desabo, un courriel de LMS est essentiel (accusé de
   // réception, soumission, factures, paiements, questionnaire, liens privés, avis de destruction, rappels de domaine) : il garde le lien.
   lms_rapport_mensuel: false,    // rapport mensuel du site (surveillance.js)
-  lms_rappel_soumission: false   // rappel d'une soumission jamais payée (parcours.js) : à brancher dans parcours.js
+  lms_rappel_soumission: false   // rappel doux d'une soumission ni payée ni expirée, 48 h après (parcours.js › paRappels)
 };
 const dsbEssentiel = type => DSB_TYPES[type] === true;
 
@@ -10914,7 +10923,7 @@ function dsbPage(titre, corps, status = 200) {
 /** Ce qui s'arrête et ce qui continue, selon qui envoie. */
 function dsbQui(site, nom) {
   if (site === DSB_LMS) return { nom: "LMS Digital",
-    arret: "les courriels non essentiels de LMS Digital, comme le rapport mensuel de votre site",
+    arret: "les courriels non essentiels de LMS Digital, comme le rappel d'une soumission ou le rapport mensuel de votre site",
     continue: "Les messages nécessaires à un service en cours continuent : factures, paiements, liens que vous demandez et avis exigés par la loi." };
   const n = nom || "ce commerce";
   return { nom: n,
