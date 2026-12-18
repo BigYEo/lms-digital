@@ -266,3 +266,15 @@ CREATE TABLE IF NOT EXISTS bq_commandes (session TEXT PRIMARY KEY, site_id TEXT 
   lignes TEXT, sous_total INTEGER, livraison INTEGER, taxes INTEGER, total INTEGER, frais INTEGER, test INTEGER NOT NULL DEFAULT 0, paiement TEXT, cree TEXT NOT NULL, maj TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_bq_commandes_site ON bq_commandes (site_id, cree);
 CREATE TABLE IF NOT EXISTS bq_limites (cle TEXT PRIMARY KEY, n INTEGER NOT NULL, expire TEXT NOT NULL);  -- compteurs anti-abus (empreinte d'IP tronquée)
+
+-- Désabonnements (src/desabo.js ; créée aussi automatiquement par le Worker) : LCAP, art. 6(2) et 11. Jamais l'adresse elle-même.
+-- Lue avant chaque courriel NON essentiel (une lecture, sur la clé primaire) ; jamais détruite avec un dossier (vieprivee.js, conservation.js) :
+-- l'effacer ferait écrire de nouveau à la personne.
+CREATE TABLE IF NOT EXISTS desabonnements (
+  site_id   TEXT NOT NULL,                     -- sites.id du commerce, ou « _lms » pour les courriels de LMS Digital lui-même
+  empreinte TEXT NOT NULL,                     -- SHA-256 de « lms-desabonnement|<adresse en minuscules> », 32 caractères hexadécimaux
+  quand     TEXT NOT NULL,                     -- date ISO de l'exclusion
+  source    TEXT NOT NULL DEFAULT 'lien',      -- lien (bouton « Confirmer »), un_clic (List-Unsubscribe-Post), admin (réponse « ARRÊT » notée)
+  PRIMARY KEY (site_id, empreinte)
+);
+CREATE INDEX IF NOT EXISTS idx_desabonnements_empreinte ON desabonnements (empreinte);   -- exportation d'une personne (vieprivee.js)

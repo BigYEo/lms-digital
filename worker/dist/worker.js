@@ -25,6 +25,9 @@
  * POST /stripe/webhook       événements Stripe (facture payée, échec…) : met à jour les factures et la demande ; chaque événement
  *                            une seule fois (un double de Stripe : 200 sans rien refaire, fiabilite.js › fiUneFois).
  * GET  /sante                vérification simple.
+ * GET/POST /desabonnement    lien signé « Se désabonner » des courriels (src/desabo.js) : GET montre « Confirmer », POST exclut
+ *                            (aussi le désabonnement en un clic des logiciels de courriel, List-Unsubscribe-Post).
+ * GET/POST /admin/desabonnements  nombre d'exclusions par site ; POST { site, courriel } : note une réponse « ARRÊT ».
  * GET  /v?nom=…&modele=…&ville=…  lien de partage d'un aperçu de prospection (src/partage.js) : aperçu du lien (Open Graph), puis lmsdigital.ca.
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité) ;
  *                            surveillance : rappels de renouvellement des domaines et rapport mensuel aux clients (le 1er).
@@ -745,7 +748,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <h2>Conservation des renseignements (Loi 25)</h2><p class="sub" id="cs-maj">Chargement…</p><div class="a" style="margin:0 0 10px"><button class="btn" id="cs-go">Faire un passage maintenant</button></div><div id="cs-l"></div>
 <!-- Accès, portabilité et destruction sur demande (vieprivee.js) -->
 <div class="cs-b" id="vp"><h3>Demande d'une personne : copie ou destruction</h3><p class="m" style="margin:0 0 6px">Exporter : tout ce que le serveur garde sur une demande, en JSON (accès, portabilité ; à relire avant de le remettre). Détruire maintenant : la demande, son questionnaire, ses photos, son site et son dossier de production, tout de suite ; seules les factures restent (lois fiscales).</p>
-<div class="a" style="margin:0"><input id="vp-id" placeholder="LMS-AAMMJJ-XXXX" maxlength="15" autocomplete="off" spellcheck="false" aria-label="Code de la demande" style="height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:15px;width:190px"><button class="btn" id="vp-exp">Exporter (JSON)</button><button class="btn" id="vp-det">Détruire maintenant…</button></div></div>
+<div class="a" style="margin:0"><input id="vp-id" placeholder="LMS-AAMMJJ-XXXX ou courriel" maxlength="160" autocomplete="off" spellcheck="false" aria-label="Code de la demande, ou courriel d'une personne (exportation seulement)" style="height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:15px;width:240px"><button class="btn" id="vp-exp">Exporter (JSON)</button><button class="btn" id="vp-det">Détruire maintenant…</button></div></div>
 </section>
 </div>
 <div id="toast" role="status"></div>
@@ -758,7 +761,7 @@ const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 const el=id=>document.getElementById(id);
-let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null;
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null,DESABO=null;
 try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
 el("retour").href="__URL_CENTRE__";
 function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
@@ -768,7 +771,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;DESABO=j.desabonnements||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -807,7 +810,8 @@ const sy=!STRIPE?'<i class="w"></i>Stripe n\'est pas branché : ajoute STRIPE_KE
 const ml=MAIL&&MAILV&&!MAILV.ok?' · <i class="w"></i>Courriels : échec de l\'envoi ('+e(String(MAILV.status||""))+' '+e(MAILV.detail||"")+'), nouvel essai automatique aux 6 h <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Réessayer</button>':MAIL?' · <i class="ok"></i>Courriels automatiques branchés <button class="btn" id="ct" style="min-height:30px;padding:0 10px;font-size:13px">Envoyer un courriel test</button>':' · <i class="w"></i>Courriels automatiques pas encore branchés : colle ZEPTO_TOKEN dans Cloudflare';
 const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
 const cq=MAIL&&MAILQ?' · <i class="'+(MAILQ.aujourd_hui>=(MAILQ.seuils&&MAILQ.seuils.alerte||MAILQ.plafond)?"w":"ok")+'"></i>Courriels aujourd\'hui : '+e(String(MAILQ.aujourd_hui))+' sur '+e(String(MAILQ.plafond))+(MAILQ.attente?' · '+e(String(MAILQ.attente))+' en file (partent demain)':''):"";
-el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq;
+const ds=DESABO&&DESABO.total?' · <i class="ok"></i>Désabonnements : '+e(String(DESABO.total))+' ('+DESABO.sites.map(x=>e(x.nom)+' '+e(String(x.n))).join(", ")+')':"";
+el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq+ds;
 const n=s=>D.filter(d=>d.statut===s).length;
 const CN={nouvelle:"Nouvelles",etude:"À l'étude",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
@@ -1112,10 +1116,10 @@ liste("Archives comptables échues ("+v+")",b.archives_echues||[],x=>'<b>'+e(x)+
 '<p class="m">'+e((b.stats||{}).archives||0)+' archive(s) comptable(s) · '+e((b.stats||{}).dossiers_fermes||0)+' dossier(s) fermé(s) en attente de destruction · '+e((b.stats||{}).file_github||0)+' modification(s) en file pour le dépôt · '+e(b.sous_requetes)+' sous-requêtes au dernier passage.</p>'+regles}
 async function charger(){if($("app").hidden||!cle()){$("cs").hidden=true;return}const j=await api("/admin/conservation");$("cs").hidden=false;if(!j.ok){$("cs-maj").textContent=j.erreur||"Conservation indisponible.";return}rendre(j)}
 const VPID=/^LMS-\d{6}-[A-Z0-9]{4}$/,vpId=()=>($("vp-id").value||"").trim().toUpperCase();
-$("vp-exp").addEventListener("click",async()=>{const id=vpId();if(!VPID.test(id)){msg("Code de demande invalide (LMS-AAMMJJ-XXXX).");return}
-const r=await fetch("/admin/export?demande="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+cle()}});
+$("vp-exp").addEventListener("click",async()=>{const brut=($("vp-id").value||"").trim(),perso=brut.includes("@"),id=perso?brut:vpId();if(!perso&&!VPID.test(id)){msg("Code de demande invalide (LMS-AAMMJJ-XXXX), ou courriel d'une personne.");return}
+const r=await fetch(perso?"/admin/export?courriel="+encodeURIComponent(id):"/admin/export?demande="+encodeURIComponent(id),{headers:{Authorization:"Bearer "+cle()}});
 if(!r.ok){let j={};try{j=await r.json()}catch(x){}msg(j.erreur||"Exportation impossible.");return}
-const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=u;a.download="export-"+id+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);msg("Exportation de "+id+" téléchargée : à relire avant de la remettre.")});
+const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=u;a.download=perso?"export-personne.json":"export-"+id+".json";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);msg("Exportation "+(perso?"de la personne (rendez-vous, espace client, formulaires, désabonnements)":"de "+id)+" téléchargée : à relire avant de la remettre.")});
 $("vp-det").addEventListener("click",async()=>{const id=vpId();if(!VPID.test(id)){msg("Code de demande invalide (LMS-AAMMJJ-XXXX).");return}
 const t=prompt("Détruire TOUT DE SUITE la demande "+id+" et tout ce qui s'y rattache (soumission, questionnaire, photos, site et ses fonctions, dossier de production) ? Seules les factures restent (lois fiscales). C'est définitif.\n\nPour confirmer, retapez le code de la demande :");
 if(t===null)return;if(t.trim().toUpperCase()!==id){msg("Code différent : rien n'est détruit.");return}
@@ -2594,14 +2598,16 @@ async function svQuotidien(env, { envoyer, maintenant = new Date() } = {}) {
     for (const s of prets.slice(0, budget)) {
       const c = svRapport(s, periode, { ...cpt[s.id], pannes: pannes.filter(p => p.site_id === s.id), messages: msgs[s.id] || 0, debut: debutI, maintenant });
       // « bas », jamais mis en file : un rapport non noté repart le lendemain (reprise étalée du module).
-      const r = await envoyer(env, { a: s.courriel, nom: s.nom, objet: c.objet, corps: c.corps, priorite: "bas", differer: false }).catch(() => ({}));
+      // Non essentiel (desabo.js › DSB_TYPES) : jamais envoyé à un client désabonné des courriels de LMS (une lecture D1, dans envoyerCourriel).
+      const r = await envoyer(env, { a: s.courriel, nom: s.nom, objet: c.objet, corps: c.corps, priorite: "bas", differer: false, desabo: { site: DSB_LMS, type: "lms_rapport_mensuel" } }).catch(() => ({}));
       if (r && r.plafond) break;                               // plafond commun atteint : la suite demain
+      if (r && r.exclu) { notes.push(noter(`rapport|${periode}|${s.id}`, s.id, "rapport", periode)); bilan.exclus = (bilan.exclus || 0) + 1; continue; }   // désabonné : noté, jamais renvoyé
       if (!(r && r.ok)) continue;                              // nouvel essai demain
       notes.push(noter(`rapport|${periode}|${s.id}`, s.id, "rapport", periode));
       copies.push({ s, c });
     }
   } finally { await svLot(env, notes); }
-  bilan.rapports = copies.length; bilan.restants = prets.length - copies.length;
+  bilan.rapports = copies.length; bilan.restants = prets.length - copies.length - (bilan.exclus || 0);
   if (copies.length) {
     const n = copies.length, reste = bilan.restants;
     await envoyer(env, { priorite: "bas", a: svNotifier(env), nom: "LMS Digital", objet: `Rapports mensuels envoyés · ${svNomMois(periode)} · ${n} site${n > 1 ? "s" : ""}`,
@@ -3415,7 +3421,8 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   const cc = rvCourrielClient(site, reg, rdv, lienAnnuler), cm = rvCourrielCommerce(site, reg, rdv);
   ctx.waitUntil((async () => {
     // public : réservation d'un visiteur anonyme, dans la part des visiteurs du plafond commun (envois.js)
-    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique", public: true });
+    await rvEnvoyer(env, o, { a: rdv.courriel, nom: rdv.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique", public: true,
+      desabo: { site: site.id, type: "rdv_confirmation" } });          // essentiel (desabo.js › DSB_TYPES) : part toujours, avec le lien « Se désabonner »
     await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: rdv.courriel, repondreNom: rdv.nom, priorite: "normal", public: true });
   })().catch(e => console.log("Rendez-vous " + site.id + " : courriels :", e && e.message)));
   if (enJson) return rvJson({ ok: true, rdv: { id, service: svc.nom, debut, fin: c.fin, date: rvDateLongue(t, reg.fuseau), heure: c.heure }, annuler: lienAnnuler }, 201, h);
@@ -3491,7 +3498,8 @@ async function rvAdminAnnuler(req, env, ctx, o) {
   const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, f = rvFuseau(r.fuseau);
   const cc = rvCourrielAnnulationClient(site, f, r, new URL(req.url).origin), cm = rvCourrielAnnulation(site, f, r, true);
   ctx.waitUntil((async () => {
-    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
+    await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique",
+      desabo: { site: site.id, type: "rdv_annulation" } });            // essentiel : sans cet avis, le client se déplacerait pour rien
     await rvEnvoyer(env, o, { a: site.courriel, nom: site.nom, objet: cm.objet, corps: cm.corps, repondreA: r.courriel, repondreNom: r.nom, priorite: "normal" });
   })().catch(e => console.log("Annulation " + r.id + " :", e && e.message)));
   return rvJson({ ok: true });
@@ -3531,7 +3539,7 @@ async function rvRappels(env, o, maintenant = Date.now()) {
   if (!env.ZEPTO_TOKEN) return { saute: "sans_courriel" };
   await o.assurerTables(env);
   const { results } = await env.DB.prepare(RV_SQL_RAPPELS).bind(new Date(maintenant + 2 * 3600e3).toISOString(), new Date(maintenant + 24 * 3600e3).toISOString(), RV_RAPPELS_LOT).all();
-  let envoyes = 0;
+  let envoyes = 0, exclus = 0;
   // Plafond commun (envois.js) : un rappel est « normal » ; au plafond, il attend le prochain passage (pas la file d'attente).
   if ((results || []).length && !(await envoisPossible(env, "normal"))) { console.log("Rappels de rendez-vous : plafond commun des courriels atteint, reprise au prochain passage."); return { envoyes, plafond: true }; }
   for (const r of results || []) {
@@ -3539,11 +3547,14 @@ async function rvRappels(env, o, maintenant = Date.now()) {
     const pris = await env.DB.prepare(RV_SQL_RAPPEL_PRIS).bind(r.id).run();
     if (!pris.meta || !pris.meta.changes) continue;                 // déjà pris par un autre passage
     const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
-    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "normal", differer: false });
+    // Non essentiel (desabo.js › DSB_TYPES) : jamais envoyé à une personne désabonnée de ce commerce (une lecture D1, dans envoyerCourriel).
+    const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "normal", differer: false,
+      desabo: { site: site.id, type: "rdv_rappel" } });
     if (res && res.plafond) { await env.DB.prepare(RV_SQL_RAPPEL_RENDRE).bind(r.id).run(); console.log("Rappels de rendez-vous : plafond commun atteint, reprise au prochain passage."); break; }
-    if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));
+    if (res && res.exclu) exclus++;                                 // désabonné : rappel retenu, compté fait (jamais renvoyé)
+    else if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));
   }
-  return { envoyes };
+  return exclus ? { envoyes, exclus } : { envoyes };
 }
 /** Purge quotidienne : rendez-vous 90 jours après leur date, annulations dès que la date est passée, compteurs de plus de 7 jours. */
 async function rvPurger(env, maintenant = Date.now()) {
@@ -5270,7 +5281,10 @@ async function pcEnvoyerLien(env, o, site, courriel, admin, origine) {
   await env.DB.prepare(PC_SQL_LIEN_CREER).bind(await o.hacher(jeton, "portail-lien"), site.id, client ? client.id : null, admin ? 1 : 0, pcIso(Date.now() + PC_LIEN_MIN * 60e3)).run();
   const url = origine + "/p/" + site.id + (admin ? "/admin" : "") + "/connexion/" + jeton;
   const c = pcCourrielLien(site, client ? client.nom : "", url, origine, admin);
-  return pcEnvoyer(env, o, { a: courriel, nom: client ? client.nom : pcNom(site), objet: c.objet, corps: c.corps, priorite: "critique", differer: false, ...(admin ? {} : { repondreA: site.courriel, repondreNom: pcNom(site) }) });
+  // Lien du client : essentiel (desabo.js › DSB_TYPES), il vient de le demander ; il part toujours, avec le lien « Se désabonner » du commerce.
+  // Lien du commerce (admin) : courriel de LMS à son client, pied et désabonnement de LMS.
+  return pcEnvoyer(env, o, { a: courriel, nom: client ? client.nom : pcNom(site), objet: c.objet, corps: c.corps, priorite: "critique", differer: false,
+    ...(admin ? {} : { repondreA: site.courriel, repondreNom: pcNom(site), desabo: { site: site.id, type: "portail_lien" } }) });
 }
 /** Lien magique : GET montre un bouton (les antivirus ouvrent les liens), POST consomme le lien et ouvre la session. */
 async function pcConsommerLien(req, env, o, site, jeton, admin) {
@@ -5373,7 +5387,9 @@ async function pcAviser(env, o, site, client, quoi, detail, origine) {
   const u = await env.DB.prepare(PC_SQL_AVIS).bind(pcIso(maintenant), client.id, site.id, pcIso(maintenant - PC_AVIS_MIN * 60e3)).run();
   if (!u || !u.meta || !u.meta.changes) return { groupe: true };
   const c = pcCourrielAvis(site, client, quoi, detail, origine);
-  return pcEnvoyer(env, o, { a: client.courriel, nom: client.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: pcNom(site), priorite: "normal" }, PC_RESERVE_AVIS);
+  // Non essentiel (desabo.js › DSB_TYPES) : jamais envoyé à une personne désabonnée de ce commerce (une lecture D1, dans envoyerCourriel).
+  return pcEnvoyer(env, o, { a: client.courriel, nom: client.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: pcNom(site), priorite: "normal",
+    desabo: { site: site.id, type: "portail_avis" } }, PC_RESERVE_AVIS);
 }
 const pcNon = (code, status = 400) => ({ ok: false, code, status });
 
@@ -6017,7 +6033,7 @@ async function envoisReserver(env, limite, jour) {
 
 /* ------------------------------------------------------------------ envoi */
 /**
- * Envoi sous le plafond commun. msg : { a, nom, objet, corps, repondreA, repondreNom, priorite, differer } ;
+ * Envoi sous le plafond commun. msg : { a, nom, objet, corps, repondreA, repondreNom, priorite, differer, desabo } ;
  * brut(env, msg) fait l'appel à ZeptoMail. Réponse : celle de brut, ou { saute } (pas de ZEPTO_TOKEN), ou
  * { ok: false, plafond: true, differe, status: 429, detail } quand le plafond refuse.
  */
@@ -6068,7 +6084,9 @@ async function envoisRefuser(env, msg, priorite, jour, maintenant) {
   }
   const corps = String(msg.corps || "");
   const message = JSON.stringify({ a: msg.a, nom: msg.nom || "", objet: String(msg.objet || "").slice(0, 300),
-    corps: corps.length > ENVOIS_MAX_CORPS ? corps.slice(0, ENVOIS_MAX_CORPS) + "\n\n[…] (message tronqué)" : corps, repondreA: msg.repondreA || "", repondreNom: msg.repondreNom || "" });
+    corps: corps.length > ENVOIS_MAX_CORPS ? corps.slice(0, ENVOIS_MAX_CORPS) + "\n\n[…] (message tronqué)" : corps, repondreA: msg.repondreA || "", repondreNom: msg.repondreNom || "",
+    // désabonnement (desabo.js) : site et type gardés pour le lien du pied et pour revérifier un courriel non essentiel avant son départ
+    ...(msg.desabo && typeof msg.desabo === "object" ? { desabo: { site: String(msg.desabo.site || ""), type: String(msg.desabo.type || "") } } : {}) });
   let mis = false;
   try {
     const r = await env.DB.prepare(ENVOIS_SQL_DIFFERER).bind(jour, ENVOIS_PRIORITES.indexOf(priorite), maintenant.toISOString(), message, ENVOIS_ATTENTE_MAX).run();
@@ -6114,7 +6132,8 @@ async function envoisFile(env, brut, maintenant = new Date(), lot = ENVOIS_LOT) 
       let r;
       try { r = msg && msg.a ? await brut(env, msg) : { ok: false, status: 0, detail: "message illisible" }; }
       catch (e) { console.log("Courriels (file) : envoi interrompu, reprise au prochain passage :", e && e.message); break; }
-      if (r && r.ok) { await env.DB.prepare(ENVOIS_SQL_ENVOYE).bind(x.id).run(); bilan.envoyes++; await envoisApres(env, brut, lim, jour, place); }
+      if (r && r.exclu) { await env.DB.prepare(ENVOIS_SQL_ENVOYE).bind(x.id).run(); bilan.exclus = (bilan.exclus || 0) + 1; }   // désabonné entre-temps : retiré sans envoi
+      else if (r && r.ok) { await env.DB.prepare(ENVOIS_SQL_ENVOYE).bind(x.id).run(); bilan.envoyes++; await envoisApres(env, brut, lim, jour, place); }
       else { await env.DB.prepare(ENVOIS_SQL_ECHEC).bind(x.id).run(); bilan.echecs++; console.log("Courriels (file) : ZeptoMail a répondu", r && r.status, (r && r.detail) || "", ":", msg && msg.objet); }
     }
   } finally { await env.DB.prepare(ENVOIS_SQL_RELACHER).bind(marque).run(); }
@@ -9231,7 +9250,7 @@ async function fgPurger(env) { await env.DB.prepare(FG_SQL_PURGER).run(); }
  */
 
 /** Version du schéma D1. À monter (AAAA-MM-JJ-n) à chaque création ajoutée ou changée dans assurerTables (index.js et modules). */
-const VERSION_SCHEMA = "2026-12-17-3";
+const VERSION_SCHEMA = "2026-12-17-4";
 
 const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
 const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)
@@ -9547,6 +9566,7 @@ const CS_SQL_DETRUIRE = [
   "DELETE FROM demandes WHERE id IN " + CS_IDS
 ];
 // Site d'un dossier détruit et toutes ses tables. ?1 JSON des sites (jamais une démo). Commandes de boutique : 13 mois (boutique.js).
+// Jamais la table desabonnements (desabo.js) : une empreinte de l'adresse seulement ; l'effacer ferait écrire de nouveau à la personne (LCAP).
 const CS_S = "(SELECT value FROM json_each(?1))";
 const CS_SQL_SITE = [
   ["messages", "site"], ["modif_demandes"], ["modif_liens"], ["modif_temps"],
@@ -9918,15 +9938,22 @@ async function csRouter(req, env, ctx, o) {
  *      de ses fonctions (formulaire, modifications, surveillance, domaine, rendez-vous, assistant, portail, boutique).
  *      Jamais copiés : jetons des liens privés (soumission, questionnaire, modifications, portail, boutique), jetons et sessions
  *      hachés, empreintes d'adresse IP (leur présence est décrite), liens privés des factures Stripe et du portail, contenu des
- *      fichiers (dans le dépôt de production : la liste des chemins seulement). Un seul aller-retour D1 (lot de lectures).
+ *      fichiers (dans le dépôt de production : la liste des chemins seulement). Un aller-retour D1 (lot de lectures), plus un pour les
+ *      désabonnements du contact (desabo.js : l'empreinte se calcule à partir de son courriel, lu dans le lot) ; pour le site, leur nombre.
  *      Document interne : à relire avant de le remettre (les tables du site contiennent des renseignements des clients du commerce).
+ *
+ * GET  /admin/export?courriel=<adresse>   (clé ADMIN_KEY)
+ *      Demande d'accès d'une personne qui n'est pas cliente de LMS (client d'un commerce) : ses désabonnements (site, date, source ;
+ *      l'empreinte seulement est gardée), ses rendez-vous, ses comptes d'espace client et ses messages du formulaire, sur tous les
+ *      sites, en un seul aller-retour D1. Les documents, factures et messages de l'espace client sont dans l'exportation du site.
  *
  * POST /admin/detruire { demande, confirmation: "<demande>" }   (clé ADMIN_KEY)
  *      Destruction immédiate, comme conservation.js à l'échéance (mêmes requêtes : CS_SQL_ARCHIVER, CS_SQL_DETRUIRE, CS_SQL_SITE),
  *      en un seul lot D1 (tout ou rien) : la demande, ses tables liées, sa file de production et son site avec toutes ses tables.
  *      Seule exception, les lois fiscales : factures numérotées et archive comptable (cs_archives : date, entreprise, province,
  *      montants), gardées 6 ans après la fin de l'exercice puis détruites par conservation.js ; les commandes de boutique gardent
- *      leurs 13 mois (boutique.js). Refusée si un abonnement Stripe est encore actif (l'annuler d'abord : le service s'arrête).
+ *      leurs 13 mois (boutique.js). Les désabonnements (table desabonnements, desabo.js) ne sont JAMAIS détruits : ce n'est qu'une
+ *      empreinte de l'adresse, et l'effacer ferait écrire de nouveau à la personne (LCAP) ; le bilan en donne le nombre (garde). Refusée si un abonnement Stripe est encore actif (l'annuler d'abord : le service s'arrête).
  *      Fonctionne aussi pendant la simulation de conservation.js : c'est une décision expresse, confirmée en retapant le code.
  *      Dépôt de production : clients/<demande>/ et clients/<site>/ retirés tout de suite (un commit, csGithub limité à ces deux
  *      dossiers) ; GitHub pas branché ou en erreur : le dossier va dans la file cs_github, et la réconciliation de conservation.js
@@ -9980,11 +10007,13 @@ const VP_SQL_EXPORT = [
   ["portail_messages", "SELECT id, client_id, corps, cree, envoye FROM portail_messages WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"],
   ["boutique", "SELECT acct, statut, taxes, statut_test, courriel, reglages, lien_envoye, cree, maj FROM bq_boutiques WHERE site_id = ?1", "s"],
   ["boutique_produits", "SELECT sku, nom, description, prix, image, actif, stock, ordre, maj FROM bq_produits WHERE site_id = ?1 ORDER BY ordre, sku" + VP_L, "s"],
-  ["boutique_commandes", "SELECT statut, lignes, sous_total, livraison, taxes, total, frais, test, cree, maj FROM bq_commandes WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"]
+  ["boutique_commandes", "SELECT statut, lignes, sous_total, livraison, taxes, total, frais, test, cree, maj FROM bq_commandes WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"],
+  // Désabonnements des clients du commerce (desabo.js) : leur nombre seulement (les empreintes ne disent rien sans l'adresse).
+  ["desabonnements", "SELECT COUNT(*) AS nombre, MAX(quand) AS dernier FROM desabonnements WHERE site_id = ?1 HAVING COUNT(*) > 0", "s"]
 ];
 /** Tables à une seule ligne (objet ou null) ; les autres sont des listes. Les clés de VP_SITE vont sous « site ». */
 const VP_UN = new Set(["demande", "ajustements", "questionnaire", "acces_comptes", "dossier_conservation", "avis_destruction", "archive_comptable", "site",
-  "modifications_lien", "surveillance", "domaine_reglages", "rendez_vous_reglages", "assistant_reglages", "portail_reglages", "boutique"]);
+  "modifications_lien", "surveillance", "domaine_reglages", "rendez_vous_reglages", "assistant_reglages", "portail_reglages", "boutique", "desabonnements"]);
 const VP_SITE = new Set(VP_SQL_EXPORT.filter(([, , p]) => p === "s").map(([k]) => k));
 /** Dans les colonnes JSON (donnees, panier, questionnaire…), ces clés ne sont jamais copiées. */
 const VP_CLE_SECRETE = /^(ip_hash|ip|jeton|jeton_hash|id_hash|hash|token|secret)$|_hash$/i;
@@ -9992,8 +10021,14 @@ const VP_OMIS = [
   "Jetons des liens privés (soumission, questionnaire, modifications, portail, boutique) et jetons de session : jamais copiés.",
   "Empreintes d'adresse IP (demande, acceptation de la soumission, approbation du site, formulaire, rendez-vous) : leur présence est indiquée, la valeur n'est pas copiée.",
   "Liens privés des factures Stripe et des factures du portail : indiqués (vrai ou faux), pas copiés.",
-  "Contenu des fichiers (photos, logo, pièces jointes, documents du portail) : la liste et les chemins seulement ; les fichiers sont dans le dépôt privé de production."
+  "Contenu des fichiers (photos, logo, pièces jointes, documents du portail) : la liste et les chemins seulement ; les fichiers sont dans le dépôt privé de production.",
+  "Désabonnements : seule une empreinte de l'adresse courriel est gardée (jamais l'adresse) ; ils sont donnés par site, avec leur date, sans l'empreinte."
 ];
+/** Désabonnements d'une personne (empreinte de son courriel), sur tous les sites ; le nom du site, jamais l'empreinte. ?1 empreinte */
+const VP_SQL_DESABO = "SELECT d.site_id, s.nom AS site_nom, d.quand, d.source FROM desabonnements d LEFT JOIN sites s ON s.id = d.site_id WHERE d.empreinte = ?1 ORDER BY d.quand" + VP_L;
+const vpDesabo = r => ({ site: r.site_id === DSB_LMS ? "LMS Digital (courriels de LMS)" : r.site_nom ? r.site_nom + " (" + r.site_id + ")" : r.site_id, depuis: r.quand,
+  par: { lien: "lien « Se désabonner »", un_clic: "désabonnement en un clic du logiciel de courriel", admin: "réponse « ARRÊT » ou « désabonner » notée par LMS" }[r.source] || r.source });
+const VP_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const VP_AILLEURS = [
   "Dépôt privé de production (GitHub, BigYEo/lms-production) : clients/<demande>/ et clients/<site>/ (commande, questionnaire, photos, logo, étude, cadrage, demandes de modifications).",
   "Stripe : client (nom, courriel ou téléphone, adresse d'affaires donnée à l'acceptation), factures et abonnements (tableau de bord Stripe, exportation CSV).",
@@ -10040,6 +10075,13 @@ async function vpExporter(env, id, maintenant = new Date()) {
     if (l.length >= VP_MAX) tronques.push(k);
     (VP_SITE.has(k) ? duSite : renseignements)[k] = VP_UN.has(k) ? l[0] || null : l;
   });
+  // Désabonnements du contact (son courriel, lu dans le lot) : un aller-retour de plus, seulement s'il a un courriel.
+  const contact = renseignements.demande && typeof renseignements.demande.contact === "string" ? renseignements.demande.contact.trim() : "";
+  if (VP_COURRIEL.test(contact)) {
+    const l = vpLignes(await env.DB.prepare(VP_SQL_DESABO).bind(await dsbEmpreinte(contact)).all());
+    renseignements.desabonnements = l.map(vpDesabo);
+    if (l.length) rien = false;
+  }
   if (rien) return null;
   return {
     format: "lms-digital/export-1", genere_le: maintenant.toISOString(), demande: id, id_site: site,
@@ -10049,10 +10091,42 @@ async function vpExporter(env, id, maintenant = new Date()) {
   };
 }
 
+/* ------------------------------------------------------------------ exportation d'une personne (par son courriel) */
+/** Lectures par courriel : [clé, SQL, paramètre] ; c = l'adresse en minuscules, e = son empreinte (desabo.js). Client d'un commerce,
+ *  sur tous les sites. Jamais de jeton ni d'empreinte d'IP. */
+const VP_SQL_PERSONNE = [
+  ["desabonnements", VP_SQL_DESABO, "e"],
+  ["rendez_vous", "SELECT r.site_id, s.nom AS site_nom, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree FROM rdv r LEFT JOIN sites s ON s.id = r.site_id WHERE r.courriel = ?1 ORDER BY r.debut" + VP_L, "c"],
+  ["espace_client", "SELECT c.site_id, s.nom AS site_nom, c.id, c.nom, c.courriel, c.cree, c.retire, c.avise_le FROM portail_clients c LEFT JOIN sites s ON s.id = c.site_id WHERE c.courriel = ?1 ORDER BY c.cree" + VP_L, "c"],
+  ["formulaire_messages", "SELECT m.site, s.nom AS site_nom, m.recu, m.donnees, m.envoye FROM messages m LEFT JOIN sites s ON s.id = m.site " +
+    "WHERE lower(CASE WHEN json_valid(m.donnees) THEN json_extract(m.donnees, '$.courriel') END) = ?1 ORDER BY m.recu" + VP_L, "c"]
+];
+/** Tout ce que le serveur garde sous ce courriel (client d'un commerce). null si rien. Un seul aller-retour D1. */
+async function vpExporterPersonne(env, courriel, maintenant = new Date()) {
+  const c = courriel.trim().toLowerCase(), e = await dsbEmpreinte(c);
+  const res = await vpLot(env, VP_SQL_PERSONNE.map(([, sql, p]) => env.DB.prepare(sql).bind(p === "e" ? e : c)));
+  const renseignements = {}, tronques = [];
+  let rien = true;
+  VP_SQL_PERSONNE.forEach(([k], i) => {
+    const l = vpLignes(res[i]).map(k === "desabonnements" ? vpDesabo : vpLigne);
+    if (l.length) rien = false;
+    if (l.length >= VP_MAX) tronques.push(k);
+    renseignements[k] = l;
+  });
+  if (rien) return null;
+  return {
+    format: "lms-digital/export-personne-1", genere_le: maintenant.toISOString(), courriel: c,
+    avertissement: "Document interne : à relire avant de le remettre. LMS Digital traite ces renseignements pour les commerces nommés (« site_nom ») : la personne s'adresse d'abord au commerce, que LMS aide à répondre.",
+    renseignements, tronques, omis: VP_OMIS,
+    ailleurs: ["Espace client : documents, factures et messages, dans l'exportation du site du commerce (/admin/export?demande=…).", ...VP_AILLEURS.slice(4)]
+  };
+}
+
 /* ------------------------------------------------------------------ destruction sur demande */
 const VP_SQL_DEMANDE = "SELECT id, statut FROM demandes WHERE id = ?1";
 const VP_SQL_ABONNEMENT = "SELECT COUNT(*) AS n FROM factures WHERE demande = ?1 AND type = 'abonnement' AND statut IN " + CS_ABONNEMENTS_ACTIFS;
-const VP_SQL_GARDE = "SELECT (SELECT COUNT(*) FROM factures WHERE demande = ?1) AS factures, (SELECT COUNT(*) FROM cs_archives WHERE demande = ?1) AS archive";
+const VP_SQL_GARDE = "SELECT (SELECT COUNT(*) FROM factures WHERE demande = ?1) AS factures, (SELECT COUNT(*) FROM cs_archives WHERE demande = ?1) AS archive, " +
+  "(SELECT COUNT(*) FROM desabonnements WHERE site_id = ?2) AS desabonnements";
 /** Tables liées à la demande (conservation.js les détruit comme orphelines ; ici, seulement celles de cette demande). ?1 demande */
 const VP_LIEES = ["soumissions", "ajustements", "departs", "fichiers", "prix_figes", "acces_comptes", "soumission_rappels", "rt_traces", "cs_dossiers", "cs_avis"];
 const VP_SQL_SORTIE = "DELETE FROM sortie WHERE substr(chemin, 1, 24) IN (?1, ?2)";          // file de production pas encore poussée, et déjà poussée
@@ -10075,13 +10149,14 @@ async function vpDetruire(env, id, maintenant = new Date()) {
     ...VP_LIEES.map(t => [t, P(`DELETE FROM ${t} WHERE demande = ?1`).bind(id)]),
     ["file_production", P(VP_SQL_SORTIE).bind("clients/" + id + "/", "clients/" + site + "/")],
     ...CS_SQL_SITE.map(s => [/DELETE FROM (\w+)/.exec(s)[1], P(s).bind(S)]),
-    ["garde", P(VP_SQL_GARDE).bind(id)]
+    ["garde", P(VP_SQL_GARDE).bind(id, site)]
   ];
   const r = await vpLot(env, q.map(x => x[1]));
   const detruit = {};
   q.forEach(([t], i) => { if (t === "garde" || t === "archive_comptable") return; const n = Number(r[i] && r[i].meta && r[i].meta.changes) || 0; if (n) detruit[t] = (detruit[t] || 0) + n; });
   const g = vpLignes(r[q.length - 1])[0] || {};
-  const garde = { factures: Number(g.factures) || 0, archive_comptable: Number(g.archive) > 0 };
+  // Désabonnements des clients du site : jamais détruits (LCAP : on leur écrirait de nouveau), une empreinte seulement.
+  const garde = { factures: Number(g.factures) || 0, archive_comptable: Number(g.archive) > 0, desabonnements: Number(g.desabonnements) || 0 };
 
   // Dépôt de production : ces deux dossiers seulement, tout de suite ; sinon la file de conservation.js.
   let github = { etat: "pas_branche" };
@@ -10105,6 +10180,14 @@ async function vpRouter(req, env, ctx, o) {
   if (url.pathname === "/admin/export") {
     if (req.method !== "GET") return vpJson({ ok: false, erreur: "Méthode non permise." }, 405);
     if (!(await o.autorise(req, env))) return vpJson({ ok: false, erreur: "Clé invalide." }, 401);
+    const courriel = String(url.searchParams.get("courriel") || "").trim();
+    if (courriel) {                                      // demande d'accès d'un client d'un commerce (désabonnements compris)
+      if (!VP_COURRIEL.test(courriel)) return vpJson({ ok: false, erreur: "Courriel invalide." }, 400);
+      await o.assurerTables(env);
+      const p = await vpExporterPersonne(env, courriel);
+      if (!p) return vpJson({ ok: false, erreur: "Aucun renseignement gardé sous ce courriel." }, 404);
+      return vpJson({ ok: true, ...p }, 200, { "Content-Disposition": 'attachment; filename="export-personne.json"' });
+    }
     const id = String(url.searchParams.get("demande") || "").trim().toUpperCase();
     if (!VP_ID.test(id)) return vpJson({ ok: false, erreur: "Code de demande invalide (LMS-AAMMJJ-XXXX)." }, 400);
     await o.assurerTables(env);
@@ -10251,6 +10334,277 @@ function ptPartage(req, catalogue) {
 }
 
 /* ---- fin de partage.js ---- */
+/* ---- desabo.js (intégré) ---- */
+/**
+ * LMS Digital — désabonnement des courriels (Loi canadienne anti-pourriel, LCAP, art. 6(2) et 11 ; Règlement du CRTC, art. 3).
+ * Information juridique, pas un avis : registre juridique « casl-transactionnels-sites-clients ».
+ *
+ * Tout courriel qui sort de LMS vers une adresse externe (au nom d'un commerce client ou de LMS lui-même) offre, en plus de la
+ * réponse « ARRÊT » (ou « désabonner »), un lien signé qui marche tout seul, sans frais, au moins 60 jours après l'envoi
+ * (DSB_JOURS : 400), et qui prend effet tout de suite (la loi donne 10 jours ouvrables au plus).
+ *
+ *   GET  /desabonnement?s=<site>&e=<empreinte>&x=<expiration>&t=<signature>
+ *        page « Se désabonner » : nom du commerce, ce qui s'arrête, ce qui continue, bouton « Confirmer ». Le GET ne change RIEN :
+ *        les antivirus et les aperçus de courriel ouvrent les liens tout seuls (ils désabonneraient tout le monde).
+ *   POST même adresse
+ *        enregistre l'exclusion, puis « C'est fait ». Le corps « List-Unsubscribe=One-Click » (RFC 8058 : bouton « Se désabonner »
+ *        de Gmail, Outlook, Apple Mail…) fait la même chose. Pas de vérification d'origine : la signature est l'autorisation, et le
+ *        pire qu'un tiers puisse faire avec le lien de quelqu'un est de le désabonner.
+ *   GET  /admin/desabonnements            (clé ADMIN_KEY) nombre d'exclusions par site, jamais les empreintes ni les adresses.
+ *   POST /admin/desabonnements { site, courriel }   (clé ADMIN_KEY) note une réponse « ARRÊT » ou « désabonner » reçue par courriel.
+ *
+ * Lien : s = id du site (sites.id) ou « _lms » (DSB_LMS : courriels de LMS lui-même) ; e = empreinte de l'adresse (jamais l'adresse
+ * en clair dans l'URL) ; x = expiration (secondes Unix) ; t = HMAC-SHA256 de « s|e|x », 128 bits, avec le secret SEL_IP (déjà là :
+ * empreintes d'IP, sceau de l'assistant) dérivé par le préfixe « desabonnement| ». Sans SEL_IP, aucun lien (le pied garde
+ * « ARRÊT »). Changer SEL_IP rend invalides les liens déjà envoyés (la page dit alors de répondre « ARRÊT ») ; les exclusions, elles,
+ * restent : leur empreinte ne dépend d'aucun secret.
+ *
+ * Empreinte : SHA-256 de « lms-desabonnement|<adresse en minuscules> », 32 premiers caractères hexadécimaux. Seule chose gardée
+ * (table desabonnements : site, empreinte, date, source) : jamais l'adresse. La destruction d'un dossier (vieprivee.js,
+ * conservation.js) ne l'efface PAS : sinon on écrirait de nouveau à la personne. Politique de confidentialité, section 8.
+ *
+ * Avant chaque envoi NON essentiel (DSB_TYPES), une seule lecture D1 (dsbExclu, appelée par index.js › envoyerCourriel et par la file
+ * d'attente) : personne désabonnée → rien n'est envoyé. Les courriels essentiels partent quand même, avec le lien.
+ * Pied et en-têtes (index.js › envoyerZepto) : dsbAjouterLien met « Se désabonner : <lien> » sous la phrase « ARRÊT » / « désabonner »,
+ * et List-Unsubscribe + List-Unsubscribe-Post (RFC 2369 et 8058) partent dans mime_headers de ZeptoMail.
+ *
+ * Tous les noms de ce module commencent par « dsb » ou « DSB_ » (le Worker est assemblé en un seul fichier).
+ */
+
+const DSB_ORIGINE = "https://api.lmsdigital.ca";
+const DSB_CHEMIN = "/desabonnement";
+const DSB_JOURS = 400;                    // validité du lien (LCAP : au moins 60 jours après l'envoi)
+const DSB_LMS = "_lms";                   // « site » des courriels de LMS Digital lui-même (un id de sites commence par une lettre ou un chiffre)
+const DSB_SITE = /^(?:_lms|[a-z0-9][a-z0-9-]{1,40})$/;
+const DSB_HEX = /^[0-9a-f]{32}$/;
+const DSB_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
+
+/**
+ * Courriels envoyés pour un commerce (ou pour LMS) : ESSENTIELS (true) ou NON (false). msg.desabo = { site, type } (index.js › envoyerCourriel).
+ * Essentiel : nécessaire à un service que la personne vient de demander, ou à ce qu'elle a déjà réservé ; il part même si elle s'est
+ *   désabonnée, toujours avec le lien (le moyen de se désabonner reste offert sur tout message : art. 6(2) et 11).
+ * Non essentiel : rappel ou avis dont elle peut se passer ; jamais envoyé à une personne désabonnée (une lecture D1 avant l'envoi).
+ * Type inconnu : traité comme NON essentiel (mieux vaut retenir un courriel que d'écrire à une personne désabonnée).
+ */
+const DSB_TYPES = {
+  // Rendez-vous en ligne (rdv.js), au client du commerce
+  rdv_confirmation: true,        // confirmation du rendez-vous qu'elle vient de prendre (avec son lien d'annulation)
+  rdv_annulation: true,          // son rendez-vous est annulé par le commerce (ou LMS) : sans cet avis, elle se déplacerait pour rien
+  rdv_rappel: false,             // rappel la veille : la confirmation suffit
+  // Espace client (portail.js), au client du commerce
+  portail_lien: true,            // lien de connexion qu'elle vient de demander (20 minutes)
+  portail_avis: false,           // « nouveau document » ou « nouvelle facture » : tout est dans son espace client
+  // Courriels de LMS Digital à ses propres clients (site « _lms »). Sans msg.desabo, un courriel de LMS est essentiel (accusé de
+  // réception, soumission, factures, paiements, questionnaire, liens privés, avis de destruction, rappels de domaine) : il garde le lien.
+  lms_rapport_mensuel: false,    // rapport mensuel du site (surveillance.js)
+  lms_rappel_soumission: false   // rappel d'une soumission jamais payée (parcours.js) : à brancher dans parcours.js
+};
+const dsbEssentiel = type => DSB_TYPES[type] === true;
+
+const DSB_SQL_TABLES = [
+  "CREATE TABLE IF NOT EXISTS desabonnements (site_id TEXT NOT NULL, empreinte TEXT NOT NULL, quand TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'lien', PRIMARY KEY (site_id, empreinte))",
+  "CREATE INDEX IF NOT EXISTS idx_desabonnements_empreinte ON desabonnements (empreinte)"     // exportation d'une personne (vieprivee.js)
+];
+const DSB_SQL_EXCLU = "SELECT 1 AS x FROM desabonnements WHERE site_id = ?1 AND empreinte = ?2";
+const DSB_SQL_NOTER = "INSERT INTO desabonnements (site_id, empreinte, quand, source) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(site_id, empreinte) DO NOTHING";
+const DSB_SQL_PAGE = "SELECT (SELECT nom FROM sites WHERE id = ?1) AS nom, (SELECT quand FROM desabonnements WHERE site_id = ?1 AND empreinte = ?2) AS deja";
+const DSB_SQL_PAR_SITE = "SELECT d.site_id, s.nom, COUNT(*) AS n, MAX(d.quand) AS dernier FROM desabonnements d LEFT JOIN sites s ON s.id = d.site_id GROUP BY d.site_id ORDER BY n DESC, d.site_id";
+
+/** Table et index : appelé une fois par assurerTables (index.js › creerTables), en un seul aller-retour. */
+async function dsbTables(env) {
+  const q = DSB_SQL_TABLES.map(s => env.DB.prepare(s));
+  if (typeof env.DB.batch === "function") await env.DB.batch(q);
+  else for (const s of q) await s.run();
+}
+
+/* ------------------------------------------------------------------ empreinte, signature, lien */
+const dsbHex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+const dsbNormaliser = c => String(c ?? "").trim().toLowerCase();
+/** Empreinte d'une adresse : SHA-256, sans secret (une exclusion ne doit jamais se perdre si un secret change), 128 bits. */
+async function dsbEmpreinte(courriel) {
+  return dsbHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("lms-desabonnement|" + dsbNormaliser(courriel)))).slice(0, 32);
+}
+const dsbCles = new Map();
+async function dsbSigner(env, texte) {
+  const secret = String((env && env.SEL_IP) || "");
+  if (!secret) return "";
+  let k = dsbCles.get(secret);
+  if (!k) {
+    k = await crypto.subtle.importKey("raw", new TextEncoder().encode("desabonnement|" + secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    if (dsbCles.size > 4) dsbCles.clear();
+    dsbCles.set(secret, k);
+  }
+  return dsbHex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(texte))).slice(0, 32);
+}
+/** Comparaison en temps constant (la durée ne dit rien de la signature attendue). */
+const dsbEgal = (a, b) => { if (a.length !== b.length || !a.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+
+/** Lien signé, valide DSB_JOURS jours ; "" sans secret SEL_IP, site invalide ou adresse vide. */
+async function dsbLien(env, site, courriel, maintenant = Date.now()) {
+  if (!env || !env.SEL_IP || !DSB_SITE.test(String(site || "")) || !dsbNormaliser(courriel)) return "";
+  const e = await dsbEmpreinte(courriel), x = Math.floor(maintenant / 1000) + DSB_JOURS * 86400;
+  return `${DSB_ORIGINE}${DSB_CHEMIN}?s=${site}&e=${e}&x=${x}&t=${await dsbSigner(env, `${site}|${e}|${x}`)}`;
+}
+/** Lien d'un courriel (index.js › envoyerZepto) : site du commerce (msg.desabo.site) ou LMS ; jamais vers une adresse de LMS. */
+async function dsbLienPour(env, a, desabo, maintenant = Date.now()) {
+  if (/@lmsdigital\.ca$/i.test(dsbNormaliser(a))) return "";
+  return dsbLien(env, desabo && desabo.site ? desabo.site : DSB_LMS, a, maintenant);
+}
+/** Paramètres d'un lien → { site, empreinte, expire } ; { erreur: "invalide" } (incomplet ou modifié) ; { erreur: "expire", site }. */
+async function dsbVerifier(env, p, maintenant = Date.now()) {
+  const s = p.get("s") || "", e = p.get("e") || "", x = p.get("x") || "", t = p.get("t") || "";
+  if (!DSB_SITE.test(s) || !DSB_HEX.test(e) || !/^\d{9,11}$/.test(x) || !DSB_HEX.test(t)) return { erreur: "invalide" };
+  if (!dsbEgal(await dsbSigner(env, `${s}|${e}|${x}`), t)) return { erreur: "invalide" };
+  if (Number(x) * 1000 < maintenant) return { erreur: "expire", site: s };
+  return { site: s, empreinte: e, expire: Number(x) };
+}
+
+/* ------------------------------------------------------------------ pied et en-têtes */
+// La phrase de désabonnement des pieds : sites.js › piedCommerce (« répondez « ARRÊT » à ce courriel »), data/courriels.json › pied et
+// sites.js › piedLcap (« répondez « désabonner » », « écrivez « désabonner » à info@lmsdigital.ca »), rapport mensuel (surveillance.js).
+const DSB_PHRASE = /, (répondez|écrivez) «[ \u00a0](ARRÊT|désabonner)[ \u00a0]»/;
+/**
+ * Ajoute le lien au pied : la dernière ligne qui offre « ARRÊT » ou « désabonner » devient « …, utilisez le lien ci-dessous ou
+ * répondez « ARRÊT » à ce courriel. », suivie de « Se désabonner : <lien> ». Sans cette phrase : le lien à la fin du courriel.
+ */
+function dsbAjouterLien(corps, lien) {
+  const texte = String(corps ?? "");
+  if (!lien) return texte;
+  const l = texte.split("\n");
+  for (let i = l.length - 1; i >= 0; i--) {
+    if (!DSB_PHRASE.test(l[i])) continue;
+    l[i] = l[i].replace(DSB_PHRASE, (m, verbe, mot) => `, utilisez le lien ci-dessous ou ${verbe} « ${mot} »`);
+    l.splice(i + 1, 0, "Se désabonner : " + lien);
+    return l.join("\n");
+  }
+  return texte.replace(/\s+$/, "") + "\n\nSe désabonner : " + lien;
+}
+/** En-têtes du désabonnement en un clic (RFC 2369 et 8058), pour mime_headers de ZeptoMail. */
+const dsbEntetes = lien => ({ "List-Unsubscribe": "<" + lien + ">", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
+
+/* ------------------------------------------------------------------ vérification avant l'envoi */
+const DSB_RETENU = { ok: false, exclu: true, status: 0, detail: "personne désabonnée : courriel non essentiel retenu" };
+/**
+ * Avant l'envoi : null si le courriel peut partir ; sinon { ok: false, exclu: true, … } (rien n'est envoyé). Une lecture D1, seulement
+ * pour un courriel non essentiel (msg.desabo.type) et seulement si les courriels sont branchés. Base illisible (table absente juste
+ * après une mise à jour) : la table est créée et la lecture refaite ; sinon le courriel non essentiel est retenu (jamais d'envoi à
+ * l'aveugle à une personne peut-être désabonnée).
+ */
+async function dsbExclu(env, msg) {
+  const d = msg && msg.desabo;
+  if (!d || dsbEssentiel(d.type) || !env.ZEPTO_TOKEN) return null;
+  if (!(d.type in DSB_TYPES)) console.log("Désabonnement : type de courriel inconnu (" + String(d.type).slice(0, 40) + "), traité comme non essentiel.");
+  if (!DSB_SITE.test(String(d.site || "")) || !dsbNormaliser(msg.a)) { console.log("Désabonnement : site ou adresse manquant, courriel non essentiel retenu :", msg.objet); return { ...DSB_RETENU, inconnu: true }; }
+  const e = await dsbEmpreinte(msg.a), lire = () => env.DB.prepare(DSB_SQL_EXCLU).bind(d.site, e).first();
+  let x;
+  try { x = await lire(); }
+  catch {
+    try { await dsbTables(env); x = await lire(); }
+    catch (err) { console.log("Désabonnement : base illisible, courriel non essentiel retenu :", err && err.message); return { ...DSB_RETENU, inconnu: true }; }
+  }
+  if (!x) return null;
+  console.log(`Désabonnement : courriel non essentiel (${d.type}) retenu pour ${d.site === DSB_LMS ? "LMS" : d.site}.`);   // jamais l'adresse au journal
+  return { ...DSB_RETENU };
+}
+
+/* ------------------------------------------------------------------ page publique */
+const dsbEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const DSB_STYLE = `:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--ac:#FF5B23;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:560px;margin:0 auto;padding:clamp(20px,6vh,64px) 16px 40px}.carte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,5vw,32px)}
+h1{font-size:clamp(22px,5vw,27px);line-height:1.2;margin:2px 0 10px}p{margin:10px 0}.mut{color:var(--mut)}.small{font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 26px;border-radius:12px;border:0;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:10px}
+.btn:focus-visible{outline:3px solid var(--ac);outline-offset:2px}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}
+.err{background:var(--errs);color:var(--err);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}a{color:#C2410C}footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}footer a{color:inherit}`;
+const DSB_POLITIQUE = "https://lmsdigital.ca/confidentialite.html#conservation";
+/**
+ * Page HTML : aucun script, aucun témoin, aucune ressource externe ; CSP stricte (style permis par nonce), formulaire vers soi seulement.
+ * Mêmes en-têtes que les pages du portail (portail.js › PC_ENTETES) ; index.js ajoute HSTS, X-Robots-Tag et la typographie.
+ */
+function dsbPage(titre, corps, status = 200) {
+  const nonce = dsbHex(crypto.getRandomValues(new Uint8Array(16)));
+  const html = `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">` +
+    `<title>${dsbEsc(titre)}</title><style nonce="${nonce}">${DSB_STYLE}</style></head><body><main><div class="carte">${corps}</div>` +
+    `<footer>Désabonnement géré par <a href="https://lmsdigital.ca">LMS Digital</a> · <a href="${DSB_POLITIQUE}">Politique de confidentialité</a></footer></main></body></html>`;
+  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin",
+    "Content-Security-Policy": `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'` } });
+}
+/** Ce qui s'arrête et ce qui continue, selon qui envoie. */
+function dsbQui(site, nom) {
+  if (site === DSB_LMS) return { nom: "LMS Digital",
+    arret: "les courriels non essentiels de LMS Digital, comme le rapport mensuel de votre site",
+    continue: "Les messages nécessaires à un service en cours continuent : factures, paiements, liens que vous demandez et avis exigés par la loi." };
+  const n = nom || "ce commerce";
+  return { nom: n,
+    arret: `les rappels et les avis non essentiels que ${n} vous envoie par LMS Digital (rappels de rendez-vous, avis de votre espace client)`,
+    continue: "Les messages nécessaires à un service que vous demandez continuent : confirmation d'un rendez-vous que vous prenez, lien de connexion que vous demandez." };
+}
+const dsbDate = iso => { try { return new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "America/Toronto" }).format(new Date(iso)); } catch { return ""; } };
+const DSB_AUTRE_MOYEN = "Pour vous désabonner, répondez « ARRÊT » au courriel reçu, ou écrivez à info@lmsdigital.ca : votre demande sera traitée dans les 10 jours ouvrables.";
+
+async function dsbPublic(req, env, o) {
+  if (!["GET", "HEAD", "POST"].includes(req.method)) return dsbPage("Méthode non permise", `<h1>Méthode non permise</h1><p>${dsbEsc(DSB_AUTRE_MOYEN)}</p>`, 405);
+  const url = new URL(req.url), v = await dsbVerifier(env, url.searchParams);
+  if (v.erreur === "invalide") return dsbPage("Lien de désabonnement invalide", `<p class="err" role="alert">Lien invalide</p><h1>Ce lien de désabonnement n'est pas valide</h1>` +
+    `<p>Il est incomplet ou a été modifié (un logiciel de courriel coupe parfois les longues adresses).</p><p>${dsbEsc(DSB_AUTRE_MOYEN)}</p>`, 400);
+  if (v.erreur === "expire") return dsbPage("Lien de désabonnement expiré", `<p class="err" role="alert">Lien expiré</p><h1>Ce lien de désabonnement a expiré</h1>` +
+    `<p>Il était valide ${DSB_JOURS} jours après l'envoi du courriel. Le lien du courriel le plus récent marche toujours.</p><p>${dsbEsc(DSB_AUTRE_MOYEN)}</p>`, 410);
+  await o.assurerTables(env);
+  const action = DSB_CHEMIN + url.search, P = s => env.DB.prepare(s);
+  if (req.method === "POST") {
+    // Bouton « Confirmer » de la page, ou désabonnement en un clic du logiciel de courriel (RFC 8058 : corps « List-Unsubscribe=One-Click »).
+    const corps = await fiLireBorne(req, 2048), unClic = /^\s*List-Unsubscribe=One-Click\s*$/i.test(corps || "");
+    const lot = [P(DSB_SQL_NOTER).bind(v.site, v.empreinte, new Date().toISOString(), unClic ? "un_clic" : "lien"), P(DSB_SQL_PAGE).bind(v.site, v.empreinte)];
+    const r = typeof env.DB.batch === "function" ? await env.DB.batch(lot) : [await lot[0].run(), await lot[1].all()];
+    const x = ((r[1] && r[1].results) || [])[0] || {}, q = dsbQui(v.site, x.nom);
+    console.log(`Désabonnement : ${v.site === DSB_LMS ? "LMS" : v.site} (${unClic ? "un clic" : "lien"})${r[0] && r[0].meta && r[0].meta.changes ? "" : ", déjà fait"}.`);
+    return dsbPage("C'est fait", `<p class="etat" role="status">C'est fait</p><h1>Vous êtes désabonné</h1>` +
+      `<p>Vous ne recevrez plus ${dsbEsc(q.arret)}. C'est en vigueur tout de suite.</p><p class="mut small">${dsbEsc(q.continue)}</p>` +
+      `<p class="mut small">Nous gardons seulement une empreinte de votre adresse courriel (pas l'adresse elle-même) : c'est ce qui nous empêche de vous écrire de nouveau.</p>`);
+  }
+  const x = (await P(DSB_SQL_PAGE).bind(v.site, v.empreinte).first()) || {}, q = dsbQui(v.site, x.nom);
+  if (x.deja) return dsbPage("Déjà désabonné", `<p class="etat" role="status">Déjà fait</p><h1>Vous êtes déjà désabonné</h1>` +
+    `<p>Depuis le ${dsbEsc(dsbDate(x.deja))}, vous ne recevez plus ${dsbEsc(q.arret)}.</p><p class="mut small">${dsbEsc(q.continue)}</p>`);
+  return dsbPage("Se désabonner · " + q.nom, `<p class="mut small">${dsbEsc(q.nom)}</p><h1>Se désabonner</h1>` +
+    `<p>Confirmez pour ne plus recevoir ${dsbEsc(q.arret)}.</p><p class="mut small">${dsbEsc(q.continue)}</p>` +
+    `<form method="post" action="${dsbEsc(action)}"><button class="btn">Confirmer</button></form>` +
+    `<p class="mut small">Aucun témoin. Nous gardons seulement une empreinte de votre adresse courriel, pas l'adresse elle-même.</p>`);
+}
+
+/* ------------------------------------------------------------------ administration */
+const dsbJson = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+/** Nombre d'exclusions par site (/admin et /admin/desabonnements) : { total, sites: [{ site, nom, n, dernier }] }. Jamais les empreintes. */
+async function dsbParSite(env) {
+  let rs = [];
+  try { rs = (await env.DB.prepare(DSB_SQL_PAR_SITE).all()).results || []; } catch { /* table pas encore créée */ }
+  const sites = rs.map(x => ({ site: x.site_id, nom: x.site_id === DSB_LMS ? "LMS Digital" : x.nom || x.site_id, n: Number(x.n) || 0, dernier: x.dernier || null }));
+  return { total: sites.reduce((t, x) => t + x.n, 0), sites };
+}
+async function dsbAdmin(req, env, o) {
+  if (!["GET", "POST"].includes(req.method)) return dsbJson({ ok: false, erreur: "Méthode non permise." }, 405);
+  if (!(await o.autorise(req, env))) return dsbJson({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  if (req.method === "GET") return dsbJson({ ok: true, ...(await dsbParSite(env)) });
+  // Une réponse « ARRÊT » (au commerce) ou « désabonner » (à LMS) reçue par courriel : notée ici, l'adresse n'est pas gardée.
+  let b = null; try { b = await req.json(); } catch { /* corps invalide */ }
+  const site = b && typeof b.site === "string" ? b.site.trim().toLowerCase() : "", courriel = b && typeof b.courriel === "string" ? b.courriel.trim() : "";
+  if (!DSB_SITE.test(site)) return dsbJson({ ok: false, erreur: "Site invalide : l'id du site (ex. toitures-gagnon), ou « _lms » pour les courriels de LMS Digital." }, 400);
+  if (!DSB_COURRIEL.test(courriel)) return dsbJson({ ok: false, erreur: "Courriel invalide." }, 400);
+  if (site !== DSB_LMS && !(await env.DB.prepare("SELECT id FROM sites WHERE id = ?1").bind(site).first())) return dsbJson({ ok: false, erreur: "Site introuvable." }, 404);
+  const r = await env.DB.prepare(DSB_SQL_NOTER).bind(site, await dsbEmpreinte(courriel), new Date().toISOString(), "admin").run();
+  return dsbJson({ ok: true, site, deja: !(r && r.meta && r.meta.changes) });
+}
+
+/** Routeur du module : null si la route n'est pas à lui. o : { autorise, assurerTables } (index.js). */
+async function dsbRouter(req, env, ctx, o) {
+  const p = new URL(req.url).pathname;
+  if (p === DSB_CHEMIN) return dsbPublic(req, env, o);
+  if (p === "/admin/desabonnements") return dsbAdmin(req, env, o);
+  return null;
+}
+
+/* ---- fin de desabo.js ---- */
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -10315,27 +10669,46 @@ function remplir(modele, vars) {
 }
 
 /**
- * Tous les courriels passent ici : plafond commun du jour (src/envois.js, COURRIELS_JOUR), puis ZeptoMail.
- * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file) }.
+ * Tous les courriels passent ici : désabonnement (src/desabo.js), plafond commun du jour (src/envois.js, COURRIELS_JOUR), puis ZeptoMail.
+ * msg : { a, nom, objet, corps, repondreA, repondreNom, priorite: "critique" | "normal" | "bas", differer: false (jamais mis en file),
+ *         desabo: { site, type } (courriel au nom d'un commerce, ou de LMS ; desabo.js › DSB_TYPES dit s'il est essentiel) }.
+ * LCAP : un courriel NON essentiel n'est jamais envoyé à une personne désabonnée (une lecture D1) : { ok: false, exclu: true }.
  */
-async function envoyerCourriel(env, msg) { return envoisEnvoyer(env, msg, envoyerZepto); }
+async function envoyerCourriel(env, msg) { return (await dsbExclu(env, msg)) || envoisEnvoyer(env, msg, envoyerZepto); }
+/** File d'attente (envois.js) : un courriel non essentiel retenu hier par le plafond est revérifié avant de partir. */
+async function envoyerFile(env, msg) { return (await dsbExclu(env, msg)) || envoyerZepto(env, msg); }
 /** Objet et noms d'un courriel : une seule ligne, sans caractère de contrôle (nom ou entreprise tapés par un visiteur). */
 const uneLigne = (v, max = 200) => String(v ?? "").replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, " ").trim().slice(0, max);
-async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
+/** ZeptoMail a refusé une fois les en-têtes List-Unsubscribe (mime_headers) : cet isolat envoie sans eux (le lien reste dans le pied). */
+let zeptoSansEntetes = false;
+async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom, desabo }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   objet = uneLigne(objet, 300); nom = uneLigne(nom, 120); repondreNom = uneLigne(repondreNom, 120);
   corps = piedLcap(a, corps, repondreA);
-  const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
+  // LCAP : lien de désabonnement signé sous la phrase « ARRÊT » / « désabonner » du pied (desabo.js), pour toute adresse hors de LMS
+  const lien = await dsbLienPour(env, a, desabo);
+  if (lien) corps = dsbAjouterLien(corps, lien);
+  const message = {
+    from: { address: courriels.expediteur.adresse, name: courriels.expediteur.nom },
+    reply_to: [repondreA ? { address: repondreA, name: repondreNom || repondreA } : { address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
+    to: [{ email_address: { address: a, name: nom || a } }],
+    subject: typoTexte(objet),           // typographie québécoise (typo.js) : « Total : 129 $ » ne se coupe jamais avant « : » ou « $ »
+    textbody: typoTexte(corps)
+  };
+  // Désabonnement en un clic (RFC 2369 et 8058) : List-Unsubscribe et List-Unsubscribe-Post, par mime_headers de ZeptoMail.
+  const essai = entetes => fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": env.ZEPTO_TOKEN },
-    body: JSON.stringify({
-      from: { address: courriels.expediteur.adresse, name: courriels.expediteur.nom },
-      reply_to: [repondreA ? { address: repondreA, name: repondreNom || repondreA } : { address: courriels.expediteur.repondre_a, name: courriels.expediteur.nom }],
-      to: [{ email_address: { address: a, name: nom || a } }],
-      subject: typoTexte(objet),           // typographie québécoise (typo.js) : « Total : 129 $ » ne se coupe jamais avant « : » ou « $ »
-      textbody: typoTexte(corps)
-    })
+    body: JSON.stringify(entetes ? { ...message, mime_headers: dsbEntetes(lien) } : message)
   });
+  const avecEntetes = !!lien && !zeptoSansEntetes;
+  let r = await essai(avecEntetes);
+  if (avecEntetes && (r.status === 400 || r.status === 422)) {
+    // Requête refusée : peut-être les en-têtes personnalisés. Un seul nouvel essai sans eux ; s'il passe, cet isolat n'en envoie plus.
+    const r2 = await essai(false);
+    if (r2.ok) { zeptoSansEntetes = true; console.log("ZeptoMail refuse les en-têtes List-Unsubscribe (mime_headers, " + r.status + ") : courriels envoyés sans eux ; le lien reste dans le pied."); }
+    r = r2;
+  }
   let detail = "";
   if (!r.ok) { try { const x = await r.json(); detail = (x.error && (x.error.details || []).map(d => d.message).join(" ")) || (x.error && x.error.message) || ""; } catch { /* réponse non JSON */ } }
   return { ok: r.ok, status: r.status, detail };
@@ -10468,6 +10841,7 @@ async function creerTables(env) {
   await rtTables(env); await domTables(env);             // retours de la production (retours.js), rappels de domaines (domaines.js)
   await fgTables(env);                                   // prix figés à l'émission de la soumission (figer.js)
   await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
+  await dsbTables(env);                                  // désabonnements (desabo.js) : empreintes des adresses exclues, par site
   tablesPretes = true;
 }
 // Statut définitif (facture payée ou annulée, abonnement terminé) : jamais remplacé, même par un événement Stripe plus vieux arrivé
@@ -10521,7 +10895,8 @@ async function liste(req, env) {
   const s0 = (srt || [])[0] || {};
   const cv = (et || []).find(x => x.cle === "courriel_verif");
   const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
-  return json({ ok: true, courriels: courrielsJour, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const desabonnements = await dsbParSite(env);          // nombre d'exclusions par site (desabo.js), jamais les adresses
+  return json({ ok: true, courriels: courrielsJour, desabonnements, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
     try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
@@ -11095,6 +11470,7 @@ async function router(req, env, ctx) {
     if (req.method === "POST" && url.pathname === "/stripe/webhook") return webhook(req, env, ctx);
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables, envoyerCourriel }); if (cs) return cs; }
+    if (url.pathname === "/desabonnement" || url.pathname === "/admin/desabonnements") { const ds = await dsbRouter(req, env, ctx, { autorise, assurerTables }); if (ds) return ds; }
     if (url.pathname === "/admin/export" || url.pathname === "/admin/detruire") { const vp = await vpRouter(req, env, ctx, { autorise, assurerTables }); if (vp) return vp; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
@@ -11150,7 +11526,7 @@ export default {
     try { await paTache(env, OUTILS_PA, evt.cron); } catch (e) { console.log("Parcours (rappels des soumissions) :", e && e.message); }
     try { await accTache(env, OUTILS_ACC, evt.cron, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Accès aux comptes (suivi, rappels J+3 et J+7) :", e && e.message); }
     // Courriels refusés la veille par le plafond commun : un petit lot par passage (envois.js).
-    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerZepto, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
+    if (evt.cron === "*/5 * * * *") try { await assurerTables(env); await envoisFile(env, envoyerFile, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Courriels (file d'attente) :", e && e.message); }
     // Retours de la production (retours.js) : un fichier par passage (RETOURS_LOT), après la file de production et avant la surveillance.
     let rtBilan = null;
     if (evt.cron === "*/5 * * * *") try { await assurerTables(env); rtBilan = await rtTraiter(env, OUTILS_RT, { maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Retours de production :", e && e.message); }

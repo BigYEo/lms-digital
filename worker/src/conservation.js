@@ -163,6 +163,7 @@ export const CS_SQL_DETRUIRE = [
   "DELETE FROM demandes WHERE id IN " + CS_IDS
 ];
 // Site d'un dossier détruit et toutes ses tables. ?1 JSON des sites (jamais une démo). Commandes de boutique : 13 mois (boutique.js).
+// Jamais la table desabonnements (desabo.js) : une empreinte de l'adresse seulement ; l'effacer ferait écrire de nouveau à la personne (LCAP).
 const CS_S = "(SELECT value FROM json_each(?1))";
 export const CS_SQL_SITE = [
   ["messages", "site"], ["modif_demandes"], ["modif_liens"], ["modif_temps"],

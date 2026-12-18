@@ -101,7 +101,7 @@ async function envoisReserver(env, limite, jour) {
 
 /* ------------------------------------------------------------------ envoi */
 /**
- * Envoi sous le plafond commun. msg : { a, nom, objet, corps, repondreA, repondreNom, priorite, differer } ;
+ * Envoi sous le plafond commun. msg : { a, nom, objet, corps, repondreA, repondreNom, priorite, differer, desabo } ;
  * brut(env, msg) fait l'appel à ZeptoMail. Réponse : celle de brut, ou { saute } (pas de ZEPTO_TOKEN), ou
  * { ok: false, plafond: true, differe, status: 429, detail } quand le plafond refuse.
  */
@@ -152,7 +152,9 @@ async function envoisRefuser(env, msg, priorite, jour, maintenant) {
   }
   const corps = String(msg.corps || "");
   const message = JSON.stringify({ a: msg.a, nom: msg.nom || "", objet: String(msg.objet || "").slice(0, 300),
-    corps: corps.length > ENVOIS_MAX_CORPS ? corps.slice(0, ENVOIS_MAX_CORPS) + "\n\n[…] (message tronqué)" : corps, repondreA: msg.repondreA || "", repondreNom: msg.repondreNom || "" });
+    corps: corps.length > ENVOIS_MAX_CORPS ? corps.slice(0, ENVOIS_MAX_CORPS) + "\n\n[…] (message tronqué)" : corps, repondreA: msg.repondreA || "", repondreNom: msg.repondreNom || "",
+    // désabonnement (desabo.js) : site et type gardés pour le lien du pied et pour revérifier un courriel non essentiel avant son départ
+    ...(msg.desabo && typeof msg.desabo === "object" ? { desabo: { site: String(msg.desabo.site || ""), type: String(msg.desabo.type || "") } } : {}) });
   let mis = false;
   try {
     const r = await env.DB.prepare(ENVOIS_SQL_DIFFERER).bind(jour, ENVOIS_PRIORITES.indexOf(priorite), maintenant.toISOString(), message, ENVOIS_ATTENTE_MAX).run();
@@ -198,7 +200,8 @@ export async function envoisFile(env, brut, maintenant = new Date(), lot = ENVOI
       let r;
       try { r = msg && msg.a ? await brut(env, msg) : { ok: false, status: 0, detail: "message illisible" }; }
       catch (e) { console.log("Courriels (file) : envoi interrompu, reprise au prochain passage :", e && e.message); break; }
-      if (r && r.ok) { await env.DB.prepare(ENVOIS_SQL_ENVOYE).bind(x.id).run(); bilan.envoyes++; await envoisApres(env, brut, lim, jour, place); }
+      if (r && r.exclu) { await env.DB.prepare(ENVOIS_SQL_ENVOYE).bind(x.id).run(); bilan.exclus = (bilan.exclus || 0) + 1; }   // désabonné entre-temps : retiré sans envoi
+      else if (r && r.ok) { await env.DB.prepare(ENVOIS_SQL_ENVOYE).bind(x.id).run(); bilan.envoyes++; await envoisApres(env, brut, lim, jour, place); }
       else { await env.DB.prepare(ENVOIS_SQL_ECHEC).bind(x.id).run(); bilan.echecs++; console.log("Courriels (file) : ZeptoMail a répondu", r && r.status, (r && r.detail) || "", ":", msg && msg.objet); }
     }
   } finally { await env.DB.prepare(ENVOIS_SQL_RELACHER).bind(marque).run(); }

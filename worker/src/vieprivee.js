@@ -7,15 +7,22 @@
  *      de ses fonctions (formulaire, modifications, surveillance, domaine, rendez-vous, assistant, portail, boutique).
  *      Jamais copiés : jetons des liens privés (soumission, questionnaire, modifications, portail, boutique), jetons et sessions
  *      hachés, empreintes d'adresse IP (leur présence est décrite), liens privés des factures Stripe et du portail, contenu des
- *      fichiers (dans le dépôt de production : la liste des chemins seulement). Un seul aller-retour D1 (lot de lectures).
+ *      fichiers (dans le dépôt de production : la liste des chemins seulement). Un aller-retour D1 (lot de lectures), plus un pour les
+ *      désabonnements du contact (desabo.js : l'empreinte se calcule à partir de son courriel, lu dans le lot) ; pour le site, leur nombre.
  *      Document interne : à relire avant de le remettre (les tables du site contiennent des renseignements des clients du commerce).
+ *
+ * GET  /admin/export?courriel=<adresse>   (clé ADMIN_KEY)
+ *      Demande d'accès d'une personne qui n'est pas cliente de LMS (client d'un commerce) : ses désabonnements (site, date, source ;
+ *      l'empreinte seulement est gardée), ses rendez-vous, ses comptes d'espace client et ses messages du formulaire, sur tous les
+ *      sites, en un seul aller-retour D1. Les documents, factures et messages de l'espace client sont dans l'exportation du site.
  *
  * POST /admin/detruire { demande, confirmation: "<demande>" }   (clé ADMIN_KEY)
  *      Destruction immédiate, comme conservation.js à l'échéance (mêmes requêtes : CS_SQL_ARCHIVER, CS_SQL_DETRUIRE, CS_SQL_SITE),
  *      en un seul lot D1 (tout ou rien) : la demande, ses tables liées, sa file de production et son site avec toutes ses tables.
  *      Seule exception, les lois fiscales : factures numérotées et archive comptable (cs_archives : date, entreprise, province,
  *      montants), gardées 6 ans après la fin de l'exercice puis détruites par conservation.js ; les commandes de boutique gardent
- *      leurs 13 mois (boutique.js). Refusée si un abonnement Stripe est encore actif (l'annuler d'abord : le service s'arrête).
+ *      leurs 13 mois (boutique.js). Les désabonnements (table desabonnements, desabo.js) ne sont JAMAIS détruits : ce n'est qu'une
+ *      empreinte de l'adresse, et l'effacer ferait écrire de nouveau à la personne (LCAP) ; le bilan en donne le nombre (garde). Refusée si un abonnement Stripe est encore actif (l'annuler d'abord : le service s'arrête).
  *      Fonctionne aussi pendant la simulation de conservation.js : c'est une décision expresse, confirmée en retapant le code.
  *      Dépôt de production : clients/<demande>/ et clients/<site>/ retirés tout de suite (un commit, csGithub limité à ces deux
  *      dossiers) ; GitHub pas branché ou en erreur : le dossier va dans la file cs_github, et la réconciliation de conservation.js
@@ -25,6 +32,7 @@
  * Tous les noms de ce module commencent par « vp » ou « VP_ » (le Worker est assemblé en un seul fichier).
  */
 import { CS_SQL_ARCHIVER, CS_SQL_DETRUIRE, CS_SQL_SITE, CS_ABONNEMENTS_ACTIFS, csGithub } from "./conservation.js";
+import { dsbEmpreinte, DSB_LMS } from "./desabo.js";
 
 const VP_ID = /^LMS-\d{6}-[A-Z0-9]{4}$/;
 export const VP_MAX = 1000;                              // lignes par table dans l'exportation (au-delà : « tronques »)
@@ -70,11 +78,13 @@ export const VP_SQL_EXPORT = [
   ["portail_messages", "SELECT id, client_id, corps, cree, envoye FROM portail_messages WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"],
   ["boutique", "SELECT acct, statut, taxes, statut_test, courriel, reglages, lien_envoye, cree, maj FROM bq_boutiques WHERE site_id = ?1", "s"],
   ["boutique_produits", "SELECT sku, nom, description, prix, image, actif, stock, ordre, maj FROM bq_produits WHERE site_id = ?1 ORDER BY ordre, sku" + VP_L, "s"],
-  ["boutique_commandes", "SELECT statut, lignes, sous_total, livraison, taxes, total, frais, test, cree, maj FROM bq_commandes WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"]
+  ["boutique_commandes", "SELECT statut, lignes, sous_total, livraison, taxes, total, frais, test, cree, maj FROM bq_commandes WHERE site_id = ?1 ORDER BY cree" + VP_L, "s"],
+  // Désabonnements des clients du commerce (desabo.js) : leur nombre seulement (les empreintes ne disent rien sans l'adresse).
+  ["desabonnements", "SELECT COUNT(*) AS nombre, MAX(quand) AS dernier FROM desabonnements WHERE site_id = ?1 HAVING COUNT(*) > 0", "s"]
 ];
 /** Tables à une seule ligne (objet ou null) ; les autres sont des listes. Les clés de VP_SITE vont sous « site ». */
 const VP_UN = new Set(["demande", "ajustements", "questionnaire", "acces_comptes", "dossier_conservation", "avis_destruction", "archive_comptable", "site",
-  "modifications_lien", "surveillance", "domaine_reglages", "rendez_vous_reglages", "assistant_reglages", "portail_reglages", "boutique"]);
+  "modifications_lien", "surveillance", "domaine_reglages", "rendez_vous_reglages", "assistant_reglages", "portail_reglages", "boutique", "desabonnements"]);
 const VP_SITE = new Set(VP_SQL_EXPORT.filter(([, , p]) => p === "s").map(([k]) => k));
 /** Dans les colonnes JSON (donnees, panier, questionnaire…), ces clés ne sont jamais copiées. */
 const VP_CLE_SECRETE = /^(ip_hash|ip|jeton|jeton_hash|id_hash|hash|token|secret)$|_hash$/i;
@@ -82,8 +92,14 @@ const VP_OMIS = [
   "Jetons des liens privés (soumission, questionnaire, modifications, portail, boutique) et jetons de session : jamais copiés.",
   "Empreintes d'adresse IP (demande, acceptation de la soumission, approbation du site, formulaire, rendez-vous) : leur présence est indiquée, la valeur n'est pas copiée.",
   "Liens privés des factures Stripe et des factures du portail : indiqués (vrai ou faux), pas copiés.",
-  "Contenu des fichiers (photos, logo, pièces jointes, documents du portail) : la liste et les chemins seulement ; les fichiers sont dans le dépôt privé de production."
+  "Contenu des fichiers (photos, logo, pièces jointes, documents du portail) : la liste et les chemins seulement ; les fichiers sont dans le dépôt privé de production.",
+  "Désabonnements : seule une empreinte de l'adresse courriel est gardée (jamais l'adresse) ; ils sont donnés par site, avec leur date, sans l'empreinte."
 ];
+/** Désabonnements d'une personne (empreinte de son courriel), sur tous les sites ; le nom du site, jamais l'empreinte. ?1 empreinte */
+const VP_SQL_DESABO = "SELECT d.site_id, s.nom AS site_nom, d.quand, d.source FROM desabonnements d LEFT JOIN sites s ON s.id = d.site_id WHERE d.empreinte = ?1 ORDER BY d.quand" + VP_L;
+const vpDesabo = r => ({ site: r.site_id === DSB_LMS ? "LMS Digital (courriels de LMS)" : r.site_nom ? r.site_nom + " (" + r.site_id + ")" : r.site_id, depuis: r.quand,
+  par: { lien: "lien « Se désabonner »", un_clic: "désabonnement en un clic du logiciel de courriel", admin: "réponse « ARRÊT » ou « désabonner » notée par LMS" }[r.source] || r.source });
+const VP_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const VP_AILLEURS = [
   "Dépôt privé de production (GitHub, BigYEo/lms-production) : clients/<demande>/ et clients/<site>/ (commande, questionnaire, photos, logo, étude, cadrage, demandes de modifications).",
   "Stripe : client (nom, courriel ou téléphone, adresse d'affaires donnée à l'acceptation), factures et abonnements (tableau de bord Stripe, exportation CSV).",
@@ -130,6 +146,13 @@ export async function vpExporter(env, id, maintenant = new Date()) {
     if (l.length >= VP_MAX) tronques.push(k);
     (VP_SITE.has(k) ? duSite : renseignements)[k] = VP_UN.has(k) ? l[0] || null : l;
   });
+  // Désabonnements du contact (son courriel, lu dans le lot) : un aller-retour de plus, seulement s'il a un courriel.
+  const contact = renseignements.demande && typeof renseignements.demande.contact === "string" ? renseignements.demande.contact.trim() : "";
+  if (VP_COURRIEL.test(contact)) {
+    const l = vpLignes(await env.DB.prepare(VP_SQL_DESABO).bind(await dsbEmpreinte(contact)).all());
+    renseignements.desabonnements = l.map(vpDesabo);
+    if (l.length) rien = false;
+  }
   if (rien) return null;
   return {
     format: "lms-digital/export-1", genere_le: maintenant.toISOString(), demande: id, id_site: site,
@@ -139,10 +162,42 @@ export async function vpExporter(env, id, maintenant = new Date()) {
   };
 }
 
+/* ------------------------------------------------------------------ exportation d'une personne (par son courriel) */
+/** Lectures par courriel : [clé, SQL, paramètre] ; c = l'adresse en minuscules, e = son empreinte (desabo.js). Client d'un commerce,
+ *  sur tous les sites. Jamais de jeton ni d'empreinte d'IP. */
+export const VP_SQL_PERSONNE = [
+  ["desabonnements", VP_SQL_DESABO, "e"],
+  ["rendez_vous", "SELECT r.site_id, s.nom AS site_nom, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree FROM rdv r LEFT JOIN sites s ON s.id = r.site_id WHERE r.courriel = ?1 ORDER BY r.debut" + VP_L, "c"],
+  ["espace_client", "SELECT c.site_id, s.nom AS site_nom, c.id, c.nom, c.courriel, c.cree, c.retire, c.avise_le FROM portail_clients c LEFT JOIN sites s ON s.id = c.site_id WHERE c.courriel = ?1 ORDER BY c.cree" + VP_L, "c"],
+  ["formulaire_messages", "SELECT m.site, s.nom AS site_nom, m.recu, m.donnees, m.envoye FROM messages m LEFT JOIN sites s ON s.id = m.site " +
+    "WHERE lower(CASE WHEN json_valid(m.donnees) THEN json_extract(m.donnees, '$.courriel') END) = ?1 ORDER BY m.recu" + VP_L, "c"]
+];
+/** Tout ce que le serveur garde sous ce courriel (client d'un commerce). null si rien. Un seul aller-retour D1. */
+export async function vpExporterPersonne(env, courriel, maintenant = new Date()) {
+  const c = courriel.trim().toLowerCase(), e = await dsbEmpreinte(c);
+  const res = await vpLot(env, VP_SQL_PERSONNE.map(([, sql, p]) => env.DB.prepare(sql).bind(p === "e" ? e : c)));
+  const renseignements = {}, tronques = [];
+  let rien = true;
+  VP_SQL_PERSONNE.forEach(([k], i) => {
+    const l = vpLignes(res[i]).map(k === "desabonnements" ? vpDesabo : vpLigne);
+    if (l.length) rien = false;
+    if (l.length >= VP_MAX) tronques.push(k);
+    renseignements[k] = l;
+  });
+  if (rien) return null;
+  return {
+    format: "lms-digital/export-personne-1", genere_le: maintenant.toISOString(), courriel: c,
+    avertissement: "Document interne : à relire avant de le remettre. LMS Digital traite ces renseignements pour les commerces nommés (« site_nom ») : la personne s'adresse d'abord au commerce, que LMS aide à répondre.",
+    renseignements, tronques, omis: VP_OMIS,
+    ailleurs: ["Espace client : documents, factures et messages, dans l'exportation du site du commerce (/admin/export?demande=…).", ...VP_AILLEURS.slice(4)]
+  };
+}
+
 /* ------------------------------------------------------------------ destruction sur demande */
 const VP_SQL_DEMANDE = "SELECT id, statut FROM demandes WHERE id = ?1";
 const VP_SQL_ABONNEMENT = "SELECT COUNT(*) AS n FROM factures WHERE demande = ?1 AND type = 'abonnement' AND statut IN " + CS_ABONNEMENTS_ACTIFS;
-const VP_SQL_GARDE = "SELECT (SELECT COUNT(*) FROM factures WHERE demande = ?1) AS factures, (SELECT COUNT(*) FROM cs_archives WHERE demande = ?1) AS archive";
+const VP_SQL_GARDE = "SELECT (SELECT COUNT(*) FROM factures WHERE demande = ?1) AS factures, (SELECT COUNT(*) FROM cs_archives WHERE demande = ?1) AS archive, " +
+  "(SELECT COUNT(*) FROM desabonnements WHERE site_id = ?2) AS desabonnements";
 /** Tables liées à la demande (conservation.js les détruit comme orphelines ; ici, seulement celles de cette demande). ?1 demande */
 export const VP_LIEES = ["soumissions", "ajustements", "departs", "fichiers", "prix_figes", "acces_comptes", "soumission_rappels", "rt_traces", "cs_dossiers", "cs_avis"];
 const VP_SQL_SORTIE = "DELETE FROM sortie WHERE substr(chemin, 1, 24) IN (?1, ?2)";          // file de production pas encore poussée, et déjà poussée
@@ -165,13 +220,14 @@ export async function vpDetruire(env, id, maintenant = new Date()) {
     ...VP_LIEES.map(t => [t, P(`DELETE FROM ${t} WHERE demande = ?1`).bind(id)]),
     ["file_production", P(VP_SQL_SORTIE).bind("clients/" + id + "/", "clients/" + site + "/")],
     ...CS_SQL_SITE.map(s => [/DELETE FROM (\w+)/.exec(s)[1], P(s).bind(S)]),
-    ["garde", P(VP_SQL_GARDE).bind(id)]
+    ["garde", P(VP_SQL_GARDE).bind(id, site)]
   ];
   const r = await vpLot(env, q.map(x => x[1]));
   const detruit = {};
   q.forEach(([t], i) => { if (t === "garde" || t === "archive_comptable") return; const n = Number(r[i] && r[i].meta && r[i].meta.changes) || 0; if (n) detruit[t] = (detruit[t] || 0) + n; });
   const g = vpLignes(r[q.length - 1])[0] || {};
-  const garde = { factures: Number(g.factures) || 0, archive_comptable: Number(g.archive) > 0 };
+  // Désabonnements des clients du site : jamais détruits (LCAP : on leur écrirait de nouveau), une empreinte seulement.
+  const garde = { factures: Number(g.factures) || 0, archive_comptable: Number(g.archive) > 0, desabonnements: Number(g.desabonnements) || 0 };
 
   // Dépôt de production : ces deux dossiers seulement, tout de suite ; sinon la file de conservation.js.
   let github = { etat: "pas_branche" };
@@ -195,6 +251,14 @@ export async function vpRouter(req, env, ctx, o) {
   if (url.pathname === "/admin/export") {
     if (req.method !== "GET") return vpJson({ ok: false, erreur: "Méthode non permise." }, 405);
     if (!(await o.autorise(req, env))) return vpJson({ ok: false, erreur: "Clé invalide." }, 401);
+    const courriel = String(url.searchParams.get("courriel") || "").trim();
+    if (courriel) {                                      // demande d'accès d'un client d'un commerce (désabonnements compris)
+      if (!VP_COURRIEL.test(courriel)) return vpJson({ ok: false, erreur: "Courriel invalide." }, 400);
+      await o.assurerTables(env);
+      const p = await vpExporterPersonne(env, courriel);
+      if (!p) return vpJson({ ok: false, erreur: "Aucun renseignement gardé sous ce courriel." }, 404);
+      return vpJson({ ok: true, ...p }, 200, { "Content-Disposition": 'attachment; filename="export-personne.json"' });
+    }
     const id = String(url.searchParams.get("demande") || "").trim().toUpperCase();
     if (!VP_ID.test(id)) return vpJson({ ok: false, erreur: "Code de demande invalide (LMS-AAMMJJ-XXXX)." }, 400);
     await o.assurerTables(env);

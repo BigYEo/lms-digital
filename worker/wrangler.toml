@@ -55,7 +55,8 @@ crons = ["17 7 * * *", "*/5 * * * *"]
 
 # Secrets à créer avec « wrangler secret put » ou dans le tableau de bord Cloudflare :
 #   ADMIN_KEY    clé longue et aléatoire pour la page /admin
-#   SEL_IP       texte aléatoire pour l'empreinte des adresses IP
+#   SEL_IP       texte aléatoire pour l'empreinte des adresses IP ; signe aussi les liens « Se désabonner » des courriels (src/desabo.js) :
+#                le changer rend invalides les liens déjà envoyés (les exclusions restent)
 #   ZEPTO_TOKEN  (optionnel) « Zoho-enczapikey … » pour envoyer les courriels
 #   STRIPE_KEY   clé Stripe restreinte (rk_live_…) : Products, Prices, Customers, Invoices, Subscriptions en écriture ; Tax rates en lecture
 #   STRIPE_WEBHOOK_SECRET  secret de signature (whsec_…) de la destination https://api.lmsdigital.ca/stripe/webhook
