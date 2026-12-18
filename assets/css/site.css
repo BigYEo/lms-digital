@@ -462,6 +462,12 @@ html.cfg-att #cfgForm>*,html.cfg-att #cfgSum>*{visibility:hidden}
 .oc[aria-pressed=true] .p{color:#C9C4BA}.oc[aria-pressed=true] .rec{color:var(--sig)}
 .oc.lock{cursor:default;opacity:.92}
 .oc.lock::after{content:"inclus";font:500 10px var(--fm);text-transform:uppercase;letter-spacing:.06em;color:var(--sig)}
+.av-choix{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:0;border:0;min-width:0}
+.av-choix legend{float:left;width:100%;margin:0 0 6px;padding:0;font-size:14.5px;color:var(--ink2)}
+.av-l{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;background:#fff;box-shadow:inset 0 0 0 1.5px #8A857B;font:500 14.5px var(--fs);color:var(--ink);cursor:pointer}
+.av-l input{width:18px;height:18px;margin:0;accent-color:var(--ink);cursor:pointer}
+.av-l:has(input:checked){box-shadow:inset 0 0 0 2px var(--ink)}
+.av-l input:focus-visible{outline:2px solid var(--foc);outline-offset:3px}
 .hint{margin:-4px 0 12px;font-size:14.5px;color:var(--mut)}
 .cfg-refs{display:grid;gap:10px}
 .ref-f{display:flex;align-items:center;gap:10px;margin:0}

@@ -608,7 +608,11 @@ def inclus_gamme(b):
         pg.goto(SOUMISSION + "?modele=electricite-local"); pg.wait_for_timeout(900)
         ok("Étape 2" in txt(pg, "#cfgProg") and presse(pg, "anglais") == "false" and f'{OPT["anglais"]["prix"]} $' in tc(pg, '#cfgOpts [data-o="anglais"] .op'), f"{vw} px : départ Minimaliste : {txt(pg, '#cfgProg')} · {tc(pg, '#cfgOpts [data-o=anglais] .op')}")
         pg.click('#cfgGammes [data-g="haut"]'); pg.wait_for_timeout(900)      # total animé (650 ms)
-        for o in ("redaction", "anglais"): comprise(pg, o, True, vw, "Haut de gamme choisi")
+        for o in ("redaction", "anglais", "rdv"): comprise(pg, o, True, vw, "Haut de gamme choisi")
+        # option avancée comprise au choix (décision du 18 déc.) : rendez-vous choisi d'avance, modèle 3D en option payante
+        ok(pg.locator('#cfgOpts .og-inc input[name="cfgAv"]').count() == 2 and pg.is_checked('#cfgOpts input[name="cfgAv"][value="rdv"]')
+           and pg.locator('#cfgOpts .og-inc [data-o="modele3d"]').count() == 0 and presse(pg, "modele3d") == "false"
+           and f'{OPT["modele3d"]["prix"]} $' in tc(pg, '#cfgOpts [data-o="modele3d"] .op'), f"{vw} px : choix de l'option avancée : rendez-vous coché d'avance, 3D en option attendus")
         ok(P(t_haut) in txt(pg, "#cfgMini") and P(t_haut) in tc(pg, "#sumTot"), f"{vw} px : total du Haut de gamme ({P(t_haut)}) : {txt(pg, '#cfgMini')}")
         pg.evaluate("document.querySelector('#cfgOpts .og-inc').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
         pg.screenshot(path=f"{DOSSIER}/{nom}-haut-{vw}.png")
@@ -620,10 +624,16 @@ def inclus_gamme(b):
         ok(pg.evaluate("document.activeElement && document.activeElement.dataset && document.activeElement.dataset.o") == "anglais", f"{vw} px : focus perdu")
         pg.evaluate("document.querySelector('#cfgOpts .og-inc').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
         pg.screenshot(path=f"{DOSSIER}/{nom}-anglais-retiree-{vw}.png")
+        # 2 bis. option avancée : au clavier (flèche), le modèle 3D devient la comprise ; le rendez-vous redevient une option non cochée
+        pg.focus('#cfgOpts input[name="cfgAv"][value="rdv"]'); pg.keyboard.press("ArrowRight"); pg.wait_for_timeout(1100)
+        comprise(pg, "modele3d", True, vw, "3D choisi au clavier")
+        ok(pg.is_checked('#cfgOpts input[name="cfgAv"][value="modele3d"]') and pg.locator('#cfgOpts .og-inc [data-o="rdv"]').count() == 0 and presse(pg, "rdv") == "false"
+           and P(t_haut) in txt(pg, "#cfgMini") and "comprise" in tc(pg, "#cfgLive")
+           and pg.evaluate("document.activeElement && document.activeElement.name") == "cfgAv", f"{vw} px : 3D choisi : total {txt(pg, '#cfgMini')} · annonce « {tc(pg, '#cfgLive')} »")
         # 3. rechargement : toujours décochée
         pg.reload(); pg.wait_for_timeout(1100)
         ok("Étape 2" in txt(pg, "#cfgProg"), f"{vw} px : rechargement : {txt(pg, '#cfgProg')}")
-        comprise(pg, "anglais", False, vw, "rechargement"); comprise(pg, "redaction", True, vw, "rechargement")
+        comprise(pg, "anglais", False, vw, "rechargement"); comprise(pg, "redaction", True, vw, "rechargement"); comprise(pg, "modele3d", True, vw, "rechargement")
         # 4. Minimaliste : la Version anglaise redevient une option payante, décochée ; le total suit la gamme
         pg.click('#cfgGammes [data-g="minimaliste"]'); pg.wait_for_timeout(500)
         cls = classe(pg, "anglais")
@@ -645,8 +655,9 @@ def inclus_gamme(b):
         n0 = len(captures); coords(pg, "Ampère Test", f"ampere{vw}@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
         d = captures[-1] if len(captures) == n0 + 1 else {"projet": {}}
         pj = d["projet"]
-        ok(pj.get("gamme") == "haut" and pj.get("inclus_retires") == ["anglais"] and not {"anglais", "redaction"} & set(pj.get("options") or []) and pj.get("totaux", {}).get("avant_taxes") == t_haut,
-           f"{vw} px : envoi : {json.dumps({k: pj.get(k) for k in ('gamme', 'options', 'inclus_retires', 'totaux')})}")
+        ok(pj.get("gamme") == "haut" and pj.get("inclus_retires") == ["anglais"] and pj.get("avancee") == "modele3d" and not {"anglais", "redaction", "modele3d"} & set(pj.get("options") or [])
+           and pj.get("totaux", {}).get("avant_taxes") == t_haut,
+           f"{vw} px : envoi : {json.dumps({k: pj.get(k) for k in ('gamme', 'options', 'inclus_retires', 'avancee', 'totaux')})}")
         ok("Voir ma soumission et payer le dépôt" in txt(pg, "#cfgDone"), f"{vw} px : pas d'écran de soumission : {txt(pg, '#cfgDone')[:200]}")
         ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"{vw} px : débordement horizontal")
         print(f"--- {nom} ({vw}px) : Haut de gamme, Version anglaise décochée ({P(t_haut)} inchangé), gardée au rechargement, au changement de gamme ({P(t_mini)} en Minimaliste) et au retour arrière ; envoyée comme retirée")

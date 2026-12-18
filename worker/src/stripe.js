@@ -191,14 +191,23 @@ export function validerExistant(cat, p) {
 
 /** Options comprises dans une gamme, sans coût (même règle que le site : site.js › INCL_GAMME) : jamais facturées en plus. */
 export const OPTIONS_DE_GAMME = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
-export const optionsDeGamme = g => (typeof g === "string" && Object.prototype.hasOwnProperty.call(OPTIONS_DE_GAMME, g) ? OPTIONS_DE_GAMME[g] : []);     // « toString » n'est pas une gamme
+/**
+ * Option avancée comprise au choix (décision de Simon du 18 déc. 2026 : Haut de gamme, rendez-vous en ligne ou modèle 3D de base ;
+ * le portail reste en option). Même liste que site.js › AVANCEE_GAMME. Le client choisit (projet.avancee) ; absente ou inconnue : la
+ * première. Elle se comporte comme les autres options comprises : jamais facturée, retirable (inclus_retires).
+ */
+export const AVANCEE_DE_GAMME = Object.freeze({ haut: Object.freeze(["rdv", "modele3d"]) });
+const deTable = (T, g) => (typeof g === "string" && Object.prototype.hasOwnProperty.call(T, g) ? T[g] : null);     // « toString » n'est pas une gamme
+export const avanceeDe = p => { const L = deTable(AVANCEE_DE_GAMME, p && p.gamme); return L ? (L.includes(p.avancee) ? p.avancee : L[0]) : null; };
+/** Options comprises dans la gamme g ; avec le projet p (de cette gamme), son option avancée choisie en plus. */
+export const optionsDeGamme = (g, p) => { const base = deTable(OPTIONS_DE_GAMME, g) || [], a = p && p.gamme === g ? avanceeDe(p) : null; return a ? [...base, a] : base; };
 /**
  * Options comprises dans la gamme que le client a retirées dans le configurateur (projet.inclus_retires, ex. ["anglais"] : site en
  * français seulement ; ["redaction"] : le client fournit ses textes). Seules comptent celles que sa gamme comprend vraiment ; tout le
  * reste (autre option, autre gamme, valeur qui n'est pas une liste) est ignoré. Rien ne change au prix : elles ne sont jamais facturées.
  */
 export function inclusRetires(p) {
-  const inc = optionsDeGamme(p && p.gamme), L = p && Array.isArray(p.inclus_retires) ? p.inclus_retires : [];
+  const inc = optionsDeGamme(p && p.gamme, p), L = p && Array.isArray(p.inclus_retires) ? p.inclus_retires : [];
   return inc.filter(id => L.includes(id));
 }
 
@@ -222,7 +231,7 @@ const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.
 export function optionsEffectives(cat, p) {
   p = p || {};
   const mig = modeExistant(p) === "refaire" ? (((cat.existant || {}).buts || []).find(b => b.id === "refaire") || {}).option || "migration" : null;
-  const deGamme = optionsDeGamme(p.gamme);
+  const deGamme = optionsDeGamme(p.gamme, p);
   const opts0 = [...new Set(Array.isArray(p.options) ? p.options : [])].filter(id => !deGamme.includes(id));
   const ajoutees = [...requisesDe(cat, p), ...(mig ? [mig] : [])].filter((id, i, a) => !opts0.includes(id) && a.indexOf(id) === i);
   const req = ajoutees.filter(id => id !== mig);
@@ -288,7 +297,7 @@ export function optionsModele(cat, p) {
   const t = modeleDe(cat, p);
   if (!t) return null;
   const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
-  const choisies = optionsEffectives(cat, p).opts, deGamme = optionsDeGamme(p.gamme);
+  const choisies = optionsEffectives(cat, p).opts, deGamme = optionsDeGamme(p.gamme, p);
   const inclus = (t.inclus || []).filter(id => OPT[id]);
   const retirees = inclus.filter(id => !choisies.includes(id) && !deGamme.includes(id));
   const sans = t.sans_option && typeof t.sans_option === "object" ? t.sans_option : {};
@@ -306,10 +315,10 @@ export function optionsModele(cat, p) {
 export function inclusGamme(cat, p) {
   if (!p || typeof p !== "object" || !estSite(p)) return null;
   const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
-  const g = (cat.gammes || []).find(x => x.id === p.gamme), inc = optionsDeGamme(p.gamme).filter(id => OPT[id]);
+  const g = (cat.gammes || []).find(x => x.id === p.gamme), inc = optionsDeGamme(p.gamme, p).filter(id => OPT[id]);
   if (!g || !inc.length) return null;
   const ret = inclusRetires(p).filter(id => inc.includes(id)), sans = g.sans_inclus && typeof g.sans_inclus === "object" ? g.sans_inclus : {};
-  return { id: g.id, nom: g.nom, inclus: inc, inclus_gardes: inc.filter(id => !ret.includes(id)), inclus_retires: ret, inclus_retires_noms: ret.map(id => OPT[id].nom),
+  return { id: g.id, nom: g.nom, ...(avanceeDe(p) ? { avancee: avanceeDe(p) } : {}), inclus: inc, inclus_gardes: inc.filter(id => !ret.includes(id)), inclus_retires: ret, inclus_retires_noms: ret.map(id => OPT[id].nom),
     sans_inclus: Object.fromEntries(ret.filter(id => typeof sans[id] === "string").map(id => [id, sans[id]])) };
 }
 
