@@ -247,7 +247,7 @@ function champsAdresse(cat, d, saisie, erreurs, changement) {
     const msg = er[nom];
     return `<label for="adr-${id}">${etiquette}</label><input id="adr-${id}" name="${nom}" autocomplete="${auto}" required maxlength="${max}" value="${escS(a[nom] || "")}"${extra}${msg ? ` aria-invalid="true" aria-describedby="adr-${id}-e"` : ""}>${msg ? `<span class="fe" id="adr-${id}-e">${escS(msg)}</span>` : ""}`;
   };
-  return `<fieldset class="adr"><legend>Adresse de votre entreprise</legend>
+  return `<fieldset class="adr"><legend>Adresse de facturation (celle de votre entreprise)</legend>
       <p class="aide">Elle paraît sur votre facture, et les taxes suivent sa province.</p>
       ${champ("rue", "rue", "Numéro et rue", "street-address", 120, ' enterkeyhint="next"')}
       <div class="adr2"><div>${champ("ville", "ville", "Ville", "address-level2", 80, ' enterkeyhint="next"')}</div>

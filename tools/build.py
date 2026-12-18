@@ -425,7 +425,7 @@ def entete(p):
     cle = p["cle"]
     liens = "".join(f'<a href="{lien(c)}"{" aria-current=\"page\"" if c == cle else ""}>{E(PAGES[c]["nav"])}{"<span class=\"pg-u\" aria-hidden=\"true\"></span>" if c == cle else ""}</a>' for c in ORDRE_NAV)
     ici = cle == "soumission"
-    promo = (f'<!--lancement--><a class="pg-promo" href="{RR}soumission/#prix" data-fin="{SOLDE["fin"]}"><span class="pg-promo-l">Prix de lancement : −{RABAIS}{NB}%</span><span class="pg-promo-c"><span class="pg-promo-m">Lancement : </span>−{RABAIS}{NB}%</span><b class="pg-promo-j"></b></a><!--/lancement-->')
+    promo = (f'<!--lancement--><a class="pg-promo" href="{RR}soumission/#prix" data-fin="{SOLDE["fin"]}"><span class="pg-promo-l">Prix de lancement : −{RABAIS}{NB}% sur presque tout</span><span class="pg-promo-c"><span class="pg-promo-m">Lancement : </span>−{RABAIS}{NB}% sur presque tout</span><b class="pg-promo-j"></b></a><!--/lancement-->')
     return f'''<header class="pg-entete">
   <div class="pg-entete-in">
     <a class="pg-logo" href="{{{{ACCUEIL}}}}" aria-label="LMS Digital, accueil"{" aria-current=\"page\"" if cle == "accueil" else ""}>{LOGO}<span>LMS <b>Digital</b></span></a>

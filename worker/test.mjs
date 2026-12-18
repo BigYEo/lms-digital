@@ -6288,7 +6288,7 @@ function csRequete(sql) {
   // 3. La page : trois champs, remplis par le navigateur (autocomplete), et l'avis de confidentialité sous le formulaire.
   const jA = await demander("LMS-261217-ADR1", "QC");
   let r = await W2.fetch(new Request(API + "/s/" + jA), e, ctx), html = await r.text(); garder("1-acceptation", r.brut);
-  assert.match(html, /<legend>Adresse de votre entreprise<\/legend>/);
+  assert.match(html, /<legend>Adresse de facturation \(celle de votre entreprise\)<\/legend>/);
   for (const a of ['name="rue" autocomplete="street-address"', 'name="ville" autocomplete="address-level2"', 'name="code_postal" autocomplete="postal-code"', 'autocapitalize="characters"']) assert.ok(html.includes(a), a);
   assert.match(texte(html), /Votre adresse sert seulement à calculer les taxes et à préparer votre facture\. Elle est gardée avec votre demande/);
   assert.ok(html.includes("confidentialite.html#recueillis")); assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "toujours aucun script");
