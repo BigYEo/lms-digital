@@ -2969,10 +2969,12 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   const dem = (projet, region = "QC") => ({ region, donnees: { depart: "toiture-soumission", ...projet } });
 
   // 1. ce que la commande exige
-  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express" })), { legal: false, vente: false, on: false }, "Express : rien de légal");
-  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "legale" })), { legal: true, vente: false, on: false });
-  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "boutique" })), { legal: true, vente: true, on: false });
-  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express", options: ["paiements"] }, "ON")), { legal: true, vente: true, on: true }, "paiements en ligne : légal et vente, même en Express");
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express" })), { legal: false, vente: false, on: false, responsable: true }, "Express : pas de pages légales, mais le responsable de la politique de base (tâche f41)");
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "legale" })), { legal: true, vente: false, on: false, responsable: true });
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "boutique" })), { legal: true, vente: true, on: false, responsable: true });
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express", options: ["paiements"] }, "ON")), { legal: true, vente: true, on: true, responsable: true }, "paiements en ligne : légal et vente, même en Express");
+  assert.equal(AC.accLegalBesoin({ donnees: { depart: "marque" } }).responsable, false, "marque seule : pas de site, pas de politique");
+  assert.equal(AC.accLegalBesoin(null).responsable, false, "sans la demande : rien d'exigé (comme avant)");
   assert.equal(AC.accLegalBesoin(dem({ options: ["boutique"] })).vente, true);
   assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["hebergement", "seo"] }), ["google"]);
   assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["reseaux"] }), ["meta"]);
@@ -2995,7 +2997,11 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
 
   // 3. ce qui manque, selon la commande (envoi final seulement)
   const base = DP.validerDepart({ nom_affiche: "Maison Grès", telephone: "819 555-0101", services: [{ nom: "Céramique" }], courriel_formulaire: "a@exemple.ca", redaction: "nous" }).donnees;
-  assert.deepEqual(DP.manquants(base, 1, dem({ mise_en_ligne: "express" })), [], "Express : rien de plus");
+  const RP = "le nom, le titre et le courriel de la personne responsable des renseignements personnels (Loi 25)";
+  assert.deepEqual(DP.manquants(base, 1, dem({ mise_en_ligne: "express" })), [RP], "Express sans responsable : seulement lui (ni nom légal, ni NEQ, ni adresse, ni heures, ni taxes)");
+  const rpE = { rp_nom: "Léa Roy", rp_titre: "Propriétaire", rp_courriel: "lea@exemple.ca" };
+  for (const k of Object.keys(rpE)) assert.deepEqual(DP.manquants({ ...base, legal: { ...rpE, [k]: "" } }, 1, dem({ mise_en_ligne: "express" })), [RP], "Express : " + k + " exigé");
+  assert.deepEqual(DP.manquants({ ...base, legal: rpE }, 1, dem({ mise_en_ligne: "express" })), [], "Express avec le responsable : rien de plus");
   assert.deepEqual(DP.manquants(base, 1), [], "appel sans la demande : comme avant");
   let m = DP.manquants(base, 1, dem({ mise_en_ligne: "legale" }));
   assert.equal(m.length, 5, m.join(" | ")); for (const x of [/nom légal/, /NEQ/, /responsable des renseignements personnels \(Loi 25\)/, /adresse publique .* territoire desservi/, /heures d'ouverture/]) assert.ok(m.some(y => x.test(y)), "manque : " + x);
@@ -3008,6 +3014,33 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.deepEqual(DP.manquants({ ...plein, legal: { ...plein.legal, taxes: "non_inscrit" } }, 1, dem({ mise_en_ligne: "boutique" })), [], "pas inscrit : rien de plus");
   assert.deepEqual(DP.manquants({ ...plein, afficher_adresse: false, legal: { ...plein.legal, neq: "", sans_neq: true } }, 1, dem({ mise_en_ligne: "legale" })), ["votre adresse publique (cochez « Afficher l'adresse ») ou, sans adresse publique, votre territoire desservi"], "adresse non affichée : territoire requis ; sans NEQ : accepté");
   assert.deepEqual(DP.manquants({ ...plein, afficher_adresse: false, territoire: "Gatineau" }, 1, dem({ mise_en_ligne: "legale" })), [], "territoire desservi au lieu de l'adresse");
+
+  // 3 bis. Express : section « Politique de confidentialité (Loi 25) », responsable prérempli, nom légal facultatif, rien d'autre
+  const demE = (o = {}) => ({ id: "LMS-261217-PC01", entreprise: "Paysagement Exemple", nom: "Léa Roy", contact: "lea@exemple.ca", ...o, region: "QC", donnees: { depart: "paysagement-reservation", gamme: "minimaliste", options: [], mise_en_ligne: "express" } });
+  const pageE = (d, x = null) => DP.pageDepart(CAT, d, "e5".repeat(20), x ? { donnees: x, soumis: null } : null, []);
+  html = pageE(demE());
+  assert.match(html, /<h2>7\. Politique de confidentialité \(Loi\u00a025\)<\/h2>/); assert.ok(!/Renseignements légaux/.test(html), "Express : pas la section de la légale");
+  assert.ok(html.includes('data-legal="rp_nom" maxlength="120" autocomplete="name" value="Léa Roy"') && html.includes('data-legal="rp_titre" maxlength="120" autocomplete="organization-title" value="Propriétaire"')
+    && html.includes('data-legal="rp_courriel" maxlength="160" autocomplete="email" value="lea@exemple.ca"'), "responsable prérempli : nom et courriel de la commande, titre « Propriétaire »");
+  assert.ok(html.includes("Nom légal de l'entreprise<span>Facultatif."), "nom légal facultatif (sans astérisque)"); assert.ok(html.includes('data-legal="nom_legal"'));
+  for (const x of ['data-legal="neq"', 'data-legal="sans_neq"', 'data-legal="taxes"', 'data-legal="tps"', "Numéro de TVQ", "Heures d'ouverture *", "Territoire desservi *", "Adresse d'affaires"]) assert.ok(!html.includes(x), "Express : pas de « " + x + " »");
+  assert.equal((html.match(/data-legal=/g) || []).length, 4, "une seule petite section : 3 champs du responsable et le nom légal");
+  assert.match(pageE(demE({ contact: "819 555-0101" })), /data-legal="rp_courriel" maxlength="160" autocomplete="email" value=""/, "contact par téléphone : courriel du responsable à remplir");
+  html = pageE(demE(), { legal: { nom_legal: "Roy Paysagement inc.", rp_nom: "Marc Roy", rp_titre: "Président", rp_courriel: "marc@exemple.ca" } });
+  assert.ok(html.includes('value="Marc Roy"') && html.includes('value="Président"') && html.includes('value="marc@exemple.ca"') && html.includes('value="Roy Paysagement inc."') && !html.includes('value="Léa Roy"'), "réponses gardées : réaffichées, jamais remplacées par le préremplissage");
+  html = pageE(demE(), { legal: { nom_legal: "Roy Paysagement inc.", rp_nom: "", rp_titre: "", rp_courriel: "" } });
+  assert.ok(html.includes('value="Léa Roy"') && html.includes('value="Roy Paysagement inc."'), "responsable jamais rempli : prérempli, nom légal gardé");
+  for (const s of pageE(demE()).match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
+  html = DP.pageDepart(CAT, { ...demE(), donnees: { ...demE().donnees, mise_en_ligne: "legale" } }, "e5".repeat(20), null, []);
+  assert.match(html, /<h2>7\. Renseignements légaux<\/h2>/); assert.ok(html.includes('value="Léa Roy"') && html.includes('value="Propriétaire"') && html.includes('data-legal="neq"'), "légale : mêmes exigences, responsable prérempli aussi");
+  // ce que la production reçoit : à l'Express, seulement le nom légal et le responsable (un NEQ ou des taxes envoyés de force sont ignorés)
+  q = DP.validerDepart({ ...base, legal: { ...rpE, nom_legal: " Roy  Paysagement inc. ", neq: "1171234567", taxes: "inscrit", tps: "123456789 RT0001" } }, demE()).donnees;
+  assert.deepEqual(q.legal, { nom_legal: "Roy Paysagement inc.", ...rpE }, "Express : questionnaire.legal = nom légal et responsable");
+  assert.deepEqual(DP.validerDepart({ ...base, legal: { ...rpE, nom_legal: "" } }, demE()).donnees.legal, { nom_legal: "", ...rpE });
+  assert.ok(!("legal" in DP.validerDepart({ ...base, legal: { neq: "1171234567" } }, demE()).donnees), "Express : rien d'utile, pas de legal");
+  assert.match(DP.validerDepart({ ...base, legal: { ...rpE, rp_courriel: "lea@" } }, demE()).erreur, /responsable des renseignements personnels n'est pas valide/, "Express : courriel du responsable vérifié");
+  assert.equal(Object.keys(DP.validerDepart({ ...base, legal: { ...rpE, neq: "1171234567" } }, { ...demE(), donnees: { ...demE().donnees, mise_en_ligne: "legale" } }).donnees.legal).length, 9, "légale : tous les champs, comme avant");
+  assert.match(DP.CONSIGNE_QUESTIONNAIRE, /toute commande de site, Express comprise/); assert.match(DP.CONSIGNE_QUESTIONNAIRE, /rp_nom et rp_titre = \{\{RESPONSABLE\}\}/); assert.match(DP.CONSIGNE_QUESTIONNAIRE, /valeurs par défaut de l'annexe A\.1/);
 
   // 4. bout en bout : boutique + Croissance (fiche Google et Meta), questionnaire et étape « Donnez-nous accès »
   const ID = "LMS-261216-ACC1", projetAcc = { ref: ID, depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "maisongres.ca", forfaits_mensuels: ["hebergement", "croissance"], region: "QC", totaux: { avant_taxes: 1 } };
@@ -5002,7 +5035,8 @@ function csRequete(sql) {
   const apres = { ...etX, gamme: undefined, options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], panier_client: { gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [] } };
   assert.equal(S.lignesProjet(CAT, apres, { ajustements: [{ nom: "WordPress exporté en fichiers statiques", montant: 200 }] }).total, px(MELX("express")) + 200);
   // questionnaire : avec la Migration, ni la description ni les photos ne sont exigées
-  const qBase = { nom_affiche: "Plomberie Roy", telephone: "819 555-0100", courriel_public: "", services: [{ nom: "Débouchage", texte: "" }], courriel_formulaire: "a@b.ca", redaction: "moi", description: "", remarques: "" };
+  const qBase = { nom_affiche: "Plomberie Roy", telephone: "819 555-0100", courriel_public: "", services: [{ nom: "Débouchage", texte: "" }], courriel_formulaire: "a@b.ca", redaction: "moi", description: "", remarques: "",
+    legal: { rp_nom: "Luc Roy", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" } };     // responsable de la politique : exigé à toute commande de site (tâche f41)
   const qDem = p => ({ id: "LMS-000000-Q", region: "QC", donnees: p });
   assert.ok(DPX.manquants(qBase, 0, qDem({ depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express" })).some(x => /photo/.test(x)), "sans Migration : photos demandées");
   assert.deepEqual(DPX.manquants(qBase, 0, qDem(ex("refaire", null, { gamme: "essentiel", mise_en_ligne: "express" }))), [], "site actuel refait : textes et photos repris de l'ancien site");
@@ -5459,8 +5493,9 @@ function csRequete(sql) {
   assert.equal(DPQ.validerDepart(base, demQ({})).donnees.redaction, "moi", "« nous » envoyé sans rédaction payée : textes du client");
   assert.equal(DPQ.validerDepart(base, demQ({ options: ["redaction"] })).donnees.redaction, "nous");
   assert.equal(DPQ.validerDepart(base).donnees.redaction, "nous", "sans la demande : comme avant");
-  assert.deepEqual(DPQ.manquants(DPQ.validerDepart(base, demQ({})).donnees, 1, demQ({ mise_en_ligne: "express" })), ["une courte description de l'entreprise"], "description demandée, sans renvoyer à un choix absent");
-  assert.deepEqual(DPQ.manquants(DPQ.validerDepart(base, demQ({ gamme: "haut" })).donnees, 1, demQ({ gamme: "haut", mise_en_ligne: "express" })), [], "Haut de gamme : on écrit les textes");
+  const rpQ = { rp_nom: "Ana Polaire", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" };     // Express : le responsable de la politique est exigé (tâche f41)
+  assert.deepEqual(DPQ.manquants(DPQ.validerDepart({ ...base, legal: rpQ }, demQ({})).donnees, 1, demQ({ mise_en_ligne: "express" })), ["une courte description de l'entreprise"], "description demandée, sans renvoyer à un choix absent");
+  assert.deepEqual(DPQ.manquants(DPQ.validerDepart({ ...base, legal: rpQ }, demQ({ gamme: "haut" })).donnees, 1, demQ({ gamme: "haut", mise_en_ligne: "express" })), [], "Haut de gamme : on écrit les textes");
   // b) questions propres au modèle : chaque modèle du catalogue en a, facultatives, validées et bornées
   for (const t of CAT.templates) assert.ok((DPQ.QUESTIONS_MODELE[t.id] || []).length >= 2, t.id + " : questions du modèle");
   assert.deepEqual(Object.keys(DPQ.QUESTIONS_MODELE).filter(id => !CAT.templates.some(t => t.id === id)), [], "aucune question pour un modèle disparu");
@@ -5509,7 +5544,25 @@ function csRequete(sql) {
   assert.equal(qq.fichiers.find(f => f.role === "photo").legende, "Tasse en grès", "légende de la photo du produit");
   assert.match(qq.consigne, /questions_modele/); assert.match(qq.consigne, /conservation_mois/); assert.match(qq.consigne, /annexe D\.2/);
   html = await (await depQ()).text(); assert.ok(html.includes('"Tasse en grès"') && /name="conservation_mois" value="6" checked/.test(html), "réponses réaffichées");
-  console.log("Questionnaire de démarrage : « Écrivez-les pour moi » seulement avec la rédaction payée (sinon option et prix du catalogue), questions propres à chaque modèle, prix des services, légendes des photos, durée de conservation des demandes");
+  // commande Express, par la route (tâche f41) : sans responsable, refusé (rien d'autre de légal) ; avec, envoyé à la production
+  const pE = { ref: "LMS-261217-QQ03", depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express", domaine: "toitureexpress.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
+  r = await W.fetch(req({ ...bonne, entreprise: "Toiture Express Démo", nom: "Éric Toit", contact: "eric@exemple.ca", projet: { ...pE, totaux: { avant_taxes: S.lignesProjet(CAT, pE).total } } }, { h: { "CF-Connecting-IP": "4.8.1.3" } }), envSZ, ctx);
+  j = await r.json(); await Promise.all(waits); const jE = j.soumission.split("/s/")[1];
+  await pub("POST", "accepte=1", envSZ, jE); const fE = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_qq3", type: "invoice.paid", data: { object: { id: fE.id, total: fE.total, metadata: { demande: "LMS-261217-QQ03", type: "depot" } } } }); await Promise.all(waits);
+  const depE = (m, corps) => W.fetch(new Request(API + "/s/" + jE + "/depart", m ? { method: m, headers: { "Content-Type": "application/json" }, body: corps } : {}), envSZ, ctx);
+  html = await (await depE()).text();
+  assert.ok(/<h2>7\. Politique de confidentialité \(Loi 25\)<\/h2>/.test(html) && html.includes('value="Éric Toit"') && html.includes('value="eric@exemple.ca"') && html.includes('value="Propriétaire"') && !html.includes('data-legal="neq"'), "page servie : section Loi 25 de l'Express, préremplie");
+  const repE = { ...base, nom_affiche: "Toiture Express Démo", description: "Toitures en bardeaux.", remarques: "Photos sous licence, svp." };
+  r = await depE("POST", JSON.stringify({ donnees: repE, final: true })); j = await r.json();
+  assert.equal(r.status, 400); assert.deepEqual(j.manquants, ["le nom, le titre et le courriel de la personne responsable des renseignements personnels (Loi 25)"], "Express sans responsable : refusé, et rien d'autre de légal");
+  assert.ok(!sortieT.some(x => x.chemin === "clients/LMS-261217-QQ03/questionnaire.json"), "rien d'envoyé à la production");
+  r = await depE("POST", JSON.stringify({ donnees: { ...repE, legal: { rp_nom: "Éric Toit", rp_titre: "Propriétaire", rp_courriel: "eric@exemple.ca", nom_legal: "" } }, final: true })); j = await r.json();
+  assert.ok(j.ok && j.final, JSON.stringify(j));
+  const qE = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/LMS-261217-QQ03/questionnaire.json").contenu, "base64").toString());
+  assert.deepEqual(qE.questionnaire.legal, { nom_legal: "", rp_nom: "Éric Toit", rp_titre: "Propriétaire", rp_courriel: "eric@exemple.ca" }, "production : le responsable de la politique de base, sans NEQ ni taxes");
+  assert.match(qE.consigne, /Express comprise/);
+  console.log("Questionnaire de démarrage : « Écrivez-les pour moi » seulement avec la rédaction payée (sinon option et prix du catalogue), questions propres à chaque modèle, prix des services, légendes des photos, durée de conservation des demandes, responsable de la politique exigé à l'Express");
 }
 
 /* ------------------------------------------------------------------ cohérence d'une commande : option requise, mise en ligne qui suit la vente, alertes */
@@ -5638,7 +5691,8 @@ function csRequete(sql) {
   assert.ok(sansNb(html).includes("Vous avez choisi de fournir vos textes") && sansNb(html).includes("La rédaction reste comprise dans votre Haut de gamme, sans frais") && !html.includes("offerte en option"), "rédaction retirée : rappel, jamais le prix de l'option");
   assert.match(html, /Décrivez votre entreprise en quelques phrases \*/, "rédaction retirée : la description est obligatoire");
   for (const o of [{}, { inclus_retires: ["anglais"] }, { inclus_retires: ["anglais", "redaction"] }]) assert.ok(!/anglais|english|FR \/ EN/i.test(pageI(dI(o))), "rien n'est demandé en anglais : " + JSON.stringify(o));
-  const repI = { nom_affiche: "Ampère", telephone: "819 555-0100", services: [{ nom: "Urgence", texte: "Jour et nuit" }], courriel_formulaire: "a@b.ca", redaction: "nous" };
+  const repI = { nom_affiche: "Ampère", telephone: "819 555-0100", services: [{ nom: "Urgence", texte: "Jour et nuit" }], courriel_formulaire: "a@b.ca", redaction: "nous",
+    legal: { rp_nom: "Lou Ampère", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" } };     // responsable de la politique : exigé à toute commande de site (tâche f41)
   assert.equal(DPI.validerDepart(repI, dI({ inclus_retires: ["redaction"] })).donnees.redaction, "moi", "« nous » forgé alors que la rédaction est retirée : les textes du client");
   assert.equal(DPI.validerDepart(repI, dI({ inclus_retires: ["anglais"] })).donnees.redaction, "nous");
   assert.equal(DPI.validerDepart(repI, dI({ options: ["redaction"], inclus_retires: ["redaction"] })).donnees.redaction, "moi", "forgée (retirée et envoyée) : retirée");

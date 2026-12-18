@@ -357,7 +357,7 @@ Un seul relais pour tous les sites livrés. Le formulaire du site client envoie 
 
    Après l'envoi, le visiteur revient sur la même page avec `?envoye=1#contact` (afficher un message de remerciement). Avec JavaScript, envoyer en JSON avec `Accept: application/json` pour recevoir `{ ok }` ou `{ ok: false, erreur }`.
    Les champs inconnus (ex. « Type de toit ») sont transmis tels quels, 10 au plus.
-3. La politique de confidentialité du site client doit mentionner que les messages passent par LMS Digital (gabarit de la Mise en ligne légale).
+3. La politique de confidentialité du site client doit mentionner que les messages passent par LMS Digital : **toute mise en ligne, Express comprise**, a sa politique (gabarit unique `gabarits/confidentialite.html` de lms-sites, `PROCEDURES.md`, annexe A.1 : politique de base, complète avec la mise en ligne légale ou boutique) et l'avis de collecte sous chaque formulaire (annexe A.5).
 
 ## Surveillance des sites clients et rapport mensuel (`src/surveillance.js`)
 
@@ -612,19 +612,25 @@ Erreurs : `{ ok: false, erreur, code }` (ex. `client-existe`, `fichier-type`, `c
 
 ### Champs légaux (questionnaire de démarrage)
 
-Selon la commande, le questionnaire (`/s/<jeton>/depart`) ajoute la section « 7. Renseignements légaux ». Le format est vérifié à chaque enregistrement, avec un message clair ; ce qui manque est vérifié seulement à l'envoi final (`manquants(…, demande)`). Tout part dans `questionnaire.json`, sous `questionnaire.legal`.
+Toute commande de site a une section 7 au questionnaire (`/s/<jeton>/depart`) : « Politique de confidentialité (Loi 25) » à l'Express sans vente, « Renseignements légaux » sinon. Le format est vérifié à chaque enregistrement, avec un message clair ; ce qui manque est vérifié seulement à l'envoi final (`manquants(…, demande)`). Tout part dans `questionnaire.json`, sous `questionnaire.legal` : la production y prend le responsable de la politique du site (lms-sites, `PROCEDURES.md`, annexe A.1 ; consigne `CONSIGNE_QUESTIONNAIRE`). Le responsable est prérempli avec le nom et le courriel de la commande (un contact par téléphone laisse le courriel vide) et le titre « Propriétaire » : le client vérifie et corrige.
 
 | Commande | Exigé à l'envoi final |
 |---|---|
 | Mise en ligne **Légale** ou **Boutique**, ou option `boutique` ou `paiements` | nom légal ; NEQ (exactement 10 chiffres, espaces et tirets permis) **ou** la case « Je n'ai pas de NEQ » ; responsable de la protection des renseignements personnels (nom, titre, courriel, Loi 25) ; adresse affichée (case « Afficher l'adresse ») **ou** territoire desservi ; heures d'ouverture |
 | En plus, vente ou paiement en ligne (Boutique, `boutique`, `paiements`) | adresse d'affaires ; réponse « inscrit / pas inscrit » aux taxes ; si inscrit : TPS (`123456789 RT0001`) et TVQ (`1234567890 TQ0001`), ou TPS/TVH seulement en Ontario |
-| Mise en ligne Express sans vente | rien de plus (questionnaire inchangé) |
+| Toute commande de site, **Express comprise** (tâche f41, « garder légal le côté client ») | responsable de la protection des renseignements personnels : nom, titre, courriel (Loi 25, art. 3.1 : la politique de base de son site le nomme). À l'Express sans vente : rien d'autre ; nom légal facultatif ; ni NEQ, ni adresse, ni heures, ni taxes. `questionnaire.legal` ne garde alors que `nom_legal`, `rp_nom`, `rp_titre`, `rp_courriel` |
 
 Ailleurs, les numéros de taxes sont facultatifs, mais vérifiés s'ils sont donnés. « Pas inscrit » efface les numéros.
 
 ```json
 "legal": { "nom_legal": "9999-9999 Québec inc.", "neq": "1171234567", "sans_neq": false, "rp_nom": "Léa Roy", "rp_titre": "Présidente",
            "rp_courriel": "lea@exemple.ca", "taxes": "inscrit", "tps": "123456789 RT0001", "tvq": "1234567890 TQ0001" }
+```
+
+Express :
+
+```json
+"legal": { "nom_legal": "", "rp_nom": "Léa Roy", "rp_titre": "Propriétaire", "rp_courriel": "lea@exemple.ca" }
 ```
 
 ### Accès aux comptes (forfaits Référencement local, Réseaux sociaux, Croissance)
