@@ -6803,6 +6803,15 @@ function csRequete(sql) {
     r = await W2.fetch(new Request(API + "/s/" + js + "/suivi", { method: "POST", headers: { Origin: API, "Content-Type": "application/x-www-form-urlencoded" }, body: "approuve=1" }), e, ctx);
     assert.equal(r.status, 409, "le bouton du site n'approuve que le site (aperçu pas encore prêt)");
     await vider();
+    // Marque commandée avec un site (décision du 18 déc.) : les fichiers finaux seulement après le paiement du solde.
+    b = await livrer("LMS-261218-RPS1", "corrections", ["corrections-1.png"], 1); assert.equal(b.traites, 1); await vider();
+    b = await livrer("LMS-261218-RPS1", "finale", ["logo-final.png", "marque-finale.zip"]);
+    assert.equal(b.traites, 0, "site avec marque : finale refusée avant le solde"); await vider();
+    assert.match(JSON.stringify(sortie("retours/rejets/").map(lire)), /seulement après le paiement du solde/, "le rejet explique quoi attendre");
+    B.db.prepare("INSERT INTO rt_traces (id, type, demande, site_id, service, mois, donnees, etat, cree, maj) VALUES (?1, 'approbation', ?2, ?3, NULL, NULL, '{}', 'feu_vert', ?4, ?4)")
+      .run("approbation|LMS-261218-RPS1", "LMS-261218-RPS1", "lms-261218-rps1", "2026-12-28T10:00:00.000Z");
+    b = await livrer("LMS-261218-RPS1", "finale", ["logo-final.png", "marque-finale.zip"], 0, "2026-12-28");
+    assert.equal(b.traites, 1, "site approuvé et solde payé : la finale passe"); await vider();
 
     // 10. Conservation : les fiches de réponses poussées quittent la file ; la trace part avec le dossier (rt_traces : exportation, destruction).
     B.db.prepare("UPDATE sortie SET pousse = 1, contenu = NULL WHERE chemin LIKE 'clients/%/marque/reponses/%'").run();

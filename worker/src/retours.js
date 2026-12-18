@@ -755,6 +755,13 @@ async function rtMarque(env, o, v, f) {
   if (!f.etapes.maj) {
     const fs = await o.facturesDe(env, d.id);
     if (!rtPaye(fs)) return { rejet: ["la commande n'est pas encore payée : rien ne se livre avant le paiement"] };
+    // Marque commandée avec un site (décision de Simon du 18 décembre 2026) : les fichiers finaux partent seulement quand
+    // le solde est payé, la condition même de clients/<demande>/mise_en_ligne.json. Marque seule : payée en entier d'avance.
+    if (v.etape === "finale" && rtProjetSite(d)) {
+      const x = (await env.DB.prepare(RT_SQL_EN_LIGNE_ETAT).bind(d.id, idSiteDe(d.id)).first()) || {};
+      let fsx = []; try { fsx = JSON.parse(x.factures || "[]"); } catch { /* illisible : aucune */ }
+      if (!rtFeuVertDonne(d, x.approbation, Array.isArray(fsx) ? fsx : [])) return { rejet: [`fichiers finaux de la marque de ${d.id} : commandée avec un site, elle se livre seulement après le paiement du solde (quand clients/${d.id}/mise_en_ligne.json existe). Prépare les fichiers, puis écris ce retour de nouveau à ce moment-là.`] };
+    }
     const ordre = rtOrdreMarque(rtEtatMarque(fm, (await env.DB.prepare(RT_SQL_TRACES_DEMANDE).bind(d.id).all()).results || []).liv, v);
     if (ordre) return { rejet: [ordre] };
     const r = await rtGh(env, "GET", "contents/" + cheminClient(d.id) + "/" + RT_MARQUE_DOSSIER);
