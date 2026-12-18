@@ -317,6 +317,43 @@ export function inclusGamme(cat, p) {
 export const ligneInclusRetires = gi => (gi && gi.inclus_retires.length
   ? `Compris dans le ${gi.nom}, retiré par le client (prix inchangé, à ne pas produire) : ${gi.inclus_retires.map((id, i) => gi.inclus_retires_noms[i] + (gi.sans_inclus[id] ? ` (« ${gi.sans_inclus[id]} »)` : "")).join(", ")}` : "");
 
+/**
+ * Conditions de service et de vente d'une commande (LPC, art. 54.6 et 54.7) : la version notée avec ses prix figés (figer.js),
+ * sinon celle en vigueur (catalogue › entreprise.legal_maj), et son adresse permanente (tools/build.py la publie et la fige).
+ */
+export const CONDITIONS_BASE = "https://lmsdigital.ca/conditions-";
+export function conditionsVersion(cat, d) {
+  const f = d && d.fige && d.fige.conditions, v = typeof f === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : cat.entreprise.legal_maj;
+  return { version: v, url: CONDITIONS_BASE + v + ".html" };
+}
+
+/**
+ * Ce que comprend une ligne (LPC, art. 54.4 d), en une ligne, d'après le catalogue : gamme, option, mise en ligne, forfait de marque
+ * (la Trousse avec le nom du logo commandé), forfait mensuel. "" pour un ajustement. p : le projet (d.donnees).
+ */
+export function descriptionLigne(cat, cle, p) {
+  const k = String(cle || ""), m = k.match(/^(gamme|opt|mel|marque)_(.+)$/) || k.match(/^lms_(forfait|opt)_(.+?)_(?:mensuel_)?(?:lancement|regulier)$/);
+  if (!m) return "";
+  const [, t, id] = m, un = (L, x) => (L || []).find(o => o && o.id === x);
+  if (t === "forfait") return (un(cat.forfaits, id) || {}).texte || "";
+  if (k.startsWith("lms_")) return "";                                           // frais mensuels d'une option : décrite avec sa ligne
+  if (t === "gamme") {
+    // comprises dans la gamme mais retirées par le client (inclusGamme) : la phrase qu'il a lue à la place (« Votre site sera en français seulement. »)
+    const gi = p && p.gamme === id ? inclusGamme(cat, p) : null, OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+    const ret = gi ? gi.inclus_retires.filter(x => OPT[x]) : [];
+    const inc = ((un(cat.gammes, id) || {}).inclus || []).filter(x => !ret.some(r => x.startsWith(OPT[r].nom)));
+    return [...inc, ...ret.map(r => (gi.sans_inclus[r] || "").replace(/\.$/, "")).filter(Boolean)].join(" · ");
+  }
+  if (t === "mel") { const f = un(cat.mise_en_ligne.forfaits, id); return f ? `${f.delai} · ${f.texte}` : ""; }
+  const fm = (cat.createur_marque.forfaits || []).find(f => (t === "marque" && f.id === id) || (t === "opt" && !k.startsWith("lms_") && f.option === id));
+  if (fm) {
+    const ds = p && p.marque && p.marque.forfait === fm.id && p.marque.design && typeof p.marque.design.nom === "string" ? p.marque.design.nom.trim().slice(0, 60) : "";
+    return [ds ? `Logo « ${ds} »` : "", ...(fm.inclus || [])].filter(Boolean).join(" · ");
+  }
+  let o = null; for (const g of cat.options || []) o = o || un(g.items, id);
+  return o ? o.desc || "" : "";
+}
+
 export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
   const p = projet || {};
@@ -374,8 +411,9 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
 
 /** Lignes figées à l'émission de la soumission (figer.js), plus les ajustements de /admin : le catalogue du jour ne compte plus. */
 function lignesFigees(fige, ajustements) {
-  const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: l.nom, montant: l.montant }));
-  const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true }));
+  const desc = l => (typeof l.desc === "string" ? { desc: l.desc } : {});        // description figée avec la ligne (figer.js), s'il y en a une
+  const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: l.nom, montant: l.montant, ...desc(l) }));
+  const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true, ...desc(m) }));
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   return { lignes, mensuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
 }
@@ -429,7 +467,7 @@ export async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   const pied = [
     `${e.raison_sociale} (${e.nom_commercial}) · NEQ ${e.neq} · ${e.adresse}, ${e.ville} (${e.province_code}) ${e.code_postal}`,
     env.TPS_NO ? `TPS : ${env.TPS_NO}` : "", env.TVQ_NO ? `TVQ : ${env.TVQ_NO}` : "",
-    `Conditions : ${"https://lmsdigital.ca/conditions.html"}`
+    (cv => `Conditions (version du ${cv.version}) : ${cv.url}`)(conditionsVersion(cat, d))
   ].filter(Boolean).join("\n");
   const f = await appel(env, "POST", "invoices", {
     customer: cl, collection_method: "send_invoice", days_until_due: 7, currency: "cad", auto_advance: "true",

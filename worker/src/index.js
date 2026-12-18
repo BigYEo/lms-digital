@@ -50,7 +50,7 @@ import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 import { modifTables, modifRouter, modifPurger, modifAbonnement } from "./modif.js";
 import { iaRouter, iaTables, iaPurger } from "./chat.js";
 import { pcRouter, pcTables, pcPurger } from "./portail.js";
-import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtude, paEnvoyerSoumission, paTache, paSiteActuel } from "./parcours.js";
+import { PA_SQL, paEtude, paCommandeValide, paCourrielSoumission, paMettreAlEtude, paEnvoyerSoumission, paTache, paSiteActuel, paCourrielPaye, paPied } from "./parcours.js";
 import { envoisEnvoyer, envoisFile, envoisTables, envoisPurger, envoisEtat } from "./envois.js";
 import { accTables, accRouter, accTache, accPourDepart } from "./acces.js";
 import { bqRouter, bqTables, bqPurger } from "./boutique.js";
@@ -705,25 +705,14 @@ async function traiterEvenement(req, env, ctx, ev, o) {
         if (type === "depot" || type === "complet") {
           await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("client", demande).run();
           await assurerTables(env);
-          const dp = await lireDemande(env, demande);
-          if (dp && projetDemenage(dp)) {
-            // Site actuel déménagé tel quel : la fiche part à la production, le client apprend la suite (pas de questionnaire).
-            await fileCommande(env, dp, new URL(req.url).origin);
-            const sa = paSiteActuel(catalogue, dp.donnees) || {};
-            if (/@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
-              corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
-                `Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
-                "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
-                "Les mensualités commencent seulement à la mise en ligne.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
-          } else if (dp && projetSite(dp)) {
-            const origine = new URL(req.url).origin;
-            await fileCommande(env, dp, origine);
-            const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
-            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
-              corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
-                "Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
-                origine + "/s/" + so.jeton + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
-          }
+          const dp = await lireDemande(env, demande), origine = new URL(req.url).origin;
+          // Site (questionnaire) ou site actuel déménagé tel quel (accès) : la fiche part à la production.
+          if (dp && (projetDemenage(dp) || projetSite(dp))) await fileCommande(env, dp, origine);
+          // Un seul courriel au client (parcours.js › paCourrielPaye) : merci, la suite (questionnaire, Trousse, accès, début du travail)
+          // et l'exemplaire du contrat (LPC, art. 54.7) : soumission acceptée, taxes, annulation, version des conditions acceptée.
+          const so = dp && await env.DB.prepare("SELECT jeton, cree, expire, statut, accepte_le FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
+          const m = dp && paCourrielPaye(catalogue, dp, so || null, { montant, numero: o.number || "", origine, site: projetSite(dp), demenage: projetDemenage(dp), kit: avecKit(dp) });
+          if (m) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: m.objet, corps: m.corps + paPied(courriels, dp.id) }).catch(() => {}));
         }
         ctx.waitUntil(envoyerCourriel(env, {
           a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",

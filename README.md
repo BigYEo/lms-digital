@@ -67,6 +67,8 @@ Une seule source : `data/catalogue.json` → `contact` (courriel, téléphone) e
 
 Après un changement de texte légal, mettre à jour `entreprise.legal_maj` et `entreprise.legal_maj_texte`.
 
+Conditions versionnées (contrat à distance, LPC art. 54.6 et 54.7) : `build.py` fige la version en vigueur (`legal_maj`) dans `src/legal/versions/conditions-AAAA-MM-JJ.html` et la publie à une adresse permanente, `/conditions-AAAA-MM-JJ.html` (au sitemap ; lien depuis `conditions.html`). Une version figée ne change jamais : conditions modifiées sans nouvelle `legal_maj`, `build.py` s'arrête. Le serveur note la version avec la soumission (`figer.js`), la montre avant la case « J'accepte » et l'envoie au client après le paiement, dans l'exemplaire du contrat (`parcours.js › paCourrielPaye`).
+
 ## Avant le lancement
 - Avant de basculer : `python3 tools/jour_j.py --e2e`. Le script copie le site dans un dossier temporaire avec `"indexable": true` (le vrai catalogue n'est pas touché) et affiche une liste ✓ / ✗ : aucune balise noindex, robots.txt, sitemap (adresses https absolues, `lastmod`), titre, description, canonique, Open Graph, JSON-LD, `lang="fr-CA"`, un h1, texte alt, liens internes sans 404 ; prix de lancement jusqu'au 31 mars 2027 puis prix réguliers le 1er avril (build simulé avec `LMS_DATE`, navigateur à horloge simulée) ; parcours du configurateur sur ordinateur et cellulaire (`--e2e`). Code de sortie 1 au moindre ✗.
 - Le jour J : mettre `"indexable": true` dans `data/catalogue.json`, puis `python3 tools/build.py` : la balise noindex est retirée de toutes les pages. Vérifier ensuite les pages du dépôt elles-mêmes : `python3 tools/jour_j.py --sur-place --e2e`.

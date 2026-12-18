@@ -817,14 +817,40 @@ LEGAL = {
     "conditions": ("Conditions de service et de vente", "Conditions",
                    "Prix, dépôt, délais, corrections, abonnements, propriété des fichiers, annulation et garantie des services de LMS Digital."),
 }
+# Conditions versionnées (LPC, art. 54.6 et 54.7 : le client garde la version qu'il a acceptée). La version en vigueur
+# (entreprise.legal_maj) est figée une fois pour toutes dans src/legal/versions/conditions-<AAAA-MM-JJ>.html (texte rendu,
+# coordonnées et délais compris) et publiée à une adresse permanente, /conditions-<AAAA-MM-JJ>.html. Le serveur note la version
+# avec la soumission (figer.js) et en envoie le lien au client après le paiement (parcours.js). Texte changé sans nouvelle date :
+# arrêt, car une version publiée ne change jamais.
+VERSIONS = ROOT / "src/legal/versions"
+VERSION_CONDITIONS = ENT["legal_maj"]
+assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", VERSION_CONDITIONS), "entreprise.legal_maj : AAAA-MM-JJ attendu"
+_mots = lambda h: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", h)).replace(NB, " ")).strip()
+def figer_conditions(texte):
+    fige = remplacer(texte, {k: v for k, v in R.items() if k != "STATS"})
+    assert not re.findall(r"\{\{[A-Z_0-9:]+\}\}", fige), "conditions : variable non remplacée"
+    f = VERSIONS / f"conditions-{VERSION_CONDITIONS}.html"
+    if not f.exists():
+        VERSIONS.mkdir(parents=True, exist_ok=True)
+        f.write_text(fige.strip() + "\n", encoding="utf-8")
+        print(f"{f.relative_to(ROOT)} : nouvelle version des conditions, figée")
+    elif _mots(f.read_text(encoding="utf-8")) != _mots(fige):
+        raise SystemExit(f"Les conditions ont changé, mais pas entreprise.legal_maj ({VERSION_CONDITIONS}) : des clients ont peut-être déjà accepté "
+                         f"la version figée dans {f.relative_to(ROOT)}. Mettez à jour legal_maj et legal_maj_texte dans data/catalogue.json "
+                         "(nouvelle version), ou, si cette version n'a jamais été publiée, supprimez ce fichier.")
+
 for nom, (titre, sur, desc) in LEGAL.items():
     texte = (ROOT / f"src/legal/{nom}.html").read_text(encoding="utf-8")
     texte = remplacer(texte, {"GAMMES_DELAIS": delais, "MAJ": E(ENT["legal_maj_texte"])})
+    permanente = ""
+    if nom == "conditions":
+        figer_conditions(texte)
+        permanente = f' · <a href="conditions-{VERSION_CONDITIONS}.html">adresse permanente de cette version</a>'
     contenu = f'''<div class="lg">
   <nav class="pg-fil" aria-label="Fil d'Ariane"><ol><li><a href="{{{{ACCUEIL}}}}">Accueil</a></li><li><span aria-current="page">{E(titre)}</span></li></ol></nav>
   <p class="lg-k">{E(sur)}</p>
   <h1>{E(titre)}</h1>
-  <p class="lg-maj">Dernière mise à jour : {E(ENT["legal_maj_texte"])}</p>
+  <p class="lg-maj">Dernière mise à jour : {E(ENT["legal_maj_texte"])}{permanente}</p>
   {texte}
 </div>'''
     p = {"cle": nom, "chemin": f"{nom}.html", "nom": titre, "nom_court": "Pages légales", "titre": f"{titre} | {ENT['nom_commercial']}", "description": desc, "scripts": ""}
@@ -832,6 +858,27 @@ for nom, (titre, sur, desc) in LEGAL.items():
     (ROOT / f"{nom}.html").write_text(page, encoding="utf-8")
     ECRITS.append((f"{nom}.html", f"{nom}.html"))
     print(f"{nom}.html :", len(page), "octets")
+# Chaque version figée des conditions, à son adresse permanente (lien envoyé au client qui l'a acceptée).
+for f in sorted(VERSIONS.glob("conditions-*.html")):
+    v = f.stem.removeprefix("conditions-")
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", v), f"{f.name} : conditions-AAAA-MM-JJ.html attendu"
+    vt = date_fr(v)
+    etat_v = ("C'est la version en vigueur." if v == VERSION_CONDITIONS
+              else 'Version en vigueur : <a href="conditions.html">conditions de service et de vente</a>.')
+    contenu = f'''<div class="lg">
+  <nav class="pg-fil" aria-label="Fil d'Ariane"><ol><li><a href="{{{{ACCUEIL}}}}">Accueil</a></li><li><a href="conditions.html">Conditions de service et de vente</a></li><li><span aria-current="page">Version du {vt}</span></li></ol></nav>
+  <p class="lg-k">Conditions</p>
+  <h1>Conditions de service et de vente</h1>
+  <p class="lg-maj">Version du {vt}, à conserver : ce texte ne change plus. {etat_v}</p>
+  {f.read_text(encoding="utf-8")}
+</div>'''
+    p = {"cle": f"conditions-{v}", "chemin": f"conditions-{v}.html", "nom": f"Conditions, version du {vt}", "nom_court": "Pages légales",
+         "titre": f"Conditions, version du {vt} | {ENT['nom_commercial']}",
+         "description": f"Conditions de service et de vente de LMS Digital, version du {vt} : le texte figé, tel que l'ont accepté les clients de cette version.", "scripts": ""}
+    page = rendre(p, contenu, legal=True)
+    (ROOT / p["chemin"]).write_text(page, encoding="utf-8")
+    ECRITS.append((p["chemin"], p["chemin"]))
+    print(f"{p['chemin']} :", len(page), "octets")
 print(len(show), "modèles métier ·", len(shops), "boutiques · rabais max", MAX_OFF, "%")
 
 # ---------------------------------------------------------------- robots.txt et sitemap.xml

@@ -11,7 +11,7 @@
  *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours.
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
-import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul } from "./soumission.js";
+import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul, soConditions, soDescription, soAnnulation, soAnnulationTexte } from "./soumission.js";
 import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
@@ -120,6 +120,74 @@ export function paCourrielEtude(cat, d, etude) {
       "L'équipe LMS Digital"
     ].join("\n")
   };
+}
+
+/**
+ * Exemplaire du contrat (LPC, art. 54.6 et 54.7), en texte, à la fin du courriel envoyé après le premier paiement : la soumission
+ * acceptée (parties, lignes et ce qu'elles comprennent, taxes, total, paiements, mensualités, délai, annulation et remboursement)
+ * et l'adresse permanente de la version des conditions acceptée (figer.js, tools/build.py). Lignes de texte brut.
+ * so : la soumission (null : facture faite dans /admin) ; c : chiffrer(cat, d) ; paye : montant payé, en cents.
+ */
+export function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
+  const e = cat.entreprise, cv = soConditions(cat, d), p = d.donnees || {}, site = c.type === "depot";
+  const g = site ? cat.gammes.find(x => x.id === p.gamme) : null;
+  const fm = !site && p.marque ? cat.createur_marque.forfaits.find(x => x.id === p.marque.forfait) : null;
+  const melD = !site && modeExistant(p) === "demenager" ? cat.mise_en_ligne.forfaits.find(x => x.id === p.mise_en_ligne) : null;
+  const taxes = L => L.map(t => `${t.nom} (${String(t.pct).replace(".", ",")} %) : ${enDollars(t.montant)}`);
+  const s = n => (n > 1 ? "s" : "");
+  const delai = g ? `production en ${g.delai} après votre questionnaire de démarrage, ${g.corrections} série${s(g.corrections)} de corrections incluse${s(g.corrections)} ; mise en ligne après votre approbation et le solde`
+    : fm && fm.id === "kit" ? "fichiers à télécharger tout de suite après le paiement, sur la page de votre commande"
+      : fm && fm.delai ? `${fm.delai} après le paiement`
+        : melD ? `${melD.delai.replace(/^En ligne/, "en ligne")} après la réception de vos accès (domaine et fichiers du site)` : "";
+  const paiement = `${enDollars(paye ?? c.premier)}${numero ? ` (facture ${numero})` : ""}`;
+  return [
+    "Votre contrat (exemplaire à conserver)",
+    so ? `Soumission ${paNo(d)}, émise le ${dateLongue(so.cree)}${so.accepte_le ? `, acceptée le ${dateLongue(so.accepte_le)}` : ""}` : `Commande ${d.id}`,
+    `Vendeur : ${e.raison_sociale} (${e.nom_commercial}), NEQ ${e.neq}, ${e.adresse}, ${e.ville} (${e.province_code}) ${e.code_postal} · ${cat.contact.telephone} · ${cat.contact.courriel}`,
+    `Client : ${d.entreprise} · ${d.nom} · ${d.contact}`, "",
+    ...c.lignes.flatMap(l => { const x = soDescription(cat, d, l); return [`- ${l.nom} · ${enDollars(l.cents)}`, ...(x ? [`  ${x}`] : [])]; }),
+    `Sous-total : ${enDollars(c.sous)}`, ...taxes(c.tx), `Total : ${enDollars(c.total)}, taxes incluses`,
+    site ? `Dépôt de 50 % payé : ${paiement} · Solde, payable à l'approbation du site : ${enDollars(c.reste)}` : `Payé : ${paiement}`,
+    ...(c.mensuels.length ? ["", `Mensualités, à partir de la mise en ligne, sans engagement : ${enDollars(c.totalM)} par mois, taxes incluses`,
+      ...c.mensuels.flatMap(m => { const x = soDescription(cat, d, m); return [`- ${m.nom} · ${enDollars(m.cents)} par mois`, ...(x ? [`  ${x}`] : [])]; })] : []), "",
+    `Paiement : par carte, sur la page sécurisée de Stripe ; facture officielle par courriel. Prix en dollars canadiens${site || c.mensuels.length ? ", garantis jusqu'à la livraison (solde et mensualités compris)" : ""}.`,
+    ...(delai ? [`Délai : ${delai}.`] : []),
+    `Annulation et remboursement : ${soAnnulationTexte(soAnnulation(cat, d, c))}`,
+    `Conditions de service et de vente acceptées, version du ${cv.date} (texte permanent) : ${cv.url}`,
+    ...(so ? [`Votre soumission, à imprimer ou à enregistrer en PDF : ${PA_ORIGINE}/s/${so.jeton}`] : [])
+  ];
+}
+
+/**
+ * Le courriel au client après le premier paiement (dépôt ou paiement complet ; index.js, webhook) : merci, la suite (questionnaire,
+ * Trousse à télécharger, accès au site actuel, ou début du travail), puis l'exemplaire du contrat (paContrat). Un seul courriel
+ * par paiement : la suite et le contrat voyagent ensemble (plafond commun des courriels, envois.js).
+ * o = { montant (dollars), numero (facture Stripe), origine, site, demenage, kit }. null : rien à envoyer.
+ */
+export function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine = PA_ORIGINE, site = false, demenage = false, kit = false } = {}) {
+  if (!d || !paCourriel(d.contact) || (site && !so)) return null;
+  let c = null; try { c = chiffrer(cat, d); } catch { /* commande illisible : le merci part quand même, sans le détail */ }
+  const p = d.donnees || {}, fm = p.marque ? cat.createur_marque.forfaits.find(x => x.id === p.marque.forfait) : null, u = so ? `${origine}/s/${so.jeton}` : "";
+  let objet = `Merci ! Prochaine étape pour le site de ${d.entreprise}`, suite;
+  if (demenage) {
+    const sa = paSiteActuel(cat, p) || {};
+    suite = [`Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
+      "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
+      "Les mensualités commencent seulement à la mise en ligne."];
+  } else if (site) {
+    suite = ["Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
+      u + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt."];
+  } else if (kit && so) {
+    objet = `Votre Trousse de marque est prête · ${d.entreprise}`;
+    suite = ["Vos fichiers sans filigrane se téléchargent tout de suite, sur la page de votre commande :", u + "/kit", "Gardez-en une copie sur votre ordinateur."];
+  } else {
+    objet = `Merci ! ${fm ? fm.nom : "Votre commande"} pour ${d.entreprise}`;
+    suite = [`Nous commençons votre projet${fm && fm.delai ? ` (${fm.delai})` : ""} et vous écrivons pour la suite.`];
+  }
+  const corps = [`Bonjour ${paPrenom(d)},`, "", `Votre paiement de ${enDollars(Math.round(Number(montant || 0) * 100))} est reçu. Merci de votre confiance !`, "", ...suite, "",
+    ...(c ? paContrat(cat, d, so, c, { paye: Math.round(Number(montant || 0) * 100), numero }) : u ? [`Votre soumission : ${u}`] : []), "",
+    "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "", "L'équipe LMS Digital"].join("\n").replace(/\n{3,}/g, "\n\n");
+  return { objet, corps };
 }
 
 /** Fiche de l'étude pour la production quotidienne de Claude (clients/<demande>/etude.json). */

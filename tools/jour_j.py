@@ -413,7 +413,7 @@ def verifier_prix(dossier_lanc, dossier_reg, fin, fin_texte):
     R.verif(not restes, f"Le {lendemain(fin)} : aucun prix barré, aucune pastille de rabais, aucun bandeau de lancement (HTML régénéré)", restes)
     mentions = []
     for u, p in PR.items():
-        if reg[u][0] == "conditions.html": continue        # les conditions expliquent la règle des prix de lancement : normal
+        if re.fullmatch(r"conditions(-\d{4}-\d{2}-\d{2})?\.html", reg[u][0]): continue   # les conditions (et leurs versions figées) expliquent la règle des prix de lancement : normal
         t = p.visible.replace("\u00a0", " ")
         for m in re.finditer(r"(?i)prix de lancement|−\s?\d+ ?%|jusqu'à −", t):
             mentions.append(f"{nom(u)} : …{t[max(0, m.start() - 50):m.end() + 40]}…")
