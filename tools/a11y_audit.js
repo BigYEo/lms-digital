@@ -40,9 +40,18 @@
   const sur = (h, b) => { const a = h[3]; return [h[0] * a + b[0] * (1 - a), h[1] * a + b[1] * (1 - a), h[2] * a + b[2] * (1 - a), 1]; };   // h par-dessus b (opaque)
   const couleursDe = s => (s.match(/(rgba?\([^)]*\)|color\([^)]*\)|oklch\([^)]*\)|oklab\([^)]*\)|lab\([^)]*\)|lch\([^)]*\)|#[0-9a-f]{3,8}\b)/gi) || []).map(couleur);
   const BLANC = [255, 255, 255, 1], NOIR = [0, 0, 0, 1];
-  const opaciteDe = el => { let o = 1; for (let e = el; e && e.nodeType === 1; e = e.parentElement) o *= parseFloat(getComputedStyle(e).opacity); return o; };
+  const opaciteDe = el => { let o = 1; for (let e = el; e && e.nodeType === 1; e = parent(e)) o *= parseFloat(getComputedStyle(e).opacity); return o; };
   const cache2 = new WeakMap();
   const cs = el => { let s = cache2.get(el); if (!s) { s = getComputedStyle(el); cache2.set(el, s); } return s; };
+  // Shadow DOM ouverts (panier de boutique.js, tiroir construit dans un Shadow DOM) : chaque règle les parcourt aussi.
+  // parent() remonte d'un Shadow DOM à son hôte ; tous() cherche dans le document et dans chaque Shadow DOM ouvert ;
+  // parId() cherche un identifiant dans l'arbre de l'élément (un Shadow DOM a ses propres identifiants).
+  const parent = e => e.parentElement || (e.parentNode && e.parentNode.host) || null;
+  function racines() { const L = [document]; for (let i = 0; i < L.length; i++) for (const e of L[i].querySelectorAll("*")) if (e.shadowRoot) L.push(e.shadowRoot); return L; }
+  const tous = s => racines().flatMap(r => [...r.querySelectorAll(s)]);
+  const racineDe = el => (el && el.getRootNode ? el.getRootNode() : document);
+  const parId = (el, id) => { const r = racineDe(el); return (r.getElementById ? r.getElementById(id) : null) || document.getElementById(id); };
+  A.actif = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };
 
   function cache_vis(el) {
     if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return false;
@@ -52,16 +61,16 @@
   // Masqué pour les lecteurs d'écran (hors de l'arbre d'accessibilité)
   const cache_ah = new WeakMap();
   function horsArbre(el) {
-    for (let e = el; e; e = e.parentElement) {
+    for (let e = el; e; e = parent(e)) {
       if (cache_ah.has(e)) return cache_ah.get(e);
       if (e.getAttribute("aria-hidden") === "true" || e.hasAttribute("inert") || e.tagName === "TEMPLATE") { cache_ah.set(el, true); return true; }
       const s = cs(e); if (s.display === "none" || s.visibility === "hidden") { cache_ah.set(el, true); return true; }
     }
     cache_ah.set(el, false); return false;
   }
-  const decoratif = el => !!el.closest('[aria-hidden="true"], [role="presentation"], [role="none"], [role="img"]');
+  const decoratif = el => { for (let e = el; e; e = racineDe(e).host) if (e.closest('[aria-hidden="true"], [role="presentation"], [role="none"], [role="img"]')) return true; return false; };
   const cacheVisuellement = el => {   // classe « sr » / « vh » : lue par les lecteurs d'écran, invisible à l'écran
-    for (let e = el; e && e !== document.body; e = e.parentElement) {
+    for (let e = el; e && e !== document.body; e = parent(e)) {
       const s = cs(e), r = e.getBoundingClientRect();
       if ((s.position === "absolute" || s.position === "fixed") && r.width <= 2 && r.height <= 2 && (s.overflow === "hidden" || s.clipPath !== "none" || s.clip !== "auto")) return true;
     }
@@ -92,7 +101,7 @@
   const norm = t => (t || "").replace(/[\s\u00a0\u202f]+/g, " ").trim();
   function nom(el) {
     const lb = el.getAttribute("aria-labelledby");
-    if (lb) { const t = norm(lb.split(/\s+/).map(id => { const x = document.getElementById(id); return x ? texteDe(x, 1) || x.textContent : ""; }).join(" ")); if (t) return t; }
+    if (lb) { const t = norm(lb.split(/\s+/).map(id => { const x = parId(el, id); return x ? texteDe(x, 1) || x.textContent : ""; }).join(" ")); if (t) return t; }
     const al = el.getAttribute("aria-label"); if (al && al.trim()) return norm(al);
     const tag = el.tagName;
     if (["INPUT", "SELECT", "TEXTAREA", "METER", "PROGRESS", "OUTPUT"].includes(tag)) {
@@ -114,7 +123,7 @@
 
   const FOCUSABLES = 'a[href], area[href], button, input:not([type="hidden"]), select, textarea, summary, iframe, [tabindex], [contenteditable="true"], audio[controls], video[controls]';
   const focusable = el => el.matches(FOCUSABLES) && !el.disabled && !el.closest("[inert]") && el.tabIndex >= 0 && !(el.tagName === "SUMMARY" && el.parentElement.tagName !== "DETAILS") && !(el.tagName !== "SUMMARY" && el.closest("details:not([open])") && !el.closest("details:not([open]) > summary"));
-  const interactifs = () => [...document.querySelectorAll(FOCUSABLES + ', [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"], [role="switch"], [role="menuitem"], [role="option"]')];
+  const interactifs = () => [...tous(FOCUSABLES + ', [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="tab"], [role="switch"], [role="menuitem"], [role="option"]')];
 
   // ------------------------------------------------------------------ règles sans mesure (structure, noms, étiquettes)
   A.structure = function () {
@@ -125,13 +134,13 @@
     const vp = document.querySelector('meta[name="viewport"]');
     if (vp && (/user-scalable\s*=\s*(no|0)/i.test(vp.content) || /maximum-scale\s*=\s*(0?\.\d+|1(\.0*)?)(?!\d)/i.test(vp.content))) out.push(C("zoom-bloque", "1.4.4", vp, vp.content));
     // images
-    for (const im of document.querySelectorAll("img")) {
+    for (const im of tous("img")) {
       if (!im.hasAttribute("alt") && !["presentation", "none"].includes(im.getAttribute("role")) && !horsArbre(im)) out.push(C("img-alt", "1.1.1", im, (im.getAttribute("src") || "").slice(0, 80)));
     }
-    for (const s of document.querySelectorAll('svg[role="img"], [role="img"]')) if (!horsArbre(s) && !nom(s)) out.push(C("img-nom", "1.1.1", s, "role=img sans nom"));
-    for (const a of document.querySelectorAll("area[href]")) if (!a.hasAttribute("alt")) out.push(C("img-alt", "1.1.1", a, "area"));
+    for (const s of tous('svg[role="img"], [role="img"]')) if (!horsArbre(s) && !nom(s)) out.push(C("img-nom", "1.1.1", s, "role=img sans nom"));
+    for (const a of tous("area[href]")) if (!a.hasAttribute("alt")) out.push(C("img-alt", "1.1.1", a, "area"));
     // champs
-    for (const f of document.querySelectorAll('input:not([type="hidden"]), select, textarea')) {
+    for (const f of tous('input:not([type="hidden"]), select, textarea')) {
       if (horsArbre(f)) continue;                                 // caché (hidden) ou champ piège (pot de miel) : caché à tous
       if (["submit", "button", "reset", "image"].includes(f.type)) continue;
       const n = nom(f);
@@ -140,11 +149,14 @@
       // 1.3.5 : but des champs de renseignements personnels
       const nm = (f.name || f.id || "").toLowerCase(), ac = (f.getAttribute("autocomplete") || "").toLowerCase();
       const perso = f.type === "email" || f.type === "tel" || /^(nom|prenom|courriel|email|telephone|tel|entreprise|organisation|rue|adresse|ville|code_?postal|cp)$/.test(nm.replace(/^(adr-|rp_|cfg)/, ""));
-      if (perso && (!ac || ac === "off" || ac === "on") && !f.readOnly && f.tabIndex >= 0) out.push(C("autocomplete", "1.3.5", f, `champ « ${nm} » sans autocomplete`));
+      // renseignements d'une autre personne (data-tiers : le client qu'un commerce inscrit, un compte de LMS) : 1.3.5 ne vise que la
+      // personne qui remplit le formulaire ; autocomplete="off" y est le bon choix (le navigateur proposerait ses propres coordonnées)
+      const tiers = ac === "off" && f.closest("[data-tiers]");
+      if (perso && !tiers && (!ac || ac === "off" || ac === "on") && !f.readOnly && f.tabIndex >= 0) out.push(C("autocomplete", "1.3.5", f, `champ « ${nm} » sans autocomplete`));
     }
     // groupes de boutons radio et cases : nom du groupe
     const radios = {};
-    for (const r of document.querySelectorAll('input[type="radio"][name]')) (radios[r.form ? r.form.id + "/" + r.name : r.name] ||= []).push(r);
+    for (const r of tous('input[type="radio"][name]')) (radios[r.form ? r.form.id + "/" + r.name : r.name] ||= []).push(r);
     for (const [k, L] of Object.entries(radios)) {
       if (L.length < 2 || horsArbre(L[0])) continue;
       const g = L[0].closest('fieldset, [role="radiogroup"], [role="group"]');
@@ -168,26 +180,26 @@
       }
     }
     // rôles interactifs sans clavier ; tabindex positif ; éléments focalisables cachés aux lecteurs d'écran
-    for (const el of document.querySelectorAll('[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="tab"]'))
+    for (const el of tous('[role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="tab"]'))
       if (!horsArbre(el) && !el.matches(FOCUSABLES) && !el.closest("button, a[href]")) out.push(C("role-clavier", "2.1.1", el, `role="${el.getAttribute("role")}" sans tabindex`));
-    for (const el of document.querySelectorAll("[tabindex]")) if (el.tabIndex > 0) out.push(C("tabindex-positif", "2.4.3", el, `tabindex="${el.getAttribute("tabindex")}"`));
-    for (const el of document.querySelectorAll('[aria-hidden="true"]')) {
+    for (const el of tous("[tabindex]")) if (el.tabIndex > 0) out.push(C("tabindex-positif", "2.4.3", el, `tabindex="${el.getAttribute("tabindex")}"`));
+    for (const el of tous('[aria-hidden="true"]')) {
       for (const f of el.querySelectorAll(FOCUSABLES)) if (focusable(f) && visible(f) && !f.closest("[inert]")) { out.push(C("aria-hidden-focus", "4.1.2", f, "élément focalisable dans aria-hidden=\"true\"")); break; }
     }
     // références ARIA et identifiants
-    const ids = {};
-    for (const e of document.querySelectorAll("[id]")) (ids[e.id] ||= []).push(e);
-    for (const e of document.querySelectorAll("[aria-labelledby], [aria-describedby], [aria-controls], [aria-errormessage], label[for]")) {
+    const ids = new Map(), idsDe = r => { let m = ids.get(r); if (!m) { m = {}; for (const e of r.querySelectorAll("[id]")) (m[e.id] ||= []).push(e); ids.set(r, m); } return m; };
+    for (const e of tous("[aria-labelledby], [aria-describedby], [aria-controls], [aria-errormessage], label[for]")) {
+      const idsR = idsDe(racineDe(e));
       for (const at of ["aria-labelledby", "aria-describedby", "aria-controls", "aria-errormessage", "for"]) {
         if (!e.hasAttribute(at) || (at === "for" && e.tagName !== "LABEL")) continue;
         for (const id of e.getAttribute(at).split(/\s+/).filter(Boolean)) {
-          if (!ids[id]) out.push(C("ref-aria", "1.3.1 / 4.1.2", e, `${at}="${id}" : identifiant absent`, at === "aria-controls" ? "a" : "e"));
-          else if (ids[id].length > 1) out.push(C("id-double", "4.1.1 / 4.1.2", e, `${at}="${id}" : identifiant en double`));
+          if (!idsR[id]) out.push(C("ref-aria", "1.3.1 / 4.1.2", e, `${at}="${id}" : identifiant absent`, at === "aria-controls" ? "a" : "e"));
+          else if (idsR[id].length > 1) out.push(C("id-double", "4.1.1 / 4.1.2", e, `${at}="${id}" : identifiant en double`));
         }
       }
     }
     // titres : un seul h1, aucun saut de niveau, aucun titre vide
-    const T = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')].filter(h => !horsArbre(h));
+    const T = tous('h1, h2, h3, h4, h5, h6, [role="heading"]').filter(h => !horsArbre(h));
     const niv = h => h.getAttribute("role") === "heading" ? +(h.getAttribute("aria-level") || 2) : +h.tagName[1];
     const h1 = T.filter(h => niv(h) === 1);
     if (h1.length !== 1) out.push(C("h1", "1.3.1 / 2.4.6", h1[1] || document.body, `${h1.length} h1 (un seul attendu)`));
@@ -199,21 +211,21 @@
       avant = n;
     }
     // listes : enfants directs (ul/ol → li)
-    for (const l of document.querySelectorAll("ul, ol")) {
+    for (const l of tous("ul, ol")) {
       if (horsArbre(l) || l.getAttribute("role")) continue;
       const mauvais = [...l.children].filter(c => !["LI", "SCRIPT", "TEMPLATE"].includes(c.tagName));
       if (mauvais.length) out.push(C("liste", "1.3.1", l, `<${mauvais[0].tagName.toLowerCase()}> directement dans une liste`));
     }
     // erreurs de formulaire : champ invalide lié à son message ; message annoncé
-    for (const f of document.querySelectorAll('[aria-invalid="true"]')) {
+    for (const f of tous('[aria-invalid="true"]')) {
       if (horsArbre(f)) continue;
       const ref = (f.getAttribute("aria-describedby") || "") + " " + (f.getAttribute("aria-errormessage") || "");
-      const msgs = ref.split(/\s+/).filter(Boolean).map(id => document.getElementById(id)).filter(Boolean);
+      const msgs = ref.split(/\s+/).filter(Boolean).map(id => parId(f, id)).filter(Boolean);
       if (!msgs.some(m => norm(m.textContent))) out.push(C("erreur-liee", "3.3.1 / 1.3.1", f, "champ invalide sans message lié (aria-describedby vide ou absent)", ref.trim() ? "a" : "e"));
     }
-    for (const m of document.querySelectorAll('.err, .fe, .cfg-fe, .cfg-err, .erreur, .error, [class*="erreur"], [data-erreur]')) {
+    for (const m of tous('.err, .fe, .cfg-fe, .cfg-err, .erreur, .error, [class*="erreur"], [data-erreur]')) {
       if (horsArbre(m) || !norm(m.textContent)) continue;
-      const lie = m.id && document.querySelector(`[aria-describedby~="${CSS.escape(m.id)}"], [aria-errormessage="${CSS.escape(m.id)}"]`);
+      const lie = m.id && racineDe(m).querySelector(`[aria-describedby~="${CSS.escape(m.id)}"], [aria-errormessage="${CSS.escape(m.id)}"]`);
       const annonce = m.closest('[role="alert"], [aria-live="polite"], [aria-live="assertive"], [role="status"]');
       if (!lie && !annonce && m.closest("form")) out.push(C("erreur-annonce", "3.3.1 / 4.1.3", m, `message « ${norm(m.textContent).slice(0, 60)} » ni lié à un champ ni annoncé`, "a"));
     }
@@ -223,7 +235,7 @@
   // ------------------------------------------------------------------ contrastes (1.4.3 texte, 1.4.11 composants)
   // Fond réel derrière un point : pile d'éléments (elementsFromPoint), du texte vers le bas. Dégradé : chaque couleur ; image : blanc et noir (pire cas).
   function fondsAuPoint(el, x, y) {
-    const pile = document.elementsFromPoint(x, y);
+    const R = racineDe(el), pile = (R.elementsFromPoint ? R : document).elementsFromPoint(x, y);
     let i = pile.findIndex(e => e === el || el.contains(e) || e.contains(el));
     if (i < 0) return null;                                     // couvert par autre chose (en-tête fixe) : à mesurer plus tard
     if (pile.slice(0, i).some(e => !e.contains(el) && !el.contains(e) && cs(e).pointerEvents !== "none" && opaciteDe(e) > 0.05 && couleur(cs(e).backgroundColor)[3] > 0.05)) return null;
@@ -248,7 +260,7 @@
   // Fond derrière un élément par ses ancêtres (sans chevauchement) : composants d'interface
   function fondAncetres(el) {
     let couches = [];
-    for (let e = el; e; e = e.parentElement) {
+    for (let e = el; e; e = parent(e)) {
       const s = cs(e);
       if (s.backgroundImage && s.backgroundImage !== "none" && !/url\(/.test(s.backgroundImage)) { const cols = couleursDe(s.backgroundImage); if (cols.length) couches.push(cols[0]); }
       else if (/url\(/.test(s.backgroundImage || "")) return null;
@@ -265,8 +277,10 @@
     const out = [], fait = new Set(), vus = new Map();
     for (const d of document.querySelectorAll("details:not([open])")) { d.dataset.a11yOuvert = "1"; d.open = true; }
     const textes = [];
-    const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: n => /\S/.test(n.nodeValue) && n.parentElement && !["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TITLE", "OPTION"].includes(n.parentElement.tagName) ? 1 : 2 });
-    for (let n; (n = tw.nextNode());) textes.push(n);
+    for (const r of racines()) {
+      const tw = document.createTreeWalker(r === document ? document.body : r, NodeFilter.SHOW_TEXT, { acceptNode: n => /\S/.test(n.nodeValue) && n.parentElement && !["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "TITLE", "OPTION"].includes(n.parentElement.tagName) ? 1 : 2 });
+      for (let n; (n = tw.nextNode());) textes.push(n);
+    }
     const H = () => Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
     const pas = Math.max(200, innerHeight - 140);
     for (let y = 0, tour = 0; tour < 80; y += pas, tour++) {
@@ -274,6 +288,7 @@
       for (const t of textes) {
         if (fait.has(t)) continue;
         const el = t.parentElement;
+        if (!el || !t.isConnected) { fait.add(t); continue; }     // texte remplacé entre-temps (page qui se redessine)
         const rg = document.createRange(); rg.selectNodeContents(t);
         const rects = [...rg.getClientRects()].filter(r => r.width > 1 && r.height > 1);
         if (!rects.length) { if (!visible(el)) fait.add(t); continue; }
@@ -306,9 +321,9 @@
       if (y >= H() - innerHeight) break;
     }
     // composants d'interface : limites des champs (bordure ou fond) à 3:1 du fond voisin
-    for (const f of document.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="color"]):not([type="range"]):not([type="file"]), select, textarea')) {
+    for (const f of tous('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="color"]):not([type="range"]):not([type="file"]), select, textarea')) {
       if (!visible(f) || horsArbre(f) || f.disabled) continue;
-      const s = cs(f), fond = f.parentElement ? fondAncetres(f.parentElement) : BLANC; if (!fond) continue;
+      const s = cs(f), fond = parent(f) ? fondAncetres(parent(f)) : BLANC; if (!fond) continue;
       const bords = ["Top", "Right", "Bottom", "Left"].filter(k => parseFloat(s["border" + k + "Width"]) >= 1).map(k => couleur(s["border" + k + "Color"]));
       // bordure dessinée par une ombre intérieure (inset 0 0 0 1.5px couleur)
       for (const m of (s.boxShadow || "").split(/,(?![^(]*\))/)) {
@@ -334,12 +349,12 @@
   // ------------------------------------------------------------------ focus visible (2.4.7, 1.4.11) et non masqué (2.4.11, WCAG 2.2)
   // À appeler après une vraie touche Tab (modalité clavier) : chaque élément focalisable reçoit le focus par script.
   A.focus = function (racine) {
-    const R = racine ? document.querySelector(racine) : document;
-    const out = [], els = [...R.querySelectorAll(FOCUSABLES)].filter(e => focusable(e) && visible(e) && !horsArbre(e));
+    const R = racine ? document.querySelector(racine) : null;
+    const out = [], els = (R ? [...R.querySelectorAll(FOCUSABLES)] : tous(FOCUSABLES)).filter(e => focusable(e) && visible(e) && !horsArbre(e));
     const etat = e => { const s = getComputedStyle(e); return { o: s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0 && couleur(s.outlineColor)[3] > 0 ? s.outlineColor + " " + s.outlineWidth : "", oc: s.outlineColor, ow: parseFloat(s.outlineWidth), bs: s.boxShadow, bc: s.borderColor, bw: s.borderWidth, bg: s.backgroundColor, td: s.textDecorationLine, c: s.color, f: s.filter, tr: s.transform }; };
     const etatAp = e => { const s = getComputedStyle(e, "::after"), b = getComputedStyle(e, "::before"); return s.outlineStyle + s.boxShadow + s.borderColor + s.backgroundColor + s.opacity + b.outlineStyle + b.boxShadow + b.borderColor + b.backgroundColor + b.opacity; };
     const repos = new Map();
-    const ancetres = e => { const L = []; for (let p = e.parentElement, k = 0; p && p !== document.body && k < 4; p = p.parentElement, k++) L.push(p); return L; };
+    const ancetres = e => { const L = []; for (let p = parent(e), k = 0; p && p !== document.body && k < 4; p = parent(p), k++) L.push(p); return L; };
     // transitions (même de 0,01 ms en mouvement réduit) terminées tout de suite : on lit l'état final
     const finir = () => { for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish(); };   // aussi le lien d'évitement qui remonte
     document.activeElement && document.activeElement !== document.body && document.activeElement.blur();
@@ -347,7 +362,7 @@
     let n = 0;
     for (const e of els) {
       e.focus({ preventScroll: false });
-      if (document.activeElement !== e) continue;
+      if (racineDe(e).activeElement !== e) continue;
       finir(); n++;
       const [r, rap, rp] = repos.get(e), f = etat(e), fap = etatAp(e), fp = ancetres(e).map(etat);
       const change = f.o || f.bs !== r.bs || f.bc !== r.bc || f.bg !== r.bg || f.td !== r.td || f.c !== r.c || fap !== rap
@@ -355,7 +370,7 @@
       if (!change) out.push(C("focus-invisible", "2.4.7", e, e.matches(":focus-visible") ? "aucun indicateur de focus (outline retiré sans remplacement)" : "pas de :focus-visible au clavier"));
       else if (f.o && f.ow >= 1) {
         const dedans = parseFloat(getComputedStyle(e).outlineOffset) < -f.ow / 2;          // contour dessiné à l'intérieur : contre le fond de l'élément
-        const fond = fondAncetres(dedans ? e : (e.parentElement || e)); const oc = couleur(f.oc);
+        const fond = fondAncetres(dedans ? e : (parent(e) || e)); const oc = couleur(f.oc);
         if (fond && ratio(sur(oc, fond), fond) < 3) {
           const fondEl = fondAncetres(e);   // contour collé à l'élément : contraste avec l'élément lui-même acceptable s'il est grand
           const q = ratio(sur(oc, fond), fond);
@@ -365,14 +380,14 @@
       // 2.4.11 (WCAG 2.2) : l'élément focalisé ne doit pas être entièrement caché par un élément fixe (en-tête, barre du bas)
       const rc = e.getBoundingClientRect(), pts = [[0.5, 0.5], [0.15, 0.2], [0.85, 0.2], [0.15, 0.8], [0.85, 0.8]];
       if (rc.width > 0 && rc.bottom > 0 && rc.top < innerHeight) {
-        const vu = pts.some(([px, py]) => { const x = rc.left + rc.width * px, y = rc.top + rc.height * py; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false; const h = document.elementFromPoint(x, y); return h && (h === e || e.contains(h) || h.contains(e) || (e.labels && [...e.labels].some(l => l.contains(h)))); });
+        const vu = pts.some(([px, py]) => { const x = rc.left + rc.width * px, y = rc.top + rc.height * py; if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false; const h = (racineDe(e).elementFromPoint ? racineDe(e) : document).elementFromPoint(x, y); return h && (h === e || e.contains(h) || h.contains(e) || (e.labels && [...e.labels].some(l => l.contains(h)))); });
         const x = Math.min(innerWidth - 1, Math.max(0, rc.left + rc.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, rc.top + rc.height / 2));
-        const h = vu ? null : document.elementFromPoint(x, y);
-        const fixe = h && (() => { for (let q = h; q && q !== document.body; q = q.parentElement) if (/^(fixed|sticky)$/.test(cs(q).position)) return q; return null; })();
+        const h = vu ? null : (racineDe(e).elementFromPoint ? racineDe(e) : document).elementFromPoint(x, y);
+        const fixe = h && (() => { for (let q = h; q && q !== document.body; q = parent(q)) if (/^(fixed|sticky)$/.test(cs(q).position)) return q; return null; })();
         if (fixe && !fixe.contains(e)) out.push(C("focus-masque", "2.4.11", e, "élément focalisé caché par " + sel(fixe), "a"));
       }
     }
-    document.activeElement && document.activeElement.blur(); scrollTo(0, 0);
+    { const a = A.actif(); a && a.blur && a.blur(); } scrollTo(0, 0);
     return { constats: out, n };
   };
 
@@ -413,10 +428,10 @@
   A.reflow = function () {
     const out = [], W = document.documentElement.clientWidth;
     if (document.documentElement.scrollWidth > W + 1) out.push(C("reflow", "1.4.10", document.documentElement, `défilement horizontal : ${document.documentElement.scrollWidth} px pour ${W} px`));
-    const defile = e => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const s = cs(p); if (/(auto|scroll)/.test(s.overflowX)) return true; } return false; };
-    const coupe = e => { for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) { const s = cs(p); if (/(hidden|clip)/.test(s.overflowX) && p !== document.body) return p; } return null; };
+    const defile = e => { for (let p = parent(e); p && p !== document.body; p = parent(p)) { const s = cs(p); if (/(auto|scroll)/.test(s.overflowX)) return true; } return false; };
+    const coupe = e => { for (let p = parent(e); p && p !== document.documentElement; p = parent(p)) { const s = cs(p); if (/(hidden|clip)/.test(s.overflowX) && p !== document.body) return p; } return null; };
     const vus = new Set();
-    for (const e of document.body.querySelectorAll("*")) {
+    for (const e of [...document.body.querySelectorAll("*"), ...racines().slice(1).flatMap(r => [...r.querySelectorAll("*")])]) {
       if (!visible(e) || horsArbre(e) && !e.matches("img, svg") || cacheVisuellement(e)) continue;
       if (!e.childElementCount && !norm(e.textContent) && !e.matches("img, svg, input, select, textarea, button, video, canvas")) continue;
       const r = e.getBoundingClientRect();
@@ -463,6 +478,20 @@
     }
     if (getComputedStyle(document.documentElement).scrollBehavior === "smooth") out.push(C("mouvement", "2.3.3", document.documentElement, "défilement doux (scroll-behavior: smooth) malgré prefers-reduced-motion", "a"));
     return out;
+  };
+
+  // ------------------------------------------------------------------ parcours au Tab (tools/a11y.py › tab_complet) : jamais atteint (2.1.1)
+  // Chaque élément atteint est marqué data-a11y-tab au passage. Un groupe de boutons radio est un seul arrêt (les flèches pour les autres).
+  A.jamaisAtteints = function () {
+    const out = [], groupe = e => (e.form ? e.form.id || "f" : "") + "|" + e.name, radios = new Set();
+    const els = tous(FOCUSABLES);
+    for (const e of els) if (e.hasAttribute("data-a11y-tab") && e.type === "radio") radios.add(groupe(e));
+    for (const e of els) {
+      if (e.hasAttribute("data-a11y-tab") || !focusable(e) || !visible(e) || horsArbre(e) || e.tagName === "IFRAME") continue;
+      if (e.type === "radio" && radios.has(groupe(e))) continue;
+      out.push(C("clavier-atteint", "2.1.1", e, "jamais atteint au Tab (parcours complet de la page)"));
+    }
+    return out.slice(0, 10);
   };
 
   // ------------------------------------------------------------------ cliquable à la souris mais pas au clavier (2.1.1)

@@ -295,7 +295,7 @@ const PC_ERREURS = {
 };
 
 /* ------------------------------------------------------------------ pages (aucun script ; style à nonce ; fonctionne au cellulaire) */
-const PC_STYLE = `:root{color-scheme:light;--bg:#F6F6F4;--card:#fff;--ink:#18181B;--mut:#56565F;--line:#E4E2DD;--bord:#B9B6AF;--ok:#18794E;--oks:#E9F6EF;--warn:#8A4B00;--warns:#FFF4E5;--err:#A11A1F;--errs:#FDECEC}
+const PC_STYLE = `:root{color-scheme:light;--bg:#F6F6F4;--card:#fff;--ink:#18181B;--mut:#56565F;--line:#E4E2DD;--bord:#8A857B;--ok:#18794E;--oks:#E9F6EF;--warn:#8A4B00;--warns:#FFF4E5;--err:#A11A1F;--errs:#FDECEC}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .bande{height:6px;background:var(--ac)}header{background:var(--card);border-bottom:1px solid var(--line)}.tete{max-width:780px;margin:0 auto;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .marque{margin:0;font-weight:700;font-size:17px}main{max-width:780px;margin:0 auto;padding:20px 16px 40px}
@@ -342,8 +342,13 @@ function pcRedir(lieu, temoins = []) {
 const pcCarte = (titre, texte, lien = "") => `<div class="carte"><h1>${pcEsc(titre)}</h1><p>${pcEsc(texte)}</p>${lien}</div>`;
 const pcMessage = (site, titre, texte, status, lien = "") => pcVue(site, titre, pcCarte(titre, texte, lien), status);
 const pcCsrf = s => `<input type="hidden" name="_csrf" value="${pcEsc(s.csrf)}">`;
-const pcFlash = u => {
-  const ok = PC_AVIS[u.searchParams.get("ok")], er = PC_ERREURS[u.searchParams.get("erreur")];
+/** Section où mène l'adresse après une action (#messages, #documents, #factures) : son avis s'y affiche, là où arrive la personne
+ *  (en haut de la page, il serait hors de l'écran, et le lecteur d'écran partirait de la section). */
+const pcSectionDe = code => /^messages?-/.test(code) ? "messages" : /^(documents?|fichier)-|^(client|stockage)-plein$/.test(code) ? "documents" : /^factures?-/.test(code) ? "factures" : "";
+/** Avis (?ok=) et erreur (?erreur=) : section absente = tous ; "" = ceux sans section ; sinon ceux de cette section. */
+const pcFlash = (u, section) => {
+  const garde = c => section === undefined || pcSectionDe(c) === section, o = u.searchParams.get("ok") || "", e = u.searchParams.get("erreur") || "";
+  const ok = garde(o) && PC_AVIS[o], er = garde(e) && PC_ERREURS[e];
   return (ok ? `<p class="etat" role="status">${pcEsc(ok)}</p>` : "") + (er ? `<p class="err" role="alert">${pcEsc(er)}</p>` : "");
 };
 const pcTemoin = (nom, valeur, chemin, secondes) => `${nom}=${valeur}; Path=${chemin}; Max-Age=${secondes}; HttpOnly; Secure; SameSite=Lax`;
@@ -590,17 +595,17 @@ async function pcEspace(req, env, o, site, s) {
   const [docs, factures, msgs, hist] = await pcLire(env, [
     env.DB.prepare(PC_SQL_DOCS).bind(site.id, s.client_id), env.DB.prepare(PC_SQL_FACTURES).bind(site.id, s.client_id),
     env.DB.prepare(PC_SQL_MESSAGES).bind(site.id, s.client_id), env.DB.prepare(PC_SQL_HISTORIQUE).bind(site.id, s.courriel)]);
-  const base = "/p/" + site.id, avecRdv = hist.length > 0 && Number(hist[0].actif) === 1, nom = pcNom(site);
+  const base = "/p/" + site.id, avecRdv = hist.length > 0 && Number(hist[0].actif) === 1, nom = pcNom(site), u = new URL(req.url);
   const aPayer = factures.filter(f => f.statut !== "payee").reduce((t, f) => t + f.montant, 0);
   const nav = [["documents", "Documents"], ["factures", "Factures"], ...(avecRdv ? [["historique", "Historique"]] : []), ["messages", "Messages"]];
   return pcVue(site, "Votre espace client", `<div class="barre"><div><p class="mut small">Espace client</p><h1>Bonjour ${pcEsc(pcPrenom(s.nom))}</h1><p class="mut small">Connecté : ${pcEsc(s.courriel)}</p></div>` +
-    `<form method="post" action="${base}/deconnexion">${pcCsrf(s)}<button class="btn sec">Déconnexion</button></form></div>${pcFlash(new URL(req.url))}` +
+    `<form method="post" action="${base}/deconnexion">${pcCsrf(s)}<button class="btn sec">Déconnexion</button></form></div>${pcFlash(u, "")}` +
     `<nav aria-label="Sections de l'espace client"><ul>${nav.map(([a, t]) => `<li><a href="#${a}">${t}</a></li>`).join("")}</ul></nav>` +
     `<section class="carte" id="documents" aria-labelledby="pc-h-docs"><h2 id="pc-h-docs">Documents</h2>${pcDocumentsHtml(docs, base, false)}</section>` +
     `<section class="carte" id="factures" aria-labelledby="pc-h-fact"><h2 id="pc-h-fact">Factures</h2>${aPayer ? `<p class="total">À payer : ${pcEsc(pcArgent(aPayer))}</p>` : ""}${pcFacturesHtml(factures, s, false)}` +
     `${factures.some(f => f.lien && f.statut !== "payee") ? `<p class="small mut">Le paiement en ligne se fait sur la page de paiement de ${pcEsc(nom)}.</p>` : ""}</section>` +
     (avecRdv ? `<section class="carte" id="historique" aria-labelledby="pc-h-hist"><h2 id="pc-h-hist">Historique des rendez-vous</h2>${pcHistoriqueHtml(hist, site)}</section>` : "") +
-    `<section class="carte" id="messages" aria-labelledby="pc-h-msg"><h2 id="pc-h-msg">Écrire à ${pcEsc(nom)}</h2><form method="post" action="${base}/message">${pcCsrf(s)}` +
+    `<section class="carte" id="messages" aria-labelledby="pc-h-msg"><h2 id="pc-h-msg">Écrire à ${pcEsc(nom)}</h2>${pcFlash(u, "messages")}<form method="post" action="${base}/message">${pcCsrf(s)}` +
     `<label for="pc-message">Votre message</label><textarea id="pc-message" name="message" required maxlength="4000"></textarea><button class="btn">Envoyer</button></form>` +
     `<p class="small mut">La réponse arrivera à ${pcEsc(s.courriel)}.</p><h3>Messages envoyés</h3>${pcMessagesHtml(msgs, false)}</section>` +
     `<p class="small mut">Vos renseignements servent seulement à votre relation avec ${pcEsc(nom)}. Ils sont conservés par LMS Digital, son fournisseur, et effacés 30 jours après la fin de votre accès à l'espace client.</p>`);
@@ -741,12 +746,12 @@ async function pcAdminPage(req, env, o, site, s, bearer) {
     const utilise = docs.reduce((t, d) => t + d.taille, 0);
     if (c.retire) return pcVue(site, c.nom, `<p><a href="${base}/admin">← Tous les clients</a></p>` + pcCarte(c.nom + " (retiré)",
       `Ce client ne peut plus se connecter. Ses données seront effacées le ${pcJour(pcIso(Date.parse(c.retire) + PC_RETRAIT_JOURS * 864e5))}. Pour le rétablir, ajoutez-le de nouveau avec le même courriel.`));
-    return pcVue(site, c.nom, `<p><a href="${base}/admin">← Tous les clients</a></p><div class="barre"><div><h1>${pcEsc(c.nom)}</h1><p class="mut">${pcEsc(c.courriel)} · inscrit le ${pcEsc(pcJour(c.cree))}</p></div></div>${pcFlash(u)}` +
-      `<section class="carte" id="documents"><h2>Documents</h2>${pcDocumentsHtml(docs, base + "/admin", true, site, s, c)}` +
+    return pcVue(site, c.nom, `<p><a href="${base}/admin">← Tous les clients</a></p><div class="barre"><div><h1>${pcEsc(c.nom)}</h1><p class="mut">${pcEsc(c.courriel)} · inscrit le ${pcEsc(pcJour(c.cree))}</p></div></div>${pcFlash(u, "")}` +
+      `<section class="carte" id="documents"><h2>Documents</h2>${pcFlash(u, "documents")}${pcDocumentsHtml(docs, base + "/admin", true, site, s, c)}` +
       `<form method="post" action="${base}/admin/document" enctype="multipart/form-data">${pcCsrf(s)}<input type="hidden" name="client" value="${pcEsc(c.id)}">` +
       `<label for="pc-fichier">Déposer un document (PDF, JPG, PNG ou WebP, 2 Mo au plus)</label><input id="pc-fichier" type="file" name="fichier" required accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp">` +
       `<button class="btn">Déposer et aviser le client</button></form><p class="small mut">${pcTaille(utilise)} utilisés sur 20 Mo.</p></section>` +
-      `<section class="carte" id="factures"><h2>Factures</h2>${pcFacturesHtml(factures, s, true, site, c)}<details><summary>Ajouter une facture</summary>${pcFormFacture(site, s, c)}</details>` +
+      `<section class="carte" id="factures"><h2>Factures</h2>${pcFlash(u, "factures")}${pcFacturesHtml(factures, s, true, site, c)}<details><summary>Ajouter une facture</summary>${pcFormFacture(site, s, c)}</details>` +
       `<p class="small mut">Le paiement se fait par votre propre lien (Stripe ou autre) : LMS Digital ne touche jamais à l'argent de vos clients.</p></section>` +
       `<section class="carte" id="messages"><h2>Messages du client</h2>${pcMessagesHtml(msgs, true)}<p class="small mut">Chaque message vous arrive aussi par courriel : répondez directement au courriel.</p></section>` +
       `<section class="carte"><h2>Retirer ce client</h2><p>Il ne pourra plus se connecter. Ses documents, factures et messages sont effacés ${PC_RETRAIT_JOURS} jours plus tard ; d'ici là, l'ajouter de nouveau avec le même courriel les rétablit.</p>` +
@@ -759,7 +764,7 @@ async function pcAdminPage(req, env, o, site, s, bearer) {
   const pl = (n, m) => n + " " + m + (n > 1 ? "s" : "");
   return pcVue(site, "Administration de l'espace client", `<div class="barre"><div><p class="mut small">Administration</p><h1>Espace client de ${pcEsc(pcNom(site))}</h1></div>` +
     `<form method="post" action="${base}/admin/deconnexion">${pcCsrf(s)}<button class="btn sec">Déconnexion</button></form></div>${pcFlash(u)}` +
-    `<section class="carte"><h2>Ajouter un client</h2><form method="post" action="${base}/admin/client">${pcCsrf(s)}<div class="deux"><div><label for="pc-nom">Nom</label><input id="pc-nom" name="nom" required maxlength="120" autocomplete="off"></div>` +
+    `<section class="carte"><h2>Ajouter un client</h2><form method="post" action="${base}/admin/client" data-tiers>${pcCsrf(s)}<div class="deux"><div><label for="pc-nom">Nom</label><input id="pc-nom" name="nom" required maxlength="120" autocomplete="off"></div>` +
     `<div><label for="pc-cour">Courriel</label><input id="pc-cour" type="email" name="courriel" required maxlength="160" autocomplete="off"></div></div><button class="btn">Ajouter</button></form></section>` +
     `<section class="carte"><h2>Clients (${actifs.length})</h2>${actifs.length ? `<ul class="liste">${actifs.map(c => `<li><div><b>${pcEsc(c.nom)}</b><br><span class="mut small">${pcEsc(c.courriel)} · ${pl(c.documents, "document")}` +
     `${c.a_payer ? " · " + pl(c.a_payer, "facture") + " à payer" : ""}${c.messages ? " · " + pl(c.messages, "message") : ""}</span></div><a class="btn mini sec" href="${base}/admin?client=${pcEsc(c.id)}">Gérer</a></li>`).join("")}</ul>` : '<p class="mut">Aucun client pour l\'instant. Ajoutez-en un ci-dessus.</p>'}</section>` +

@@ -857,7 +857,7 @@ var CSS = ":host{--ac:var(--lms-boutique-accent,var(--accent,var(--couleur-accen
   ".total{display:flex;justify-content:space-between;font-size:17px;font-weight:700;margin:0 0 2px}.note,.secu{margin:4px 0;color:#52525B;font-size:13.5px}" +
   ".erreur{margin:8px 0;padding:8px 10px;border-radius:8px;background:#FEF2F2;color:#991B1B;font-size:14px}.erreur:empty{display:none}" +
   ".payer{width:100%;min-height:50px;margin-top:8px;border:0;border-radius:10px;background:var(--ac);color:var(--act);font:inherit;font-size:16px;font-weight:700;cursor:pointer}" +
-  ".payer:disabled{opacity:.5;cursor:default}" +
+  ".payer:disabled,.payer[aria-disabled=true]{opacity:.5;cursor:default}" +
   ":focus-visible{outline:3px solid #1D4ED8;outline-offset:2px}" +
   ".sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}" +
   "@media print{.lancer,.tiroir,.voile{display:none!important}}";
@@ -942,7 +942,9 @@ function rendre() {
   totalMontant.textContent = lignes.length && connu ? argent(somme) : lignes.length ? "…" : argent(0);
   note.textContent = CAT ? (CAT.taxes && CAT.livraison ? T.tl : CAT.taxes ? T.t : CAT.livraison ? T.l : "") : "";
   var ouvert = !CAT || CAT.actif;
-  payer.disabled = occupe || !lignes.length || !ouvert || !connu;
+  // pendant l'envoi : aria-disabled, pas disabled (un bouton désactivé perd le focus : le clavier sortirait du dialogue)
+  payer.disabled = !lignes.length || !ouvert || !connu;
+  if (occupe) payer.setAttribute("aria-disabled", "true"); else payer.removeAttribute("aria-disabled");
   if (CAT && !CAT.actif && lignes.length) montrerErreur(T.bientot);
 }
 function marquer() {
@@ -962,13 +964,14 @@ function focusables() { return Array.prototype.filter.call(tiroir.querySelectorA
 function ouvrir(depuis) {
   if (!ouvertFlag) { avant = depuis || document.activeElement; ouvertFlag = true; }
   voile.hidden = false; tiroir.hidden = false; lancer.setAttribute("aria-expanded", "true");
+  lancer.setAttribute("inert", "");                 // dialogue modal : le bouton flottant, caché derrière, n'est plus atteignable
   try { document.documentElement.style.overflow = "hidden"; } catch (e) {}
   rendre(); fermer.focus();
   if (!CAT) catalogue();
 }
 function fermerTiroir() {
   if (!ouvertFlag) return;
-  ouvertFlag = false; voile.hidden = true; tiroir.hidden = true; lancer.setAttribute("aria-expanded", "false");
+  ouvertFlag = false; voile.hidden = true; tiroir.hidden = true; lancer.setAttribute("aria-expanded", "false"); lancer.removeAttribute("inert");
   try { document.documentElement.style.overflow = ""; } catch (e) {}
   var a = avant && avant.isConnected ? avant : lancer.hidden ? null : lancer; avant = null;
   if (a && a.focus) a.focus();
@@ -981,6 +984,8 @@ tiroir.addEventListener("keydown", function (e) {
   if (e.shiftKey && actif === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
   else if (!e.shiftKey && actif === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
 });
+// Échap ferme aussi le tiroir quand le focus n'y est plus (clic sur la page derrière le voile, par exemple)
+document.addEventListener("keydown", function (e) { if (ouvertFlag && e.key === "Escape") fermerTiroir(); });
 lancer.addEventListener("click", function () { ouvrir(lancer); });
 fermer.addEventListener("click", fermerTiroir);
 voile.addEventListener("click", fermerTiroir);
@@ -1010,10 +1015,15 @@ function retirer(sku) {
   dire((p ? p.nom : sku) + T.retire); var f = focusables(); (f[1] || fermer).focus();
 }
 var occupe = false;
-function finir() { occupe = false; payer.textContent = T.payer; rendre(); }
+// Fin d'un envoi refusé : le message est annoncé (role="alert") et le focus reste dans le dialogue (sur « Passer au paiement »).
+function finir() {
+  occupe = false; payer.textContent = T.payer; rendre();
+  var a = racine.activeElement || document.activeElement;
+  if (ouvertFlag && !(a && tiroir.contains(a))) (payer.disabled ? fermer : payer).focus();
+}
 payer.addEventListener("click", function () {
   if (occupe || !lignes.length) return;
-  occupe = true; payer.disabled = true; payer.textContent = T.attente; montrerErreur("");
+  occupe = true; payer.setAttribute("aria-disabled", "true"); payer.textContent = T.attente; montrerErreur("");
   fetch(API + "/boutique/" + encodeURIComponent(SITE) + "/panier", { method: "POST", mode: "cors", credentials: "omit", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lignes: lignes, retour: location.href }) })
     .then(function (r) { return r.json().catch(function () { return {}; }); })

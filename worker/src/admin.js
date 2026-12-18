@@ -9,7 +9,7 @@ export const URL_CENTRE = "https://claude.ai/artifact/WydCzFEwZm4Qv9ZsxYy79g";
 const BRUT = String.raw`<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Demandes du site · LMS Digital</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#F7F7F5,#0F0F11);--side:light-dark(#F0EFEC,#151517);--card:light-dark(#FFFFFF,#1B1B1E);--hov:light-dark(#F3F2EF,#232327);--ink:light-dark(#18181B,#EDEDEF);--mut:light-dark(#6B6B73,#9C9CA5);--line:light-dark(#E6E4DF,#2A2A2F);--ac:#FF5B23;--acd:light-dark(#C2410C,#FF7A4D);--acs:light-dark(#FFF1EB,#2A1A14);--p1:#E5484D;--p3:#3E63DD;--ok:light-dark(#18794E,#3DD68C);--oks:light-dark(#E9F6EF,#132A1F);--warn:light-dark(#AD5700,#FFB224);--sh:0 1px 2px rgba(0,0,0,.05),0 6px 24px -10px rgba(0,0,0,.18)}
+:root{color-scheme:light dark;--champ:light-dark(#8A857B,#7A828F);--bg:light-dark(#F7F7F5,#0F0F11);--side:light-dark(#F0EFEC,#151517);--card:light-dark(#FFFFFF,#1B1B1E);--hov:light-dark(#F3F2EF,#232327);--ink:light-dark(#18181B,#EDEDEF);--mut:light-dark(#6B6B73,#9C9CA5);--line:light-dark(#E6E4DF,#2A2A2F);--ac:#FF5B23;--acd:light-dark(#C2410C,#FF7A4D);--acs:light-dark(#FFF1EB,#2A1A14);--p1:#E5484D;--p3:#3E63DD;--ok:light-dark(#18794E,#3DD68C);--oks:light-dark(#E9F6EF,#132A1F);--warn:light-dark(#AD5700,#FFB224);--sh:0 1px 2px rgba(0,0,0,.05),0 6px 24px -10px rgba(0,0,0,.18)}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 a{color:var(--acd)}button,input,select{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -17,7 +17,9 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;text-decoration:none;color:var(--ink)}.logo i{width:26px;height:26px;border-radius:7px;background:var(--ac);display:inline-block}
 .btn{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;font-size:14px;text-decoration:none;cursor:pointer}
 .btn:hover{background:var(--hov)}.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn:disabled{opacity:.45;cursor:default}
-.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--acd);outline-offset:2px}
+/* accessibilité : limites des champs à 3:1 (--champ, comme le site), texte indicatif à 4,5:1 */
+input:not([type=checkbox]):not([type=radio]):not([type=color]),select,textarea{border-color:var(--champ)!important}::placeholder{color:var(--mut);opacity:1}
 main{max-width:1180px;margin:0 auto;padding:24px clamp(16px,4vw,32px) 60px}
 h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{color:var(--mut);margin:0 0 20px}
 </style></head><body>
@@ -94,7 +96,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <section id="acc" hidden style="margin-top:34px">
 <style>#acc h2{font-size:22px;margin:0 0 4px}#acc .accr{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}#acc .accr input{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:220px;flex:1;max-width:320px}#acc .acct{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;font-size:14px}</style>
 <h2>Accès aux comptes</h2><p class="sub" id="acc-maj">Chargement…</p>
-<div class="accr"><input id="acc-g" type="email" placeholder="Courriel du compte Google de LMS" aria-label="Courriel du compte Google de LMS (gestionnaire des fiches)"><input id="acc-m" type="text" inputmode="numeric" placeholder="ID du portefeuille Meta Business de LMS" aria-label="ID du portefeuille Meta Business de LMS"><button class="btn" id="acc-sauver">Enregistrer les réglages</button></div>
+<div class="accr" data-tiers><input id="acc-g" type="email" autocomplete="off" placeholder="Courriel du compte Google de LMS" aria-label="Courriel du compte Google de LMS (gestionnaire des fiches)"><input id="acc-m" type="text" inputmode="numeric" placeholder="ID du portefeuille Meta Business de LMS" aria-label="ID du portefeuille Meta Business de LMS"><button class="btn" id="acc-sauver">Enregistrer les réglages</button></div>
 <div id="acc-l"></div>
 </section>
 <!-- Boutiques en ligne (boutique.js) -->

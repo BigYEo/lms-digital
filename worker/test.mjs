@@ -1207,6 +1207,9 @@ const RV = await import(new URL("./src/rdv.js", import.meta.url).href);
   assert.equal((await post("/r/demo-toiture", { ...client, debut: libres[1].debut }, { origin: "" })).status, 403, "sans origine : refusé");
   r = await post("/r/demo-toiture", { ...client, debut: libres[1].debut, telephone: "123" }); assert.equal(r.status, 400); html = await r.text();
   assert.match(html, /10 chiffres/); assert.match(html, /value="Julie Tremblay"/, "les champs restent remplis"); assert.equal(rvRows.length, 1);
+  // accessibilité (WCAG 3.3.1) : le champ en erreur est marqué, lié au message annoncé et focalisé ; la journée et l'heure choisies restent
+  assert.match(html, /id="rv-tel" [^>]*aria-invalid="true" aria-describedby="rv-erreur" autofocus><p class="err" role="alert" id="rv-erreur">Indiquez un numéro/, "message sous le champ (à l'écran au cellulaire)");
+  assert.equal((html.match(/aria-invalid/g) || []).length, 1, "un seul champ marqué"); assert.ok(new RegExp(`value="${libres[1].debut}"( required)? checked`).test(html), "l'heure choisie reste cochée (sa journée est affichée)");
   // JSON depuis le site du client, et retour sur le site sans JavaScript (_retour)
   r = await post("/r/demo-toiture", { ...client, debut: libres[1].debut }, { json: true, origin: "https://apercu.lmsdigital.ca", ip: "2.2.2.6" }); j = await r.json();
   assert.equal(r.status, 201); assert.ok(j.ok); assert.match(j.annuler, /^https:\/\/api\.lmsdigital\.ca\/r\/demo-toiture\/annuler\/[0-9a-f]{40}$/); assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://apercu.lmsdigital.ca");
@@ -1600,11 +1603,13 @@ const moLiens = new Map(), moDem = [], moTemps = new Map();
   const nDem = moDem.length; nSortie = sortieT.length; await Promise.all(waits); sent.length = 0; waits.length = 0;
   r = await envoyer(jeton, { description: "Voici la photo du camion", page: "Accueil" }, [fichier(new Uint8Array([1, 2, 3, 4, 5]), "camion.jpg", "image/jpeg")]);
   assert.equal(r.status, 415); html = await r.text(); assert.match(html, /« camion\.jpg » n&#39;est pas une image \(JPG, PNG, WebP, GIF\) ni un PDF valide/);
-  assert.match(html, />Voici la photo du camion<\/textarea>/, "la description est gardée"); assert.match(html, /name="page" list="mo-pages" maxlength="120" placeholder="[^"]*" value="Accueil"/); assert.match(html, /Choisissez de nouveau vos fichiers/);
+  assert.match(html, />Voici la photo du camion<\/textarea>/, "la description est gardée"); assert.match(html, /<input id="mo-fic" [^>]*aria-describedby="mo-erreur mo-fic-aide" aria-invalid="true" autofocus>/, "fichier refusé : champ des fichiers marqué et lié"); assert.match(html, /name="page" list="mo-pages" maxlength="120" placeholder="[^"]*" value="Accueil"/); assert.match(html, /Choisissez de nouveau vos fichiers/);
   r = await envoyer(jeton, { description: "Mon logo" }, [fichier(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), "logo.svg", "image/svg+xml")]); assert.equal(r.status, 415, "SVG refusé");
   r = await envoyer(jeton, { description: "Six photos" }, Array.from({ length: 6 }, (_, i) => fichier(png(), "p" + i + ".png", "image/png"))); assert.equal(r.status, 400); assert.match(await r.text(), /5 fichiers au plus par demande/);
   r = await envoyer(jeton, { description: "Trop lourd" }, [fichier(pdf(2_500_001), "plan.pdf", "application/pdf")]); assert.equal(r.status, 413); assert.match(await r.text(), /« plan\.pdf » est trop lourd : 2,5 Mo au plus/);
-  r = await envoyer(jeton, { description: "  " }); assert.equal(r.status, 400); assert.match(await r.text(), /Décrivez le changement voulu/);
+  r = await envoyer(jeton, { description: "  " }); assert.equal(r.status, 400); html = await r.text(); assert.match(html, /Décrivez le changement voulu/);
+  // accessibilité (WCAG 3.3.1) : la description est marquée, liée au message annoncé (et à son aide) et focalisée
+  assert.match(html, /<textarea id="mo-desc" [^>]*aria-describedby="mo-erreur mo-desc-aide" aria-invalid="true" autofocus>\s*<\/textarea><p class="err" role="alert" id="mo-erreur">Décrivez/, "message sous le champ");
   r = await envoyer(jeton, { description: "x".repeat(4001) }); assert.equal(r.status, 400); assert.match(await r.text(), /4000 caractères au plus/);
   r = await envoyer(jeton, { description: "Achetez nos pilules", site_web: "http://spam.example" }); assert.equal(r.status, 303, "robot : faux succès"); assert.equal(r.headers.get("Location"), lienM);
   r = await envoyer(jeton, { description: "Depuis un autre site" }, [], { origin: "https://pirate.example" }); assert.equal(r.status, 403, "autre origine refusée");
@@ -2311,7 +2316,8 @@ const PC = await import(new URL("./src/portail.js", import.meta.url).href);
   assert.equal(sent.length, 1); assert.equal(sent[0].to[0].email_address.address, "info@lmsdigital.ca"); assert.equal(sent[0].reply_to[0].address, "julie@exemple.ca");
   assert.equal(sent[0].subject, "Message de Julie Tremblay · Espace client"); assert.match(sent[0].textbody, /quand passez-vous <b>\?<\/b>/); assert.ok(sent[0].textbody.includes(API + "/p/demo-toiture/admin?client=" + julie.id));
   assert.equal(pcMsg.at(-1).envoye, 1, "envoi confirmé en base");
-  html = await (await get("/p/demo-toiture/espace?ok=message-envoye", { cookie: tJ })).text(); assert.match(html, /Message envoyé/); assert.match(html, /quand passez-vous &lt;b&gt;\?&lt;\/b&gt;/, "copie gardée, échappée");
+  html = await (await get("/p/demo-toiture/espace?ok=message-envoye", { cookie: tJ })).text(); assert.match(html, /Message envoyé/);
+  assert.match(html, /<h2 id="pc-h-msg">[^<]*<\/h2><p class="etat" role="status">Message envoyé/, "l'avis est dans la section des messages, où mène l'adresse (#messages)"); assert.match(html, /quand passez-vous &lt;b&gt;\?&lt;\/b&gt;/, "copie gardée, échappée");
   html = await (await get("/p/demo-toiture/espace?ok=%3Cscript%3E&erreur=x", { cookie: tJ })).text(); assert.ok(!html.includes("<script>"), "aucun texte de l'adresse réaffiché");
   html = await (await get("/p/demo-toiture/admin?client=" + julie.id, { cookie: tA })).text();
   assert.match(html, /quand passez-vous &lt;b&gt;/, "le commerce voit la copie"); assert.match(html, /enctype="multipart\/form-data"/); assert.match(html, /Soumission Été 2026\.pdf/);

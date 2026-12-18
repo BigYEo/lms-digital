@@ -518,7 +518,7 @@ Option « Rendez-vous en ligne » des sites clients (prix dans `data/catalogue.j
 | Route | Rôle |
 |---|---|
 | `GET /r/<site>` | Page de réservation, **sans JavaScript** : service, date (le premier jour libre est déjà choisi), heures libres en boutons, nom, courriel, téléphone, note. `?service=…&date=AAAA-MM-JJ` pour une date précise, `&integre=1` pour un iframe (fond transparent). |
-| `POST /r/<site>` | Réservation. Formulaire HTML (page de confirmation, avec le lien d'annulation) ou JSON avec `Accept: application/json` (`201 { ok, rdv, annuler }`). Champs : `service`, `debut` (UTC ISO donné par les créneaux), `nom`, `courriel`, `telephone`, `note`, piège `site_web`. `_retour` facultatif (page du site du client) : retour sur `…?rdv=confirme#rendez-vous`. |
+| `POST /r/<site>` | Réservation. Formulaire HTML (page de confirmation, avec le lien d'annulation) ou JSON avec `Accept: application/json` (`201 { ok, rdv, annuler }`). Champs : `service`, `debut` (UTC ISO donné par les créneaux), `nom`, `courriel`, `telephone`, `note`, piège `site_web`. `_retour` facultatif (page du site du client) : retour sur `…?rdv=confirme#rendez-vous`. Erreur : la page revient avec les champs remplis et la journée de l'heure choisie (elle reste cochée) ; le champ fautif est marqué (`aria-invalid`), lié au message annoncé (`aria-describedby`, `role="alert"`) et focalisé (`autofocus`) ; en JSON : `{ ok: false, erreur, champ }`. |
 | `GET /r/<site>/creneaux?service=&date=` | Heures libres en JSON (`creneaux: [{ debut, fin, heure }]`, `services`). CORS : domaines du site (avec et sans www) et l'aperçu seulement. |
 | `GET /r/<site>/annuler/<jeton>` | Page d'annulation (rien n'est annulé à l'ouverture du lien) ; `POST` à la même adresse : annule et avise le commerce. |
 | `GET /r/rdv.js` | Amélioration facultative : heures rafraîchies sans recharger. |
@@ -692,7 +692,7 @@ Option « Portail client » des sites clients (prix dans `data/catalogue.json`) 
 | `GET /p/<site>/connexion/<jeton>` | Page « Me connecter » : ouvrir le lien ne consomme rien (les antivirus de courriel ouvrent les liens). `POST` à la même adresse : ouvre la session (témoin `__Secure-lms-portail`, 30 jours, `HttpOnly; Secure; SameSite=Lax; Path=/p/<site>`, strictement nécessaire : aucun consentement à demander). |
 | `GET /p/<site>/espace` | Documents, factures (avec « Payer en ligne » si le commerce a fourni son lien https), historique des rendez-vous (si la prise de rendez-vous `rdv.js` est active pour ce site : table `rdv` lue par le courriel, en lecture seulement), messages. |
 | `GET /p/<site>/document/<id>` | Téléchargement : session du bon client seulement, `Content-Disposition: attachment`. |
-| `POST /p/<site>/message` | Message au commerce, relayé par courriel à `sites.courriel` (« Répondre » écrit au client) ; une copie reste dans le portail. 5 par heure, 20 par jour. |
+| `POST /p/<site>/message` | Message au commerce, relayé par courriel à `sites.courriel` (« Répondre » écrit au client) ; une copie reste dans le portail. 5 par heure, 20 par jour. Retour à `…/espace?ok=message-envoye#messages` : l'avis (ou l'erreur) s'affiche dans la section des messages, là où arrive la page ; de même pour les documents et les factures du commerce (`#documents`, `#factures`). |
 | `POST /p/<site>/deconnexion` | Détruit la session. |
 
 **Commerce** (administration de son portail, à `/p/<site>/admin`) : connexion par lien magique envoyé au courriel de la fiche (`sites.courriel`, session de 7 jours) ou par la clé `ADMIN_KEY` de LMS (formulaire « Équipe LMS Digital », 5 essais par heure et par IP). Pages sans JavaScript : ajouter ou retirer un client (nom, courriel), déposer ou retirer des documents, ajouter, modifier ou retirer une facture, lire les messages. L'ajout d'un document ou d'une facture avise le client par courriel (au plus un avis aux 10 minutes par client, pour les dépôts en série).
@@ -865,7 +865,8 @@ compte (en-tête `Stripe-Account`) : l'argent va directement au marchand, **LMS 
 <!-- facultatif : data-lms-qte="2" ; bouton du site qui ouvre le panier : data-lms-panier ; compteur : data-lms-panier-nombre -->
 ```
 
-Le panier (tiroir accessible au clavier, `role="dialog"`, Échap, focus gardé, quantités, sous-total) reprend la police du site et la couleur
+Le panier (tiroir accessible au clavier, `role="dialog"` modal, Échap, focus gardé dans le tiroir, même après un paiement refusé : le bouton
+est `aria-disabled` pendant l'envoi, jamais `disabled` ; bouton flottant `inert` derrière le tiroir ; quantités, sous-total) reprend la police du site et la couleur
 `--lms-boutique-accent` (sinon `--accent`, `--couleur-accent`, `--primaire` ou `--primary`). Il est gardé dans `localStorage`
 (clé `lms-panier-<site>`, codes et quantités seulement), en mémoire si le navigateur refuse le stockage.
 
