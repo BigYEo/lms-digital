@@ -377,7 +377,7 @@ export function livraisonMarque(fm, { site = false } = {}) {
   const formats = (fm.formats || []).join(" ; "), s = n => (n > 1 ? "s" : "");
   if (!(Number(fm.propositions) > 0)) return fm.livraison.charAt(0).toUpperCase() + fm.livraison.slice(1) + (formats ? " : " + formats : "") + ".";
   return `${fm.propositions} proposition${s(fm.propositions)} ${fm.delai} après la réception de votre questionnaire de ${site ? "démarrage" : "marque"}, ${fm.corrections} série${s(fm.corrections)} de corrections, ` +
-    `puis les fichiers finaux ${fm.delai_final} après votre approbation, par ${fm.livraison}${formats ? " : " + formats : ""}.`;
+    `puis les fichiers finaux ${site ? "après votre approbation et le paiement du solde de votre site" : fm.delai_final + " après votre approbation"}, par ${fm.livraison}${formats ? " : " + formats : ""}.`;
 }
 
 export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
