@@ -386,6 +386,8 @@ function fgRequete(sql) { fgSqlVus.push(sql); return { _a: [], bind(...a) { this
       fgT.set(cle, { cle, demande, emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix }); return { meta: { changes: 1 } };
     }
     if (sql.startsWith("UPDATE prix_figes SET engage_le = ?1 WHERE cle = ?2 AND engage_le IS NULL")) { const x = fgT.get(a[1]); if (x && !x.engage_le) x.engage_le = a[0]; return { meta: { changes: x ? 1 : 0 } }; }
+    // acceptation d'une soumission figée avant la version des conditions : la version acceptée s'ajoute à ses prix
+    if (sql.startsWith("UPDATE prix_figes SET engage_le = ?1, prix = ?3 WHERE cle = ?2 AND engage_le IS NULL")) { const x = fgT.get(a[1]); if (x && !x.engage_le) Object.assign(x, { engage_le: a[0], prix: a[2] }); return { meta: { changes: x ? 1 : 0 } }; }
     if (sql.startsWith("UPDATE prix_figes SET fige_le = ?1, version = ?2, periode = ?3, source = ?4, prix = ?5 WHERE cle = ?6 AND engage_le IS NULL")) { const x = fgT.get(a[5]); if (x && !x.engage_le) Object.assign(x, { fige_le: a[0], version: a[1], periode: a[2], source: a[3], prix: a[4] }); return { meta: { changes: x && !x.engage_le ? 1 : 0 } }; }
     if (sql.startsWith("DELETE FROM prix_figes WHERE demande NOT IN (SELECT id FROM demandes)")) { for (const [k, x] of fgT) if (!rows.some(r => r.id === x.demande)) fgT.delete(k); return { meta: {} }; }
     throw new Error("SQL non simulé (prix figés, run) : " + sql);
@@ -4254,7 +4256,7 @@ function rtExec(sql, a) {
     const d = brut("LMS-000000-PUR1", "2027-01-10T15:00:00Z"), f = FG.fgCalculer(CAT, d, "lancement");
     assert.deepEqual([f.base.sous_total, f.base.total, f.base.premier, f.base.solde, f.base.mensuel_total], [cA.sous, cA.total, cA.premier, cA.reste, cA.totalM], "sous-total, taxes, dépôt, solde et mensuel figés = ceux de la soumission");
     assert.deepEqual(f.base.taxes, cA.tx); assert.deepEqual(f.taux, CAT.taxes.QC);
-    assert.deepEqual(f.lignes[0], { cle: "gamme_essentiel", nom: "Design : gamme Essentiel", quantite: 1, unitaire: 129, montant: 129 });
+    assert.deepEqual(f.lignes[0], { cle: "gamme_essentiel", nom: "Design : gamme Essentiel", quantite: 1, unitaire: 129, montant: 129, desc: CAT.gammes[0].inclus.join(" · ") }, "ligne figée avec ce qu'elle comprend (LPC, art. 54.4 d)");
     assert.deepEqual(f.mensuels.map(m => [m.cle, m.produit, m.montant]), [["lms_opt_chat_mensuel_lancement", "lms_opt_chat", 19], ["lms_forfait_hebergement_lancement", "lms_forfait_hebergement", 19]]);
     assert.equal(FG.fgCalculer(CAT, d, "regulier").base.sous_total, (259 + 299 + 119 + 299 + 399) * 100, "période régulière");
     const l = S.lignesProjet(CAT2, projetF, { fige: f, ajustements: [{ nom: "Rabais", montant: -10 }] });
@@ -5659,7 +5661,9 @@ function csRequete(sql) {
   assert.ok(avisE.includes(`Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Version anglaise (« ${haut.sans_inclus.anglais} »)`), "avis à LMS : " + avisE);
   const jE = j.soumission.split("/s/")[1];
   html = await (await W.fetch(new Request(API + "/s/" + jE), envI, ctx)).text();
-  assert.ok(!html.includes("Version anglaise") && !html.includes("Rédaction des textes"), "la soumission n'a aucune ligne pour les options comprises");
+  assert.ok(!html.includes("<tr><td>Version anglaise") && !html.includes("<tr><td>Rédaction des textes"), "la soumission n'a aucune ligne pour les options comprises");
+  // la description de la gamme (LPC, art. 54.4 d) suit le retrait : plus de « Version anglaise incluse », la phrase lue par le client à la place
+  assert.ok(!html.includes("Version anglaise incluse") && html.includes("Rédaction des textes incluse") && html.includes(haut.sans_inclus.anglais.replace(/\.$/, "")), "description de la gamme sans l'anglais retiré");
   await pub("POST", "accepte=1", envI, jE); const fE = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_inc1", type: "invoice.paid", data: { object: { id: fE.id, total: fE.total, metadata: { demande: "LMS-261217-INC1", type: "depot" } } } }); await Promise.all(waits);
   const cmdE = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-INC1/commande.json").at(-1).contenu, "base64").toString());
@@ -6019,6 +6023,135 @@ function csRequete(sql) {
   console.log(`Événements Stripe : doublon (200 sans rien refaire, ${mesure.double} requêtes D1), désordre (paid jamais remis à open, canceled jamais ranimé), livraisons simultanées (409 puis 200), panne (500, reprise), traitement mort (reprise après ${FI.FI_EVT_REPRISE_MIN} min), purge après ${FI.FI_EVT_JOURS} jours ; premier envoi ${mesure.premier} requêtes D1`);
 }
 
+/* ------------------------------------------------------------------ contrat à distance (LPC, art. 54.4 à 54.7) : avant l'acceptation, version des conditions, exemplaire du contrat */
+/* Un particulier peut acheter (ex. la Trousse de marque à 35 $). Avant d'accepter : annulation et remboursement, vendeur (adresse),
+   conditions dans leur version permanente, moyen de corriger. La version des conditions est notée avec la soumission (figer.js) et
+   gardée à l'acceptation. Après le paiement : UN courriel au client (la suite et l'exemplaire du contrat), aucun de plus qu'avant
+   pour un site ; la Trousse, le Logo express et l'Image de marque reçoivent enfin le leur. */
+{
+  const FG = await import(new URL("./src/figer.js", import.meta.url).href), PA2 = await import(new URL("./src/parcours.js", import.meta.url).href);
+  const { existsSync } = await import("node:fs");
+  const API = "https://api.lmsdigital.ca", envC = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" }, V = CAT.entreprise.legal_maj, URLC = "https://lmsdigital.ca/conditions-" + V + ".html";
+  const RACINE_DEPOT = new URL("../", import.meta.url);
+  let ipC = 0;
+  const demanderC = async (Wx, ref, projet, o = {}) => {
+    const r = await Wx.fetch(req({ entreprise: "Entreprise Exemple", nom: "Camille Exemple", contact: o.contact || "camille@exemple.ca", metier: "Exemple", projet: { ref, region: "QC", totaux: { avant_taxes: 0 }, ...projet } }, { h: { "CF-Connecting-IP": "5.9.1." + (++ipC) } }), o.env || envC, ctx);
+    const j = await r.json(); assert.equal(r.status, 201, JSON.stringify(j)); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/, ref + " : soumission tout de suite"); return j.soumission.split("/s/")[1];
+  };
+  const pageC = async (jt, Wx = W) => (await Wx.fetch(new Request(API + "/s/" + jt), envC, ctx)).text();
+  const accepterC = (jt, Wx = W) => Wx.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "5.9.9.9" }, body: "accepte=1" }), envC, ctx);
+  const payerC = async (f, Wx = W) => { const corps = JSON.stringify({ id: "evt_c_" + f.id, type: "invoice.paid", data: { object: { id: f.id, total: f.total, number: f.number, metadata: f.metadata } } });
+    return Wx.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), envC, ctx); };
+  const figeC = jt => { const so = soums.find(x => x.jeton === jt), x = so && fgT.get(so.demande + "|" + so.cree); return x ? { ...x, ...JSON.parse(x.prix) } : null; };
+  const derniereC = () => [...st.invoices.values()].at(-1);
+  const auClientC = a => sent.filter(m => m.to[0].email_address.address === a);
+  const avant = (h, a, b) => h.indexOf(a) >= 0 && h.indexOf(a) < h.indexOf(b);
+  const hx = t => t.replace(/'/g, "&#39;");                                       // texte de la page : apostrophes échappées (escS)
+  const kitDesign = { nom: "Exemple Design", slogan: "", perso: "frais", sym: "mono", ico: "maison", pal: 1, ac: "", lay: "h" };
+  const FMK = CAT.createur_marque.forfaits.find(f => f.id === "kit"), FML = CAT.createur_marque.forfaits.find(f => f.id === "logo");
+  let r, html, m;
+
+  // 0. Les conditions versionnées existent dans le dépôt (tools/build.py) : texte figé et page publiée à l'adresse permanente.
+  assert.match(V, /^\d{4}-\d{2}-\d{2}$/, "entreprise.legal_maj : AAAA-MM-JJ");
+  const figee = new URL("src/legal/versions/conditions-" + V + ".html", RACINE_DEPOT), publiee = new URL("conditions-" + V + ".html", RACINE_DEPOT);
+  assert.ok(existsSync(figee) && existsSync(publiee), "version " + V + " figée (src/legal/versions) et publiée (/conditions-" + V + ".html) : python3 tools/build.py");
+  assert.ok(readFileSync(figee, "utf8").includes("ni repris ni remboursés") && sansNB(readFileSync(publiee, "utf8")).includes("ni repris ni remboursés"), "la version figée contient l'article 14 (annulation et remboursement)");
+  assert.ok(readFileSync(new URL("conditions.html", RACINE_DEPOT), "utf8").includes(`href="conditions-${V}.html"`), "la page des conditions donne l'adresse permanente de sa version");
+  assert.deepEqual([SO.soConditions(CAT, {}).url, SO.soConditions(CAT, { fige: { conditions: "2026-01-02" } }).url, SO.soConditions(CAT, { fige: { conditions: "../x" } }).version], [URLC, "https://lmsdigital.ca/conditions-2026-01-02.html", V], "version notée, sinon en vigueur ; jamais une valeur forgée");
+  assert.equal(SO.soConditions(CAT, {}).date, SO.dateLongue(V + "T12:00:00Z"), "date en toutes lettres, sans décalage de fuseau");
+
+  // 1. Trousse de marque, achetée par un particulier : la page avant le paiement.
+  const jK = await demanderC(W, "LMS-261217-LPK1", { depart: "marque", marque: { forfait: "kit", design: kitDesign } });
+  html = await pageC(jK);
+  assert.equal(figeC(jK).conditions, V, "version des conditions notée à l'émission");
+  assert.ok(avant(html, "Avant d'accepter", 'name="accepte"'), "les renseignements viennent avant la case « J'accepte »");
+  for (const t of ["une fois ses fichiers téléchargés, elle n'est ni reprise ni remboursée, sauf si elle est défectueuse ou ne correspond pas à la description",
+    "1 Lanctot, Gatineau (QC) J8Y 1B5", CAT.contact.telephone, "13952983 Canada inc. (LMS Digital)", `Logo « ${kitDesign.nom} »`, ...FMK.inclus, "Sous-total", "TPS (5&nbsp;%)", "TVQ (9,975&nbsp;%)", "Total", "Paiement sécurisé par Stripe", "tout de suite après le paiement"])
+    assert.ok(html.includes(hx(t)), "Trousse, page avant le paiement (LPC, art. 54.4) : " + t);
+  assert.ok(avant(html, "ni reprise ni remboursée", 'name="accepte"') && avant(html, "1 Lanctot", 'name="accepte"'), "annulation et adresse du vendeur avant la case");
+  assert.match(html, /<input type="checkbox" name="accepte" value="1" required>/, "acceptation explicite : case obligatoire (LPC, art. 54.5)");
+  assert.ok(html.includes(`<a href="${URLC}" target="_blank" rel="noopener">conditions de service et de vente</a>`), "la case renvoie à la version permanente des conditions");
+  assert.ok(html.includes("mailto:info@lmsdigital.ca?subject=" + encodeURIComponent("Corriger ma soumission S-261217-LPK1")), "corriger avant d'accepter (LPC, art. 54.5)");
+  assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "toujours aucun script");
+  r = await W.fetch(new Request(API + "/s/" + jK, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "5.9.9.9" }, body: "" }), envC, ctx);
+  assert.equal(r.status, 400, "sans la case : refusé"); assert.equal(soums.find(x => x.jeton === jK).statut, "envoyee");
+  r = await accepterC(jK); assert.equal(r.status, 303); const fK = derniereC();
+  assert.ok(figeC(jK).engage_le && figeC(jK).conditions === V, "acceptée : la version acceptée reste notée avec ses prix");
+  assert.ok(fK.footer.includes(`Conditions (version du ${V}) : ${URLC}`), "facture Stripe : la version acceptée");
+  html = await pageC(jK); assert.ok(!html.includes("Avant d'accepter") && html.includes(`Conditions de service et de vente acceptées : <a href="${URLC}"`) && html.includes("ni reprise ni remboursée"), "acceptée : conditions acceptées et annulation dans « Bon à savoir »");
+  sent.length = 0; waits.length = 0;
+  r = await payerC(fK); assert.equal(r.status, 200); await Promise.all(waits);
+  assert.equal(sent.length, 2, "Trousse payée : le courriel au client (suite et contrat) et l'avis à LMS, rien de plus");
+  m = auClientC("camille@exemple.ca"); assert.equal(m.length, 1, "un seul courriel au client");
+  const cK = SO.chiffrer(CAT, { ...rows.find(x => x.id === "LMS-261217-LPK1"), donnees: JSON.parse(rows.find(x => x.id === "LMS-261217-LPK1").donnees), fige: figeC(jK), ajustements: [] });
+  assert.equal(m[0].subject, "Votre Trousse de marque est prête · Entreprise Exemple");
+  for (const t of [API + "/s/" + jK + "/kit", "Votre contrat (exemplaire à conserver)", "Soumission S-261217-LPK1, émise le", ", acceptée le",
+    "Vendeur : 13952983 Canada inc. (LMS Digital), NEQ 1177624757, 1 Lanctot, Gatineau (QC) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca",
+    "Client : Entreprise Exemple · Camille Exemple · camille@exemple.ca", "- Marque : Trousse autonome · " + fmtC(3500), `  Logo « ${kitDesign.nom} » · ${FMK.inclus.join(" · ")}`,
+    "Sous-total : " + fmtC(cK.sous), "TPS (5 %) : " + fmtC(cK.tx[0].montant), "TVQ (9,975 %) : " + fmtC(cK.tx[1].montant), "Total : " + fmtC(cK.total) + ", taxes incluses",
+    "Payé : " + fmtC(fK.total) + " (facture " + fK.number + ")", "Délai : fichiers à télécharger tout de suite après le paiement",
+    "Annulation et remboursement : la Trousse de marque est livrée tout de suite après le paiement, à votre demande : une fois ses fichiers téléchargés, elle n'est ni reprise ni remboursée",
+    `Conditions de service et de vente acceptées, version du ${SO.dateLongue(V + "T12:00:00Z")} (texte permanent) : ${URLC}`,
+    "Votre soumission, à imprimer ou à enregistrer en PDF : " + API + "/s/" + jK, "13952983 Canada inc. (NEQ 1177624757)"])
+    assert.ok(m[0].textbody.includes(t), "exemplaire du contrat de la Trousse (LPC, art. 54.7) : " + t + "\n---\n" + m[0].textbody);
+  assert.ok(m[0].textbody.indexOf("/kit") < m[0].textbody.indexOf("Votre contrat"), "l'action d'abord (télécharger), le contrat ensuite");
+  assert.equal(new Set(sent.map(x => x.to[0].email_address.address)).size, 2);
+
+  // 2. Logo express (marque seule, travail à faire) : merci, délai, contrat ; remboursement complet avant le début du travail.
+  const jL = await demanderC(W, "LMS-261217-LPL1", { depart: "marque", marque: { forfait: "logo", design: kitDesign } }, { contact: "logo@exemple.ca" });
+  html = await pageC(jL); assert.ok(avant(html, "remboursement complet avant le début du travail", 'name="accepte"'), "Logo express : annulation avant la case");
+  assert.ok(html.includes(hx(FML.inclus[0])) && !html.includes("ni reprise ni remboursée"), "Logo express : sa description, pas la règle de la Trousse");
+  await accepterC(jL); const fL = derniereC(); sent.length = 0; waits.length = 0; await payerC(fL); await Promise.all(waits);
+  m = auClientC("logo@exemple.ca"); assert.equal(m.length, 1); assert.equal(m[0].subject, "Merci ! Logo express pour Entreprise Exemple");
+  for (const t of [`Nous commençons votre projet (${FML.delai})`, "Votre contrat (exemplaire à conserver)", "- Marque : Logo express · " + fmtC(12900), `Délai : ${FML.delai} après le paiement.`, "Annulation et remboursement : remboursement complet avant le début du travail ; ensuite, on garde seulement le prix du travail fait.", URLC])
+    assert.ok(m[0].textbody.includes(t), "Logo express : " + t);
+
+  // 3. Site : le « Merci » du dépôt reste le seul courriel au client ; le contrat s'y ajoute, après le lien du questionnaire.
+  const projetC = { depart: "paysagement-reservation", gamme: "minimaliste", options: ["galerie"], mise_en_ligne: "express", domaine: "exemple-paysage.ca", forfaits_mensuels: ["hebergement"] };
+  const jS = await demanderC(W, "LMS-261217-LPS1", projetC, { contact: "site@exemple.ca" });
+  html = await pageC(jS);
+  for (const t of ["avant la réception de votre questionnaire de démarrage, vous pouvez annuler et le dépôt est remboursé en entier", "Les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables.", "Les mensualités se résilient en tout temps, sans frais, pour la fin du mois payé.", CAT.gammes.find(g => g.id === "minimaliste").inclus[0], CAT.mise_en_ligne.forfaits.find(f => f.id === "express").delai])
+    assert.ok(html.includes(hx(t)), "site, page à accepter : " + t);
+  await accepterC(jS); const fS = derniereC(); sent.length = 0; waits.length = 0; await payerC(fS); await Promise.all(waits);
+  assert.equal(sent.length, 2, "site payé : toujours 2 courriels (client et LMS), aucun de plus");
+  m = auClientC("site@exemple.ca"); assert.equal(m.length, 1); assert.equal(m[0].subject, "Merci ! Prochaine étape pour le site de Entreprise Exemple");
+  const cS = SO.chiffrer(CAT, { ...rows.find(x => x.id === "LMS-261217-LPS1"), donnees: JSON.parse(rows.find(x => x.id === "LMS-261217-LPS1").donnees), fige: figeC(jS), ajustements: [] });
+  for (const t of [API + "/s/" + jS + "/depart", "Dépôt de 50 % payé : " + fmtC(fS.total), "Solde, payable à l'approbation du site : " + fmtC(cS.reste), "Mensualités, à partir de la mise en ligne, sans engagement : " + fmtC(cS.totalM) + " par mois, taxes incluses",
+    "- Forfait Hébergement · ", "  " + CAT.forfaits.find(f => f.id === "hebergement").texte, "Délai : production en", "Annulation et remboursement : avant la réception de votre questionnaire de démarrage", URLC])
+    assert.ok(m[0].textbody.includes(t), "site, exemplaire du contrat : " + t);
+  assert.ok(m[0].textbody.indexOf("/depart") < m[0].textbody.indexOf("Votre contrat"), "le questionnaire d'abord");
+  const cmdS = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-LPS1/commande.json").at(-1).contenu, "base64").toString());
+  assert.equal(cmdS.prix_figes.conditions, V, "commande.json : la version des conditions acceptée, avec la commande");
+  assert.equal((await (await admin("/admin/demandes", null, envC)).json()).demandes.find(x => x.id === "LMS-261217-LPS1").prix_figes.conditions, V, "/admin : la version acceptée");
+
+  // 4. Conditions changées entre l'émission et l'acceptation : le client accepte la version de sa soumission (conditions, art. 17) ;
+  //    une nouvelle demande reçoit la nouvelle version. Une soumission figée avant cette règle reçoit, à l'acceptation, la version en vigueur.
+  const CAT3 = structuredClone(CAT); CAT3.entreprise.legal_maj = "2027-02-01"; CAT3.entreprise.legal_maj_texte = "1er février 2027";
+  const src3 = assembler(); assert.equal(src3.split(JSON.stringify(CAT)).length, 2);
+  const W3 = visible((await import("data:text/javascript;base64," + Buffer.from(src3.replace(JSON.stringify(CAT), () => JSON.stringify(CAT3))).toString("base64"))).default);
+  const jA = await demanderC(W, "LMS-261217-LPV1", { depart: "marque", marque: { forfait: "kit", design: kitDesign } }, { contact: "v1@exemple.ca" });
+  html = await pageC(jA, W3); assert.ok(html.includes(URLC) && !html.includes("conditions-2027-02-01"), "nouvelle version en ligne : la soumission garde celle de son émission");
+  await accepterC(jA, W3); assert.equal(figeC(jA).conditions, V, "acceptée : la version de la soumission");
+  assert.ok(derniereC().footer.includes(URLC), "facture : la version de la soumission");
+  const jB = await demanderC(W3, "LMS-261217-LPV2", { depart: "marque", marque: { forfait: "kit", design: kitDesign } }, { contact: "v2@exemple.ca" });
+  assert.equal(figeC(jB).conditions, "2027-02-01", "nouvelle demande : nouvelle version");
+  assert.ok((await pageC(jB, W3)).includes("https://lmsdigital.ca/conditions-2027-02-01.html"));
+  const jO = await demanderC(W, "LMS-261217-LPV3", { depart: "marque", marque: { forfait: "kit", design: kitDesign } }, { contact: "v3@exemple.ca" });
+  { const so = soums.find(x => x.jeton === jO), x = fgT.get(so.demande + "|" + so.cree), p = JSON.parse(x.prix); delete p.conditions; x.prix = JSON.stringify(p); }   // figée avant la règle
+  assert.ok((await pageC(jO, W3)).includes("https://lmsdigital.ca/conditions-2027-02-01.html"), "sans version notée : celle en vigueur");
+  await accepterC(jO, W3); assert.equal(figeC(jO).conditions, "2027-02-01", "à l'acceptation, la version en vigueur est notée"); assert.ok(figeC(jO).engage_le);
+  assert.ok(figeC(jO).lignes.length && figeC(jO).base.total > 0, "les prix figés restent intacts");
+  assert.equal(FG.fgResume(figeC(jO)).conditions, "2027-02-01");
+
+  // 5. Fonctions pures : un contrat sans soumission (facture faite dans /admin) ; contact par téléphone : rien.
+  const dX = { id: "LMS-261217-LPX1", entreprise: "Entreprise Exemple", nom: "Camille Exemple", contact: "x@exemple.ca", region: "ON", donnees: { depart: "marque", marque: { forfait: "marque" } }, ajustements: [] };
+  const cX = SO.chiffrer(CAT, dX), tX = PA2.paContrat(CAT, dX, null, cX).join("\n");
+  assert.ok(tX.includes("Commande LMS-261217-LPX1") && tX.includes("TVH (13 %)") && tX.includes(URLC) && !tX.includes("/s/"), "sans soumission : contrat quand même, taxes de l'Ontario");
+  assert.equal(PA2.paCourrielPaye(CAT, { ...dX, contact: "819 555-0199" }, null, { montant: 1 }), null, "contact par téléphone : pas de courriel");
+  assert.equal(PA2.paCourrielPaye(CAT, { ...dX, donnees: { depart: "paysagement-reservation", gamme: "essentiel" } }, null, { montant: 1, site: true }), null, "site sans soumission : pas de questionnaire, pas de courriel (comme avant)");
+  console.log("Contrat à distance (LPC) : Trousse (annulation, vendeur, conditions avant la case ; courriel de la Trousse avec le contrat), Logo express, site (aucun courriel de plus), version des conditions notée à l'émission, gardée à l'acceptation, dans la facture, commande.json et /admin");
+}
+
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0, nbInclE2E = 0;
 if (process.env.E2E_DIR) {
@@ -6044,6 +6177,10 @@ if (process.env.E2E_DIR) {
     if (jj.soumission) {
       const page = await (await W.fetch(new Request(jj.soumission), envS, ctx)).text();
       if (kitSeulE) assert.match(page, /Trousse autonome/, f + " : la soumission ne montre pas la trousse");
+      // contrat à distance (LPC, art. 54.4) : annulation et version permanente des conditions, avant la case « J'accepte »
+      const iCase = page.indexOf('name="accepte"');
+      assert.ok(iCase > 0 && page.indexOf("Annulation et remboursement :") < iCase && page.indexOf("conditions-" + CAT.entreprise.legal_maj + ".html") < iCase, f + " : annulation et conditions avant la case");
+      if (kitSeulE) assert.ok(page.indexOf("ni reprise ni remboursée") > 0 && page.indexOf("ni reprise ni remboursée") < iCase && page.includes(`Logo « ${d.projet.marque.design.nom} »`), f + " : Trousse non remboursable une fois téléchargée, logo commandé");
       if (d.projet.depart === "existant") assert.ok(page.includes("site actuel " + S.urlExistant(d.projet.existant.url)), f + " : la soumission ne montre pas le site actuel");
       assert.match(page, /aria-current="step"/, f + " : la page de soumission n'est pas en étapes");
     }

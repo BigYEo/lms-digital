@@ -10,7 +10,7 @@
  *                   Soumission déjà acceptée : renvoie vers la page de paiement (la facture est créée au besoin).
  * Les montants affichés suivent le même calcul que la facture (taxes arrondies ligne par ligne, comme Stripe).
  */
-import { lignesProjet, part, enSolde, modeExistant, urlExistant } from "./stripe.js";
+import { lignesProjet, part, enSolde, modeExistant, urlExistant, conditionsVersion, descriptionLigne } from "./stripe.js";
 
 export const VALIDITE_JOURS = 30;
 const escS = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -70,6 +70,30 @@ export function soEtapes(c, d) {
   return ["Vérifier", "Accepter", site ? "Payer le dépôt" : "Payer", site ? "Questionnaire" : soAvecKit(d) ? "Télécharger" : "Démarrage"];
 }
 
+/** Conditions de la commande (stripe.js › conditionsVersion) : version, adresse permanente et date en toutes lettres. */
+export function soConditions(cat, d) {
+  const cv = conditionsVersion(cat, d);
+  return { ...cv, date: dateLongue(cv.version + "T12:00:00Z") };
+}
+/** Description d'une ligne : figée avec elle (figer.js), sinon tirée du catalogue (stripe.js › descriptionLigne). */
+export const soDescription = (cat, d, l) => (typeof l.desc === "string" ? l.desc : descriptionLigne(cat, l.cle, (d && d.donnees) || {}));
+/** Les phrases de soAnnulation en un texte : la première après « Annulation et remboursement : », les autres en phrases. */
+export const soAnnulationTexte = L => L.map((x, i) => (i ? x.charAt(0).toUpperCase() + x.slice(1) : x)).join(". ") + ".";
+/**
+ * Annulation et remboursement de la commande, en phrases courtes (conditions, art. 8 et 14 ; LPC, art. 54.4 k) : sur la page avant
+ * l'acceptation et dans l'exemplaire du contrat envoyé après le paiement (parcours.js). Texte brut.
+ */
+export function soAnnulation(cat, d, c) {
+  const p = (d && d.donnees) || {}, L = [];
+  if (c.type === "depot") L.push("avant la réception de votre questionnaire de démarrage, vous pouvez annuler et le dépôt est remboursé en entier ; ensuite, vous pouvez annuler en tout temps : on garde seulement le prix du travail fait et on vous rembourse le reste");
+  else if (p.marque && p.marque.forfait && p.marque.forfait !== "kit") L.push("remboursement complet avant le début du travail ; ensuite, on garde seulement le prix du travail fait");
+  else if (!soAvecKit(d)) L.push("avant le début du travail, vous pouvez annuler et être remboursé en entier ; ensuite, on garde seulement le prix du travail fait");
+  if (soAvecKit(d)) L.push("la Trousse de marque est livrée tout de suite après le paiement, à votre demande : une fois ses fichiers téléchargés, elle n'est ni reprise ni remboursée, sauf si elle est défectueuse ou ne correspond pas à la description");
+  if (c.lignes.some(l => /^mel_/.test(l.cle))) L.push("les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables");
+  if (c.mensuels.length) L.push("les mensualités se résilient en tout temps, sans frais, pour la fin du mois payé");
+  return L;
+}
+
 const STYLE = `<style>
 :root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--ink2:#3F3F46;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--acs:#FFF4EE;--ok:#18794E;--oks:#E9F6EF}
 *{box-sizing:border-box;min-width:0}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -95,6 +119,8 @@ a{color:var(--acd)}
 .projet{margin:22px 0 0;padding:12px 14px;border-radius:12px;background:var(--bg);font-size:14.5px;color:var(--ink2)}
 table{width:100%;border-collapse:collapse;margin:6px 0 0;font-variant-numeric:tabular-nums}td{padding:10px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:14px}
 tr.st td{border-bottom:0;padding:3px 0;color:var(--mut);font-size:14.5px}tr.st1 td{padding-top:11px}
+td small.desc{display:block;margin-top:2px;font-size:13px;line-height:1.45;color:var(--mut)}
+.nw{white-space:nowrap}.avant{margin:20px 0 0;padding:4px 0 0}.avant h2{margin-top:0}.avant ul.bon li{margin:6px 0}
 tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
 .paie{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .paie div{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
@@ -176,16 +202,24 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   const etapes = ici < 0 ? "" : `<ol class="etapes" aria-label="Étapes">${soEtapes(c, d).map((t, i) =>
     `<li class="${i < ici ? "fait" : i === ici ? "ici" : ""}"${i === ici ? ' aria-current="step"' : ""}><span class="n" aria-hidden="true">${i < ici ? ICO.coche : i + 1}</span>${i < ici ? '<span class="vh">Fait : </span>' : ""}${escS(t)}</li>`).join("")}</ol>`;
 
-  const lignes = c.lignes.map(l => `<tr><td>${escS(l.nom)}</td><td>${enDollars(l.cents)}</td></tr>`).join("");
+  const lignes = c.lignes.map(l => (x => `<tr><td>${escS(l.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(l.cents)}</td></tr>`)(soDescription(cat, d, l))).join("");
   const tx = c.tx.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
   const paie = `<div class="paie"><div class="auj"><span>${site ? "Aujourd'hui : dépôt de 50&nbsp;%" : "À payer aujourd'hui"}<small>taxes incluses</small></span><b>${enDollars(c.premier)}</b></div>${site ? `<div><span>Solde, à l'approbation du site<small>avant la mise en ligne, taxes incluses</small></span><span>${enDollars(c.reste)}</span></div>` : ""}</div>`;
   const mens = c.mensuels.length ? `<h2>Mensualités, à part</h2><p class="mut small">Facturées chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
-    <table>${c.mensuels.map(m => `<tr><td>${escS(m.nom)}</td><td>${enDollars(m.cents)} /mois</td></tr>`).join("")}
+    <table>${c.mensuels.map(m => (x => `<tr><td>${escS(m.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(m.cents)} /mois</td></tr>`)(soDescription(cat, d, m))).join("")}
     ${c.txM.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
     <tr class="tot"><td>Total mensuel, taxes incluses</td><td>${enDollars(c.totalM)} /mois</td></tr></table>` : "";
   const des = c.lignes.some(l => / \(prix de départ\)$/.test(l.nom)) ? `<li>Les options marquées « prix de départ » sont au prix minimum ; si votre projet demande plus, nous vous écrivons avant tout travail supplémentaire.</li>` : "";
   const numeros = [env.TPS_NO ? `TPS ${escS(env.TPS_NO)}` : "", env.TVQ_NO ? `TVQ ${escS(env.TVQ_NO)}` : ""].filter(Boolean).join(" · ");
   const tc = soTexteCalcul(cat, d, acceptee), courrielC = escS(cat.contact.courriel);
+  // LPC, art. 54.4 et 54.5 : annulation et remboursement, vendeur, conditions (version permanente) et correction, juste avant d'accepter.
+  const cv = soConditions(cat, d), annul = soAnnulationTexte(soAnnulation(cat, d, c));
+  const lienCond = `<a href="${escS(cv.url)}" target="_blank" rel="noopener">version du ${escS(cv.date)}</a>`;
+  const vendeur = `${escS(e.raison_sociale)} (${escS(e.nom_commercial)}), ${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)} · <span class="nw">${escS(cat.contact.telephone)}</span> · ${courrielC}`;
+  const avant = !acceptee && !expiree ? `<section class="avant" aria-labelledby="avant-t"><h2 id="avant-t">Avant d'accepter</h2><ul class="bon">
+    <li><b>Annulation et remboursement :</b> ${escS(annul)}</li>
+    <li><b>Vendeur :</b> ${vendeur}.</li>
+    <li><b>Conditions de service et de vente :</b> ${lienCond}, à conserver. Une erreur dans cette soumission ? <a href="mailto:${courrielC}?subject=${encodeURIComponent("Corriger ma soumission " + no)}">Écrivez-nous</a> avant d'accepter : on la corrige.</li></ul></section>` : "";
   const calcul = `<p class="calcul"><b>${escS(tc.titre)}</b> ${escS(tc.texte).replace(courrielC, `<a href="mailto:${courrielC}?subject=${encodeURIComponent("Revoir ma soumission " + no)}">${courrielC}</a>`)}</p>`;
 
   const rassure = `<ul class="rassure">
@@ -210,7 +244,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     const bouton = env.STRIPE_KEY ? libelle(site ? "Accepter et payer le dépôt" : "Accepter et payer", c.premier) : libelle("Accepter la soumission");
     action = `<form method="post">${erreur ? `<div class="etat err" style="margin:0 0 14px">${escS(erreur)}</div>` : ""}
       <h2>${env.STRIPE_KEY ? "2. Accepter et payer" : "2. Accepter"}</h2>
-      <label class="ok"><input type="checkbox" name="accepte" value="1" required> <span>J'ai lu cette soumission et j'accepte les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
+      <label class="ok"><input type="checkbox" name="accepte" value="1" required> <span>J'ai lu cette soumission et j'accepte les <a href="${escS(cv.url)}" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
       <button class="btn">${ICO.cadenas}${bouton}</button></form>
       ${env.STRIPE_KEY ? rassure : `<p class="valide">Votre facture vous est envoyée par courriel après l'acceptation.</p>`}${valide}`;
   } else if (!paye) {
@@ -260,6 +294,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   ${paie}
   ${mens}
   ${calcul}
+  ${avant}
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
@@ -269,7 +304,8 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     ${des}
     ${dem && cat.existant && cat.existant.verification ? `<li>${escS(cat.existant.verification)}</li>` : ""}
     ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
-    <li>Annulation et remboursement : voir les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions</a>. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
+    ${avant ? "" : `<li>Annulation et remboursement : ${escS(annul)}</li>`}
+    <li>Conditions de service et de vente${acceptee ? " acceptées" : ""} : ${lienCond}. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
   </ul>
   <div class="parties">
     <div><h2>De</h2><p><b>${escS(e.raison_sociale)}</b> (${escS(e.nom_commercial)})<br>${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)}<br>NEQ ${escS(e.neq)}${numeros ? `<br>${numeros}` : ""}<br>${escS(cat.contact.courriel)} · ${escS(cat.contact.telephone)}</p></div>

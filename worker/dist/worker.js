@@ -394,6 +394,43 @@ function inclusGamme(cat, p) {
 const ligneInclusRetires = gi => (gi && gi.inclus_retires.length
   ? `Compris dans le ${gi.nom}, retiré par le client (prix inchangé, à ne pas produire) : ${gi.inclus_retires.map((id, i) => gi.inclus_retires_noms[i] + (gi.sans_inclus[id] ? ` (« ${gi.sans_inclus[id]} »)` : "")).join(", ")}` : "");
 
+/**
+ * Conditions de service et de vente d'une commande (LPC, art. 54.6 et 54.7) : la version notée avec ses prix figés (figer.js),
+ * sinon celle en vigueur (catalogue › entreprise.legal_maj), et son adresse permanente (tools/build.py la publie et la fige).
+ */
+const CONDITIONS_BASE = "https://lmsdigital.ca/conditions-";
+function conditionsVersion(cat, d) {
+  const f = d && d.fige && d.fige.conditions, v = typeof f === "string" && /^\d{4}-\d{2}-\d{2}$/.test(f) ? f : cat.entreprise.legal_maj;
+  return { version: v, url: CONDITIONS_BASE + v + ".html" };
+}
+
+/**
+ * Ce que comprend une ligne (LPC, art. 54.4 d), en une ligne, d'après le catalogue : gamme, option, mise en ligne, forfait de marque
+ * (la Trousse avec le nom du logo commandé), forfait mensuel. "" pour un ajustement. p : le projet (d.donnees).
+ */
+function descriptionLigne(cat, cle, p) {
+  const k = String(cle || ""), m = k.match(/^(gamme|opt|mel|marque)_(.+)$/) || k.match(/^lms_(forfait|opt)_(.+?)_(?:mensuel_)?(?:lancement|regulier)$/);
+  if (!m) return "";
+  const [, t, id] = m, un = (L, x) => (L || []).find(o => o && o.id === x);
+  if (t === "forfait") return (un(cat.forfaits, id) || {}).texte || "";
+  if (k.startsWith("lms_")) return "";                                           // frais mensuels d'une option : décrite avec sa ligne
+  if (t === "gamme") {
+    // comprises dans la gamme mais retirées par le client (inclusGamme) : la phrase qu'il a lue à la place (« Votre site sera en français seulement. »)
+    const gi = p && p.gamme === id ? inclusGamme(cat, p) : null, OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
+    const ret = gi ? gi.inclus_retires.filter(x => OPT[x]) : [];
+    const inc = ((un(cat.gammes, id) || {}).inclus || []).filter(x => !ret.some(r => x.startsWith(OPT[r].nom)));
+    return [...inc, ...ret.map(r => (gi.sans_inclus[r] || "").replace(/\.$/, "")).filter(Boolean)].join(" · ");
+  }
+  if (t === "mel") { const f = un(cat.mise_en_ligne.forfaits, id); return f ? `${f.delai} · ${f.texte}` : ""; }
+  const fm = (cat.createur_marque.forfaits || []).find(f => (t === "marque" && f.id === id) || (t === "opt" && !k.startsWith("lms_") && f.option === id));
+  if (fm) {
+    const ds = p && p.marque && p.marque.forfait === fm.id && p.marque.design && typeof p.marque.design.nom === "string" ? p.marque.design.nom.trim().slice(0, 60) : "";
+    return [ds ? `Logo « ${ds} »` : "", ...(fm.inclus || [])].filter(Boolean).join(" · ");
+  }
+  let o = null; for (const g of cat.options || []) o = o || un(g.items, id);
+  return o ? o.desc || "" : "";
+}
+
 function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
   const p = projet || {};
@@ -451,8 +488,9 @@ function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fig
 
 /** Lignes figées à l'émission de la soumission (figer.js), plus les ajustements de /admin : le catalogue du jour ne compte plus. */
 function lignesFigees(fige, ajustements) {
-  const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: l.nom, montant: l.montant }));
-  const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true }));
+  const desc = l => (typeof l.desc === "string" ? { desc: l.desc } : {});        // description figée avec la ligne (figer.js), s'il y en a une
+  const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: l.nom, montant: l.montant, ...desc(l) }));
+  const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true, ...desc(m) }));
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   return { lignes, mensuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
 }
@@ -506,7 +544,7 @@ async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   const pied = [
     `${e.raison_sociale} (${e.nom_commercial}) · NEQ ${e.neq} · ${e.adresse}, ${e.ville} (${e.province_code}) ${e.code_postal}`,
     env.TPS_NO ? `TPS : ${env.TPS_NO}` : "", env.TVQ_NO ? `TVQ : ${env.TVQ_NO}` : "",
-    `Conditions : ${"https://lmsdigital.ca/conditions.html"}`
+    (cv => `Conditions (version du ${cv.version}) : ${cv.url}`)(conditionsVersion(cat, d))
   ].filter(Boolean).join("\n");
   const f = await appel(env, "POST", "invoices", {
     customer: cl, collection_method: "send_invoice", days_until_due: 7, currency: "cad", auto_advance: "true",
@@ -1153,6 +1191,30 @@ function soEtapes(c, d) {
   return ["Vérifier", "Accepter", site ? "Payer le dépôt" : "Payer", site ? "Questionnaire" : soAvecKit(d) ? "Télécharger" : "Démarrage"];
 }
 
+/** Conditions de la commande (stripe.js › conditionsVersion) : version, adresse permanente et date en toutes lettres. */
+function soConditions(cat, d) {
+  const cv = conditionsVersion(cat, d);
+  return { ...cv, date: dateLongue(cv.version + "T12:00:00Z") };
+}
+/** Description d'une ligne : figée avec elle (figer.js), sinon tirée du catalogue (stripe.js › descriptionLigne). */
+const soDescription = (cat, d, l) => (typeof l.desc === "string" ? l.desc : descriptionLigne(cat, l.cle, (d && d.donnees) || {}));
+/** Les phrases de soAnnulation en un texte : la première après « Annulation et remboursement : », les autres en phrases. */
+const soAnnulationTexte = L => L.map((x, i) => (i ? x.charAt(0).toUpperCase() + x.slice(1) : x)).join(". ") + ".";
+/**
+ * Annulation et remboursement de la commande, en phrases courtes (conditions, art. 8 et 14 ; LPC, art. 54.4 k) : sur la page avant
+ * l'acceptation et dans l'exemplaire du contrat envoyé après le paiement (parcours.js). Texte brut.
+ */
+function soAnnulation(cat, d, c) {
+  const p = (d && d.donnees) || {}, L = [];
+  if (c.type === "depot") L.push("avant la réception de votre questionnaire de démarrage, vous pouvez annuler et le dépôt est remboursé en entier ; ensuite, vous pouvez annuler en tout temps : on garde seulement le prix du travail fait et on vous rembourse le reste");
+  else if (p.marque && p.marque.forfait && p.marque.forfait !== "kit") L.push("remboursement complet avant le début du travail ; ensuite, on garde seulement le prix du travail fait");
+  else if (!soAvecKit(d)) L.push("avant le début du travail, vous pouvez annuler et être remboursé en entier ; ensuite, on garde seulement le prix du travail fait");
+  if (soAvecKit(d)) L.push("la Trousse de marque est livrée tout de suite après le paiement, à votre demande : une fois ses fichiers téléchargés, elle n'est ni reprise ni remboursée, sauf si elle est défectueuse ou ne correspond pas à la description");
+  if (c.lignes.some(l => /^mel_/.test(l.cle))) L.push("les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables");
+  if (c.mensuels.length) L.push("les mensualités se résilient en tout temps, sans frais, pour la fin du mois payé");
+  return L;
+}
+
 const STYLE = `<style>
 :root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--ink2:#3F3F46;--mut:#6B6B73;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--acs:#FFF4EE;--ok:#18794E;--oks:#E9F6EF}
 *{box-sizing:border-box;min-width:0}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -1178,6 +1240,8 @@ a{color:var(--acd)}
 .projet{margin:22px 0 0;padding:12px 14px;border-radius:12px;background:var(--bg);font-size:14.5px;color:var(--ink2)}
 table{width:100%;border-collapse:collapse;margin:6px 0 0;font-variant-numeric:tabular-nums}td{padding:10px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:14px}
 tr.st td{border-bottom:0;padding:3px 0;color:var(--mut);font-size:14.5px}tr.st1 td{padding-top:11px}
+td small.desc{display:block;margin-top:2px;font-size:13px;line-height:1.45;color:var(--mut)}
+.nw{white-space:nowrap}.avant{margin:20px 0 0;padding:4px 0 0}.avant h2{margin-top:0}.avant ul.bon li{margin:6px 0}
 tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
 .paie{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .paie div{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
@@ -1259,16 +1323,24 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   const etapes = ici < 0 ? "" : `<ol class="etapes" aria-label="Étapes">${soEtapes(c, d).map((t, i) =>
     `<li class="${i < ici ? "fait" : i === ici ? "ici" : ""}"${i === ici ? ' aria-current="step"' : ""}><span class="n" aria-hidden="true">${i < ici ? ICO.coche : i + 1}</span>${i < ici ? '<span class="vh">Fait : </span>' : ""}${escS(t)}</li>`).join("")}</ol>`;
 
-  const lignes = c.lignes.map(l => `<tr><td>${escS(l.nom)}</td><td>${enDollars(l.cents)}</td></tr>`).join("");
+  const lignes = c.lignes.map(l => (x => `<tr><td>${escS(l.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(l.cents)}</td></tr>`)(soDescription(cat, d, l))).join("");
   const tx = c.tx.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
   const paie = `<div class="paie"><div class="auj"><span>${site ? "Aujourd'hui : dépôt de 50&nbsp;%" : "À payer aujourd'hui"}<small>taxes incluses</small></span><b>${enDollars(c.premier)}</b></div>${site ? `<div><span>Solde, à l'approbation du site<small>avant la mise en ligne, taxes incluses</small></span><span>${enDollars(c.reste)}</span></div>` : ""}</div>`;
   const mens = c.mensuels.length ? `<h2>Mensualités, à part</h2><p class="mut small">Facturées chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
-    <table>${c.mensuels.map(m => `<tr><td>${escS(m.nom)}</td><td>${enDollars(m.cents)} /mois</td></tr>`).join("")}
+    <table>${c.mensuels.map(m => (x => `<tr><td>${escS(m.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(m.cents)} /mois</td></tr>`)(soDescription(cat, d, m))).join("")}
     ${c.txM.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
     <tr class="tot"><td>Total mensuel, taxes incluses</td><td>${enDollars(c.totalM)} /mois</td></tr></table>` : "";
   const des = c.lignes.some(l => / \(prix de départ\)$/.test(l.nom)) ? `<li>Les options marquées « prix de départ » sont au prix minimum ; si votre projet demande plus, nous vous écrivons avant tout travail supplémentaire.</li>` : "";
   const numeros = [env.TPS_NO ? `TPS ${escS(env.TPS_NO)}` : "", env.TVQ_NO ? `TVQ ${escS(env.TVQ_NO)}` : ""].filter(Boolean).join(" · ");
   const tc = soTexteCalcul(cat, d, acceptee), courrielC = escS(cat.contact.courriel);
+  // LPC, art. 54.4 et 54.5 : annulation et remboursement, vendeur, conditions (version permanente) et correction, juste avant d'accepter.
+  const cv = soConditions(cat, d), annul = soAnnulationTexte(soAnnulation(cat, d, c));
+  const lienCond = `<a href="${escS(cv.url)}" target="_blank" rel="noopener">version du ${escS(cv.date)}</a>`;
+  const vendeur = `${escS(e.raison_sociale)} (${escS(e.nom_commercial)}), ${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)} · <span class="nw">${escS(cat.contact.telephone)}</span> · ${courrielC}`;
+  const avant = !acceptee && !expiree ? `<section class="avant" aria-labelledby="avant-t"><h2 id="avant-t">Avant d'accepter</h2><ul class="bon">
+    <li><b>Annulation et remboursement :</b> ${escS(annul)}</li>
+    <li><b>Vendeur :</b> ${vendeur}.</li>
+    <li><b>Conditions de service et de vente :</b> ${lienCond}, à conserver. Une erreur dans cette soumission ? <a href="mailto:${courrielC}?subject=${encodeURIComponent("Corriger ma soumission " + no)}">Écrivez-nous</a> avant d'accepter : on la corrige.</li></ul></section>` : "";
   const calcul = `<p class="calcul"><b>${escS(tc.titre)}</b> ${escS(tc.texte).replace(courrielC, `<a href="mailto:${courrielC}?subject=${encodeURIComponent("Revoir ma soumission " + no)}">${courrielC}</a>`)}</p>`;
 
   const rassure = `<ul class="rassure">
@@ -1293,7 +1365,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
     const bouton = env.STRIPE_KEY ? libelle(site ? "Accepter et payer le dépôt" : "Accepter et payer", c.premier) : libelle("Accepter la soumission");
     action = `<form method="post">${erreur ? `<div class="etat err" style="margin:0 0 14px">${escS(erreur)}</div>` : ""}
       <h2>${env.STRIPE_KEY ? "2. Accepter et payer" : "2. Accepter"}</h2>
-      <label class="ok"><input type="checkbox" name="accepte" value="1" required> <span>J'ai lu cette soumission et j'accepte les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
+      <label class="ok"><input type="checkbox" name="accepte" value="1" required> <span>J'ai lu cette soumission et j'accepte les <a href="${escS(cv.url)}" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
       <button class="btn">${ICO.cadenas}${bouton}</button></form>
       ${env.STRIPE_KEY ? rassure : `<p class="valide">Votre facture vous est envoyée par courriel après l'acceptation.</p>`}${valide}`;
   } else if (!paye) {
@@ -1343,6 +1415,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   ${paie}
   ${mens}
   ${calcul}
+  ${avant}
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
@@ -1352,7 +1425,8 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
     ${des}
     ${dem && cat.existant && cat.existant.verification ? `<li>${escS(cat.existant.verification)}</li>` : ""}
     ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
-    <li>Annulation et remboursement : voir les <a href="https://lmsdigital.ca/conditions.html" target="_blank" rel="noopener">conditions</a>. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
+    ${avant ? "" : `<li>Annulation et remboursement : ${escS(annul)}</li>`}
+    <li>Conditions de service et de vente${acceptee ? " acceptées" : ""} : ${lienCond}. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
   </ul>
   <div class="parties">
     <div><h2>De</h2><p><b>${escS(e.raison_sociale)}</b> (${escS(e.nom_commercial)})<br>${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)}<br>NEQ ${escS(e.neq)}${numeros ? `<br>${numeros}` : ""}<br>${escS(cat.contact.courriel)} · ${escS(cat.contact.telephone)}</p></div>
@@ -5482,6 +5556,74 @@ function paCourrielEtude(cat, d, etude) {
   };
 }
 
+/**
+ * Exemplaire du contrat (LPC, art. 54.6 et 54.7), en texte, à la fin du courriel envoyé après le premier paiement : la soumission
+ * acceptée (parties, lignes et ce qu'elles comprennent, taxes, total, paiements, mensualités, délai, annulation et remboursement)
+ * et l'adresse permanente de la version des conditions acceptée (figer.js, tools/build.py). Lignes de texte brut.
+ * so : la soumission (null : facture faite dans /admin) ; c : chiffrer(cat, d) ; paye : montant payé, en cents.
+ */
+function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
+  const e = cat.entreprise, cv = soConditions(cat, d), p = d.donnees || {}, site = c.type === "depot";
+  const g = site ? cat.gammes.find(x => x.id === p.gamme) : null;
+  const fm = !site && p.marque ? cat.createur_marque.forfaits.find(x => x.id === p.marque.forfait) : null;
+  const melD = !site && modeExistant(p) === "demenager" ? cat.mise_en_ligne.forfaits.find(x => x.id === p.mise_en_ligne) : null;
+  const taxes = L => L.map(t => `${t.nom} (${String(t.pct).replace(".", ",")} %) : ${enDollars(t.montant)}`);
+  const s = n => (n > 1 ? "s" : "");
+  const delai = g ? `production en ${g.delai} après votre questionnaire de démarrage, ${g.corrections} série${s(g.corrections)} de corrections incluse${s(g.corrections)} ; mise en ligne après votre approbation et le solde`
+    : fm && fm.id === "kit" ? "fichiers à télécharger tout de suite après le paiement, sur la page de votre commande"
+      : fm && fm.delai ? `${fm.delai} après le paiement`
+        : melD ? `${melD.delai.replace(/^En ligne/, "en ligne")} après la réception de vos accès (domaine et fichiers du site)` : "";
+  const paiement = `${enDollars(paye ?? c.premier)}${numero ? ` (facture ${numero})` : ""}`;
+  return [
+    "Votre contrat (exemplaire à conserver)",
+    so ? `Soumission ${paNo(d)}, émise le ${dateLongue(so.cree)}${so.accepte_le ? `, acceptée le ${dateLongue(so.accepte_le)}` : ""}` : `Commande ${d.id}`,
+    `Vendeur : ${e.raison_sociale} (${e.nom_commercial}), NEQ ${e.neq}, ${e.adresse}, ${e.ville} (${e.province_code}) ${e.code_postal} · ${cat.contact.telephone} · ${cat.contact.courriel}`,
+    `Client : ${d.entreprise} · ${d.nom} · ${d.contact}`, "",
+    ...c.lignes.flatMap(l => { const x = soDescription(cat, d, l); return [`- ${l.nom} · ${enDollars(l.cents)}`, ...(x ? [`  ${x}`] : [])]; }),
+    `Sous-total : ${enDollars(c.sous)}`, ...taxes(c.tx), `Total : ${enDollars(c.total)}, taxes incluses`,
+    site ? `Dépôt de 50 % payé : ${paiement} · Solde, payable à l'approbation du site : ${enDollars(c.reste)}` : `Payé : ${paiement}`,
+    ...(c.mensuels.length ? ["", `Mensualités, à partir de la mise en ligne, sans engagement : ${enDollars(c.totalM)} par mois, taxes incluses`,
+      ...c.mensuels.flatMap(m => { const x = soDescription(cat, d, m); return [`- ${m.nom} · ${enDollars(m.cents)} par mois`, ...(x ? [`  ${x}`] : [])]; })] : []), "",
+    `Paiement : par carte, sur la page sécurisée de Stripe ; facture officielle par courriel. Prix en dollars canadiens${site || c.mensuels.length ? ", garantis jusqu'à la livraison (solde et mensualités compris)" : ""}.`,
+    ...(delai ? [`Délai : ${delai}.`] : []),
+    `Annulation et remboursement : ${soAnnulationTexte(soAnnulation(cat, d, c))}`,
+    `Conditions de service et de vente acceptées, version du ${cv.date} (texte permanent) : ${cv.url}`,
+    ...(so ? [`Votre soumission, à imprimer ou à enregistrer en PDF : ${PA_ORIGINE}/s/${so.jeton}`] : [])
+  ];
+}
+
+/**
+ * Le courriel au client après le premier paiement (dépôt ou paiement complet ; index.js, webhook) : merci, la suite (questionnaire,
+ * Trousse à télécharger, accès au site actuel, ou début du travail), puis l'exemplaire du contrat (paContrat). Un seul courriel
+ * par paiement : la suite et le contrat voyagent ensemble (plafond commun des courriels, envois.js).
+ * o = { montant (dollars), numero (facture Stripe), origine, site, demenage, kit }. null : rien à envoyer.
+ */
+function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine = PA_ORIGINE, site = false, demenage = false, kit = false } = {}) {
+  if (!d || !paCourriel(d.contact) || (site && !so)) return null;
+  let c = null; try { c = chiffrer(cat, d); } catch { /* commande illisible : le merci part quand même, sans le détail */ }
+  const p = d.donnees || {}, fm = p.marque ? cat.createur_marque.forfaits.find(x => x.id === p.marque.forfait) : null, u = so ? `${origine}/s/${so.jeton}` : "";
+  let objet = `Merci ! Prochaine étape pour le site de ${d.entreprise}`, suite;
+  if (demenage) {
+    const sa = paSiteActuel(cat, p) || {};
+    suite = [`Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
+      "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
+      "Les mensualités commencent seulement à la mise en ligne."];
+  } else if (site) {
+    suite = ["Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
+      u + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt."];
+  } else if (kit && so) {
+    objet = `Votre Trousse de marque est prête · ${d.entreprise}`;
+    suite = ["Vos fichiers sans filigrane se téléchargent tout de suite, sur la page de votre commande :", u + "/kit", "Gardez-en une copie sur votre ordinateur."];
+  } else {
+    objet = `Merci ! ${fm ? fm.nom : "Votre commande"} pour ${d.entreprise}`;
+    suite = [`Nous commençons votre projet${fm && fm.delai ? ` (${fm.delai})` : ""} et vous écrivons pour la suite.`];
+  }
+  const corps = [`Bonjour ${paPrenom(d)},`, "", `Votre paiement de ${enDollars(Math.round(Number(montant || 0) * 100))} est reçu. Merci de votre confiance !`, "", ...suite, "",
+    ...(c ? paContrat(cat, d, so, c, { paye: Math.round(Number(montant || 0) * 100), numero }) : u ? [`Votre soumission : ${u}`] : []), "",
+    "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "", "L'équipe LMS Digital"].join("\n").replace(/\n{3,}/g, "\n\n");
+  return { objet, corps };
+}
+
 /** Fiche de l'étude pour la production quotidienne de Claude (clients/<demande>/etude.json). */
 function paFicheEtude(cat, d, etude, maintenant = new Date()) {
   let calcul = null; try { calcul = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
@@ -8540,7 +8682,10 @@ async function domRouter(req, env, ctx, o) {
  *
  * Au moment où la soumission est émise au client (index.js, assurerSoumission), on fige ses lignes chiffrées :
  * articles, quantités, montants unitaires, sous-total, taxes (taux et montants), dépôt et solde, mensualités,
- * version du catalogue et période (lancement ou régulier). Table prix_figes, une ligne par soumission (clé « <demande>|<émise le> »,
+ * version du catalogue et période (lancement ou régulier), description de chaque ligne et version des conditions de service
+ * (conditions : entreprise.legal_maj, AAAA-MM-JJ ; adresse permanente publiée par tools/build.py), notée à l'émission et gardée à
+ * l'acceptation : c'est la version que le client accepte (LPC, art. 54.6 ; conditions, art. 17).
+ * Table prix_figes, une ligne par soumission (clé « <demande>|<émise le> »,
  * comme soumission_rappels : jamais le jeton du lien), ou « d:<demande> » quand une facture est créée sans soumission
  * (facturation directe dans /admin). Aucun renseignement personnel : des articles, des montants et des dates.
  *
@@ -8572,6 +8717,8 @@ const FG_SQL_LIRE = `SELECT ${FG_COLS} FROM prix_figes WHERE demande = ?1 ORDER 
 const FG_SQL_TOUS = `SELECT ${FG_COLS} FROM prix_figes ORDER BY fige_le DESC LIMIT 2000`;
 const FG_SQL_INSERER = `INSERT INTO prix_figes (${FG_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(cle) DO NOTHING`;
 const FG_SQL_ENGAGER = "UPDATE prix_figes SET engage_le = ?1 WHERE cle = ?2 AND engage_le IS NULL";
+/** Acceptation d'une soumission figée avant la version des conditions : la version acceptée est ajoutée à ses prix. */
+const FG_SQL_ENGAGER_CONDITIONS = "UPDATE prix_figes SET engage_le = ?1, prix = ?3 WHERE cle = ?2 AND engage_le IS NULL";
 /** Étude revue avant l'acceptation : seule une ligne pas encore engagée peut être refigée. */
 const FG_SQL_REFIGER = "UPDATE prix_figes SET fige_le = ?1, version = ?2, periode = ?3, source = ?4, prix = ?5 WHERE cle = ?6 AND engage_le IS NULL";
 const FG_SQL_PURGER = "DELETE FROM prix_figes WHERE demande NOT IN (SELECT id FROM demandes)";
@@ -8603,7 +8750,9 @@ const FG_HISTORIQUE = [{
   }
 }];
 
-const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "base", "remplace"];
+const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "base", "remplace", "conditions"];
+/** Version des conditions en vigueur (catalogue › entreprise.legal_maj). */
+const fgConditions = cat => (cat.entreprise && cat.entreprise.legal_maj) || null;
 const FG_PRODUIT = /_(mensuel_)?(lancement|regulier)$/;               // lms_opt_chat_mensuel_lancement → lms_opt_chat
 const fgSomme = a => a.reduce((t, x) => t + x, 0);
 const fgTaxes = (taux, cents) => taux.map(([nom, pct]) => ({ nom, pct, montant: cents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
@@ -8621,8 +8770,9 @@ function fgCalculer(cat, d, periode) {
   const calc = lignesProjet(cat, d.donnees, { prixRegulier: periode === "regulier" });
   const taux = ((cat.taxes && cat.taxes[d.region]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]);
   const type = calc.site ? "depot" : "complet";
-  const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant }));
-  const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant }));
+  const desc = cle => descriptionLigne(cat, cle, d.donnees);                         // ce que le client achète, tel qu'il l'a lu (LPC, art. 54.4 d)
+  const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant, desc: desc(l.cle) }));
+  const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant, desc: desc(m.cle) }));
   const c = lignes.map(l => Math.round(l.montant * 100)), p = lignes.map(l => part(l.montant, type)), cm = mensuels.map(m => Math.round(m.montant * 100));
   const tx = fgTaxes(taux, c), txP = fgTaxes(taux, p), txM = fgTaxes(taux, cm);
   const sous = fgSomme(c), total = sous + fgSomme(tx.map(t => t.montant)), premier = fgSomme(p) + fgSomme(txP.map(t => t.montant));
@@ -8699,7 +8849,8 @@ function fgParDemande(results) {
 }
 /** Résumé lisible (liste /admin, fiche de commande de la production). */
 const fgResume = f => (f ? { version: f.version, periode: f.periode, source: f.source, emise: f.emise, fige_le: f.fige_le, garanti_jusqu: f.garanti_jusqu,
-  engage_le: f.engage_le, sous_total: f.base ? f.base.sous_total / 100 : null, total_taxes_incluses: f.base ? f.base.total / 100 : null } : null);
+  engage_le: f.engage_le, sous_total: f.base ? f.base.sous_total / 100 : null, total_taxes_incluses: f.base ? f.base.total / 100 : null,
+  conditions: f.conditions || null } : null);       // version des conditions de service notée avec la soumission (acceptée avec elle)
 
 /**
  * Lit les lignes figées d'une demande : d.figes (toutes), d.fige (celles qui comptent : engagées, sinon encore garanties, sinon null).
@@ -8748,7 +8899,7 @@ async function fgEmettre(env, cat, d, so) {
   const prec = (d.figes || []).filter(r => r.emise && r.cle !== cle).sort((a, b) => String(b.emise).localeCompare(String(a.emise)))[0];
   if (prec) prix.remplace = { emise: prec.emise, expiree: prec.garanti_jusqu, version: prec.version, total: prec.base ? prec.base.total : null };
   const f = { cle, demande: d.id, emise: so.cree, fige_le: so.cree, garanti_jusqu: so.expire, engage_le: null,
-    version: cat.version, periode, source: "emission", ...prix };
+    version: cat.version, periode, source: "emission", ...prix, conditions: fgConditions(cat) };
   await fgInserer(env, f);
   d.figes = [f, ...(d.figes || [])]; d.fige = f;
   return f;
@@ -8764,7 +8915,7 @@ async function fgRefiger(env, cat, d, so, quand = new Date().toISOString()) {
   if (!ex) return fgEmettre(env, cat, d, so);
   const periode = fgPeriode(cat, d);
   let prix; try { prix = fgCalculer(cat, d, periode); } catch (e) { console.log(`Prix figés : étude de ${d.id} impossible à chiffrer (${e && e.message}).`); return ex; }
-  const f = { ...ex, fige_le: quand, version: cat.version, periode, source: "etude", ...prix }, p = {};
+  const f = { ...ex, fige_le: quand, version: cat.version, periode, source: "etude", ...prix, conditions: ex.conditions || fgConditions(cat) }, p = {};
   for (const k of FG_CHAMPS) if (f[k] !== undefined) p[k] = f[k];
   await env.DB.prepare(FG_SQL_REFIGER).bind(quand, f.version, periode, "etude", JSON.stringify(p), cle).run();
   d.figes = [f, ...(d.figes || []).filter(r => r.cle !== cle)]; d.fige = f;
@@ -8778,10 +8929,14 @@ async function fgRefiger(env, cat, d, so, quand = new Date().toISOString()) {
 async function fgEngager(env, cat, d, { so = null, quand = new Date().toISOString() } = {}) {
   const f = d.fige;
   if (f && f.engage_le) return f;
-  if (f) { await env.DB.prepare(FG_SQL_ENGAGER).bind(quand, f.cle).run(); f.engage_le = quand; return f; }
+  if (f && f.conditions) { await env.DB.prepare(FG_SQL_ENGAGER).bind(quand, f.cle).run(); f.engage_le = quand; return f; }
+  if (f) {                                               // figée avant la version des conditions : celle en vigueur, notée maintenant
+    f.conditions = fgConditions(cat); const p = {}; for (const k of FG_CHAMPS) if (f[k] !== undefined) p[k] = f[k];
+    await env.DB.prepare(FG_SQL_ENGAGER_CONDITIONS).bind(quand, f.cle, JSON.stringify(p)).run(); f.engage_le = quand; return f;
+  }
   const periode = fgPeriode(cat, d);
   const n = { cle: so ? fgCle(d.id, so.cree) : "d:" + d.id, demande: d.id, emise: so ? so.cree : null, fige_le: quand, garanti_jusqu: null, engage_le: quand,
-    version: cat.version, periode, source: so ? "acceptation" : "facture", ...fgCalculer(cat, d, periode) };
+    version: cat.version, periode, source: so ? "acceptation" : "facture", ...fgCalculer(cat, d, periode), conditions: fgConditions(cat) };
   await fgInserer(env, n);
   d.figes = [n, ...(d.figes || [])]; d.fige = n;
   return n;
@@ -10502,25 +10657,14 @@ async function traiterEvenement(req, env, ctx, ev, o) {
         if (type === "depot" || type === "complet") {
           await env.DB.prepare("UPDATE demandes SET statut = ?1 WHERE id = ?2").bind("client", demande).run();
           await assurerTables(env);
-          const dp = await lireDemande(env, demande);
-          if (dp && projetDemenage(dp)) {
-            // Site actuel déménagé tel quel : la fiche part à la production, le client apprend la suite (pas de questionnaire).
-            await fileCommande(env, dp, new URL(req.url).origin);
-            const sa = paSiteActuel(catalogue, dp.donnees) || {};
-            if (/@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
-              corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
-                `Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
-                "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
-                "Les mensualités commencent seulement à la mise en ligne.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
-          } else if (dp && projetSite(dp)) {
-            const origine = new URL(req.url).origin;
-            await fileCommande(env, dp, origine);
-            const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
-            if (so && /@/.test(dp.contact || "")) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: `Merci ! Prochaine étape pour le site de ${dp.entreprise}`,
-              corps: [`Bonjour ${dp.nom.split(/\s+/)[0]},`, "", `Votre paiement de ${argent(montant)} est reçu. Merci de votre confiance !`, "",
-                "Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
-                origine + "/s/" + so.jeton + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"].join("\n") }).catch(() => {}));
-          }
+          const dp = await lireDemande(env, demande), origine = new URL(req.url).origin;
+          // Site (questionnaire) ou site actuel déménagé tel quel (accès) : la fiche part à la production.
+          if (dp && (projetDemenage(dp) || projetSite(dp))) await fileCommande(env, dp, origine);
+          // Un seul courriel au client (parcours.js › paCourrielPaye) : merci, la suite (questionnaire, Trousse, accès, début du travail)
+          // et l'exemplaire du contrat (LPC, art. 54.7) : soumission acceptée, taxes, annulation, version des conditions acceptée.
+          const so = dp && await env.DB.prepare("SELECT jeton, cree, expire, statut, accepte_le FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(demande).first();
+          const m = dp && paCourrielPaye(catalogue, dp, so || null, { montant, numero: o.number || "", origine, site: projetSite(dp), demenage: projetDemenage(dp), kit: avecKit(dp) });
+          if (m) ctx.waitUntil(envoyerCourriel(env, { priorite: "critique", a: dp.contact, nom: dp.nom, objet: m.objet, corps: m.corps + paPied(courriels, dp.id) }).catch(() => {}));
         }
         ctx.waitUntil(envoyerCourriel(env, {
           a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",

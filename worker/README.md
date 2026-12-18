@@ -104,6 +104,18 @@ délai et séries de corrections de la gamme, numéros de TPS et TVQ, date de va
 Le paiement reste la facture Stripe (`hosted_invoice_url`) : Stripe n'y renvoie pas le client, d'où la phrase « rechargez cette page »
 et le courriel du questionnaire envoyé par le webhook.
 
+**Contrat à distance** (LPC, art. 54.4 à 54.7 ; un particulier peut acheter, ex. la Trousse de marque) :
+- avant la case « J'accepte », le bloc « Avant d'accepter » : annulation et remboursement propres à la commande (`soumission.js › soAnnulation`,
+  conditions art. 14 : Trousse non remboursable une fois téléchargée, dépôt d'un site, Logo express et Image de marque, frais de tiers, mensualités),
+  vendeur et son adresse, conditions dans leur version permanente, « Écrivez-nous » pour corriger ; chaque ligne avec ce qu'elle comprend
+  (`stripe.js › descriptionLigne`, figée avec les prix) ;
+- version des conditions (`catalogue.json › entreprise.legal_maj`) notée avec les prix figés à l'émission, gardée à l'acceptation
+  (`prix_figes.prix.conditions`, `commande.json › prix_figes.conditions`, /admin), dans le pied de la facture Stripe ;
+- après le premier paiement (webhook), UN courriel au client (`parcours.js › paCourrielPaye`, priorité critique) : merci, la suite (questionnaire,
+  Trousse à télécharger, accès au site actuel, ou début du travail), puis l'exemplaire du contrat (`paContrat`) : parties, lignes, taxes, total,
+  paiement, mensualités, délai, annulation, lien permanent des conditions acceptées et de la soumission imprimable. Un site n'en reçoit pas un de
+  plus qu'avant (le « Merci » du dépôt l'emporte) ; la Trousse, le Logo express et l'Image de marque reçoivent enfin le leur.
+
 **Rappel doux** (tâche aux 5 minutes, de 9 h à 19 h, heure du Québec, 3 par passage) : un seul courriel, 48 h après la création d'une
 soumission ni payée ni expirée (acceptée sans paiement : « Dernière étape : le dépôt »), si la demande n'est ni « client » ni « fermée ».
 Une soumission de plus de 7 jours n'est jamais relancée (pas de rafale au déploiement). Chaque rappel est noté dans `soumission_rappels`

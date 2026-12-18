@@ -3,7 +3,10 @@
  *
  * Au moment où la soumission est émise au client (index.js, assurerSoumission), on fige ses lignes chiffrées :
  * articles, quantités, montants unitaires, sous-total, taxes (taux et montants), dépôt et solde, mensualités,
- * version du catalogue et période (lancement ou régulier). Table prix_figes, une ligne par soumission (clé « <demande>|<émise le> »,
+ * version du catalogue et période (lancement ou régulier), description de chaque ligne et version des conditions de service
+ * (conditions : entreprise.legal_maj, AAAA-MM-JJ ; adresse permanente publiée par tools/build.py), notée à l'émission et gardée à
+ * l'acceptation : c'est la version que le client accepte (LPC, art. 54.6 ; conditions, art. 17).
+ * Table prix_figes, une ligne par soumission (clé « <demande>|<émise le> »,
  * comme soumission_rappels : jamais le jeton du lien), ou « d:<demande> » quand une facture est créée sans soumission
  * (facturation directe dans /admin). Aucun renseignement personnel : des articles, des montants et des dates.
  *
@@ -25,7 +28,7 @@
  *
  * Tous les noms de ce module commencent par « fg » ou « FG_ » (le Worker est assemblé en un seul fichier).
  */
-import { lignesProjet, enSolde, part, validerAjustements } from "./stripe.js";
+import { lignesProjet, enSolde, part, validerAjustements, descriptionLigne } from "./stripe.js";
 
 const FG_COLS = "cle, demande, emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix";
 export const FG_SQL = [
@@ -36,6 +39,8 @@ const FG_SQL_LIRE = `SELECT ${FG_COLS} FROM prix_figes WHERE demande = ?1 ORDER 
 export const FG_SQL_TOUS = `SELECT ${FG_COLS} FROM prix_figes ORDER BY fige_le DESC LIMIT 2000`;
 const FG_SQL_INSERER = `INSERT INTO prix_figes (${FG_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(cle) DO NOTHING`;
 const FG_SQL_ENGAGER = "UPDATE prix_figes SET engage_le = ?1 WHERE cle = ?2 AND engage_le IS NULL";
+/** Acceptation d'une soumission figée avant la version des conditions : la version acceptée est ajoutée à ses prix. */
+const FG_SQL_ENGAGER_CONDITIONS = "UPDATE prix_figes SET engage_le = ?1, prix = ?3 WHERE cle = ?2 AND engage_le IS NULL";
 /** Étude revue avant l'acceptation : seule une ligne pas encore engagée peut être refigée. */
 const FG_SQL_REFIGER = "UPDATE prix_figes SET fige_le = ?1, version = ?2, periode = ?3, source = ?4, prix = ?5 WHERE cle = ?6 AND engage_le IS NULL";
 const FG_SQL_PURGER = "DELETE FROM prix_figes WHERE demande NOT IN (SELECT id FROM demandes)";
@@ -67,7 +72,9 @@ export const FG_HISTORIQUE = [{
   }
 }];
 
-const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "base", "remplace"];
+const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "base", "remplace", "conditions"];
+/** Version des conditions en vigueur (catalogue › entreprise.legal_maj). */
+export const fgConditions = cat => (cat.entreprise && cat.entreprise.legal_maj) || null;
 const FG_PRODUIT = /_(mensuel_)?(lancement|regulier)$/;               // lms_opt_chat_mensuel_lancement → lms_opt_chat
 const fgSomme = a => a.reduce((t, x) => t + x, 0);
 const fgTaxes = (taux, cents) => taux.map(([nom, pct]) => ({ nom, pct, montant: cents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
@@ -85,8 +92,9 @@ export function fgCalculer(cat, d, periode) {
   const calc = lignesProjet(cat, d.donnees, { prixRegulier: periode === "regulier" });
   const taux = ((cat.taxes && cat.taxes[d.region]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]);
   const type = calc.site ? "depot" : "complet";
-  const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant }));
-  const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant }));
+  const desc = cle => descriptionLigne(cat, cle, d.donnees);                         // ce que le client achète, tel qu'il l'a lu (LPC, art. 54.4 d)
+  const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant, desc: desc(l.cle) }));
+  const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant, desc: desc(m.cle) }));
   const c = lignes.map(l => Math.round(l.montant * 100)), p = lignes.map(l => part(l.montant, type)), cm = mensuels.map(m => Math.round(m.montant * 100));
   const tx = fgTaxes(taux, c), txP = fgTaxes(taux, p), txM = fgTaxes(taux, cm);
   const sous = fgSomme(c), total = sous + fgSomme(tx.map(t => t.montant)), premier = fgSomme(p) + fgSomme(txP.map(t => t.montant));
@@ -163,7 +171,8 @@ export function fgParDemande(results) {
 }
 /** Résumé lisible (liste /admin, fiche de commande de la production). */
 export const fgResume = f => (f ? { version: f.version, periode: f.periode, source: f.source, emise: f.emise, fige_le: f.fige_le, garanti_jusqu: f.garanti_jusqu,
-  engage_le: f.engage_le, sous_total: f.base ? f.base.sous_total / 100 : null, total_taxes_incluses: f.base ? f.base.total / 100 : null } : null);
+  engage_le: f.engage_le, sous_total: f.base ? f.base.sous_total / 100 : null, total_taxes_incluses: f.base ? f.base.total / 100 : null,
+  conditions: f.conditions || null } : null);       // version des conditions de service notée avec la soumission (acceptée avec elle)
 
 /**
  * Lit les lignes figées d'une demande : d.figes (toutes), d.fige (celles qui comptent : engagées, sinon encore garanties, sinon null).
@@ -212,7 +221,7 @@ export async function fgEmettre(env, cat, d, so) {
   const prec = (d.figes || []).filter(r => r.emise && r.cle !== cle).sort((a, b) => String(b.emise).localeCompare(String(a.emise)))[0];
   if (prec) prix.remplace = { emise: prec.emise, expiree: prec.garanti_jusqu, version: prec.version, total: prec.base ? prec.base.total : null };
   const f = { cle, demande: d.id, emise: so.cree, fige_le: so.cree, garanti_jusqu: so.expire, engage_le: null,
-    version: cat.version, periode, source: "emission", ...prix };
+    version: cat.version, periode, source: "emission", ...prix, conditions: fgConditions(cat) };
   await fgInserer(env, f);
   d.figes = [f, ...(d.figes || [])]; d.fige = f;
   return f;
@@ -228,7 +237,7 @@ export async function fgRefiger(env, cat, d, so, quand = new Date().toISOString(
   if (!ex) return fgEmettre(env, cat, d, so);
   const periode = fgPeriode(cat, d);
   let prix; try { prix = fgCalculer(cat, d, periode); } catch (e) { console.log(`Prix figés : étude de ${d.id} impossible à chiffrer (${e && e.message}).`); return ex; }
-  const f = { ...ex, fige_le: quand, version: cat.version, periode, source: "etude", ...prix }, p = {};
+  const f = { ...ex, fige_le: quand, version: cat.version, periode, source: "etude", ...prix, conditions: ex.conditions || fgConditions(cat) }, p = {};
   for (const k of FG_CHAMPS) if (f[k] !== undefined) p[k] = f[k];
   await env.DB.prepare(FG_SQL_REFIGER).bind(quand, f.version, periode, "etude", JSON.stringify(p), cle).run();
   d.figes = [f, ...(d.figes || []).filter(r => r.cle !== cle)]; d.fige = f;
@@ -242,10 +251,14 @@ export async function fgRefiger(env, cat, d, so, quand = new Date().toISOString(
 export async function fgEngager(env, cat, d, { so = null, quand = new Date().toISOString() } = {}) {
   const f = d.fige;
   if (f && f.engage_le) return f;
-  if (f) { await env.DB.prepare(FG_SQL_ENGAGER).bind(quand, f.cle).run(); f.engage_le = quand; return f; }
+  if (f && f.conditions) { await env.DB.prepare(FG_SQL_ENGAGER).bind(quand, f.cle).run(); f.engage_le = quand; return f; }
+  if (f) {                                               // figée avant la version des conditions : celle en vigueur, notée maintenant
+    f.conditions = fgConditions(cat); const p = {}; for (const k of FG_CHAMPS) if (f[k] !== undefined) p[k] = f[k];
+    await env.DB.prepare(FG_SQL_ENGAGER_CONDITIONS).bind(quand, f.cle, JSON.stringify(p)).run(); f.engage_le = quand; return f;
+  }
   const periode = fgPeriode(cat, d);
   const n = { cle: so ? fgCle(d.id, so.cree) : "d:" + d.id, demande: d.id, emise: so ? so.cree : null, fige_le: quand, garanti_jusqu: null, engage_le: quand,
-    version: cat.version, periode, source: so ? "acceptation" : "facture", ...fgCalculer(cat, d, periode) };
+    version: cat.version, periode, source: so ? "acceptation" : "facture", ...fgCalculer(cat, d, periode), conditions: fgConditions(cat) };
   await fgInserer(env, n);
   d.figes = [n, ...(d.figes || [])]; d.fige = n;
   return n;

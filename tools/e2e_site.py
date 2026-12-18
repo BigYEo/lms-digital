@@ -1,6 +1,7 @@
 # Parcours réel du configurateur dans un navigateur : site local, serveur simulé, charges utiles capturées dans /tmp/e2e
 # Le configurateur est sur /soumission/, le créateur de marque sur /marque/ (le Kit s'achète depuis /marque/).
 # La page de téléchargement de la Trousse (Worker, /kit/exemple) est ouverte aussi : fichiers fabriqués dans le navigateur, aucun CDN (trousse).
+# La soumission de la Trousse avant le paiement (contrat à distance, LPC) et la version permanente des conditions (contrat).
 # Utilisation : python3 -m http.server 8765 (à la racine du dépôt), puis python3 tools/e2e_site.py, puis E2E_DIR=/tmp/e2e node worker/test.mjs
 # Autre port ou autre dossier (plusieurs copies en parallèle) : E2E_PORT=8781 E2E_DIR=/tmp/e2e-prix python3 tools/e2e_site.py
 # Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude
@@ -270,6 +271,64 @@ def trousse(b):
     pg.close()
     tailles = sum(len(o) for o in fichiers.values())
     print(f"--- {nom} : bibliothèques de lmsdigital.ca/assets/vendor (SRI), aucun CDN ; {len(fichiers)} fichiers fabriqués dans le navigateur ({tailles // 1024} ko) ; fichier modifié refusé")
+
+# ---------------------------------------------------------------- contrat à distance (LPC, art. 54.4 et 54.5) : la Trousse avant le paiement
+# La soumission d'une Trousse de marque, telle que le Worker la rend (soumission.js › pageSoumission, typographie comprise), dans
+# Chromium à 390 et 1280 px : annulation (non remboursable une fois téléchargée), vendeur et son adresse, conditions dans leur version
+# permanente, tout cela AVANT la case « J'accepte » ; case obligatoire (sans elle, le formulaire ne part pas). Puis la version des
+# conditions, servie par le site local : elle existe et contient l'article 14. Captures contrat-trousse-*.png et contrat-conditions.png.
+SOUMISSION_NODE = """const R = process.env.LMS_RACINE, { readFileSync } = await import("node:fs");
+const SO = await import(R + "/worker/src/soumission.js"), T = await import(R + "/worker/src/typo.js");
+const CAT = JSON.parse(readFileSync(R + "/data/catalogue.json", "utf8")), t = new Date().toISOString(), fin = new Date(Date.now() + 30 * 864e5).toISOString();
+const d = { id: "LMS-261217-E2EK", recu: t, entreprise: "Entreprise Exemple", nom: "Camille Exemple", contact: "camille@exemple.ca", region: "QC", ajustements: [],
+  donnees: { depart: "marque", marque: { forfait: "kit", design: { nom: "Exemple Design", slogan: "", perso: "frais", sym: "mono", ico: "maison", pal: 1, ac: "", lay: "h" } } } };
+process.stdout.write(T.typoHtml(SO.pageSoumission(CAT, d, { jeton: "e2".repeat(20), cree: t, expire: fin, statut: "envoyee", accepte_le: null }, { env: { STRIPE_KEY: "sk_test_x" } })));"""
+
+def contrat(b):
+    import subprocess
+    nom = "contrat"
+    def ok(cond, msg):
+        if not cond: echecs.append("contrat : " + msg)
+    v = CAT["entreprise"]["legal_maj"]; url_c = f"https://lmsdigital.ca/conditions-{v}.html"
+    page = subprocess.run(["node", "--input-type=module", "-e", SOUMISSION_NODE], env={**os.environ, "LMS_RACINE": str(RACINE)}, capture_output=True, check=True, text=True).stdout
+    for vw in (390, 1280):
+        pg = b.new_page(viewport={"width": vw, "height": 844 if vw < 500 else 900}, is_mobile=vw < 500, has_touch=vw < 500)
+        pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+        envois = []
+        def route(r):
+            u = r.request.url
+            if u == "https://api.lmsdigital.ca/s/" + "e2" * 20:
+                if r.request.method == "POST": envois.append(r.request.post_data); return r.fulfill(status=200, headers={"Content-Type": "text/html; charset=utf-8"}, body="<p>Paiement (simulé)</p>")
+                return r.fulfill(status=200, headers={"Content-Type": "text/html; charset=utf-8"}, body=page)
+            return r.abort()
+        pg.route("**/*", route)
+        pg.goto("https://api.lmsdigital.ca/s/" + "e2" * 20); pg.wait_for_timeout(200)
+        texte = pg.inner_text("body").replace("\u00a0", " ").replace("\u202f", " ")
+        y = lambda sel: pg.locator(sel).first.bounding_box()["y"]
+        case = y('input[name="accepte"]')
+        ok(y("#avant-t") < case, f"{vw} px : « Avant d'accepter » après la case")
+        for t in ("ni reprise ni remboursée", "1 Lanctot, Gatineau (QC) J8Y 1B5", "819 921-2085", "13952983 Canada inc.", "Logo « Exemple Design »", "Logo en SVG, PNG et PDF"):
+            ok(t in texte, f"{vw} px : « {t} » absent de la page")
+        ok(y("text=ni reprise ni remboursée") < case and y("text=1 Lanctot") < case, f"{vw} px : annulation et adresse du vendeur doivent précéder la case")
+        ok(pg.locator(f'label.ok a[href="{url_c}"]').count() == 1 and pg.locator(f'.avant a[href="{url_c}"]').count() == 1, f"{vw} px : la case et « Avant d'accepter » doivent renvoyer à {url_c}")
+        ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"{vw} px : débordement horizontal")
+        pg.locator("#avant-t").scroll_into_view_if_needed(); pg.screenshot(path=f"{DOSSIER}/{nom}-trousse-{vw}.png", full_page=True)
+        pg.click("form button.btn"); pg.wait_for_timeout(300)
+        ok(not envois and pg.evaluate("document.querySelector('input[name=accepte]').validity.valueMissing"), f"{vw} px : envoyé sans la case cochée")
+        pg.check('input[name="accepte"]')
+        with pg.expect_request(lambda q: q.method == "POST"): pg.click("form button.btn")
+        ok(envois == ["accepte=1"], f"{vw} px : acceptation envoyée : {envois}")
+        pg.close()
+    # la version des conditions, à son adresse permanente (servie ici par le site local)
+    pg = b.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+    r = pg.goto(BASE + f"conditions-{v}.html"); pg.wait_for_timeout(200)
+    texte = pg.inner_text("body").replace("\u00a0", " ")
+    ok(r.status == 200 and "ce texte ne change plus" in texte and "ni repris ni remboursés" in texte and "Annulation et remboursement" in texte, f"conditions-{v}.html : {r.status}")
+    pg.screenshot(path=f"{DOSSIER}/{nom}-conditions.png"); pg.close()
+    pg = b.new_page(viewport={"width": 1280, "height": 900}); pg.goto(BASE + "conditions.html")
+    ok(pg.locator(f'a[href="conditions-{v}.html"]').count() == 1, "conditions.html : lien vers l'adresse permanente de sa version"); pg.close()
+    print(f"--- {nom} : Trousse avant le paiement (390 et 1280 px) : annulation, vendeur, conditions {v} avant la case obligatoire ; version permanente en ligne")
 
 # ---------------------------------------------------------------- d'une page à l'autre (aucun envoi)
 def liens(b):
@@ -651,6 +710,7 @@ with sync_playwright() as p:
     parcours(b, "site-cell", 390, "soumission/", site, "Voir ma soumission et payer le dépôt")
     parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger ma trousse")
     trousse(b)
+    contrat(b)
     parcours(b, "existant-cell", 390, "forfaits/", existant, "Voir ma soumission et payer")
     liens(b)
     apercu(b)
