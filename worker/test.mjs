@@ -5729,7 +5729,11 @@ function csRequete(sql) {
   // 0. une seule liste : serveur (OPTIONS_DE_GAMME), configurateur (INCL_GAMME) et phrases du catalogue (gammes[].sans_inclus)
   assert.deepEqual([...S.OPTIONS_DE_GAMME.haut], ["redaction", "anglais"]);
   assert.match(readFileSync(new URL("../assets/js/site.js", import.meta.url), "utf8"), /const INCL_GAMME = \{ haut: \["redaction", "anglais"\] \};/, "site.js › INCL_GAMME = stripe.js › OPTIONS_DE_GAMME");
-  assert.deepEqual(Object.keys(haut.sans_inclus).sort(), [...S.OPTIONS_DE_GAMME.haut].sort(), "catalogue : une phrase « sans » par option comprise");
+  // option avancée comprise au choix (décision de Simon du 18 déc. 2026) : même liste au serveur et au configurateur
+  assert.deepEqual([...S.AVANCEE_DE_GAMME.haut], ["rdv", "modele3d"]);
+  assert.match(readFileSync(new URL("../assets/js/site.js", import.meta.url), "utf8"), /const AVANCEE_GAMME = \{ haut: \["rdv", "modele3d"\] \};/, "site.js › AVANCEE_GAMME = stripe.js › AVANCEE_DE_GAMME");
+  assert.deepEqual(Object.keys(haut.sans_inclus).sort(), [...S.OPTIONS_DE_GAMME.haut, ...S.AVANCEE_DE_GAMME.haut].sort(), "catalogue : une phrase « sans » par option comprise");
+  assert.ok(haut.inclus.includes("1 option avancée au choix : rendez-vous en ligne ou modèle 3D de base") && !haut.inclus.some(t => /portail/i.test(t)), "la promesse dit ce qui est compris, sans le portail");
   assert.deepEqual(CAT.gammes.filter(g => g.sans_inclus && g.id !== "haut").map(g => g.id), [], "aucune autre gamme ne comprend d'option");
 
   // 1. Prix : jamais facturées, gardées ou retirées, même par une requête forgée ; le retrait ne baisse pas le prix
@@ -5747,15 +5751,28 @@ function csRequete(sql) {
   assert.equal(S.lignesProjet(CAT, pI({ inclus_retires: ["anglais"] }), { prixRegulier: true }).total, haut.regulier + MELI("legale").regulier, "prix réguliers : inchangé aussi");
   assert.deepEqual(cles(pI({ gamme: "minimaliste", options: ["anglais"], inclus_retires: ["anglais"] })), ["gamme_minimaliste", "opt_anglais", "mel_legale"], "autre gamme : la Version anglaise se paie, inclus_retires ignoré");
   assert.deepEqual(cles(pI({ gamme: "minimaliste", inclus_retires: ["anglais"] })), ["gamme_minimaliste", "mel_legale"]);
+  // option avancée : celle choisie (par défaut le rendez-vous) n'est jamais facturée ; l'autre se paie ; le portail jamais compris
+  for (const [o, attendu, quoi] of [
+    [{ options: ["rdv"] }, ["gamme_haut", "mel_legale"], "rendez-vous compris par défaut"],
+    [{ options: ["rdv", "modele3d"] }, ["gamme_haut", "opt_modele3d", "mel_legale"], "par défaut : le 3D se paie"],
+    [{ avancee: "modele3d", options: ["rdv", "modele3d"] }, ["gamme_haut", "opt_rdv", "mel_legale"], "3D choisi : le rendez-vous se paie"],
+    [{ avancee: "modele3d", options: ["modele3d"], inclus_retires: ["modele3d"] }, ["gamme_haut", "mel_legale"], "3D choisi puis retiré : prix inchangé"],
+    [{ avancee: "portail", options: ["portail"] }, ["gamme_haut", "opt_portail", "mel_legale"], "forgé : le portail n'est jamais compris"],
+    [{ avancee: "toString", options: ["rdv"] }, ["gamme_haut", "mel_legale"], "forgé : valeur inconnue, rendez-vous par défaut"],
+    [{ gamme: "minimaliste", avancee: "modele3d", options: ["modele3d"] }, ["gamme_minimaliste", "opt_modele3d", "mel_legale"], "autre gamme : rien de compris"]
+  ]) assert.deepEqual(cles(pI(o)), attendu, quoi);
+  assert.equal(S.lignesProjet(CAT, pI({ avancee: "modele3d", options: ["modele3d"] })).total, total, "3D choisi : total du Haut de gamme");
 
   // 2. Ce que la production saura (inclusRetires, inclusGamme : commande.json et etude.json › gamme, avis à LMS)
   assert.deepEqual(S.inclusRetires(pI({ inclus_retires: ["anglais", "page", "toString", "anglais", 3, null] })), ["anglais"], "seulement les options que la gamme comprend, une fois");
   assert.deepEqual(S.inclusRetires(pI({ inclus_retires: ["anglais", "redaction"] })), ["redaction", "anglais"]);
   for (const p of [pI({ gamme: "minimaliste", inclus_retires: ["anglais"] }), pI({ inclus_retires: "anglais" }), pI({ gamme: "toString", inclus_retires: ["anglais"] }), null, undefined, "x"])
     assert.deepEqual(S.inclusRetires(p), [], "rien de retiré : " + JSON.stringify(p));
-  assert.deepEqual(S.inclusGamme(CAT, pI({ inclus_retires: ["anglais"] })), { id: "haut", nom: "Haut de gamme", inclus: ["redaction", "anglais"], inclus_gardes: ["redaction"],
+  assert.deepEqual(S.inclusGamme(CAT, pI({ inclus_retires: ["anglais"] })), { id: "haut", nom: "Haut de gamme", avancee: "rdv", inclus: ["redaction", "anglais", "rdv"], inclus_gardes: ["redaction", "rdv"],
     inclus_retires: ["anglais"], inclus_retires_noms: ["Version anglaise"], sans_inclus: { anglais: haut.sans_inclus.anglais } }, "gamme : gardées, retirées, et ce que le client a lu");
-  assert.deepEqual(S.inclusGamme(CAT, pI()), { id: "haut", nom: "Haut de gamme", inclus: ["redaction", "anglais"], inclus_gardes: ["redaction", "anglais"], inclus_retires: [], inclus_retires_noms: [], sans_inclus: {} }, "rien de retiré : tout se produit");
+  assert.deepEqual(S.inclusGamme(CAT, pI()), { id: "haut", nom: "Haut de gamme", avancee: "rdv", inclus: ["redaction", "anglais", "rdv"], inclus_gardes: ["redaction", "anglais", "rdv"], inclus_retires: [], inclus_retires_noms: [], sans_inclus: {} }, "rien de retiré : tout se produit");
+  assert.deepEqual(S.inclusGamme(CAT, pI({ avancee: "modele3d", inclus_retires: ["modele3d"] })), { id: "haut", nom: "Haut de gamme", avancee: "modele3d", inclus: ["redaction", "anglais", "modele3d"],
+    inclus_gardes: ["redaction", "anglais"], inclus_retires: ["modele3d"], inclus_retires_noms: ["Modèle 3D interactif"], sans_inclus: { modele3d: haut.sans_inclus.modele3d } }, "3D choisi puis retiré : la production le sait");
   assert.deepEqual(S.inclusGamme(CAT, { depart: "sur-mesure", gamme: "haut", options: [], inclus_retires: ["redaction"] }).inclus_retires, ["redaction"], "sur mesure");
   assert.deepEqual(S.inclusGamme(CAT, { depart: "existant", existant: { url: "plomberieroy.ca", but: "refaire" }, gamme: "haut", options: [], inclus_retires: ["anglais"] }).inclus_retires, ["anglais"], "site actuel refait");
   for (const p of [pI({ gamme: "minimaliste", inclus_retires: ["anglais"] }), pI({ gamme: "toString" }), { depart: "marque", marque: { forfait: "kit" }, gamme: "haut", inclus_retires: ["anglais"] },
@@ -5802,7 +5819,7 @@ function csRequete(sql) {
   await hook({ id: "evt_inc1", type: "invoice.paid", data: { object: { id: fE.id, total: fE.total, metadata: { demande: "LMS-261217-INC1", type: "depot" } } } }); await Promise.all(waits);
   const cmdE = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-INC1/commande.json").at(-1).contenu, "base64").toString());
   assert.deepEqual(cmdE.gamme, S.inclusGamme(CAT, pE), "commande.json › gamme");
-  assert.deepEqual([cmdE.gamme.inclus_retires, cmdE.gamme.inclus_gardes, cmdE.gamme.sans_inclus], [["anglais"], ["redaction"], { anglais: haut.sans_inclus.anglais }], "la production sait : site en français seulement, textes écrits par LMS");
+  assert.deepEqual([cmdE.gamme.inclus_retires, cmdE.gamme.inclus_gardes, cmdE.gamme.sans_inclus, cmdE.gamme.avancee], [["anglais"], ["redaction", "rdv"], { anglais: haut.sans_inclus.anglais }, "rdv"], "la production sait : site en français seulement, textes écrits par LMS, rendez-vous compris");
   assert.deepEqual(cmdE.calcul.lignes.map(x => x.cle), ["gamme_haut", "mel_legale"]);
   // rien de retiré : la gamme est quand même dite à la production, sans ligne de plus dans l'avis
   await Promise.all(waits); sent.length = 0; waits.length = 0;
@@ -5817,7 +5834,7 @@ function csRequete(sql) {
   j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.equal(j.etude, true, "option sur étude : à l'étude");
   const ficheI = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261217-INC2/etude.json").contenu, "base64").toString());
-  assert.deepEqual([ficheI.gamme.inclus_retires, ficheI.gamme.inclus_gardes, ficheI.gamme.sans_inclus], [["redaction"], ["anglais"], { redaction: haut.sans_inclus.redaction }], "etude.json › gamme");
+  assert.deepEqual([ficheI.gamme.inclus_retires, ficheI.gamme.inclus_gardes, ficheI.gamme.sans_inclus], [["redaction"], ["anglais", "rdv"], { redaction: haut.sans_inclus.redaction }], "etude.json › gamme (rendez-vous compris par défaut)");
   const avisEt = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca" && m.subject.startsWith("À l'étude"));
   assert.ok(avisEt && sansNb(avisEt.textbody).includes(`Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Rédaction des textes (« ${haut.sans_inclus.redaction} »)`), "avis à LMS (étude) : " + (avisEt && avisEt.textbody));
   console.log("Options comprises dans la gamme (Haut de gamme) : jamais facturées, gardées ou retirées (requêtes forgées comprises) ; retrait gardé (inclus_retires) et dit à la production (commande.json et etude.json › gamme, avis à LMS) ; questionnaire : rédaction retirée → le client écrit, rien en anglais");

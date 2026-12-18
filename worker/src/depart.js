@@ -49,7 +49,7 @@ export const redactionRetiree = p => inclusRetires(p).includes("redaction");
  * La rédaction des textes est payée (option) ou comprise (Haut de gamme) : seulement alors « Écrivez-les pour moi » est offert.
  * Comprise mais retirée par le client (« Vous fournissez vos textes ; on les met en page », projet.inclus_retires) : il écrit ses textes.
  */
-export const redactionComprise = p => !!(p && (optionsDeGamme(p.gamme).includes("redaction") ? !redactionRetiree(p) : Array.isArray(p.options) && p.options.includes("redaction")));
+export const redactionComprise = p => !!(p && (optionsDeGamme(p.gamme, p).includes("redaction") ? !redactionRetiree(p) : Array.isArray(p.options) && p.options.includes("redaction")));
 /** Combien de temps le client garde les demandes reçues par son site : pour sa politique de confidentialité (lms-sites, annexe A.1, {{DUREE}}). */
 export const DUREES_CONSERVATION = [6, 12, 24];
 export const DUREE_CONSERVATION_DEFAUT = 12;

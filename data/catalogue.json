@@ -85,15 +85,19 @@
         "Animations au défilement (parallaxe, 3D)",
         "Rédaction des textes incluse",
         "Version anglaise incluse",
-        "1 option avancée : 3D, réservation ou portail"
+        "1 option avancée au choix : rendez-vous en ligne ou modèle 3D de base"
       ],
       "sans_inclus": {
         "redaction": "Vous fournissez vos textes ; on les met en page.",
-        "anglais": "Votre site sera en français seulement."
+        "anglais": "Votre site sera en français seulement.",
+        "rdv": "Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.",
+        "modele3d": "Pas de modèle 3D : vos photos présentent vos produits."
       },
       "desc_inclus": {
         "redaction": "On écrit les textes de toutes vos pages, pensés pour Google.",
-        "anglais": "Tout le site traduit en anglais, avec un bouton FR / EN."
+        "anglais": "Tout le site traduit en anglais, avec un bouton FR / EN.",
+        "rdv": "Vos clients réservent en ligne, avec confirmation et rappel par courriel.",
+        "modele3d": "Un modèle 3D de base, fait en code à partir de votre fichier 3D ou d'un objet simple. Un modèle plus complexe se fait sur soumission."
       },
       "regulier": 1999
     }

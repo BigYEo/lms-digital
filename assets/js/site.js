@@ -624,8 +624,14 @@
   // le client peut les retirer (site en français seulement, textes fournis par lui) : le total ne change pas, la production le sait
   // (projet.inclus_retires). Note affichée quand il en retire un : catalogue gammes[].sans_inclus.
   const INCL_GAMME = { haut: ["redaction", "anglais"] };
-  const INCL_TOUS = [...new Set(Object.values(INCL_GAMME).flat())];
-  const inclG = st => (INCL_GAMME[st.gamme] || []).filter(o => OPT[o]);
+  // Option avancée comprise au choix (décision de Simon du 18 déc. 2026) : rendez-vous en ligne ou modèle 3D de base ; le portail
+  // reste en option. La première est choisie d'avance (st.avancee, envoyée au serveur : projet.avancee). Même liste que
+  // stripe.js › AVANCEE_DE_GAMME. Elle se comporte comme les autres comprises : 0 $, retirable.
+  const AVANCEE_GAMME = { haut: ["rdv", "modele3d"] };
+  const INCL_TOUS = [...new Set([...Object.values(INCL_GAMME).flat(), ...Object.values(AVANCEE_GAMME).flat()])];
+  const avanceesG = st => (AVANCEE_GAMME[st.gamme] || []).filter(o => OPT[o]);
+  const avanceeG = st => { const L = avanceesG(st); return L.length ? (L.includes(st.avancee) ? st.avancee : L[0]) : null; };
+  const inclG = st => [...(INCL_GAMME[st.gamme] || []).filter(o => OPT[o]), ...(avanceeG(st) ? [avanceeG(st)] : [])];
   const sansInclus = (g, o) => (GAM[g] && GAM[g].sans_inclus && GAM[g].sans_inclus[o]) || "On ne fera pas cette partie : le total ne change pas.";
   // Description d'une option comprise dans la gamme (catalogue gammes[].desc_inclus, ex. la Rédaction couvre toutes les pages) ; sinon celle de l'option.
   const descInclus = (g, o) => (GAM[g] && GAM[g].desc_inclus && GAM[g].desc_inclus[o.id]) || o.desc;
@@ -662,7 +668,7 @@
   const CF = {
     // inclRetires : options comprises dans la gamme (INCL_GAMME) que le client a retirées pendant qu'il était à cette gamme ;
     // gardé quand il change de gamme (de retour au Haut de gamme, elles restent retirées), jusqu'à ce qu'il les recoche.
-    st: { step: "depart", depart: null, gamme: "essentiel", opts: [], inclRetires: [], plans: [], likes: [], marque: null, mel: "legale", domaine: "", region: "QC", fil: "tous", existant: { ...EX0 } },
+    st: { step: "depart", depart: null, gamme: "essentiel", opts: [], inclRetires: [], avancee: null, plans: [], likes: [], marque: null, mel: "legale", domaine: "", region: "QC", fil: "tous", existant: { ...EX0 } },
     plus: null,             // « Voir toutes les options » : ouvert ou fermé par le visiteur (null = selon les choix)
     init() {
       this.form = $("#cfgForm"); if (!this.form) return;
@@ -715,7 +721,8 @@
         this.err.textContent = "";
       });
       this.form.addEventListener("focusout", e => { const el = e.target; if (CHAMPS[el.name] && el.value.trim()) { el.dataset.vu = "1"; this.verifier(el, true); } });
-      this.form.addEventListener("change", e => { if (e.target.name === "region") { this.st.region = e.target.value === "ON" ? "ON" : "QC"; this.resume(); this.sauver(); } });
+      this.form.addEventListener("change", e => { if (e.target.name === "region") { this.st.region = e.target.value === "ON" ? "ON" : "QC"; this.resume(); this.sauver(); }
+        if (e.target.name === "cfgAv") this.avancee(e.target.value); });     // option avancée comprise, au choix (clic ou flèches)
       this.form.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches('.cfg-pane[data-k="coords"] input, .cfg-pane[data-k="existant"] input')) { e.preventDefault(); this.suivant(); } });
       document.addEventListener("lms:marque", e => { if (this.st.marque) { this.st.marque.design = e.detail; this.marqueBoite(); this.resume(); this.sauver(); } });
       DOMS.brancher(null, $("#cfgDomIn"), $("#cfgDomBtn"), $("#cfgDomR"), d => this.domaine(d));
@@ -779,6 +786,7 @@
       if (!MEL[st.mel]) st.mel = "legale";
       st.opts = Array.isArray(st.opts) ? [...new Set(st.opts.filter(o => OPT[o]))] : [];
       st.inclRetires = Array.isArray(st.inclRetires) ? [...new Set(st.inclRetires.filter(o => INCL_TOUS.includes(o) && OPT[o]))] : [];
+      st.avancee = Object.values(AVANCEE_GAMME).flat().includes(st.avancee) && OPT[st.avancee] ? st.avancee : null;
       st.plans = Array.isArray(st.plans) ? [...new Set(st.plans.filter(p => PL[p]))] : [];
       st.likes = Array.isArray(st.likes) ? st.likes.filter(l => LIKES.includes(l)) : [];
       if (st.marque) { const d = window.LMSMarque ? LMSMarque.valider(st.marque.design) : null; st.marque = FM[st.marque.forfait] ? { forfait: st.marque.forfait, design: d } : null; }
@@ -869,6 +877,17 @@
       this.maj();
       const tot = `Total inchangé : ${fmt(this.totaux().base)}.`;
       this.annoncer(i < 0 ? `${o.nom} retirée. ${sansInclus(s.gamme, id)} ${tot}` : `${o.nom} gardée : comprise dans le ${g.nom}, sans frais. ${tot}`);
+    },
+    // Option avancée comprise au choix (Haut de gamme) : la nouvelle est comprise et gardée ; l'autre redevient une option payante,
+    // non cochée (sauf si le client l'avait déjà cochée : elle reste dans st.opts, facturée). Le focus revient au bouton choisi.
+    avancee(id) {
+      const s = this.st, avant = avanceeG(s);
+      if (!avanceesG(s).includes(id) || id === avant) return;
+      s.avancee = id; s.inclRetires = s.inclRetires.filter(x => x !== id);
+      this.maj();
+      const r = $(`#cfgOpts input[name="cfgAv"][value="${id}"]`); if (r) r.focus();
+      const a = avant && OPT[avant], fa = a ? (s.opts.includes(avant) ? ` ${a.nom} reste cochée, au prix de l'option.` : ` ${a.nom} redevient une option, non cochée.`) : "";
+      this.annoncer(`${OPT[id].nom} : comprise dans le ${GAM[s.gamme].nom}, sans frais.${fa} Total : ${fmt(this.totaux().base)}.`);
     },
     // Message lu par les lecteurs d'écran (zone polie #cfgLive), à la place de l'annonce du total.
     annoncer(m) { if (!this.pret) return; clearTimeout(this.tl); this.tl = setTimeout(() => { this.live.textContent = TY.fr(m); }, 700); },
@@ -1071,6 +1090,9 @@
           return ligne("data-o", o.id, on, o.nom, (modG ? descInclus(s.gamme, o) : o.desc) + (o.etude && !lock && !modG ? " Soumission personnalisée en 24 h, avant tout paiement." : ""), px, tag, lock ? " lock" : modG ? " mod incg" : modT ? " mod" : "", sans);
         };
         const autres = CAT.options.filter(g => g.groupe !== "Marque").map(g => ({ groupe: g.groupe, items: g.items.filter(o => !rec.includes(o.id) && !inc.includes(o.id) && !incG.includes(o.id)) })).filter(g => g.items.length);
+        // Option avancée comprise au choix : boutons radio natifs (flèches au clavier), hors du formulaire envoyé (form = aucun).
+        const AV = avanceesG(s), avC = avanceeG(s);
+        const choixAv = AV.length > 1 ? `<fieldset class="av-choix"><legend>Votre option avancée comprise, au choix</legend>${AV.map(o => `<label class="av-l"><input type="radio" name="cfgAv" form="cfgAvHors" value="${o}"${o === avC ? " checked" : ""}><span>${esc(OPT[o].nom)}</span></label>`).join("")}</fieldset>` : "";
         const n = autres.reduce((a, g) => a + g.items.length, 0) + CAT.createur_marque.forfaits.length;
         const cache = autres.some(g => g.items.some(o => s.opts.includes(o.id))) || !!s.marque;
         const ouvert = this.plus === null ? cache : this.plus;
@@ -1079,7 +1101,7 @@
           : incR.length ? `${incR.map(o => OPT[o].nom).join(" et ")} fait partie de ce modèle. Les autres options sont facultatives : vous pourrez aussi en ajouter plus tard, au prix du catalogue.`
           : "Facultatif : votre site fonctionne très bien sans. Vous pourrez aussi en ajouter plus tard, au prix du catalogue.";
         $("#cfgOpts").innerHTML = (inc.length || rec.length ? `<div class="og og-rec"><h4>${t ? `Recommandé pour ${esc(t.metier)}` : "Compris pour votre site actuel"}</h4><div class="orows">${[...inc, ...rec].map(id => rangee(OPT[id])).join("")}</div></div>` : "")
-          + (incG.length ? `<div class="og og-inc"><h4>Compris dans le ${esc(GAM[s.gamme].nom)}</h4><div class="orows">${incG.map(id => rangee(OPT[id])).join("")}</div></div>` : "")
+          + (incG.length ? `<div class="og og-inc"><h4>Compris dans le ${esc(GAM[s.gamme].nom)}</h4>${choixAv}<div class="orows">${incG.map(id => rangee(OPT[id])).join("")}</div></div>` : "")
           + `<details class="cfg-more"${ouvert ? " open" : ""}><summary>${inc.length || rec.length || incG.length ? "Voir toutes les autres options" : "Voir toutes les options"} <span>(${n})</span></summary>`
           + autres.map(g => `<div class="og"><h4>${esc(g.groupe)}</h4><div class="orows">${g.items.map(rangee).join("")}</div></div>`).join("")
           + `<div class="og"><h4>Marque (créateur de marque)</h4><div class="orows">${CAT.createur_marque.forfaits.map(f => ligne("data-fm", f.id, aMarque(f.id), f.nom, f.texte + " " + f.inclus[0] + ".", fmt(f.prix))).join("")}</div></div></details>`;
@@ -1272,7 +1294,7 @@
         projet: { ref: "", version: CAT.version, date: "", depart: s.depart,
           ...(s.depart === "existant" ? { existant: { url: exu, but: s.existant.but, plateforme: s.existant.plateforme,
             voie: s.existant.but !== "refaire" && ["refaire", "etude"].includes(exm) ? exm : null } } : {}),
-          gamme: site ? s.gamme : null, options: fact, ...(incG.length ? { inclus_retires: incRet } : {}), mise_en_ligne: site ? s.mel : dem ? dem.mise_en_ligne : null, domaine: site || dem ? s.domaine || null : null,
+          gamme: site ? s.gamme : null, options: fact, ...(incG.length ? { inclus_retires: incRet } : {}), ...(site && avanceeG(s) ? { avancee: avanceeG(s) } : {}), mise_en_ligne: site ? s.mel : dem ? dem.mise_en_ligne : null, domaine: site || dem ? s.domaine || null : null,
           forfaits_mensuels: site ? s.plans : dem ? (dem.forfaits || []) : [], marque: exm && exm !== "refaire" ? null : s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, telephone: tel || null, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: k.txC / 100, total: k.totalC / 100, mensuel: k.mens } }
       };
       const re = this.refEnvoi(donnees), code = re.ref;
