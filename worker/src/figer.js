@@ -39,6 +39,8 @@ const FG_SQL_ENGAGER = "UPDATE prix_figes SET engage_le = ?1 WHERE cle = ?2 AND 
 /** Étude revue avant l'acceptation : seule une ligne pas encore engagée peut être refigée. */
 const FG_SQL_REFIGER = "UPDATE prix_figes SET fige_le = ?1, version = ?2, periode = ?3, source = ?4, prix = ?5 WHERE cle = ?6 AND engage_le IS NULL";
 const FG_SQL_PURGER = "DELETE FROM prix_figes WHERE demande NOT IN (SELECT id FROM demandes)";
+/** Province de l'adresse d'affaires différente de celle du départ : mêmes lignes, taxes de la province de l'adresse (fgRegion). */
+const FG_SQL_TAXES = "UPDATE prix_figes SET prix = ?1 WHERE cle = ?2";
 /** Indices pour la migration : la dernière soumission (ou des NULL), les factures du projet et la première facturée. */
 const FG_FACT = "FROM factures f WHERE f.demande = ?1 AND f.statut != 'void' AND f.type IN ";
 const FG_SQL_INDICES = "SELECT s.cree, s.expire, s.statut, s.accepte_le, " +
@@ -83,17 +85,19 @@ export async function fgTables(env) { for (const q of FG_SQL) await env.DB.prepa
  */
 export function fgCalculer(cat, d, periode) {
   const calc = lignesProjet(cat, d.donnees, { prixRegulier: periode === "regulier" });
-  const taux = ((cat.taxes && cat.taxes[d.region]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]);
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant }));
   const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant }));
-  const c = lignes.map(l => Math.round(l.montant * 100)), p = lignes.map(l => part(l.montant, type)), cm = mensuels.map(m => Math.round(m.montant * 100));
+  return fgAvecTaxes(cat, { v: 1, site: calc.site, type, lignes, mensuels }, d.region);
+}
+/** Taux et montants de taxes de la province (QC ou ON) sur des lignes figées : sous-total, taxes, total, premier paiement et solde, en cents. */
+function fgAvecTaxes(cat, prix, region) {
+  const r = region === "ON" ? "ON" : "QC", taux = ((cat.taxes && cat.taxes[r]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]), type = prix.type;
+  const c = prix.lignes.map(l => Math.round(l.montant * 100)), p = prix.lignes.map(l => part(l.montant, type)), cm = (prix.mensuels || []).map(m => Math.round(m.montant * 100));
   const tx = fgTaxes(taux, c), txP = fgTaxes(taux, p), txM = fgTaxes(taux, cm);
   const sous = fgSomme(c), total = sous + fgSomme(tx.map(t => t.montant)), premier = fgSomme(p) + fgSomme(txP.map(t => t.montant));
-  return {
-    v: 1, site: calc.site, type, region: d.region === "ON" ? "ON" : "QC", taux, lignes, mensuels,
-    base: { sous_total: sous, taxes: tx, total, premier, solde: total - premier, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) }
-  };
+  return { ...prix, region: r, taux,
+    base: { sous_total: sous, taxes: tx, total, premier, solde: total - premier, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) } };
 }
 
 /** Premier paiement (dépôt ou complet), taxes incluses, ajustements compris : comme soumission.js › chiffrer. */
@@ -248,6 +252,20 @@ export async function fgEngager(env, cat, d, { so = null, quand = new Date().toI
     version: cat.version, periode, source: so ? "acceptation" : "facture", ...fgCalculer(cat, d, periode) };
   await fgInserer(env, n);
   d.figes = [n, ...(d.figes || [])]; d.fige = n;
+  return n;
+}
+
+/**
+ * Adresse d'affaires dans une autre province que celle choisie au départ (soumission.js › adrRegion, à l'acceptation) : les lignes
+ * figées ne bougent pas (prix garantis), seules les taxes suivent la province de l'adresse. Une écriture, seulement si la province change.
+ */
+export async function fgRegion(env, cat, d, region) {
+  const f = d.fige, r = region === "ON" ? "ON" : "QC";
+  if (!f || !Array.isArray(f.lignes) || (f.region === "ON" ? "ON" : "QC") === r) return f;
+  const n = fgAvecTaxes(cat, { ...f, type: f.type || (f.site ? "depot" : "complet") }, r), p = {};
+  for (const k of FG_CHAMPS) if (n[k] !== undefined) p[k] = n[k];
+  await env.DB.prepare(FG_SQL_TAXES).bind(JSON.stringify(p), f.cle).run();
+  d.figes = [n, ...(d.figes || []).filter(x => x.cle !== f.cle)]; d.fige = n;
   return n;
 }
 

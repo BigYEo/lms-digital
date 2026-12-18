@@ -16,7 +16,7 @@
  *   année (réglage « feries », vrai par défaut ; « feries_26dec » ajoute le 26 décembre). Les « conges » s'y ajoutent.
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
-import { ID_SITE, originesSite } from "./sites.js";
+import { ID_SITE, originesSite, piedCommerce } from "./sites.js";
 import { envoisPossible } from "./envois.js";
 import { fiLireBorne, fiIp } from "./fiabilite.js";
 
@@ -28,6 +28,8 @@ export const RV_FUSEAUX = {
 };
 export const RV_PAS = [15, 30, 60];
 export const RV_RETENTION_JOURS = 90;          // rendez-vous effacés 90 jours après leur date
+/** Activation refusée sans adresse postale du commerce (sites.adresse) : elle paraît au bas des courriels envoyés à ses clients. */
+export const RV_SANS_ADRESSE = "Adresse postale du commerce manquante : ajoutez-la à la fiche du site (POST /admin/sites, champ adresse, avec le code postal). Elle paraît au bas des courriels envoyés à ses clients (Loi canadienne anti-pourriel).";
 export const RV_MAX_PAR_COURRIEL = 3;          // rendez-vous à venir par courriel et par site
 export const RV_MAX_PAR_IP_HEURE = 5;          // réservations par adresse IP (empreinte) et par heure, tous sites
 export const RV_RAPPELS_LOT = 5;               // rappels envoyés au plus par passage (aux 5 minutes)
@@ -59,13 +61,13 @@ const RV_SQL_DEMO = "INSERT OR IGNORE INTO rdv_reglages (site_id, actif, service
 const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) " +
   "ON CONFLICT(site_id) DO UPDATE SET actif = excluded.actif, services = excluded.services, horaires = excluded.horaires, conges = excluded.conges, pas_min = excluded.pas_min, delai_h = excluded.delai_h, horizon_j = excluded.horizon_j, fuseau = excluded.fuseau, adresse = excluded.adresse, maj = excluded.maj, feries = excluded.feries, feries_26dec = excluded.feries_26dec";
 const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec FROM rdv_reglages ORDER BY site_id";
-const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, g.feries, g.feries_26dec FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
+const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.adresse AS site_adresse, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, g.feries, g.feries_26dec FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
 const RV_SQL_OCCUPES = "SELECT debut, fin FROM rdv WHERE site_id = ?1 AND statut = 'confirme' AND fin > ?2 AND debut < ?3";
 const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip";
 // Vérifie le chevauchement dans la même instruction que l'insertion (atomique) ; l'index unique (site_id, debut) est le filet de sécurité.
 const RV_SQL_INSERER = "INSERT INTO rdv (id, site_id, service, debut, fin, nom, courriel, telephone, note, statut, jeton_hash, rappel_envoye, ip_hash, cree) " +
   "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'confirme', ?10, ?11, ?12, ?13 WHERE NOT EXISTS (SELECT 1 FROM rdv WHERE site_id = ?2 AND statut = 'confirme' AND debut < ?5 AND fin > ?4)";
-const RV_COLS = "r.id, r.site_id, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree, s.nom AS site_nom, s.courriel AS site_courriel, s.domaines AS site_domaines, g.adresse, g.fuseau " +
+const RV_COLS = "r.id, r.site_id, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree, s.nom AS site_nom, s.courriel AS site_courriel, s.domaines AS site_domaines, s.adresse AS site_adresse, g.adresse, g.fuseau " +
   "FROM rdv r JOIN sites s ON s.id = r.site_id LEFT JOIN rdv_reglages g ON g.site_id = r.site_id";
 const RV_SQL_PAR_JETON = "SELECT " + RV_COLS + " WHERE r.site_id = ?1 AND r.jeton_hash = ?2";
 const RV_SQL_PAR_ID = "SELECT " + RV_COLS + " WHERE r.id = ?1";
@@ -403,7 +405,9 @@ function rvQuand(rdv, f) {
   const d = Date.parse(rdv.debut);
   return { date: rvDateLongue(d, f), court: rvDateCourte(d, f), heure: rvHeureDe(d, f), fin: rvHeureDe(Date.parse(rdv.fin), f), fuseau: RV_FUSEAUX[f] };
 }
-const RV_PIED = "Rendez-vous en ligne par LMS Digital (lmsdigital.ca). Vos coordonnées servent seulement à ce rendez-vous et sont effacées 90 jours après sa date.";
+/** Pied des courriels au client du commerce (LCAP : nom, adresse postale et coordonnées du commerce, LMS qui envoie pour lui, « ARRÊT »). */
+const rvPied = site => piedCommerce(site, "ses rendez-vous", "Vous recevez ce courriel parce que vous avez pris rendez-vous en ligne.",
+  "Vos coordonnées servent seulement à ce rendez-vous et sont effacées 90 jours après sa date.");
 const rvPrenom = nom => String(nom || "").split(/\s+/)[0];
 const rvLignes = l => l.filter(x => x !== null && x !== undefined).join("\n");
 export function rvCourrielClient(site, reg, rdv, lienAnnuler) {
@@ -411,7 +415,7 @@ export function rvCourrielClient(site, reg, rdv, lienAnnuler) {
   return { objet: `Rendez-vous confirmé · ${site.nom} · ${q.court} à ${q.heure}`, corps: rvLignes([
     `Bonjour ${rvPrenom(rdv.nom)},`, "", `Votre rendez-vous avec ${site.nom} est confirmé.`, "",
     `Service : ${rdv.service}`, `Date : ${q.date}`, `Heure : ${q.heure} à ${q.fin} (${q.fuseau})`, reg.adresse ? `Adresse : ${reg.adresse}` : null, "",
-    `Un empêchement ? Annulez en un clic : ${lienAnnuler}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", rdv.rappel ? "Vous recevrez un rappel la veille." : null, rdv.rappel ? "" : null, "—", RV_PIED]) };
+    `Un empêchement ? Annulez en un clic : ${lienAnnuler}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", rdv.rappel ? "Vous recevrez un rappel la veille." : null, rdv.rappel ? "" : null, rvPied(site)]) };
 }
 export function rvCourrielCommerce(site, reg, rdv) {
   const q = rvQuand(rdv, reg.fuseau);
@@ -425,7 +429,7 @@ function rvCourrielRappel(site, f, rdv, adresse, maintenant) {
   return { objet: `Rappel : rendez-vous ${quand} à ${q.heure} · ${site.nom}`, corps: rvLignes([
     `Bonjour ${rvPrenom(rdv.nom)},`, "", `Petit rappel : votre rendez-vous avec ${site.nom} est ${quand}.`, "",
     `Service : ${rdv.service}`, `Date : ${q.date}`, `Heure : ${q.heure} à ${q.fin} (${q.fuseau})`, adresse ? `Adresse : ${adresse}` : null, "",
-    "Un empêchement ? Utilisez le lien d'annulation de votre courriel de confirmation, ou répondez à ce courriel pour prévenir " + site.nom + ".", "", "—", RV_PIED]) };
+    "Un empêchement ? Utilisez le lien d'annulation de votre courriel de confirmation, ou répondez à ce courriel pour prévenir " + site.nom + ".", "", rvPied(site)]) };
 }
 function rvCourrielAnnulation(site, f, rdv, parLms) {
   const q = rvQuand(rdv, f);
@@ -438,7 +442,7 @@ function rvCourrielAnnulationClient(site, f, rdv, origine) {
   const q = rvQuand(rdv, f);
   return { objet: `Rendez-vous annulé · ${site.nom} · ${q.court} à ${q.heure}`, corps: rvLignes([
     `Bonjour ${rvPrenom(rdv.nom)},`, "", `Votre rendez-vous avec ${site.nom} du ${q.date} à ${q.heure} est annulé.`, "",
-    `Pour en prendre un autre : ${origine}/r/${site.id}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", "—", RV_PIED]) };
+    `Pour en prendre un autre : ${origine}/r/${site.id}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", rvPied(site)]) };
 }
 
 /** Réserve une place dans le plafond quotidien de courriels (compteur atomique). reserve : places gardées pour les confirmations. */
@@ -563,7 +567,7 @@ async function rvAnnulation(req, env, ctx, o, id, jeton) {
   await o.assurerTables(env);
   const r = await env.DB.prepare(RV_SQL_PAR_JETON).bind(id, await o.hacher(jeton, "rdv")).first();
   if (!r) return invalide();
-  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines }, f = rvFuseau(r.fuseau);
+  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, f = rvFuseau(r.fuseau);
   const page = (etat, status = 200) => rvHtml(rvPageAnnulation(site, f, r, etat, "/r/" + id + "/annuler/" + jeton), status, site);
   if (r.statut !== "confirme") return page("deja");
   if (Date.parse(r.debut) <= Date.now()) return page("passe");
@@ -584,8 +588,10 @@ async function rvAdminReglages(req, env, o) {
     let b; try { b = await req.json(); } catch { b = null; }
     const { reglages: g, erreur } = rvValiderReglages(b);
     if (erreur) return rvJson({ ok: false, erreur }, 400);
-    const s = await env.DB.prepare("SELECT id, nom FROM sites WHERE id = ?1").bind(g.site_id).first();
+    const s = await env.DB.prepare("SELECT id, nom, adresse FROM sites WHERE id = ?1").bind(g.site_id).first();
     if (!s) return rvJson({ ok: false, erreur: "Site introuvable : créez d'abord sa fiche (POST /admin/sites)." }, 404);
+    // LCAP : les courriels aux clients du commerce donnent son adresse postale ; pas d'activation sans elle.
+    if (g.actif && !s.adresse) return rvJson({ ok: false, erreur: RV_SANS_ADRESSE }, 400);
     await env.DB.prepare(RV_SQL_REGLER).bind(g.site_id, g.actif, JSON.stringify(g.services), JSON.stringify(g.horaires), JSON.stringify(g.conges),
       g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, new Date().toISOString(), g.feries ? 1 : 0, g.feries_26dec ? 1 : 0).run();
     return rvJson({ ok: true, reglages: g, lien: new URL(req.url).origin + "/r/" + g.site_id });
@@ -599,7 +605,7 @@ async function rvAdminListe(req, env, o) {
   if (!(await o.autorise(req, env))) return rvJson({ ok: false, erreur: "Clé invalide." }, 401);
   await o.assurerTables(env);
   const maintenant = new Date(), origine = new URL(req.url).origin;
-  const { results: ss } = await env.DB.prepare("SELECT id, nom, domaines, actif FROM sites ORDER BY nom").all();
+  const { results: ss } = await env.DB.prepare("SELECT id, nom, domaines, actif, adresse FROM sites ORDER BY nom").all();
   const { results: gs } = await env.DB.prepare(RV_SQL_REGLAGES).all();
   const { results: rs } = await env.DB.prepare(RV_SQL_A_VENIR).bind(maintenant.toISOString()).all();
   const q = await env.DB.prepare(RV_SQL_QUOTA_LIRE).bind(maintenant.toISOString().slice(0, 10)).first();
@@ -607,7 +613,7 @@ async function rvAdminListe(req, env, o) {
   const sites = (ss || []).map(s => {
     const reg = regDe[s.id] || null, f = reg ? reg.fuseau : "America/Toronto";
     const rdv = (rs || []).filter(r => r.site_id === s.id).map(r => ({ ...r, quand: rvDateCourte(Date.parse(r.debut), f) + ", " + rvHeureDe(Date.parse(r.debut), f) + " à " + rvHeureDe(Date.parse(r.fin), f) }));
-    return { id: s.id, nom: s.nom, actif: s.actif, lien: origine + "/r/" + s.id, reglages: reg, rdv };
+    return { id: s.id, nom: s.nom, actif: s.actif, adresse: s.adresse || null, ...(reg && reg.actif && !s.adresse ? { avertissement: RV_SANS_ADRESSE } : {}), lien: origine + "/r/" + s.id, reglages: reg, rdv };
   });
   return rvJson({ ok: true, courriels: { jour: maintenant.toISOString().slice(0, 10), n: q ? q.n : 0, plafond: Number(env.RDV_COURRIELS_JOUR) || RV_COURRIELS_JOUR, actifs: !!env.ZEPTO_TOKEN }, sites });
 }
@@ -620,7 +626,7 @@ async function rvAdminAnnuler(req, env, ctx, o) {
   if (!r) return rvJson({ ok: false, erreur: "Rendez-vous introuvable." }, 404);
   const u = r.statut === "confirme" ? await env.DB.prepare(RV_SQL_ANNULER).bind(r.id).run() : null;
   if (!u || !u.meta || !u.meta.changes) return rvJson({ ok: false, erreur: "Ce rendez-vous est déjà annulé." }, 409);
-  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, f = rvFuseau(r.fuseau);
+  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, f = rvFuseau(r.fuseau);
   const cc = rvCourrielAnnulationClient(site, f, r, new URL(req.url).origin), cm = rvCourrielAnnulation(site, f, r, true);
   ctx.waitUntil((async () => {
     await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
@@ -643,7 +649,7 @@ export async function rvRouter(req, env, ctx, o) {
   if (r[3] !== undefined) return m === "OPTIONS" ? new Response(null, { status: 403 }) : rvAnnulation(req, env, ctx, o, id, r[3]);
   await o.assurerTables(env);
   const row = await env.DB.prepare(RV_SQL_SITE).bind(id).first();
-  const site = row && Number(row.site_actif) ? { id: row.id, nom: row.nom, domaines: row.domaines, courriel: row.courriel } : null;
+  const site = row && Number(row.site_actif) ? { id: row.id, nom: row.nom, domaines: row.domaines, courriel: row.courriel, adresse: row.site_adresse || null } : null;
   const reg = site ? rvDepuisLigne({ ...row, actif: row.rv_actif }) : null;
   const h = rvCors(site, req.headers.get("Origin") || "");
   if (m === "OPTIONS") return reg && h["Access-Control-Allow-Origin"] ? new Response(null, { status: 204, headers: h }) : new Response(null, { status: 403 });
@@ -670,7 +676,7 @@ export async function rvRappels(env, o, maintenant = Date.now()) {
     if (!(await rvQuota(env, RV_RESERVE_CONFIRMATIONS))) { console.log("Rappels de rendez-vous : plafond quotidien atteint, reprise demain."); break; }
     const pris = await env.DB.prepare(RV_SQL_RAPPEL_PRIS).bind(r.id).run();
     if (!pris.meta || !pris.meta.changes) continue;                 // déjà pris par un autre passage
-    const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
+    const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
     const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "normal", differer: false });
     if (res && res.plafond) { await env.DB.prepare(RV_SQL_RAPPEL_RENDRE).bind(r.id).run(); console.log("Rappels de rendez-vous : plafond commun atteint, reprise au prochain passage."); break; }
     if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));

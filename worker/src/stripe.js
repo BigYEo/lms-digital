@@ -397,14 +397,25 @@ export async function tauxTaxes(env, region) {
 
 const courrielValide = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(String(s || ""));
 
+/**
+ * Client Stripe de la demande. Adresse d'affaires donnée à l'acceptation (donnees.adresse_affaires, soumission.js) : elle va au client
+ * Stripe, qui l'imprime sur ses factures ; sinon, comme avant, la province seulement. Aucun appel de plus : elle part avec la création.
+ */
 export async function creerClient(env, d) {
+  const a = adresseClient(d);
   return appel(env, "POST", "customers", {
     name: d.nom || d.entreprise, email: courrielValide(d.contact) ? d.contact : undefined,
     phone: courrielValide(d.contact) ? undefined : d.contact,
     description: d.entreprise, preferred_locales: ["fr-CA"],
-    address: { country: "CA", state: d.region === "ON" ? "ON" : "QC" },
+    address: a ? { line1: a.rue, city: a.ville, postal_code: a.code_postal, state: a.province, country: "CA" } : { country: "CA", state: d.region === "ON" ? "ON" : "QC" },
     metadata: { demande: d.id, entreprise: d.entreprise }
-  }, { idem: "lms-client-" + d.id });
+  }, { idem: "lms-client-" + d.id + (a ? "-" + a.code_postal.replace(" ", "") : "") });
+}
+/** Adresse d'affaires gardée avec la demande (forme vérifiée à l'acceptation), ou null. */
+function adresseClient(d) {
+  const a = d && d.donnees && d.donnees.adresse_affaires;
+  const ok = v => typeof v === "string" && v.length > 1 && v.length <= 120;
+  return a && typeof a === "object" && ok(a.rue) && ok(a.ville) && /^[A-Z]\d[A-Z] \d[A-Z]\d$/.test(a.code_postal || "") && /^[A-Z]{2}$/.test(a.province || "") ? a : null;
 }
 
 const TITRES = {

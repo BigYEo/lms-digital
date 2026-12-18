@@ -46,8 +46,41 @@ Un panier standard reçoit sa soumission dès la demande (voir « Parcours d'ach
 donne aussi un lien privé (valide 30 jours), par exemple après une soumission expirée.
 La page montre les lignes figées à l'émission (voir « Prix figés »), les taxes, le dépôt, les forfaits mensuels, les conditions
 et « Prix garantis jusqu'au <échéance> » (« jusqu'à la livraison » une fois acceptée).
-Le client coche « J'accepte » : l'acceptation est enregistrée (date, empreinte d'IP), la facture du dépôt
+Le client donne l'adresse de son entreprise et coche « J'accepte » : l'acceptation est enregistrée (date, empreinte d'IP), la facture du dépôt
 (ou du paiement complet pour une marque seule) est créée dans Stripe et il arrive sur la page de paiement.
+
+### Adresse d'affaires et taxes (TVH de l'Ontario)
+Règle (ARC, mémorandum TPS/TVH 3-3-6 ; registre juridique « tax-ontario-lieu-fourniture », *à valider par le comptable*) : un service est
+fourni dans la province de l'**adresse** d'affaires (ou du domicile) du client obtenue dans le cours normal des affaires ; un courriel ou une
+adresse IP ne compte pas. Le configurateur ne demande que la province (« Province de l'entreprise ») ; l'adresse est demandée à l'acceptation.
+
+- **Formulaire d'acceptation** (`/s/<jeton>`, sans script) : « Adresse de votre entreprise », trois champs (`rue` `autocomplete="street-address"`,
+  `ville` `address-level2`, `code_postal` `postal-code`), préremplis avec l'adresse déjà gardée ou ce que le client vient de taper, puis la case
+  et le bouton. Avis sous les champs (Loi 25) : à quoi sert l'adresse, combien de temps elle est gardée, lien vers la politique (§ 3, 4 et 8).
+  Une soumission acceptée avant cette mise à jour et pas encore facturée demande l'adresse avant de créer la facture (bouton « Payer »).
+- **Province** : déduite de la première lettre du code postal (`soumission.js › adrProvince` : G, H, J → QC ; K, L, M, N, P → ON ; X0A à X0C → NU…).
+  Validation : numéro et rue, ville, code postal canadien (`adrValider` ; une case postale convient). Erreur : 400, message en haut, champ en
+  `aria-invalid`, rien à retaper, rien d'accepté ni de facturé.
+- **Taxes** (`adrRegion`) : Québec → TPS + TVQ, Ontario → TVH 13 %. Si la province de l'adresse n'est pas celle choisie au départ, la page
+  revient avec « Votre adresse est en Ontario : les taxes changent », le nouveau total, le nouveau dépôt et les mensualités (avec les anciens
+  montants), le détail déjà recalculé et le bouton « Confirmer et payer le dépôt · <nouveau montant> » (champ caché `taxes`). Rien n'est
+  accepté, enregistré ni facturé avant ce deuxième geste : jamais de changement silencieux du montant. Code postal corrigé vers la province de
+  départ : aucune taxe ne change, acceptation directe.
+- **Hors Québec et Ontario** : comportement d'avant gardé (le configurateur n'offre que QC et ON ; le serveur traite toute autre valeur comme QC) :
+  taxes de la province choisie au départ, aucune étape de plus ; l'adresse est gardée telle quelle (province BC, AB…) et l'avis
+  « Soumission acceptée » à `NOTIFIER` dit « À vérifier : adresse hors Québec et Ontario… à valider avec le comptable avant d'encaisser ».
+- **Où elle est gardée** : `demandes.donnees.adresse_affaires` = `{ rue, ville, code_postal, province, recueillie_le, region_choisie? }`
+  (`region_choisie` seulement si la province a changé), et `demandes.region` suit l'adresse (`SQL_ADRESSE`, `json_set`). Même conservation,
+  même exportation (`/admin/export`, ligne `demande`) et même destruction que le reste de la demande. Les prix figés gardent leurs lignes ;
+  seules leurs taxes passent à la province de l'adresse (`figer.js › fgRegion`, une écriture, seulement si la province change). Pas dans
+  `commande.json` (la production n'en a pas besoin) ; l'archive comptable garde la province seulement.
+- **Stripe** : le client Stripe est créé avec l'adresse complète (`address.line1`, `city`, `postal_code`, `state`, `country`) : elle
+  s'imprime sur ses factures. Aucun appel de plus (elle part avec la création ; clé d'idempotence `lms-client-<demande>-<code postal>`).
+  Un client Stripe créé avant l'adresse (facture directe dans /admin) n'est pas mis à jour : corriger son adresse dans Stripe au besoin.
+- **Avis à LMS** : « Adresse d'affaires : … », et « Taxes : TVH (Ontario), selon l'adresse ; province choisie au départ : Québec. Le client a vu
+  et confirmé le nouveau montant. » quand elle a changé.
+- **Coût** : acceptation dans la même province : 1 écriture D1 de plus (11 allers-retours D1 en tout + 4 appels Stripe + 1 par ligne + 1 courriel) ;
+  province changée : 1 de plus (prix figés). Aucun appel réseau ajouté.
 
 ## Parcours d'achat : de la demande au paiement (`src/parcours.js`)
 
@@ -93,7 +126,7 @@ au déploiement : changer un drapeau `etude` demande un nouveau déploiement (au
 
 | État | Étape mise en évidence | Bouton |
 |---|---|---|
-| Pas acceptée | 1 Vérifier | « Accepter et payer le dépôt » (case des conditions, puis Stripe en un geste) |
+| Pas acceptée | 1 Vérifier | « Accepter et payer le dépôt » (adresse de l'entreprise et case des conditions, puis Stripe en un geste ; taxes changées par l'adresse : « Confirmer et payer le dépôt », voir « Adresse d'affaires et taxes ») |
 | Acceptée, pas payée | 3 Payer le dépôt | « Payer le dépôt maintenant » (page de la facture Stripe ; créée au besoin) |
 | Dépôt payé | 4 Questionnaire (ou Télécharger) | « Remplir le questionnaire de démarrage » (ou « Télécharger votre Trousse de marque ») |
 | Questionnaire reçu | tout est fait | aucun, sauf « Payer le solde » quand la facture du solde est ouverte |
@@ -300,6 +333,29 @@ while IFS=$'\t' read -r chemin taille parties; do
 done
 ```
 
+## Courriels envoyés pour les clients : identification et désabonnement (LCAP)
+
+LCAP, art. 6(6) : un message transactionnel (confirmation, rappel, avis sur un compte) est dispensé **du consentement seulement** ;
+l'identification (nom, adresse postale, moyen de contact) et un moyen de désabonnement valide 60 jours restent exigés (art. 6(2), 11 ;
+Règlement du CRTC, art. 2 et 3). Registre juridique : « casl-transactionnels-sites-clients ».
+
+- **Au client d'un commerce** (rendez-vous : confirmation, rappel, annulation ; espace client : lien de connexion, avis de document ou de
+  facture) : pied `sites.js › piedCommerce` : nom du commerce · son adresse postale (`sites.adresse`) · son courriel · son domaine ; « Courriel
+  envoyé pour <commerce> par LMS Digital (13952983 Canada inc.), 1 Lanctot, Gatineau (Québec) J8Y 1B5, qui gère ses rendez-vous (son espace
+  client) en ligne » ; « Pour ne plus recevoir de messages non essentiels de <commerce>, répondez « ARRÊT » à ce courriel » (la réponse va au
+  commerce : `repondreA` = `sites.courriel`) ; rendez-vous : la phrase de conservation (90 jours). Le commerce traite chaque « ARRÊT » sans délai
+  (10 jours ouvrables au plus).
+- **Adresse du commerce exigée** : `POST /admin/rdv-reglages` et `POST /admin/portail` refusent l'activation (400) tant que la fiche n'a pas
+  d'adresse ; une mise en pause reste permise. `GET /admin/rdv` signale un site actif sans adresse (`avertissement`) ; les démos (sans adresse)
+  gardent le nom du commerce, ses coordonnées et l'adresse de LMS.
+- **De LMS à ses propres clients** : pied de `data/courriels.json` (nom, NEQ, 1 Lanctot, Gatineau (Québec) J8Y 1B5, téléphone, courriel,
+  « répondez « désabonner » ») ; `sites.js › LMS_IDENT` en est la copie exacte (vérifié par les tests). Filet (`sites.js › piedLcap`, appelé par
+  `envoyerZepto`, file d'attente comprise) : un courriel qui sort de LMS sans ce pied le reçoit (« Merci ! Prochaine étape », avis aux
+  commerces, demandes de modifications, avis de destruction…) ; jamais deux fois, jamais vers une adresse `@lmsdigital.ca`. Quand la
+  réponse ne vient pas à LMS (avis relayé : `repondreA` = un client du commerce ou un visiteur), le désabonnement passe par info@lmsdigital.ca.
+- Rapport mensuel des sites (`surveillance.js`) : `LMS_IDENT` et « répondez « désabonner » ».
+- Boutiques : le serveur n'écrit pas aux acheteurs (reçus envoyés par Stripe au nom du commerce) ; l'avis de commande va au marchand (pied de LMS).
+
 ## Courriels : plafond commun (`src/envois.js`)
 
 ZeptoMail (Zoho CPaaS, Canada) n'accepte que **100 courriels par jour** tant que la validation du compte n'est pas faite. **Simon : faire la validation du compte ZeptoMail (tâche s07 du Centre de commande).** Ensuite, la limite suit les crédits achetés : changer `COURRIELS_JOUR` dans `wrangler.toml` (ex. `"1000"`), rien d'autre.
@@ -342,8 +398,11 @@ Variables facultatives (`wrangler.toml`, `[vars]`) : `COURRIELS_JOUR` (100), `CO
 Un seul relais pour tous les sites livrés. Le formulaire du site client envoie au serveur, qui vérifie l'origine (domaines de la fiche, avec et sans `www`, HTTPS seulement), filtre les robots (champ piège `site_web` ; 5 messages par 10 minutes et 15 par 24 h par adresse IP, 100 par 24 h par site ; courriels dans la part des visiteurs du plafond commun), garde une copie 90 jours et transmet au courriel du client par ZeptoMail. Le client répond directement au visiteur (« Répondre » = courriel du visiteur).
 
 1. Créer la fiche (clé d'administration) :
-   `POST /admin/sites` avec `{ "id": "toitures-gagnon", "nom": "Toitures Gagnon", "domaines": ["toituresgagnon.ca"], "courriel": "marc@toituresgagnon.ca" }`.
-   `GET /admin/sites` liste les fiches et le nombre de messages des 30 derniers jours.
+   `POST /admin/sites` avec `{ "id": "toitures-gagnon", "nom": "Toitures Gagnon", "domaines": ["toituresgagnon.ca"], "courriel": "marc@toituresgagnon.ca", "adresse": "12, rue Principale, Gatineau (Québec) J8Y 1A1" }`.
+   `adresse` : adresse postale du commerce, une ligne avec le code postal (une case postale convient) ; facultative pour le formulaire, **exigée pour
+   activer la prise de rendez-vous ou l'espace client** (voir « Courriels envoyés pour les clients »). Une mise à jour sans `adresse` garde celle
+   qui est connue. Le questionnaire de démarrage la remplit aussi (champ « Adresse », s'il contient un code postal).
+   `GET /admin/sites` liste les fiches (adresse comprise) et le nombre de messages des 30 derniers jours.
 2. Dans le site client, sans JavaScript :
 
 ```html
@@ -404,7 +463,7 @@ Option « Rendez-vous en ligne » des sites clients (prix dans `data/catalogue.j
 
 **Conservation** : rendez-vous effacés 90 jours après leur date ; annulations effacées dès que leur date est passée (purge quotidienne). Le jeton d'annulation n'est gardé que haché.
 
-1. Créer la fiche du site (`POST /admin/sites`, voir plus haut), puis ses réglages, ou cliquer « Activer la prise de rendez-vous » dans /admin et ajuster le JSON :
+1. Créer la fiche du site (`POST /admin/sites`, voir plus haut, **avec son adresse postale** : sans elle, l'activation est refusée), puis ses réglages, ou cliquer « Activer la prise de rendez-vous » dans /admin et ajuster le JSON :
 
 ```json
 POST /admin/rdv-reglages
@@ -598,7 +657,7 @@ Erreurs : `{ ok: false, erreur, code }` (ex. `client-existe`, `fichier-type`, `c
 - **Conservation** (purge quotidienne) : liens et sessions expirés ; demandes de lien après 1 jour ; client retiré : il ne peut plus se connecter tout de suite, et ses documents, factures et messages sont effacés 30 jours plus tard (d'ici là, l'ajouter de nouveau avec le même courriel le rétablit) ; messages de plus de 12 mois.
 
 **Mise en place pour un client** (une fois l'option payée) :
-1. `POST /admin/portail` `{ "site_id": "<site>", "actif": true }` (ou « Activer le portail client » dans /admin).
+1. `POST /admin/portail` `{ "site_id": "<site>", "actif": true }` (ou « Activer le portail client » dans /admin). La fiche du site doit avoir son adresse postale (pied des courriels aux clients du commerce, LCAP).
 2. Donner au commerce son lien d'administration `https://api.lmsdigital.ca/p/<site>/admin` (il reçoit le lien de connexion à `sites.courriel`).
 3. Dans le menu du site client :
 

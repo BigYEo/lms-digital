@@ -78,7 +78,7 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
     intro, "",
     "Les étapes, toutes au même lien :",
     `1. Vérifier la soumission : les lignes, les taxes et les conditions.${fait(0)}`,
-    `2. L'accepter en ligne : une case à cocher.${fait(1)}`,
+    `2. L'accepter en ligne : l'adresse de votre entreprise (pour la facture et les taxes) et une case à cocher.${fait(1)}`,
     `3. ${site ? "Payer le dépôt de 50 %" : "Payer la commande"} (${premier}) par carte, sur la page sécurisée de Stripe.`,
     quatre, "",
     "Votre soumission :", url, "",
