@@ -174,6 +174,7 @@ export function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine =
     const sa = paSiteActuel(cat, p) || {};
     suite = [`Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
       "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
+      "Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25) : nous vous demanderons alors le nom, le titre et le courriel de la personne responsable des renseignements personnels de votre entreprise.", "",
       "Les mensualités commencent seulement à la mise en ligne."];
   } else if (site) {
     suite = ["Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",

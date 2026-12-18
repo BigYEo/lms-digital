@@ -5093,6 +5093,10 @@ function csRequete(sql) {
   assert.ok(cmd.a_faire.some(x => /remboursé|rembourser/.test(x)) && cmd.a_faire.some(x => /le retour mise_en_ligne_faite/.test(x) && /forfaits mensuels/.test(x)) && !cmd.a_faire.some(x => /Démarrer les forfaits mensuels|(GET|POST) [^ ]*\/admin/.test(x)), "la production sait quoi faire (forfaits démarrés par le retour, sans /admin)");
   const pX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(pX.length, 1); assert.match(pX[0].subject, /^Merci ! Prochaine étape pour le site de Plomberie Roy$/);
   assert.ok(pX[0].textbody.includes("l'accès à votre domaine (plomberieroy.ca)") && !/\/depart/.test(pX[0].textbody), "pas de questionnaire à remplir");
+  // Loi 25 (toute mise en ligne) : copié tel quel, plus la politique de base et l'avis sous le formulaire s'il en a un ; la production demande le responsable
+  assert.ok(cmd.a_faire.some(x => /Loi 25/.test(x) && /responsable des renseignements personnels/.test(x) && /politique de confidentialité de base/.test(x) && /avis sous chaque formulaire/.test(x)), "déménagement : politique de base et avis, responsable demandé au client");
+  assert.ok(pX[0].textbody.includes("Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25)"), "déménagement : le client le sait");
+  assert.ok(CAT.existant.demenagement.some(x => /tel quel/.test(x) && /politique de confidentialité/.test(x)) && !CAT.existant.demenagement.some(x => /sans rien changer/.test(x)), "catalogue : plus de « sans rien changer »");
   assert.equal((await W.fetch(new Request(API + "/s/" + jX + "/depart"), envX, ctx)).status, 404, "déménagement : pas de questionnaire de démarrage");
   html = await pageX(jX); assert.match(html, /Paiement reçu\. Merci/);
 

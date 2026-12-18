@@ -1135,7 +1135,7 @@
       const m = MEL[b.mise_en_ligne], fs = (b.forfaits || []).filter(f => PL[f]).map(f => PL[f]), mens = fs.reduce((a, f) => a + f.prix, 0), f0 = principal(b);
       const cartes = {
         demenager: () => btn("data-voie", "demenager", v === "demenager", rec === "demenager", b.id === "heberger" ? "Le déménager tel quel" : `${f0.nom}, votre site chez nous`,
-          `${fmt(m.prix)} <small>+ ${fmt(mens)}/mois</small>`, `Une fois, puis par mois dès la mise en ligne`, b.note || "Votre site copié tel quel, à votre nom, avec le cadenas HTTPS.",
+          `${fmt(m.prix)} <small>+ ${fmt(mens)}/mois</small>`, `Une fois, puis par mois dès la mise en ligne`, b.note || "Votre site copié tel quel, à votre nom, avec le cadenas HTTPS, plus la politique de confidentialité s'il a un formulaire (Loi 25).",
           [`${esc(m.nom)} : ${fmt(m.prix)}, une fois`, ...fs.map(f => `Forfait ${esc(f.nom)} : ${fmt(f.prix)}/mois${(EXI.hebergent || []).includes(f.id) ? ", nécessaire : il héberge votre site" : ""}`)]),
         refaire: () => btn("data-voie", "refaire", v === "refaire", rec === "refaire", "Le refaire sur un modèle", `<small>dès</small> ${fmt(exDes)}`, "Design et migration · mise en ligne en sus",
           `Un modèle pensé pour votre métier, hébergé chez nous. On récupère vos textes et vos photos.${fs.length ? ` Ensuite, ${fs.length > 1 ? "les forfaits" : "le forfait"} ${fs.map(f => f.nom).join(" et ")} : ${fmt(mens)}/mois.` : ""}`),
@@ -1143,7 +1143,7 @@
       };
       const choix = (html ? ["demenager", "refaire"] : ["refaire", "etude"]).sort((a, c) => (c === rec) - (a === rec));   // la recommandée d'abord (cellulaire)
       const honnete = html ? "" : b.id === "google" ? b.ailleurs : P.pourquoi;
-      R.innerHTML = (honnete ? `<p class="ex-hon"><b>À savoir.</b> ${esc(honnete)}</p>` : `<p class="cfg-reco"><b>Bonne nouvelle : un site en fichiers HTML se déménage tel quel.</b> On le copie chez nous, à votre nom, sans rien changer.</p>`)
+      R.innerHTML = (honnete ? `<p class="ex-hon"><b>À savoir.</b> ${esc(honnete)}</p>` : `<p class="cfg-reco"><b>Bonne nouvelle : un site en fichiers HTML se déménage tel quel.</b> On le copie chez nous, à votre nom, sans toucher à ses textes ni à son design. S'il a un formulaire, on ajoute la politique de confidentialité et l'avis sous le formulaire, comme le demande la Loi 25.</p>`)
         + `<h3>${html ? "Votre choix" : "Deux façons d'avancer"}</h3><div class="cfg-gammes cfg-ex-voies">${choix.map(c => cartes[c]()).join("")}</div>`
         + (v === "demenager" ? `<div class="ex-incl"><h4>Compris dans le déménagement</h4><ul>${EXI.demenagement.map(x => `<li>${CK}${esc(x)}</li>`).join("")}</ul><p>${esc(EXI.verification)}</p></div>` : "")
         + (v === "refaire" ? `<p class="hint ex-suite">Prochaine étape : la gamme de votre nouveau site, puis la mise en ligne.</p>` : "")

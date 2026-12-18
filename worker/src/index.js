@@ -551,6 +551,7 @@ async function fileCommande(env, d, origine) {
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
       `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,
       "Copier le site tel quel, l'installer sur l'hébergement LMS (HTTPS), créer la fiche du site (/admin/sites) pour la surveillance, puis brancher le domaine.",
+      "Loi 25 (toute mise en ligne, Express comprise) : si le site a un formulaire ou recueille des renseignements, demander au client son responsable des renseignements personnels (nom, titre, courriel), puis ajouter la politique de confidentialité de base et l'avis sous chaque formulaire (annexe A.1 de lms-sites). Rien d'autre ne change.",
       "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
     ] } : {}) };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);

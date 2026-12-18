@@ -370,7 +370,7 @@ Règlement du CRTC, art. 2 et 3). Registre juridique : « casl-transactionnels-s
 
 ## Courriels : plafond commun (`src/envois.js`)
 
-ZeptoMail (Zoho CPaaS, Canada) n'accepte que **100 courriels par jour** tant que la validation du compte n'est pas faite. **Simon : faire la validation du compte ZeptoMail (tâche s07 du Centre de commande).** Ensuite, la limite suit les crédits achetés : changer `COURRIELS_JOUR` dans `wrangler.toml` (ex. `"1000"`), rien d'autre.
+ZeptoMail (Zoho CPaaS ; emplacement des données du compte à confirmer) n'accepte que **100 courriels par jour** tant que la validation du compte n'est pas faite. **Simon : faire la validation du compte ZeptoMail (tâche s07 du Centre de commande).** Ensuite, la limite suit les crédits achetés : changer `COURRIELS_JOUR` dans `wrangler.toml` (ex. `"1000"`), rien d'autre.
 
 Tous les courriels passent par `envoyerCourriel` (index.js) → `envoisEnvoyer` : **un seul compteur par jour** (heure du Québec, table `courriels_jour`), réservé de façon atomique (`INSERT … ON CONFLICT DO UPDATE … WHERE n < limite RETURNING`) **avant** l'appel à ZeptoMail. Les plafonds propres des modules (rendez-vous 60, portail 30) restent comme garde-fous anti-abus ; le plafond commun prime.
 

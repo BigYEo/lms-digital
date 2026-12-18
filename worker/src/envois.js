@@ -1,7 +1,7 @@
 /**
  * LMS Digital — Courriels : plafond commun du jour (ZeptoMail).
  *
- * ZeptoMail (Zoho CPaaS, centre de données du Canada) n'accepte que 100 courriels par jour tant que la validation du
+ * ZeptoMail (Zoho CPaaS ; emplacement des données du compte à confirmer) n'accepte que 100 courriels par jour tant que la validation du
  * compte n'est pas faite (tâche s07 du Centre de commande) ; ensuite, la limite suit les crédits achetés.
  * Tous les modules envoient par envoyerCourriel (index.js), qui passe par envoisEnvoyer : UN compteur par jour
  * (heure du Québec) dans D1 (courriels_jour), réservé de façon atomique AVANT l'appel à ZeptoMail.

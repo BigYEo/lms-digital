@@ -383,7 +383,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
       <li>Vous approuvez le site, payez le solde, et nous le mettons en ligne.</li></ol>`
     : dem ? `<h2>Après le paiement</h2><ol class="suite small">
       <li>Nous vous écrivons pour l'accès à votre domaine${exH ? ` (${escS(exH)})` : ""} et aux fichiers de votre site.</li>
-      <li>Nous vérifions que votre site est fait de fichiers HTML, puis l'installons chez nous, avec le cadenas HTTPS.</li>
+      <li>Nous vérifions que votre site est fait de fichiers HTML, puis l'installons chez nous, avec le cadenas HTTPS. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25).</li>
       <li>Nous branchons votre domaine : votre site actuel reste en ligne jusque-là.</li>
       <li>Les mensualités commencent à la mise en ligne, sans engagement.</li></ol>`
     : "") : "";

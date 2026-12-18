@@ -136,11 +136,15 @@ FLECHE = '<svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h
 show = [t for t in cat["templates"] if not t.get("vedette")]
 shops = [t for t in cat["templates"] if t.get("vedette")]
 
-# rabais maximal affiché (« jusqu'à −X % »)
+# Rabais global annoncé (bandeau, titre des prix) : celui de la grande majorité des produits, jamais le plus gros. Un « jusqu'à −X % »
+# appuyé sur un seul produit (la Trousse, −55 %) donnerait une fausse impression générale (Loi sur la concurrence, art. 52 et 74.01) :
+# on annonce le rabais le plus fréquent, sans « jusqu'à » ; chaque carte garde sa pastille exacte (pct, arrondie vers le bas).
 tous = [(g["prix"], g["regulier"]) for g in cat["gammes"]] + [(o["prix"], o["regulier"]) for o in OPT.values()] \
      + [(f["prix"], f["regulier"]) for f in cat["forfaits"]] + [(f["prix"], f["regulier"]) for f in cat["createur_marque"]["forfaits"]] \
      + [(f["prix"], f["regulier"]) for f in cat["mise_en_ligne"]["forfaits"]]
-MAX_OFF = max(pct(p, r) for p, r in tous)
+_rabais = [pct(p, r) for p, r in tous if r and p < r]
+RABAIS = max(set(_rabais), key=lambda x: (_rabais.count(x), -x)) if _rabais else 0      # le plus fréquent (à égalité, le plus petit)
+assert _rabais.count(RABAIS) * 4 >= len(_rabais) * 3, f"Rabais global : −{RABAIS} % ne vaut que pour {_rabais.count(RABAIS)} produits sur {len(_rabais)} ; revoir le bandeau"
 ESS = GAM["essentiel"]
 
 # ---------------------------------------------------------------- emblèmes (un dessin par sujet, en code)
@@ -300,7 +304,7 @@ R = {
     "GAMMES": "".join(gm), "OPTIONS": '<div class="ol">' + "".join(ol) + "</div>", "FORFAITS": fo, "MEL_LISTE": mo, "REFS": refs, "CFG_EX": cfg_ex,
     "FORFAITS_CARTES": forfaits_cartes(),
     "N_TEMPLATES": str(len(cat["templates"])), "N_SHOW": str(len(show)),
-    "MAX_OFF": f"{MAX_OFF}{NB}%", "SOLDE_FIN": E(SOLDE["fin_texte"]), "REG_DEBUT": REG_DEBUT_TEXTE, "SOLDE_TEXTE": E(SOLDE["texte"]),
+    "RABAIS": f"{RABAIS}{NB}%", "SOLDE_FIN": E(SOLDE["fin_texte"]), "REG_DEBUT": REG_DEBUT_TEXTE, "SOLDE_TEXTE": E(SOLDE["texte"]),
     "DES_MIN": prix(ESS["prix"]), "DES_MIN_REG": prix(ESS["regulier"]),
     "PRIX_MINI": prix(GAM["minimaliste"]["prix"]), "PRIX_HAUT": prix(GAM["haut"]["prix"]),
     "DELAI_ESS": E(ESS["delai"]), "DELAI_MINI": E(GAM["minimaliste"]["delai"]), "DELAI_HAUT": E(GAM["haut"]["delai"]),
@@ -421,7 +425,7 @@ def entete(p):
     cle = p["cle"]
     liens = "".join(f'<a href="{lien(c)}"{" aria-current=\"page\"" if c == cle else ""}>{E(PAGES[c]["nav"])}{"<span class=\"pg-u\" aria-hidden=\"true\"></span>" if c == cle else ""}</a>' for c in ORDRE_NAV)
     ici = cle == "soumission"
-    promo = (f'<!--lancement--><a class="pg-promo" href="{RR}soumission/#prix" data-fin="{SOLDE["fin"]}"><span class="pg-promo-l">Prix de lancement : jusqu\'à −{MAX_OFF}{NB}%</span><span class="pg-promo-c"><span class="pg-promo-m">Lancement : </span>jusqu\'à −{MAX_OFF}{NB}%</span><b class="pg-promo-j"></b></a><!--/lancement-->')
+    promo = (f'<!--lancement--><a class="pg-promo" href="{RR}soumission/#prix" data-fin="{SOLDE["fin"]}"><span class="pg-promo-l">Prix de lancement : −{RABAIS}{NB}%</span><span class="pg-promo-c"><span class="pg-promo-m">Lancement : </span>−{RABAIS}{NB}%</span><b class="pg-promo-j"></b></a><!--/lancement-->')
     return f'''<header class="pg-entete">
   <div class="pg-entete-in">
     <a class="pg-logo" href="{{{{ACCUEIL}}}}" aria-label="LMS Digital, accueil"{" aria-current=\"page\"" if cle == "accueil" else ""}>{LOGO}<span>LMS <b>Digital</b></span></a>
@@ -893,7 +897,7 @@ for f in sorted(VERSIONS.glob("conditions-*.html")):
     (ROOT / p["chemin"]).write_text(page, encoding="utf-8")
     ECRITS.append((p["chemin"], p["chemin"]))
     print(f"{p['chemin']} :", len(page), "octets")
-print(len(show), "modèles métier ·", len(shops), "boutiques · rabais max", MAX_OFF, "%")
+print(len(show), "modèles métier ·", len(shops), "boutiques · rabais annoncé", RABAIS, "% (" + str(_rabais.count(RABAIS)) + " produits sur " + str(len(_rabais)) + ")")
 
 # ---------------------------------------------------------------- robots.txt et sitemap.xml
 # lastmod = date du dernier changement réel de la page (empreinte sans le ?v= du build), pas la date du build.
