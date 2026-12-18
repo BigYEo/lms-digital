@@ -1168,7 +1168,8 @@
           "Certificat SSL (cadenas HTTPS)",
           "Hébergement et DNS configurés",
           "1 adresse courriel pro configurée",
-          "Google : Search Console, plan du site, profil d'entreprise Google"
+          "Google : Search Console, plan du site, profil d'entreprise Google",
+          "Politique de confidentialité de base (Loi 25) et avis sous le formulaire"
         ]
       },
       {
@@ -1178,10 +1179,10 @@
         "regulier": 399,
         "delai": "En ligne en 48 h",
         "pop": true,
-        "texte": "Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.",
+        "texte": "Tout l'Express, plus les pages légales complètes d'un site d'entreprise au Québec.",
         "inclus": [
           "Tout le forfait Express",
-          "Politique de confidentialité et responsable des renseignements personnels (Loi 25)",
+          "Politique de confidentialité complète (Loi 25) : sécurité, incidents, évaluation des fournisseurs",
           "Sans témoins de suivi ; bandeau de consentement si vous en ajoutez un jour",
           "Site en français (Charte de la langue française)",
           "Mentions légales : nom légal, NEQ, coordonnées",

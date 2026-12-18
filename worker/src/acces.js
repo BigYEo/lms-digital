@@ -2,6 +2,10 @@
  * LMS Digital — promesses du questionnaire et des forfaits mensuels.
  *
  * 1. Champs légaux du questionnaire de démarrage (depart.js les affiche et les valide avec ces fonctions).
+ *    Toute commande de site, Express comprise (tâche f41, « garder légal le côté client ») : son site a une politique de
+ *    confidentialité (lms-sites, annexe A.1), donc un responsable de la protection des renseignements personnels (Loi 25,
+ *    art. 3.1 : nom, titre, courriel), prérempli avec le nom et le courriel de la commande et le titre « Propriétaire ».
+ *    Express sans vente : section « Politique de confidentialité (Loi 25) », ce responsable et le nom légal (facultatif) seulement.
  *    Commande avec la mise en ligne Légale ou Boutique, ou les options boutique / paiements :
  *    nom légal, NEQ (10 chiffres, ou « pas de NEQ »), responsable de la protection des renseignements personnels (Loi 25 :
  *    nom, titre, courriel), adresse publique ou territoire desservi, heures d'ouverture.
@@ -42,11 +46,21 @@ export const ACC_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24
 const accTexte = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const accEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-/** Ce que la commande exige. d = la demande ({ donnees, region }). legal : pages légales ; vente : vente ou paiement en ligne. */
+/**
+ * Ce que la commande exige. d = la demande ({ donnees, region }). legal : pages légales (Légale, Boutique, vente) ;
+ * vente : vente ou paiement en ligne ; responsable : la politique de confidentialité du site nomme son responsable (toute
+ * commande de site, Express comprise ; pas une marque seule, ni un appel sans la demande).
+ */
 export function accLegalBesoin(d) {
   const p = (d && d.donnees) || {}, opt = Array.isArray(p.options) ? p.options : [];
   const vente = p.mise_en_ligne === "boutique" || opt.some(o => ACC_OPTIONS_VENTE.includes(o));
-  return { legal: vente || ACC_MEL_LEGAL.includes(p.mise_en_ligne), vente, on: !!d && d.region === "ON" };
+  const legal = vente || ACC_MEL_LEGAL.includes(p.mise_en_ligne);
+  return { legal, vente, on: !!d && d.region === "ON", responsable: legal || (typeof p.depart === "string" && !!p.depart && p.depart !== "marque") };
+}
+/** Valeurs proposées pour le responsable : le nom et le courriel de la commande, titre « Propriétaire ». Le client les corrige. */
+export function accResponsableDefaut(d) {
+  const c = String((d && d.contact) || "").trim();
+  return { rp_nom: accTexte(d && d.nom, 120), rp_titre: "Propriétaire", rp_courriel: ACC_COURRIEL.test(c) ? c.slice(0, 160) : "" };
 }
 /** NEQ : exactement 10 chiffres (espaces et tirets permis à la saisie). Retourne les 10 chiffres, ou null. */
 export const accNeq = v => { const s = String(v ?? "").replace(/[\s-]/g, ""); return /^\d{10}$/.test(s) ? s : null; };
@@ -55,8 +69,17 @@ export const accTps = v => { const m = String(v ?? "").toUpperCase().replace(/[\
 /** Numéro de TVQ : 10 chiffres, TQ, 4 chiffres → « 1234567890 TQ0001 », ou null. */
 export const accTvq = v => { const m = String(v ?? "").toUpperCase().replace(/[\s-]/g, "").match(/^(\d{10})TQ(\d{4})$/); return m ? m[1] + " TQ" + m[2] : null; };
 
-/** Champs légaux nettoyés : { legal } (null si tout est vide) ou { erreur } (format seulement ; accLegalManquants dit ce qui manque). */
-export function accLegalValider(o) {
+const ACC_CHAMPS_BASE = ["nom_legal", "rp_nom", "rp_titre", "rp_courriel"];   // ce que demande la section de l'Express
+/** Champs légaux nettoyés : { legal } (null si tout est vide) ou { erreur } (format seulement ; accLegalManquants dit ce qui manque).
+ *  b = accLegalBesoin(demande), facultatif : sans pages légales (Express), seulement nom_legal et le responsable (la production
+ *  reçoit ce qu'il faut pour la politique de base, rien d'autre). */
+export function accLegalValider(o, b = null) {
+  const r = accLegalNettoyer(o);
+  if (r.erreur || !r.legal || !b || b.legal) return r;
+  const L = Object.fromEntries(ACC_CHAMPS_BASE.map(k => [k, r.legal[k]]));
+  return { legal: Object.values(L).some(Boolean) ? L : null };
+}
+function accLegalNettoyer(o) {
   if (o == null) return { legal: null };
   if (typeof o !== "object" || Array.isArray(o)) return { erreur: "Renseignements légaux invalides." };
   const L = {
@@ -78,11 +101,12 @@ export function accLegalValider(o) {
 
 /** Ce qui manque pour la commande, vérifié à l'envoi final. q = données du questionnaire (validerDepart), b = accLegalBesoin(demande). */
 export function accLegalManquants(q, b) {
-  if (!b || !b.legal) return [];
+  if (!b || !(b.legal || b.responsable)) return [];
   const L = (q && q.legal) || {}, m = [];
-  if (!L.nom_legal) m.push("le nom légal de l'entreprise");
-  if (!L.neq && !L.sans_neq) m.push("votre NEQ (ou cochez « Je n'ai pas de NEQ »)");
+  if (b.legal && !L.nom_legal) m.push("le nom légal de l'entreprise");
+  if (b.legal && !L.neq && !L.sans_neq) m.push("votre NEQ (ou cochez « Je n'ai pas de NEQ »)");
   if (!L.rp_nom || !L.rp_titre || !L.rp_courriel) m.push("le nom, le titre et le courriel de la personne responsable des renseignements personnels (Loi 25)");
+  if (!b.legal) return m;                                // Express : ni nom légal, ni NEQ, ni adresse, ni heures, ni taxes
   if (!(q.adresse && q.afficher_adresse) && !q.territoire) m.push("votre adresse publique (cochez « Afficher l'adresse ») ou, sans adresse publique, votre territoire desservi");
   if (!q.heures) m.push("vos heures d'ouverture");
   if (b.vente) {
@@ -96,22 +120,35 @@ export function accLegalManquants(q, b) {
   return m;
 }
 
-/** Section « Renseignements légaux » du questionnaire (vide si la commande n'en a pas besoin). x = réponses déjà gardées. */
+/** Responsable de la protection des renseignements personnels : trois champs, préremplis (accResponsableDefaut) tant qu'aucun
+ *  des trois n'est gardé (ils sont exigés à l'envoi final : les vider tous ne mène nulle part). */
+function accChampsResponsable(L, defaut) {
+  const R = L.rp_nom || L.rp_titre || L.rp_courriel ? L : defaut, v = k => accEsc(R[k] ?? "");
+  return `<div class="row2"><label>Nom *<input type="text" data-legal="rp_nom" maxlength="120" autocomplete="name" value="${v("rp_nom")}"></label>
+<label>Titre *<span>Ex. : Propriétaire, Présidente</span><input type="text" data-legal="rp_titre" maxlength="120" autocomplete="organization-title" value="${v("rp_titre")}"></label></div>
+<label>Courriel où la joindre *<span>Il paraît dans votre politique : vos clients l'utilisent pour leurs demandes.</span><input type="email" data-legal="rp_courriel" maxlength="160" autocomplete="email" value="${v("rp_courriel")}"></label>`;
+}
+
+/** Section du questionnaire sur la Loi 25 (vide sans commande de site). Express : « Politique de confidentialité (Loi 25) », le
+ *  responsable et le nom légal facultatif ; Légale, Boutique, vente : « Renseignements légaux ». x = réponses déjà gardées. */
 export function accLegalSection(d, x, n) {
   const b = accLegalBesoin(d);
-  if (!b.legal) return "";
+  if (!b.legal && !b.responsable) return "";
   const L = (x && x.legal) || {}, v = k => accEsc(L[k] ?? ""), tps = b.on ? "TPS/TVH" : "TPS";
   const coche = (k, val) => (L[k] === val ? " checked" : "");
+  const rp = accChampsResponsable(L, accResponsableDefaut(d));
+  if (!b.legal) return `<h2>${n}. Politique de confidentialité (Loi\u00a025)</h2>
+<p class="mut small">Votre site aura sa politique de confidentialité, comprise dans votre mise en ligne. La Loi\u00a025 demande d'y nommer la personne responsable des renseignements personnels : en général, le propriétaire. Vérifiez ce qu'on a rempli pour vous.</p>
+${rp}
+<label>Nom légal de l'entreprise<span>Facultatif. Ex. : 9999-9999 Québec inc. Laissez vide s'il est le même que le nom affiché.</span><input type="text" data-legal="nom_legal" maxlength="160" autocomplete="organization" value="${v("nom_legal")}"></label>`;
   return `<h2>${n}. Renseignements légaux</h2>
 <p class="mut small">Votre ${b.vente ? "commande comprend la vente ou le paiement en ligne" : "mise en ligne légale comprend vos pages légales"}. Ces renseignements y paraissent (politique de confidentialité, mentions légales${b.vente ? ", conditions de vente" : ""}), ainsi que sur votre fiche Google${b.vente ? " et vos reçus" : ""}. Écrivez-les exactement comme au Registraire des entreprises. Un doute ? Dites-le dans les remarques : nous ne devinons rien.</p>
 <div class="row2"><label>Nom légal de l'entreprise *<span>Ex. : 9999-9999 Québec inc., ou votre nom si vous êtes travailleur autonome</span><input type="text" data-legal="nom_legal" maxlength="160" value="${v("nom_legal")}"></label>
 <label>NEQ *<span>Numéro d'entreprise du Québec : 10 chiffres</span><input type="text" data-legal="neq" inputmode="numeric" maxlength="20" autocomplete="off" value="${v("neq")}"></label></div>
 <div class="choix"><label><input type="checkbox" data-legal="sans_neq"${L.sans_neq ? " checked" : ""}> Je n'ai pas de NEQ (travailleur autonome sous mon propre nom)</label></div>
-<p style="margin:20px 0 0;font-weight:600">Responsable de la protection des renseignements personnels *</p>
-<p class="mut small" style="margin:2px 0 0">La Loi 25 exige que son titre et ses coordonnées paraissent sur votre site. C'est en général le propriétaire.</p>
-<div class="row2"><label>Nom<input type="text" data-legal="rp_nom" maxlength="120" value="${v("rp_nom")}"></label>
-<label>Titre<span>Ex. : Président, Propriétaire</span><input type="text" data-legal="rp_titre" maxlength="120" value="${v("rp_titre")}"></label></div>
-<label>Courriel où la joindre<input type="email" data-legal="rp_courriel" maxlength="160" value="${v("rp_courriel")}"></label>
+<p style="margin:20px 0 0;font-weight:600">Responsable de la protection des renseignements personnels</p>
+<p class="mut small" style="margin:2px 0 0">La Loi 25 exige que son titre et ses coordonnées paraissent sur votre site. C'est en général le propriétaire : vérifiez ce qu'on a rempli pour vous.</p>
+${rp}
 <p class="mut small">Remplissez aussi, plus haut : vos <b>heures d'ouverture</b> (section 3), et votre <b>adresse</b> avec la case « Afficher l'adresse » ou, si vous n'avez pas d'adresse publique, votre <b>territoire desservi</b> (section 1).${b.vente ? " Pour vendre en ligne, l'adresse d'affaires est obligatoire : elle paraît dans vos conditions de vente." : ""}</p>
 <p style="margin:20px 0 0;font-weight:600">Taxes${b.vente ? " *" : " <span class=\"mut small\" style=\"font-weight:400\">(facultatif)</span>"}</p>
 <div class="choix"><label><input type="radio" name="legal_taxes" data-legal="taxes" value="inscrit"${coche("taxes", "inscrit")}> Je suis inscrit aux fichiers de la ${b.on ? "TPS/TVH" : "TPS et de la TVQ"}</label>
