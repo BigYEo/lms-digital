@@ -42,13 +42,8 @@ jsPDF `^4.0.0 || ^3.0.0 || ^2.0.0` (`peerDependencies` de son `package.json` à 
 versés dans git à l'étiquette, identiques (sha256, taille) à ceux de npm dans l'index de jsDelivr. PDF comparés avec ceux de 2.5.1
 (mêmes pages, texte de la fiche en Helvetica, logos en tracés vectoriels) par `tools/e2e_site.py`.
 
-Anciennes versions, gardées **jusqu'au déploiement du Worker** (la page servie par le Worker d'avant pointe encore vers elles), puis à
-retirer (étape 4 ci-dessous) :
-
-| Fichier servi | Dépôt officiel | Étiquette | Commit | Octets | sha384 | sha256 |
-|---|---|---|---|---|---|---|
-| `jspdf-2.5.1/jspdf.umd.min.js` | https://github.com/parallax/jsPDF | `v2.5.1` | `7315ccbb54fdf47a3498cfb3c9f757da5c450242` | 364 463 | `sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk` | `mMzxeqEMILsTAXYmGPzJtqs6Tn8mtgcdZNC0EVTfOHU=` |
-| `svg2pdf.js-2.2.3/svg2pdf.umd.min.js` | https://github.com/yWorks/svg2pdf.js | `v2.2.3` | `59afbc87f1cc51b872d71597d891ce097198382b` | 84 587 | `sha384-HoxAKaOOcVifYbcey45SDVl9ja1q3b04qwykef9f6tzQAkkmNNGH3lclNdTquUX9` | `/fu/JNQ0/mU/elU71SCTF3cC3bKFpXUI8oy6PzA6M/Y=` |
+Les anciennes versions (jsPDF 2.5.1, svg2pdf.js 2.2.3) ont été retirées le 17 décembre 2026, après le déploiement du Worker
+qui pointe vers les nouvelles (Workers Builds du commit a41d254 réussi).
 
 Les fichiers se terminent par `//# sourceMappingURL=…` (octets d'origine gardés) : les cartes de source ne sont pas copiées ; seuls
 les outils de développement du navigateur les demandent, jamais la page.
