@@ -6323,7 +6323,7 @@ function csRequete(sql) {
   r = await envoyer(jt, { nom_logo: "X" }); assert.equal(r.status, 403); assert.equal((await r.json()).erreur, "Le questionnaire s'ouvre après le paiement.");
   html = await (await page("/s/" + jt)).text();
   assert.ok(html.includes("4 Questionnaire") || /<span class="n"[^>]*>4<\/span>Questionnaire/.test(html), "étapes : 4 Questionnaire");
-  await accepter(jt); const fa = derniere(); sent.length = 0; waits.length = 0; const nS = sortieT.length;
+  await accepter(jt); const fa = derniere(); await Promise.all(waits); sent.length = 0; waits.length = 0; const nS = sortieT.length;
   r = await payer(fa); assert.equal(r.status, 200); await Promise.all(waits);
   m = auClient("logo-mq@exemple.ca"); assert.equal(m.length, 1, "un seul courriel au client (plafond commun : aucun de plus)"); assert.equal(sent.length, 2, "client et avis à LMS, comme avant");
   assert.ok(m[0].textbody.includes(API + "/s/" + jt + "/depart"), "courriel après paiement : le lien du questionnaire de marque");
