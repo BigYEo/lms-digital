@@ -3222,6 +3222,12 @@ function bqSim(sql, a) {
   assert.equal(BQM.bqStatut({ charges_enabled: true, details_submitted: true }), "actif"); assert.equal(BQM.bqStatut({ details_submitted: true }), "verification"); assert.equal(BQM.bqStatut({}), "en_attente");
   // Checkout Session
   const site = { id: "savons-x", nom: "Savons X (démo)" }, base = { site, lignes: [{ sku: "a", qte: 2, prix: 800, nom: "Savon", description: "Doux", image: "https://x.ca/a.webp" }], succes: "https://x.ca/merci/?lms_panier=paye", annulation: "https://x.ca/", panier: "p".repeat(40), frais: 0 };
+  // Prête à encaisser : en mode test, la clé de test et le secret du bac à sable suffisent ; en mode réel, il faut le secret réel.
+  assert.equal(BQM.bqPret({ STRIPE_CONNECT_KEY_TEST: "rk_test_x", STRIPE_CONNECT_WEBHOOK_SECRET_TEST: "whsec_bac" }, true), true, "mode test : secret du bac à sable suffisant");
+  assert.equal(BQM.bqPret({ STRIPE_CONNECT_KEY_TEST: "rk_test_x", STRIPE_CONNECT_WEBHOOK_SECRET_TEST: "whsec_bac" }, false), false, "mode réel : jamais avec le seul secret du bac à sable");
+  assert.equal(BQM.bqPret({ STRIPE_CONNECT_KEY: "rk_live_x", STRIPE_CONNECT_WEBHOOK_SECRET_TEST: "whsec_bac" }, false), false);
+  assert.equal(BQM.bqPret({ STRIPE_CONNECT_KEY: "rk_live_x", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_r" }, false), true);
+  assert.equal(BQM.bqPret({ STRIPE_CONNECT_KEY_TEST: "rk_test_x", STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_r" }, true), true, "mode test : le secret réel reste accepté");
   let ps = BQM.bqParamsSession({ ...base, reg: { ...BQM.BQ_REGLAGES_DEFAUT }, taxes: null });
   assert.equal(ps.allow_promotion_codes, true, "codes promo du marchand acceptés par défaut");
   assert.equal(BQM.bqParamsSession({ ...base, reg: { ...BQM.BQ_REGLAGES_DEFAUT, codes_promo: false }, taxes: null }).allow_promotion_codes, undefined, "codes promo retirables");

@@ -1006,7 +1006,7 @@ let B=null,occupe=false;
 async function charger(){if($("app").hidden||!cle()){$("bq").hidden=true;$("bq-l").innerHTML="";B=null;return}if(occupe)return;
 const j=await api("/admin/boutique");$("bq").hidden=false;if(!j.ok){$("bq-maj").textContent=j.erreur||"Boutiques indisponibles.";return}B=j;rendre()}
 function rendre(){const avec=B.sites.filter(s=>s.boutique),sans=B.sites.filter(s=>!s.boutique),ouverts=[...document.querySelectorAll("#bq-l details[open]")].map(d=>d.closest("[data-bq-site]").dataset.bqSite);
-$("bq-maj").textContent=(B.cle?"Clé Stripe Connect branchée":"Clé Stripe Connect pas encore branchée (STRIPE_CONNECT_KEY)")+" · "+(B.webhook?"webhook Connect branché":"webhook Connect pas encore branché (STRIPE_CONNECT_WEBHOOK_SECRET) : les boutiques restent fermées")+(B.cle_test?" · clé de test branchée":"");
+$("bq-maj").textContent=(B.cle?"Clé Stripe Connect branchée":"Clé Stripe Connect pas encore branchée (STRIPE_CONNECT_KEY)")+" · "+(B.webhook?"webhook Connect branché":"webhook Connect pas encore branché (STRIPE_CONNECT_WEBHOOK_SECRET) : les boutiques restent fermées")+(B.cle_test?" · clé de test branchée":"")+(B.webhook_test?" · webhook de test branché":"");
 $("bq-l").innerHTML=avec.map(s=>{const b=s.boutique,t=b.mode==="test",st=t?b.statut_test:b.statut,ac=t?b.acct_test:b.acct;
 return'<article class="c" data-bq-site="'+e(s.id)+'"><div class="top"><div><b>'+e(s.nom)+'</b><span class="st'+(st==="actif"?' client':'')+'">'+e(SN[st]||st)+(t?" · mode test":"")+'</span></div><span class="mut small">'+b.produits_actifs+" produit"+(b.produits_actifs>1?"s":"")+" · "+b.ventes_30j.n+" vente"+(b.ventes_30j.n>1?"s":"")+" en 30 jours · "+e($c(b.ventes_30j.total))+'</span></div>'+
 '<p class="m">'+(ac?(t?"Compte de test : ":"Compte connecté : ")+e(ac):"Aucun compte connecté")+(b.courriel?" · "+e(b.courriel):"")+(b.lien_envoye?" · lien envoyé le "+e(new Date(b.lien_envoye).toLocaleDateString("fr-CA")):"")+'</p>'+
@@ -6652,8 +6652,9 @@ async function bqCorps(req, max) {
 /** Clé de la boutique : de test pour une boutique en mode test, sinon STRIPE_CONNECT_KEY (à défaut STRIPE_KEY). */
 const bqCle = (env, test = false) => String((test ? env.STRIPE_CONNECT_KEY_TEST : env.STRIPE_CONNECT_KEY || env.STRIPE_KEY) || "").trim();
 const bqSecrets = env => [env.STRIPE_CONNECT_WEBHOOK_SECRET, env.STRIPE_CONNECT_WEBHOOK_SECRET_TEST].map(s => String(s || "").trim()).filter(Boolean);
-/** La boutique peut encaisser : clé et secret du webhook présents (sans webhook, aucune commande ne serait enregistrée). */
-const bqPret = (env, test = false) => !!(bqCle(env, test) && String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim());
+/** La boutique peut encaisser : clé et secret du webhook présents (sans webhook, aucune commande ne serait enregistrée).
+ *  En mode test, le secret de la destination du bac à sable (STRIPE_CONNECT_WEBHOOK_SECRET_TEST) suffit. */
+const bqPret = (env, test = false) => !!(bqCle(env, test) && String((test ? env.STRIPE_CONNECT_WEBHOOK_SECRET_TEST || env.STRIPE_CONNECT_WEBHOOK_SECRET : env.STRIPE_CONNECT_WEBHOOK_SECRET) || "").trim());
 
 async function bqAppel(env, test, methode, chemin, params, { compte, idem } = {}) {
   const cle = bqCle(env, test);
@@ -7042,7 +7043,7 @@ async function bqMajCompte(env, ctx, o, v, compte) {
 /* ------------------------------------------------------------------ webhook Connect */
 async function bqWebhook(req, env, ctx, o) {
   const secrets = bqSecrets(env);
-  if (!String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim()) return bqJson({ ok: false, erreur: "Webhook Connect pas encore activé (STRIPE_CONNECT_WEBHOOK_SECRET)." }, 503);
+  if (!secrets.length) return bqJson({ ok: false, erreur: "Webhook Connect pas encore activé (STRIPE_CONNECT_WEBHOOK_SECRET)." }, 503);
   const corps = await fiLireBorne(req, BQ_MAX_OCTETS_WEBHOOK);
   if (corps === null || corps.length > BQ_MAX_OCTETS_WEBHOOK) return bqJson({ ok: false, erreur: "Événement trop volumineux." }, 413);
   const sig = req.headers.get("Stripe-Signature");
@@ -7154,7 +7155,7 @@ function bqResume(row, nbs, ventes) {
 }
 async function bqAdminListe(req, env) {
   const u = new URL(req.url), voulu = u.searchParams.get("site"), origine = u.origin;
-  const etat = { ok: true, cle: !!bqCle(env), cle_test: !!bqCle(env, true), webhook: !!String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim(), script: origine + "/boutique.js", webhook_url: origine + "/stripe/connect/webhook" };
+  const etat = { ok: true, cle: !!bqCle(env), cle_test: !!bqCle(env, true), webhook: !!String(env.STRIPE_CONNECT_WEBHOOK_SECRET || "").trim(), webhook_test: !!String(env.STRIPE_CONNECT_WEBHOOK_SECRET_TEST || "").trim(), script: origine + "/boutique.js", webhook_url: origine + "/stripe/connect/webhook" };
   if (voulu) {
     if (!ID_SITE.test(voulu)) return bqJson({ ok: false, erreur: "Site invalide." }, 400);
     const row = await env.DB.prepare(BQ_SQL.site).bind(voulu).first();
