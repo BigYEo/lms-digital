@@ -61,7 +61,7 @@ export const DSB_TYPES = {
   // Courriels de LMS Digital à ses propres clients (site « _lms »). Sans msg.desabo, un courriel de LMS est essentiel (accusé de
   // réception, soumission, factures, paiements, questionnaire, liens privés, avis de destruction, rappels de domaine) : il garde le lien.
   lms_rapport_mensuel: false,    // rapport mensuel du site (surveillance.js)
-  lms_rappel_soumission: false   // rappel d'une soumission jamais payée (parcours.js) : à brancher dans parcours.js
+  lms_rappel_soumission: false   // rappel doux d'une soumission ni payée ni expirée, 48 h après (parcours.js › paRappels)
 };
 export const dsbEssentiel = type => DSB_TYPES[type] === true;
 
@@ -173,13 +173,13 @@ export async function dsbExclu(env, msg) {
 
 /* ------------------------------------------------------------------ page publique */
 const dsbEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const DSB_STYLE = `:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--ac:#FF5B23;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
+const DSB_STYLE = `:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:560px;margin:0 auto;padding:clamp(20px,6vh,64px) 16px 40px}.carte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,5vw,32px)}
 h1{font-size:clamp(22px,5vw,27px);line-height:1.2;margin:2px 0 10px}p{margin:10px 0}.mut{color:var(--mut)}.small{font-size:14px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 26px;border-radius:12px;border:0;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:10px}
-.btn:focus-visible{outline:3px solid var(--ac);outline-offset:2px}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}
-.err{background:var(--errs);color:var(--err);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}a{color:#C2410C}footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}footer a{color:inherit}`;
+:focus-visible{outline:3px solid var(--acd);outline-offset:2px}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}
+.err{background:var(--errs);color:var(--err);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}a{color:var(--acd)}footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}footer a{color:inherit}`;
 const DSB_POLITIQUE = "https://lmsdigital.ca/confidentialite.html#conservation";
 /**
  * Page HTML : aucun script, aucun témoin, aucune ressource externe ; CSP stricte (style permis par nonce), formulaire vers soi seulement.
@@ -197,7 +197,7 @@ function dsbPage(titre, corps, status = 200) {
 /** Ce qui s'arrête et ce qui continue, selon qui envoie. */
 function dsbQui(site, nom) {
   if (site === DSB_LMS) return { nom: "LMS Digital",
-    arret: "les courriels non essentiels de LMS Digital, comme le rapport mensuel de votre site",
+    arret: "les courriels non essentiels de LMS Digital, comme le rappel d'une soumission ou le rapport mensuel de votre site",
     continue: "Les messages nécessaires à un service en cours continuent : factures, paiements, liens que vous demandez et avis exigés par la loi." };
   const n = nom || "ce commerce";
   return { nom: n,

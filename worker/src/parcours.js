@@ -8,13 +8,15 @@
  *   et clients/<demande>/etude.json part dans la file de production (table sortie, comme depart.js).
  *   Après l'étude : /admin › Ajuster le prix, puis « Envoyer la soumission » (POST /admin/soumission { id, envoyer: true }).
  * - Rappel doux : un seul courriel, 48 h après la création d'une soumission ni payée ni expirée (tâche aux 5 minutes,
- *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours.
+ *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours. Non essentiel (desabo.js ›
+ *   DSB_TYPES, « lms_rappel_soumission ») : jamais envoyé à une personne désabonnée des courriels de LMS (une lecture D1, dans envoyerCourriel).
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul, soConditions, soDescription, soAnnulation, soAnnulationTexte, adrDe, adrTexte } from "./soumission.js";
 import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires, forfaitMarque, livraisonMarque } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
+import { DSB_LMS } from "./desabo.js";
 
 export const PA_SQL = [
   "CREATE TABLE IF NOT EXISTS soumission_rappels (cle TEXT PRIMARY KEY, demande TEXT NOT NULL, envoye TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 0)"
@@ -282,7 +284,7 @@ export async function paRappels(env, o, maintenant = new Date()) {
   await o.assurerTables(env);
   const iso = ms => new Date(ms).toISOString();
   const { results } = await env.DB.prepare(PA_SQL_RAPPELS).bind(iso(+maintenant - 48 * 3600e3), iso(+maintenant - 7 * 864e5), maintenant.toISOString(), PA_LOT_RAPPELS).all();
-  let envoyes = 0;
+  let envoyes = 0, exclus = 0;
   for (const x of results || []) {
     const noter = ok => env.DB.prepare("INSERT OR IGNORE INTO soumission_rappels (cle, demande, envoye, ok) VALUES (?1, ?2, ?3, ?4)").bind(x.demande + "|" + x.cree, x.demande, maintenant.toISOString(), ok).run();
     let d, c;
@@ -293,12 +295,14 @@ export async function paRappels(env, o, maintenant = new Date()) {
     } catch { c = null; }
     if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
     const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
-    // public : adresse jamais vérifiée (soumission ni acceptée ni payée, créée par un visiteur anonyme) : part des visiteurs
-    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal", public: true });
-    await noter(r && r.ok ? 1 : 0);                                          // noté même en échec : jamais deux rappels
-    if (r && r.ok) envoyes++;
+    // public : adresse jamais vérifiée (soumission ni acceptée ni payée, créée par un visiteur anonyme) : part des visiteurs.
+    // Non essentiel (desabo.js › DSB_TYPES) : retenu pour une personne désabonnée des courriels de LMS.
+    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal", public: true,
+      desabo: { site: DSB_LMS, type: "lms_rappel_soumission" } });
+    await noter(r && r.ok ? 1 : 0);                                          // noté même en échec ou retenu : jamais deux rappels
+    if (r && r.ok) envoyes++; else if (r && r.exclu) exclus++;
   }
-  return { envoyes, examines: (results || []).length };
+  return { envoyes, examines: (results || []).length, ...(exclus ? { exclus } : {}) };
 }
 
 /** Tâches planifiées du parcours : rappels aux 5 minutes, purge chaque jour. */

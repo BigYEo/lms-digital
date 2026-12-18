@@ -7,7 +7,10 @@ Aucune dépendance hors Playwright (pas d'axe-core) : les règles sont dans tool
 Pages : toutes celles de sitemap.xml, les liens d'aperçu (/sites/ et /boutique/ avec ?nom=&modele=), et les pages du Worker
 rendues par ses propres fonctions (soumission /s/<jeton> à chaque état : à accepter, erreurs d'adresse, taxes changées,
 Trousse, acceptée, payée, expirée ; questionnaire de démarrage ; page d'accès aux comptes ; Trousse de marque /kit/exemple ;
-page des liens de partage /v). Chaque page à 1280 px et à 390 px (cellulaire tactile), puis à 320 px (redimensionnement).
+page des liens de partage /v). Pages des clients de nos clients, par le vrai Worker servi en local (tools/a11y_worker.mjs :
+SQLite, données fictives ; pages « v:<nom> ») : prise de rendez-vous, espace client, panier des boutiques (boutique.js sur une
+page d'exemple, Shadow DOM), désabonnement, demandes de modifications, /admin. Chaque page à 1280 px et à 390 px (cellulaire
+tactile), puis à 320 px (redimensionnement).
 
 Règles (critère WCAG entre parenthèses) :
   lang (3.1.1), titre de la page (2.4.2), zoom permis (1.4.4), images avec alt (1.1.1), champs avec étiquette (1.3.1, 4.1.2),
@@ -23,7 +26,9 @@ Règles (critère WCAG entre parenthèses) :
 Parcours au clavier : configurateur (/soumission/) à 1280 et 390 px, au clavier seulement (Tab, Maj+Tab, Espace, Entrée) : point de
 départ, gamme, option cochée puis décochée, étapes suivantes, erreurs des coordonnées (annoncées, liées au champ, focus sur le
 premier champ en erreur), aucun piège (le focus sort du configurateur et atteint le pied de page) ; questionnaire de démarrage
-et soumission : parcours complet au Tab, aucun piège.
+et soumission : parcours complet au Tab, aucun piège, aucun élément focalisable jamais atteint (2.1.1). Worker vivant : chaque
+formulaire envoyé au clavier seulement, réponse annoncée, erreur liée au champ et focalisée, panier (dialogue modal : focus
+dedans, Tab qui boucle, Échap, focus rendu) ; --pages v:clavier pour ces parcours seuls.
 
 Utilisation : python3 -m http.server 8765 (à la racine), puis python3 tools/a11y.py [--pages soumission/,guides/] [--rapide]
   Autre port, autre dossier : E2E_PORT=8794 E2E_DIR=/tmp/e2e-a11y python3 tools/a11y.py
@@ -32,7 +37,7 @@ Utilisation : python3 -m http.server 8765 (à la racine), puis python3 tools/a11
 Rapport : E2E_DIR/a11y.json et a11y.md. Code de sortie 1 s'il reste une erreur (les avertissements « ! » ne bloquent pas).
 """
 import argparse, functools, http.server, json, os, pathlib, re, socket, subprocess, sys, threading, time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, urljoin
 from playwright.sync_api import sync_playwright
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
@@ -88,6 +93,31 @@ def pages_worker():
     return json.loads(sortie)
 
 
+# ------------------------------------------------------------------ Worker vivant (tools/a11y_worker.mjs) : pages des clients de nos clients
+# Prise de rendez-vous, espace client, panier des boutiques (sur une page d'exemple d'un site client), désabonnement, demandes de
+# modifications, /admin : le vrai Worker sur une base SQLite avec des données fictives ; formulaires envoyés pour vrai, au clavier.
+API = "https://api.lmsdigital.ca"
+VIVANT_CHEMINS = ("/a11y-v/", "/r/", "/p/", "/m/", "/desabonnement", "/boutique.js", "/boutique/", "/admin")
+HOTE_BOUTIQUE = "https://poterieexemple.ca/"
+# élément qui a vraiment le focus, même dans un Shadow DOM (tiroir du panier)
+ACTIF = "(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; })()"
+
+
+class Vivant:
+    def __init__(self):
+        self.proc = subprocess.Popen(["node", "--no-warnings", str(RACINE / "tools/a11y_worker.mjs")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        ligne = self.proc.stdout.readline()
+        if not ligne: raise RuntimeError("tools/a11y_worker.mjs n'a pas démarré")
+        j = json.loads(ligne)
+        self.base, self.pages, self.parcours = f"http://127.0.0.1:{j['port']}", j["pages"], j["parcours"]
+
+    def url(self, spec): return spec["url"] if spec.get("hote") else API + spec["url"]
+
+    def fermer(self):
+        try: self.proc.stdin.close(); self.proc.wait(timeout=10)
+        except Exception: self.proc.kill()
+
+
 def pages_site(racine):
     sm = (racine / "sitemap.xml").read_text(encoding="utf-8") if (racine / "sitemap.xml").is_file() else ""
     locs = re.findall(r"<loc>([^<]+)</loc>", sm)
@@ -116,9 +146,10 @@ def repond(port):
 
 # ------------------------------------------------------------------ audit
 class Audit:
-    def __init__(self, base, worker=None, rapide=False):
-        self.base, self.worker, self.rapide = base, worker or {}, rapide
+    def __init__(self, base, worker=None, rapide=False, vivant=None):
+        self.base, self.worker, self.rapide, self.vivant = base, worker or {}, rapide, vivant
         self.constats = []          # { page, ecran, r, c, s, d, g }
+        self.verifs = 0             # vérifications des parcours au clavier du Worker vivant
         self.erreurs_js = []
         self.vus = set()
 
@@ -135,6 +166,23 @@ class Audit:
                 if u.split("#")[0] == f"https://api.lmsdigital.ca/a11y/{nom}":
                     return route.fulfill(status=200, headers=p["entetes"], body=p["corps"])
             if u.startswith("https://api.lmsdigital.ca/kit/exemple"): return route.fulfill(status=200, headers=self.worker["trousse"]["entetes"], body=self.worker["trousse"]["corps"])
+            if self.vivant:
+                x = urlsplit(u)
+                # Worker vivant : même méthode, mêmes en-têtes (Origin, témoins) ; les redirections reviennent au navigateur
+                if u.startswith(API + "/") and x.path.startswith(VIVANT_CHEMINS):
+                    rep = route.fetch(url=self.vivant.base + u[len(API):].split("#")[0], headers=route.request.all_headers(), max_redirects=0)
+                    loc = rep.headers.get("location")
+                    if 300 <= rep.status < 400 and loc:
+                        # le navigateur ne repasse pas par page.route après une redirection : page relais qui pose les témoins et va à l'adresse
+                        loc = urljoin(u, loc)
+                        h = {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}
+                        temoins = [v for k, v in ((y["name"], y["value"]) for y in rep.headers_array) if k.lower() == "set-cookie"]
+                        if temoins: h["Set-Cookie"] = "\n".join(temoins)
+                        return route.fulfill(status=200, headers=h, body=f'<!doctype html><meta http-equiv="refresh" content="0;url={loc.replace(chr(34), "%22")}"><title>Redirection</title>')
+                    return route.fulfill(response=rep)
+                if u.startswith(HOTE_BOUTIQUE):
+                    if x.path == "/": return route.fulfill(response=route.fetch(url=self.vivant.base + "/a11y-hote/boutique", method="GET"))
+                    return route.fulfill(status=200, headers={"Content-Type": "text/html; charset=utf-8"}, body='<!doctype html><html lang="fr-CA"><title>Page</title><h1>Page</h1></html>')
             if u.startswith("https://lmsdigital.ca/") and self.base:
                 rep = route.fetch(url=self.base + u.split("https://lmsdigital.ca/", 1)[1])
                 h = {k: v for k, v in rep.headers.items() if k.lower() != "content-length"}
@@ -145,23 +193,33 @@ class Audit:
             return route.abort()
         pg.route("**/*", r)
 
-    def ouvrir(self, b, url, ecran, mouvement="reduce", **extra):
+    def ouvrir(self, b, url, ecran, mouvement="reduce", spec=None, **extra):
         # bypass_csp : le script d'audit est ajouté à la page (la CSP des pages n'autorise que leurs propres scripts)
         ctx = b.new_context(**(ECRANS[ecran] if ecran in ECRANS else {"viewport": {"width": ecran, "height": 700}}), reduced_motion=mouvement, bypass_csp=True, **extra)
+        spec = spec or {}
+        # pages du Worker vivant : session de l'espace client (témoin), panier gardé ou clé de /admin dans l'onglet
+        if spec.get("temoins"): ctx.add_cookies([{**t, "domain": "api.lmsdigital.ca", "secure": True, "httpOnly": True, "sameSite": "Lax"} for t in spec["temoins"]])
+        if spec.get("init"): ctx.add_init_script(spec["init"])
         pg = ctx.new_page()
         pg.on("pageerror", lambda e: self.erreurs_js.append(f"{url} : {e}"))
         self.route(pg)
-        pg.goto(url, wait_until="load"); pg.wait_for_timeout(400)
+        pg.goto(url, wait_until="load")
+        if spec.get("attendre"): pg.wait_for_selector(spec["attendre"], timeout=8000)
+        pg.wait_for_timeout(400)
         pg.add_script_tag(content=AUDIT)
         return ctx, pg
 
+    def spec(self, page):
+        return self.vivant.pages[page[2:]] if page.startswith("v:") and self.vivant else {}
+
     def url(self, page):
+        if page.startswith("v:"): return self.vivant.url(self.spec(page))
         return f"https://api.lmsdigital.ca/a11y/{page[2:]}" if page.startswith("w:") else self.base + page
 
     def page(self, b, page):
-        url = self.url(page)
+        url, spec = self.url(page), self.spec(page)
         for ecran in ("bureau", "cell"):
-            ctx, pg = self.ouvrir(b, url, ecran)
+            ctx, pg = self.ouvrir(b, url, ecran, spec=spec)
             self.note(page, ecran, pg.evaluate("__a11y.structure()"))
             self.note(page, ecran, pg.evaluate("__a11y.contrastes(40)"))
             self.note(page, ecran, pg.evaluate("__a11y.cibles()"))
@@ -180,19 +238,21 @@ class Audit:
                     pg.keyboard.press("Tab"); self.note(page + " (menu)", ecran, pg.evaluate("__a11y.focus('[popover]:popover-open')")["constats"])
                 except Exception as e: self.constats.append({"page": page, "ecran": ecran, "r": "menu", "c": "-", "s": "", "d": f"menu non testé : {e}"[:200], "g": "a"})
             ctx.close()
-        ctx, pg = self.ouvrir(b, url, 320)
+        ctx, pg = self.ouvrir(b, url, 320, spec=spec)
         self.note(page, "320", pg.evaluate("__a11y.reflow()"))
         ctx.close()
 
-    # Parcours au Tab : le focus avance, ne reste pas coincé, et finit par sortir de la page (corps du document).
+    # Parcours au Tab : le focus avance, ne reste pas coincé, finit par sortir de la page (corps du document), et passe par chaque
+    # élément focalisable visible (2.1.1 : un groupe de boutons radio compte pour un arrêt ; Shadow DOM compris).
     def tab_complet(self, b, page, ecran="bureau", max_pas=400):
-        ctx, pg = self.ouvrir(b, self.url(page), ecran)
-        vus, pas, coince = [], 0, 0
+        ctx, pg = self.ouvrir(b, self.url(page), ecran, spec=self.spec(page))
+        vus, pas, coince, sorti = [], 0, 0, False
         while pas < max_pas:
             pg.keyboard.press("Tab"); pas += 1
-            k = pg.evaluate("(() => { const a = document.activeElement; return !a || a === document.body ? '' : __a11y && a.outerHTML.slice(0, 80) + '|' + Math.round(a.getBoundingClientRect().top + scrollY); })()")
+            k = pg.evaluate("(() => { const a = " + ACTIF + "; if (!a || a === document.body) return ''; a.setAttribute('data-a11y-tab', ''); "
+                            "return a.outerHTML.replace(' data-a11y-tab=\"\"', '').slice(0, 80) + '|' + Math.round(a.getBoundingClientRect().top + scrollY); })()")
             if not k:
-                if pas > 1: break
+                if pas > 1: sorti = True; break
                 continue
             if vus and vus[-1] == k: coince += 1
             else: coince = 0
@@ -201,6 +261,7 @@ class Audit:
             vus.append(k)
         else:
             self.note(page, ecran, [{"r": "piege-clavier", "c": "2.1.2", "s": vus[-1][:80] if vus else "", "d": f"le focus ne sort pas de la page après {max_pas} Tab", "g": "e"}])
+        if sorti: self.note(page, ecran, pg.evaluate("__a11y.jamaisAtteints()"))
         ctx.close()
         return len(vus)
 
@@ -287,6 +348,163 @@ class Audit:
         ctx.close()
         self.note("w:soumission (clavier)", "bureau", c)
 
+    # Pages des clients de nos clients (Worker vivant) : chaque formulaire au clavier seulement, envoyé pour vrai, avec sa réponse
+    def vivants(self, b):
+        V = self.vivant.parcours
+        for nom, f in (("rdv", self.clavier_rdv), ("portail", self.clavier_portail), ("desabo", self.clavier_desabo), ("modif", self.clavier_modif),
+                       ("boutique", self.clavier_boutique), ("admin", self.clavier_admin)):
+            k = Clavier(self, "v:" + nom + " (clavier)")
+            try: f(b, V, k)
+            except Exception as e: k.ok(False, f"parcours interrompu : {str(e)[:160]}")
+            k.fin()
+
+    def clavier_rdv(self, b, V, k):
+        # réservation : heure (flèches dans le groupe), coordonnées, « Réserver » ; puis un téléphone refusé par le serveur
+        for tel, attendu in (("819 555-0123", "ok"), ("123", "erreur")):
+            ctx, pg = self.ouvrir(b, API + V["rdv"]["url"], "bureau")
+            k.ok(k.tab(pg, "#rv-service"), "liste des services jamais atteinte au Tab", "#rv-service")
+            k.ok(k.tab(pg, "#rv-choix button"), "« Voir les heures libres » jamais atteint au Tab", "#rv-choix button")
+            k.ok(k.tab(pg, "#rv-heures input[type=radio]"), "heures libres jamais atteintes au Tab", "#rv-heures")
+            pg.keyboard.press("ArrowRight")
+            k.ok(pg.evaluate("(() => { const a = " + ACTIF + ", r = [...document.querySelectorAll('#rv-heures input')]; return r.indexOf(a) === 1 && a.checked; })()"),
+                 "flèche droite : l'heure suivante n'est ni choisie ni focalisée", "#rv-heures")
+            for sel, texte in (("#rv-nom", "Camille Exemple"), ("#rv-courriel", "camille.clavier@exemple.ca"), ("#rv-tel", tel), ("#rv-note", "Sonnez à la porte de côté.")):
+                if k.ok(k.tab(pg, sel, 6), f"champ {sel} jamais atteint au Tab (ordre)", sel): pg.keyboard.type(texte)
+            k.ok(k.tab(pg, "#rv-reserver button.btn", 4), "« Réserver » jamais atteint au Tab (le champ piège ne doit pas l'être)", "#rv-reserver button")
+            k.envoyer(pg)
+            if attendu == "ok":
+                k.ok("Rendez-vous confirmé" in k.texte(pg, '[role="status"]'), "réservation au clavier : pas de confirmation annoncée (role=status)", "p.etat", "erreur-annonce", "4.1.3")
+            else:
+                e = pg.evaluate("(() => { const f = document.getElementById('rv-tel'), a = " + ACTIF + "; const m = (f.getAttribute('aria-describedby') || '').split(/\\s+/).map(i => (document.getElementById(i) || {}).textContent || '').join(' ');"
+                                " return { inv: f.getAttribute('aria-invalid'), m, focus: a && a.id, alerte: !!document.querySelector('[role=alert]') }; })()")
+                k.ok(e["alerte"], "téléphone refusé : erreur non annoncée (role=alert)", "#rv-reserver", "erreur-annonce", "4.1.3")
+                k.ok(e["inv"] == "true" and "10 chiffres" in e["m"], f"téléphone refusé : champ non marqué ou message non lié ({e})", "#rv-tel", "erreur-liee", "3.3.1")
+                k.ok(e["focus"] == "rv-tel", f"téléphone refusé : focus sur « {e['focus']} » (attendu : le champ en erreur)", "#rv-tel", "focus", "3.3.1")
+            ctx.close()
+        # « Voir les heures libres » (formulaire GET, sans script) : Entrée recharge la page avec les heures de la date choisie
+        ctx, pg = self.ouvrir(b, API + V["rdv"]["url"], "cell")
+        k.ok(k.tab(pg, "#rv-choix button"), "« Voir les heures libres » jamais atteint au Tab", "#rv-choix button")
+        k.envoyer(pg)
+        k.ok(pg.locator("#rv-heures input[type=radio]").count() > 0, "« Voir les heures libres » au clavier : aucune heure affichée", "#rv-choix")
+        ctx.close()
+        # annulation : un seul bouton
+        ctx, pg = self.ouvrir(b, API + V["rdvAnnuler"]["url"], "cell")
+        k.ok(k.tab(pg, "form button.btn"), "« Oui, annuler mon rendez-vous » jamais atteint au Tab", "form button")
+        k.envoyer(pg)
+        k.ok("Annulation faite" in k.texte(pg, '[role="status"]'), "annulation au clavier : pas de confirmation annoncée", "p.etat", "erreur-annonce", "4.1.3")
+        ctx.close()
+
+    def clavier_portail(self, b, V, k):
+        # connexion : courriel, Entrée ; puis le lien reçu : « Me connecter » ouvre l'espace
+        ctx, pg = self.ouvrir(b, API + V["portailConnexion"]["url"], "cell")
+        if k.ok(k.tab(pg, "#pc-courriel"), "champ du courriel jamais atteint au Tab", "#pc-courriel"): pg.keyboard.type("camille@exemple.ca")
+        k.envoyer(pg)
+        k.ok("Demande reçue" in k.texte(pg, '[role="status"]'), "demande de lien au clavier : pas de confirmation annoncée", "p.etat", "erreur-annonce", "4.1.3")
+        ctx.close()
+        ctx, pg = self.ouvrir(b, API + V["portailLien"]["url"], "bureau")
+        k.ok(k.tab(pg, "form button.btn"), "« Me connecter » jamais atteint au Tab", "form button")
+        k.envoyer(pg)
+        k.ok(pg.url.split("?")[0].endswith("/espace") and pg.locator("h1").inner_text().startswith("Bonjour"), "« Me connecter » au clavier n'ouvre pas l'espace client : " + pg.url, "form button")
+        ctx.close()
+        # espace : lien « Messages » de la navigation, puis le message (la réponse s'affiche dans la section des messages)
+        ctx, pg = self.ouvrir(b, API + V["portailEspace"]["url"], "cell", spec=V["portailEspace"])
+        k.ok(k.tab(pg, 'nav a[href="#messages"]'), "lien « Messages » jamais atteint au Tab", "nav")
+        pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+        k.ok(k.tab(pg, "#pc-message", 3), "après le lien « Messages », le Tab ne mène pas au champ du message", "#pc-message", "focus", "2.4.3")
+        pg.keyboard.type("Bonjour, merci pour la soumission.")
+        k.ok(k.tab(pg, "#messages button.btn", 2), "« Envoyer » jamais atteint au Tab", "#messages button")
+        k.envoyer(pg)
+        k.ok("Message envoyé" in k.texte(pg, '#messages [role="status"]'), "message envoyé : la confirmation n'est pas dans la section des messages, où mène l'adresse (#messages)", "#messages", "erreur-annonce", "4.1.3")
+        # déconnexion au clavier (en dernier : la session ne sert plus)
+        k.ok(k.tab(pg, ".barre form button", 20), "« Déconnexion » jamais atteint au Tab", ".barre button")
+        k.envoyer(pg)
+        k.ok("déconnecté" in k.texte(pg, '[role="status"]'), "déconnexion au clavier : pas d'avis annoncé", "p.etat", "erreur-annonce", "4.1.3")
+        ctx.close()
+        # commerce : fiche d'un client ; « Ajouter une facture » (details) au clavier, envoi, confirmation dans la section des factures
+        ctx, pg = self.ouvrir(b, API + V["portailAdmin"]["url"], "bureau", spec=V["portailAdmin"])
+        k.ok(k.tab(pg, "#pc-fichier"), "dépôt d'un document jamais atteint au Tab", "#pc-fichier")
+        k.ok(k.tab(pg, "#factures > details > summary"), "« Ajouter une facture » jamais atteint au Tab", "#factures summary")
+        pg.keyboard.press("Enter"); pg.wait_for_timeout(150)
+        k.ok(pg.evaluate("document.querySelector('#factures > details').open"), "Entrée n'ouvre pas « Ajouter une facture »", "#factures summary")
+        if k.ok(k.tab(pg, "#pc-titre-nouvelle", 3), "titre de la facture jamais atteint", "#pc-titre-nouvelle"): pg.keyboard.type("Facture 2026-020 · Gouttières")
+        if k.ok(k.tab(pg, "#pc-montant-nouvelle", 8), "montant de la facture jamais atteint", "#pc-montant-nouvelle"): pg.keyboard.type("450,00")
+        k.ok(k.tab(pg, "#factures > details form button.btn", 6), "« Ajouter et aviser le client » jamais atteint", "#factures button")
+        k.envoyer(pg)
+        k.ok("Facture ajoutée" in k.texte(pg, '#factures [role="status"]'), "facture ajoutée : la confirmation n'est pas dans la section des factures, où mène l'adresse (#factures)", "#factures", "erreur-annonce", "4.1.3")
+        k.ok(k.tab(pg, 'input[name="confirme"]', 120), "case « Je confirme le retrait » jamais atteinte au Tab", "input[name=confirme]")
+        pg.keyboard.press(" ")
+        k.ok(pg.evaluate("document.querySelector('input[name=confirme]').checked"), "Espace ne coche pas « Je confirme le retrait »", "input[name=confirme]")
+        ctx.close()
+        # commerce : « Ajouter un client » (nom, courriel), avis annoncé
+        ctx, pg = self.ouvrir(b, API + V["portailAdmin"]["url"].split("?")[0], "cell", spec=V["portailAdmin"])
+        if k.ok(k.tab(pg, "#pc-nom"), "nom du nouveau client jamais atteint au Tab", "#pc-nom"): pg.keyboard.type("Alex Exemple")
+        if k.ok(k.tab(pg, "#pc-cour", 2), "courriel du nouveau client jamais atteint au Tab", "#pc-cour"): pg.keyboard.type("alex.clavier@exemple.ca")
+        k.ok(k.tab(pg, "#pc-cour ~ button, form[data-tiers] button", 3), "« Ajouter » jamais atteint au Tab", "form[data-tiers] button")
+        k.envoyer(pg)
+        k.ok("Client ajouté" in k.texte(pg, '[role="status"]'), "client ajouté au clavier : pas d'avis annoncé", "p.etat", "erreur-annonce", "4.1.3")
+        ctx.close()
+
+    def clavier_desabo(self, b, V, k):
+        ctx, pg = self.ouvrir(b, API + V["desabo"]["url"], "cell")
+        k.ok(k.tab(pg, "form button.btn"), "« Confirmer » jamais atteint au Tab", "form button")
+        k.envoyer(pg)
+        k.ok("C'est fait" in k.texte(pg, '[role="status"]'), "désabonnement au clavier : pas de confirmation annoncée", "p.etat", "erreur-annonce", "4.1.3")
+        ctx.close()
+
+    def clavier_modif(self, b, V, k):
+        ctx, pg = self.ouvrir(b, API + V["modif"]["url"], "bureau")
+        if k.ok(k.tab(pg, "#mo-desc"), "description jamais atteinte au Tab", "#mo-desc"): pg.keyboard.type("Changer la photo de l'accueil pour celle du chantier de décembre.")
+        if k.ok(k.tab(pg, "#mo-page", 2), "page visée jamais atteinte au Tab", "#mo-page"): pg.keyboard.type("Accueil")
+        k.ok(k.tab(pg, 'input[name="urgence"]', 2), "urgence jamais atteinte au Tab", "input[name=urgence]")
+        pg.keyboard.press("ArrowDown")
+        k.ok(pg.evaluate("document.querySelector('input[name=urgence][value=urgente]').checked"), "flèche bas : « Urgente » non choisie", "input[name=urgence]")
+        k.ok(k.tab(pg, "#mo-fic", 2), "fichiers joints jamais atteints au Tab", "#mo-fic")
+        k.ok(k.tab(pg, "#mo-form button[type=submit]", 2), "« Envoyer la demande » jamais atteint (le champ piège ne doit pas l'être)", "#mo-form button")
+        k.envoyer(pg)
+        k.ok("reçue" in k.texte(pg, '[role="status"]'), "demande envoyée au clavier : pas de confirmation annoncée", "p.etat", "erreur-annonce", "4.1.3")
+        ctx.close()
+
+    def clavier_boutique(self, b, V, k):
+        # panier : « Ajouter au panier », tiroir (dialogue modal) : focus dedans, Tab qui boucle, quantité, Échap, retour du focus
+        ctx, pg = self.ouvrir(b, V["boutique"]["url"], "cell", spec={"attendre": '[data-lms-etat="disponible"]'})
+        est = lambda sel: pg.evaluate("s => { const a = " + ACTIF + "; return !!a && a.matches(s); }", sel)
+        k.ok(k.tab(pg, '[data-lms-produit="tasse-bleue"]'), "« Ajouter au panier » jamais atteint au Tab", "[data-lms-produit]")
+        pg.keyboard.press("Enter"); pg.wait_for_timeout(300)
+        k.ok(est("button.fermer"), "tiroir ouvert : le focus n'est pas dans le dialogue (bouton Fermer)", ".tiroir", "focus", "2.4.3")
+        k.ok("ajouté au panier" in pg.evaluate("document.querySelector('[data-lms-boutique]').shadowRoot.querySelector('[role=status]').textContent"), "ajout au panier non annoncé (role=status)", "[role=status]", "erreur-annonce", "4.1.3")
+        pg.keyboard.press("Tab")
+        k.ok(est('.qte button[aria-label^="Augmenter"]'), "Tab après « Fermer » : pas sur « + » (le « − » à 1 est désactivé)", ".qte")
+        pg.keyboard.press("Enter"); pg.wait_for_timeout(150)
+        k.ok(pg.evaluate("document.querySelector('[data-lms-boutique]').shadowRoot.querySelector('.qte output').textContent") == "2" and est('.qte button[aria-label^="Augmenter"]'),
+             "« + » au clavier : quantité non changée ou focus perdu", ".qte", "focus", "2.4.3")
+        for sel in (".retirer", ".payer", "button.fermer"):
+            pg.keyboard.press("Tab")
+            k.ok(est(sel), f"ordre du Tab dans le tiroir : attendu {sel}", ".tiroir", "focus", "2.4.3")
+        pg.keyboard.press("Shift+Tab")
+        k.ok(est(".payer"), "Maj+Tab depuis « Fermer » : le focus ne revient pas à « Passer au paiement » (dialogue modal)", ".tiroir", "focus", "2.4.3")
+        # paiement refusé (Stripe simulé) : erreur annoncée, focus gardé dans le dialogue
+        pg.keyboard.press("Enter"); pg.wait_for_timeout(600)
+        k.ok(pg.evaluate("document.querySelector('[data-lms-boutique]').shadowRoot.querySelector('.erreur').textContent.trim().length > 0"), "paiement refusé : aucune erreur affichée", ".erreur", "erreur-annonce", "4.1.3")
+        k.ok(pg.evaluate("(() => { const a = " + ACTIF + "; return !!a && !!a.closest('.tiroir'); })()"), "paiement refusé : le focus sort du dialogue (perdu pour le clavier)", ".payer", "focus", "2.4.3")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(150)
+        k.ok(est('[data-lms-produit="tasse-bleue"]'), "Échap : le focus ne revient pas au bouton qui a ouvert le panier", "[data-lms-produit]", "focus", "2.4.3")
+        k.ok(k.tab(pg, "button.lancer", 10), "bouton « Panier » flottant jamais atteint au Tab", ".lancer")
+        pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+        k.ok(est("button.fermer"), "« Panier » au clavier : le tiroir ne s'ouvre pas ou le focus n'y est pas", ".lancer", "focus", "2.4.3")
+        pg.keyboard.press("Escape"); pg.wait_for_timeout(150)
+        k.ok(est("button.lancer"), "Échap : le focus ne revient pas au bouton « Panier »", ".lancer", "focus", "2.4.3")
+        ctx.close()
+
+    def clavier_admin(self, b, V, k):
+        ctx, pg = self.ouvrir(b, API + V["admin"]["url"], "bureau")
+        if k.ok(k.tab(pg, "#k"), "clé d'administration jamais atteinte au Tab", "#k"): pg.keyboard.type(V["admin"]["cle"])
+        k.ok(k.tab(pg, "#mem", 2), "« Se souvenir » jamais atteint au Tab", "#mem")
+        k.ok(k.tab(pg, "#login button", 2), "« Ouvrir » jamais atteint au Tab", "#login button")
+        pg.keyboard.press("Enter")
+        try: pg.wait_for_selector("#app:not([hidden])", timeout=8000)
+        except Exception: k.ok(False, "« Ouvrir » au clavier : l'application ne s'affiche pas", "#login")
+        ctx.close()
+
     def rapport(self):
         os.makedirs(DOSSIER, exist_ok=True)
         json.dump({"constats": self.constats, "erreurs_js": self.erreurs_js}, open(f"{DOSSIER}/a11y.json", "w"), ensure_ascii=False, indent=1)
@@ -300,6 +518,37 @@ class Audit:
             lignes.append("")
         pathlib.Path(f"{DOSSIER}/a11y.md").write_text("\n".join(lignes), encoding="utf-8")
         return E, Av
+
+
+class Clavier:
+    """Parcours au clavier seulement (Tab, Maj+Tab, Espace, Entrée, flèches, Échap) : chaque attente manquée est une erreur."""
+    def __init__(self, audit, page, ecran="clavier"): self.a, self.page, self.ecran, self.c = audit, page, ecran, []
+
+    def ok(self, cond, d, s="", r="clavier", crit="2.1.1"):
+        self.a.verifs += 1
+        if not cond: self.c.append({"r": r, "c": crit, "s": s, "d": d, "g": "e"})
+        return bool(cond)
+
+    def tab(self, pg, selecteur, max_pas=60, arriere=False):
+        for _ in range(max_pas):
+            pg.keyboard.press("Shift+Tab" if arriere else "Tab")
+            if pg.evaluate("s => { const a = " + ACTIF + "; return !!a && a !== document.body && a.matches(s); }", selecteur): return True
+        return False
+
+    def envoyer(self, pg, touche="Enter"):
+        """Envoi d'un formulaire au clavier : attend la page de réponse (et la redirection 303, rejouée par une page relais)."""
+        with pg.expect_navigation(): pg.keyboard.press(touche)
+        for _ in range(50):
+            try:
+                if pg.evaluate("!document.querySelector('meta[http-equiv=refresh]') && document.readyState === 'complete'"): return
+            except Exception: pass
+            pg.wait_for_timeout(100)
+
+    def texte(self, pg, selecteur):
+        """Texte d'un élément, "" s'il n'existe pas (sans attendre)."""
+        return pg.evaluate("s => { const e = document.querySelector(s); return e ? e.textContent : ''; }", selecteur)
+
+    def fin(self): self.a.note(self.page, self.ecran, self.c)
 
 
 # ------------------------------------------------------------------ autotest : une page pleine de fautes connues ; chaque règle doit la prendre
@@ -327,10 +576,23 @@ input{border:1px solid #eee}
 <div class="large">Bloc trop large pour un petit écran, qui déborde à droite.</div>
 <div style="cursor:pointer">Cliquable à la souris seulement</div>
 <button aria-label="Fermer">Envoyer</button>
+<div id="hote"></div>
+<script>/* Shadow DOM (comme le panier de boutique.js) : les règles y entrent aussi */
+var r = document.getElementById("hote").attachShadow({ mode: "open" });
+r.innerHTML = '<button class="ombre-bouton"></button><p class="ombre-pale" style="color:#bbb">Texte pâle dans un Shadow DOM</p>';</script>
 </body></html>
 """
 ATTENDUES = {"lang", "zoom-bloque", "img-alt", "champ-etiquette", "autocomplete", "bouton-nom", "nom-visible", "h1", "titres-ordre", "erreur-liee",
              "contraste", "contraste-champ", "focus-invisible", "cible", "reflow", "mouvement"}
+# Parcours au Tab (tab_complet) : un bouton sauté par un script qui détourne le Tab ; un champ qui garde le focus
+MAUVAIS_CLAVIER = {
+    "saute.html": """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sauté</title></head>
+<body><h1>Sauté</h1><button id="a">Un</button> <button id="b">Deux</button> <button id="c">Trois</button>
+<script>document.getElementById("a").addEventListener("keydown", function (e) { if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); document.getElementById("c").focus(); } });</script></body></html>""",
+    "piege.html": """<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Piège</title></head>
+<body><h1>Piège</h1><label for="p">Nom</label> <input id="p" autocomplete="name"> <button>Envoyer</button>
+<script>document.getElementById("p").addEventListener("keydown", function (e) { if (e.key === "Tab") e.preventDefault(); });</script></body></html>"""}
+ATTENDUES_CLAVIER = {"clavier-atteint", "piege-clavier"}
 
 
 def autotest(p, echecs):
@@ -338,14 +600,20 @@ def autotest(p, echecs):
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         (pathlib.Path(d) / "index.html").write_text(MAUVAISE, encoding="utf-8")
+        for nom, html in MAUVAIS_CLAVIER.items(): (pathlib.Path(d) / nom).write_text(html, encoding="utf-8")
         srv = Serveur(d)
         try:
-            b = p.chromium.launch(); a = Audit(f"http://127.0.0.1:{srv.port}/", {}); a.page(b, ""); b.close()
+            b = p.chromium.launch(); a = Audit(f"http://127.0.0.1:{srv.port}/", {}); a.page(b, "")
+            for nom in MAUVAIS_CLAVIER: a.tab_complet(b, nom, max_pas=40)
+            b.close()
         finally: srv.fermer()
     vues = {x["r"] for x in a.constats if x["g"] == "e"}
-    manque = sorted(ATTENDUES - vues)
+    # Shadow DOM : le bouton sans nom et le texte pâle du Shadow DOM sont vus
+    ombre = {x["r"] for x in a.constats if x["g"] == "e" and "ombre-" in x["s"]}
+    manque = sorted((ATTENDUES | ATTENDUES_CLAVIER) - vues) + [f"{r} (Shadow DOM)" for r in sorted({"bouton-nom", "contraste"} - ombre)]
     if manque: echecs.append(f"a11y : autotest : règles muettes sur la page fautive : {', '.join(manque)}")
-    print(f"--- a11y : autotest : {len(ATTENDUES) - len(manque)} règles sur {len(ATTENDUES)} prennent la page fautive")
+    n = len(ATTENDUES | ATTENDUES_CLAVIER) + 2
+    print(f"--- a11y : autotest : {n - len(manque)} règles sur {n} prennent les pages fautives (Shadow DOM et parcours au Tab compris)")
 
 
 def verifier(p, errs, echecs, pages=None, rapide=False, base=None, dossier=None, worker=True):
@@ -357,9 +625,13 @@ def verifier(p, errs, echecs, pages=None, rapide=False, base=None, dossier=None,
         else: srv = Serveur(RACINE); base = f"http://127.0.0.1:{srv.port}/"
     racine = pathlib.Path(dossier) if dossier else RACINE
     W = pages_worker() if worker and not dossier else {}
-    a = Audit(base, W, rapide)
+    # Worker vivant (rendez-vous, espace client, panier, désabonnement, modifications, /admin) : toujours, sauf pour un site client
+    V = Vivant() if worker and not dossier and (pages is None or any(x.startswith("v:") for x in pages)) else None
+    a = Audit(base, W, rapide, V)
     t0 = time.time()
-    liste = pages if pages is not None else pages_site(racine) + ([] if dossier else APERCUS) + ["w:" + k for k in W if k != "trousse"] + (["w:trousse"] if W else [])
+    liste = pages if pages is not None else pages_site(racine) + ([] if dossier else APERCUS) + ["w:" + k for k in W if k != "trousse"] + (["w:trousse"] if W else []) + (["v:" + k for k in V.pages] if V else [])
+    clavier = V and (pages is None or "v:clavier" in pages)
+    liste = [x for x in liste if x != "v:clavier"]
     b = p.chromium.launch()
     try:
         for pg in liste: a.page(b, pg)
@@ -370,13 +642,19 @@ def verifier(p, errs, echecs, pages=None, rapide=False, base=None, dossier=None,
             a.tab_complet(b, "soumission/", "cell")
         elif dossier:
             for pg in liste[:3]: a.tab_complet(b, pg)
+        if clavier:
+            # formulaires au Tab de bout en bout (aucun piège, rien d'oublié), puis chaque formulaire envoyé au clavier seulement
+            for w in ("v:rdv", "v:portail-connexion", "v:portail-espace", "v:portail-admin", "v:portail-admin-client", "v:desabo", "v:modif", "v:boutique", "v:admin"): a.tab_complet(b, w)
+            a.tab_complet(b, "v:rdv", "cell")
+            a.vivants(b)
     finally:
         b.close()
         if srv: srv.fermer()
+        if V: V.fermer()
     E, Av = a.rapport()
     par = {}
     for x in E: par.setdefault(f"{x['r']} ({x['c']})", 0); par[f"{x['r']} ({x['c']})"] += 1
-    print(f"--- a11y : {len(liste)} pages × 1280, 390 et 320 px en {time.time() - t0:.0f} s : {len(E)} erreur(s), {len(Av)} avertissement(s)"
+    print(f"--- a11y : {len(liste)} pages × 1280, 390 et 320 px" + (f", {a.verifs} vérifications au clavier (Worker vivant)" if a.verifs else "") + f" en {time.time() - t0:.0f} s : {len(E)} erreur(s), {len(Av)} avertissement(s)"
           + (" · " + ", ".join(f"{k} : {v}" for k, v in sorted(par.items())) if par else "") + f" · rapport : {DOSSIER}/a11y.md")
     for x in E[:25]: echecs.append(f"a11y : {x['page']} [{x['ecran']}] {x['r']} (WCAG {x['c']}) {x['s']} {x['d']}")
     if len(E) > 25: echecs.append(f"a11y : … et {len(E) - 25} autre(s) erreur(s) : {DOSSIER}/a11y.md")
@@ -387,7 +665,7 @@ def verifier(p, errs, echecs, pages=None, rapide=False, base=None, dossier=None,
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Audit d'accessibilité (WCAG 2.1 AA) de lmsdigital.ca, des pages du Worker ou d'un site client.")
-    ap.add_argument("--pages", help="pages séparées par des virgules (ex. : soumission/,guides/,w:questionnaire)")
+    ap.add_argument("--pages", help="pages séparées par des virgules (ex. : soumission/,guides/,w:questionnaire,v:rdv ; v:clavier : parcours au clavier du Worker vivant)")
     ap.add_argument("--dossier", help="dossier d'un site à servir et à vérifier (ex. : ../lms-sites/sites/demo-toiture)")
     ap.add_argument("--rapide", action="store_true", help="focus, souris et espacement à 1280 px seulement")
     o = ap.parse_args()

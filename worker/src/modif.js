@@ -139,17 +139,17 @@ export function modifChamps(form) {
   const d = { description: modifT(champ("description"), MODIF_MAX_DESCRIPTION + 1), page: modifT(champ("page"), 120), urgence: champ("urgence") === "urgente" ? "urgente" : "normale" };
   if (modifT(champ("site_web"), 200)) return { d, fichiers: [], piege: true };
   const fichiers = (form ? form.getAll("fichiers") : []).filter(f => f && typeof f === "object" && typeof f.arrayBuffer === "function" && f.size > 0);
-  if (d.description.length < 3) return { d, fichiers, erreur: "Décrivez le changement voulu." };
-  if (d.description.length > MODIF_MAX_DESCRIPTION) return { d, fichiers, erreur: `Description trop longue : ${MODIF_MAX_DESCRIPTION} caractères au plus. Découpez-la en deux demandes.` };
-  if (fichiers.length > MODIF_MAX_FICHIERS) return { d, fichiers, erreur: `${MODIF_MAX_FICHIERS} fichiers au plus par demande.` };
+  if (d.description.length < 3) return { d, fichiers, erreur: "Décrivez le changement voulu.", champ: "description" };
+  if (d.description.length > MODIF_MAX_DESCRIPTION) return { d, fichiers, erreur: `Description trop longue : ${MODIF_MAX_DESCRIPTION} caractères au plus. Découpez-la en deux demandes.`, champ: "description" };
+  if (fichiers.length > MODIF_MAX_FICHIERS) return { d, fichiers, erreur: `${MODIF_MAX_FICHIERS} fichiers au plus par demande.`, champ: "fichiers" };
   const gros = fichiers.find(f => f.size > MODIF_MAX_OCTETS_FICHIER);
-  if (gros) return { d, fichiers, erreur: `« ${String(gros.name || "fichier").slice(0, 80)} » est trop lourd : 2,5 Mo au plus par fichier.`, statut: 413 };
+  if (gros) return { d, fichiers, erreur: `« ${String(gros.name || "fichier").slice(0, 80)} » est trop lourd : 2,5 Mo au plus par fichier.`, statut: 413, champ: "fichiers" };
   return { d, fichiers };
 }
 
 /* ------------------------------------------------------------------ pages */
 const MODIF_STYLE = `<style>
-:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--bord:#CBC8C1;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC;--jau:#8A5A00;--jaus:#FFF4DC}
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--bord:#8A857B;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC;--jau:#8A5A00;--jaus:#FFF4DC}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;padding:24px 16px 40px}.carte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,32px)}
 h1{font-size:26px;line-height:1.15;margin:2px 0 6px}h2{font-size:19px;margin:28px 0 6px;padding-top:18px;border-top:1px solid var(--line)}.mut{color:var(--mut)}.small{font-size:14px}p{margin:8px 0}
@@ -158,7 +158,7 @@ input[type=text],textarea{width:100%;min-height:46px;padding:10px 12px;border:1p
 input[type=file]{display:block;width:100%;padding:10px;border:1px dashed var(--bord);border-radius:10px;background:var(--bg);font:inherit}
 .choix{display:flex;gap:10px;align-items:flex-start;font-weight:400;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0 0;cursor:pointer}.choix input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--ink)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:18px}.btn:disabled{opacity:.6;cursor:default}
-:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+:focus-visible{outline:3px solid var(--acd);outline-offset:2px}
 .jauge{height:12px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0 6px}.jauge i{display:block;height:100%;background:var(--ink)}.jauge.plein i{background:var(--acd)}
 .err{background:var(--errs);color:var(--err);border-radius:12px;padding:12px 14px;margin:14px 0;font-weight:600}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:12px 14px;margin:14px 0;font-weight:600}
 .piege{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
@@ -176,12 +176,19 @@ export function modifPageMessage(titre, texte) {
   return modifHtmlPage(titre + " · LMS Digital", `<div class="carte"><p class="mut small">LMS Digital</p><h1>${modifEsc(titre)}</h1><p>${modifEsc(texte)}</p><p class="small mut">Une question ? Écrivez à <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> ou appelez au 819 921-2085.</p></div>`);
 }
 
-/** Page privée du client. v = { demandes, utilisees, maintenant, erreur, valeurs, envoye } */
+/**
+ * Page privée du client. v = { demandes, utilisees, maintenant, erreur, champ, valeurs, envoye }
+ * Erreur d'un champ (v.champ : description, fichiers) : le message (annoncé, role="alert") est sous le champ, qui est marqué
+ * (aria-invalid), lié au message (aria-describedby, avec son aide) et focalisé au chargement (autofocus) ; une autre erreur reste en
+ * haut. WCAG 3.3.1, 4.1.3.
+ */
 export function modifPage(site, jeton, v) {
   const utilisees = Math.max(0, Number(v.utilisees) || 0), restantes = modifRestantes(utilisees), pct = Math.min(100, Math.round(utilisees / MODIF_MINUTES_MOIS * 100));
   const val = v.valeurs || {}, dom = modifDomaine(site), urg = val.urgence === "urgente" ? "urgente" : "normale";
   const bandeau = v.envoye ? `<p class="etat" role="status">Demande ${modifEsc(v.envoye)} reçue. Un accusé de réception part par courriel ; vous recevrez un autre courriel quand ce sera fait.</p>` : "";
-  const erreur = v.erreur ? `<p class="err" role="alert">${modifEsc(v.erreur)}${v.avecFichiers ? " Choisissez de nouveau vos fichiers avant d'envoyer." : ""}</p>` : "";
+  const enErreur = k => v.erreur && v.champ === k ? ' aria-invalid="true" autofocus' : "", decrit = (k, aide) => `aria-describedby="${v.erreur && v.champ === k ? "mo-erreur " : ""}${aide}"`;
+  const message = v.erreur ? `<p class="err" role="alert" id="mo-erreur">${modifEsc(v.erreur)}${v.avecFichiers ? " Choisissez de nouveau vos fichiers avant d'envoyer." : ""}</p>` : "";
+  const champ = v.erreur && ["description", "fichiers"].includes(v.champ) ? v.champ : "", ici = k => (champ === k ? message : ""), erreur = champ ? "" : message;
   const temps = `<h2>Temps de modification · ${modifEsc(modifNomMois(v.maintenant))}</h2>
 <div class="jauge${restantes ? "" : " plein"}" role="img" aria-label="${utilisees} minutes utilisées sur ${MODIF_MINUTES_MOIS}"><i style="width:${pct}%"></i></div>
 <p><b>${utilisees} min</b> utilisée${utilisees > 1 ? "s" : ""} sur ${MODIF_MINUTES_MOIS} ce mois-ci · <b>${restantes} min</b> restante${restantes > 1 ? "s" : ""}.</p>
@@ -189,12 +196,12 @@ export function modifPage(site, jeton, v) {
   const urgences = Object.entries(MODIF_URGENCES).map(([k, u]) => `<label class="choix"><input type="radio" name="urgence" value="${k}"${k === urg ? " checked" : ""}><span><b>${u.nom}</b><br><span class="small mut">${modifEsc(u.texte)}</span></span></label>`).join("");
   const form = `<form id="mo-form" method="post" action="/m/${modifEsc(jeton)}" enctype="multipart/form-data"><h2>Nouvelle demande</h2>
 <label for="mo-desc">Que voulez-vous changer ?</label><p class="small mut" id="mo-desc-aide">Soyez précis : le texte à remplacer et le nouveau texte, la photo à changer, le prix, les heures… Une demande par sujet, c'est plus simple à suivre.</p>
-<textarea id="mo-desc" name="description" required minlength="3" maxlength="${MODIF_MAX_DESCRIPTION}" aria-describedby="mo-desc-aide">${modifEsc(val.description)}</textarea>
+<textarea id="mo-desc" name="description" required minlength="3" maxlength="${MODIF_MAX_DESCRIPTION}" ${decrit("description", "mo-desc-aide")}${enErreur("description")}>${modifEsc(val.description)}</textarea>${ici("description")}
 <label for="mo-page">Page visée <span class="mut">(choisissez ou écrivez)</span></label><input id="mo-page" type="text" name="page" list="mo-pages" maxlength="120" placeholder="Ex. : Accueil, Services, Contact…" value="${modifEsc(val.page)}">
 <datalist id="mo-pages">${MODIF_PAGES.map(p => `<option value="${modifEsc(p)}">`).join("")}</datalist>
 <fieldset><legend>Urgence</legend>${urgences}</fieldset>
 <label for="mo-fic">Fichiers joints <span class="mut">(facultatif)</span></label><p class="small mut" id="mo-fic-aide">Jusqu'à ${MODIF_MAX_FICHIERS} fichiers : photos (JPG, PNG, WebP, GIF) ou PDF, 2,5 Mo chacun au plus. Envoyez seulement des fichiers que vous avez le droit d'utiliser.</p>
-<input id="mo-fic" type="file" name="fichiers" multiple accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" aria-describedby="mo-fic-aide"><div id="mo-liste" class="small" aria-live="polite"></div>
+<input id="mo-fic" type="file" name="fichiers" multiple accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" ${decrit("fichiers", "mo-fic-aide")}${enErreur("fichiers")}>${ici("fichiers")}<div id="mo-liste" class="small" aria-live="polite"></div>
 <div class="piege" aria-hidden="true"><label for="mo-site-web">Ne pas remplir ce champ</label><input id="mo-site-web" type="text" name="site_web" tabindex="-1" autocomplete="off"></div>
 <button class="btn" type="submit">Envoyer la demande</button><p class="small mut">Vous recevez un accusé de réception par courriel, puis un avis quand c'est fait.</p></form>`;
   const liste = (v.demandes || []).map(d => {
@@ -346,14 +353,14 @@ async function modifRendre(env, site, jeton, v, status = 200) {
 async function modifRecevoir(req, env, ctx, o, site, jeton) {
   const soi = new URL(req.url).origin, origine = req.headers.get("Origin");
   if (origine && origine !== soi) return modifHtml(modifPageMessage("Envoi refusé", "Cette demande ne vient pas de votre page privée."), 403);
-  const echec = (status, erreur, valeurs, avecFichiers = false) => modifRendre(env, site, jeton, { erreur, valeurs, avecFichiers }, status);
+  const echec = (status, erreur, valeurs, avecFichiers = false, champ = "") => modifRendre(env, site, jeton, { erreur, champ, valeurs, avecFichiers }, status);
   if (Number(req.headers.get("Content-Length") || 0) > MODIF_MAX_OCTETS_REQUETE) return echec(413, "Envoi trop lourd : 5 fichiers de 2,5 Mo au plus.");
   let form = null;
   try { form = await req.formData(); } catch { form = null; }
   if (!form) return echec(400, "Formulaire invalide. Réessayez.");
-  const { d, fichiers, piege, erreur, statut } = modifChamps(form);
+  const { d, fichiers, piege, erreur, statut, champ } = modifChamps(form);
   if (piege) return Response.redirect(soi + "/m/" + jeton, 303);              // robot : on fait semblant
-  if (erreur) return echec(statut || 400, erreur, d, fichiers.length > 0);
+  if (erreur) return echec(statut || 400, erreur, d, fichiers.length > 0, champ);
 
   const maintenant = new Date(), jour = modifJour(maintenant), mois = jour.slice(0, 7);
   const lim = (await env.DB.prepare(MODIF_SQL_LIMITES).bind(site.id, mois, jour).first()) || {};
@@ -365,7 +372,7 @@ async function modifRecevoir(req, env, ctx, o, site, jeton) {
   for (const [i, f] of fichiers.entries()) {
     const octets = new Uint8Array(await f.arrayBuffer());
     const type = modifTypeReel(octets);
-    if (!type) return echec(415, `« ${String(f.name || "fichier").slice(0, 80)} » n'est pas une image (JPG, PNG, WebP, GIF) ni un PDF valide.`, d, true);
+    if (!type) return echec(415, `« ${String(f.name || "fichier").slice(0, 80)} » n'est pas une image (JPG, PNG, WebP, GIF) ni un PDF valide.`, d, true, "fichiers");
     const morceaux = morceauxBase64(octets);
     lus.push({ nom: modifNomFichier(f.name, type, i + 1), type, taille: octets.length, morceaux });
   }

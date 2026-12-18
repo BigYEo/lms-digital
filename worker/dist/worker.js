@@ -671,7 +671,7 @@ const URL_CENTRE = "https://claude.ai/artifact/WydCzFEwZm4Qv9ZsxYy79g";
 const BRUT = String.raw`<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Demandes du site · LMS Digital</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#F7F7F5,#0F0F11);--side:light-dark(#F0EFEC,#151517);--card:light-dark(#FFFFFF,#1B1B1E);--hov:light-dark(#F3F2EF,#232327);--ink:light-dark(#18181B,#EDEDEF);--mut:light-dark(#6B6B73,#9C9CA5);--line:light-dark(#E6E4DF,#2A2A2F);--ac:#FF5B23;--acd:light-dark(#C2410C,#FF7A4D);--acs:light-dark(#FFF1EB,#2A1A14);--p1:#E5484D;--p3:#3E63DD;--ok:light-dark(#18794E,#3DD68C);--oks:light-dark(#E9F6EF,#132A1F);--warn:light-dark(#AD5700,#FFB224);--sh:0 1px 2px rgba(0,0,0,.05),0 6px 24px -10px rgba(0,0,0,.18)}
+:root{color-scheme:light dark;--champ:light-dark(#8A857B,#7A828F);--bg:light-dark(#F7F7F5,#0F0F11);--side:light-dark(#F0EFEC,#151517);--card:light-dark(#FFFFFF,#1B1B1E);--hov:light-dark(#F3F2EF,#232327);--ink:light-dark(#18181B,#EDEDEF);--mut:light-dark(#6B6B73,#9C9CA5);--line:light-dark(#E6E4DF,#2A2A2F);--ac:#FF5B23;--acd:light-dark(#C2410C,#FF7A4D);--acs:light-dark(#FFF1EB,#2A1A14);--p1:#E5484D;--p3:#3E63DD;--ok:light-dark(#18794E,#3DD68C);--oks:light-dark(#E9F6EF,#132A1F);--warn:light-dark(#AD5700,#FFB224);--sh:0 1px 2px rgba(0,0,0,.05),0 6px 24px -10px rgba(0,0,0,.18)}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 a{color:var(--acd)}button,input,select{font:inherit;color:inherit}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -679,7 +679,9 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;text-decoration:none;color:var(--ink)}.logo i{width:26px;height:26px;border-radius:7px;background:var(--ac);display:inline-block}
 .btn{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;font-size:14px;text-decoration:none;cursor:pointer}
 .btn:hover{background:var(--hov)}.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}.btn:disabled{opacity:.45;cursor:default}
-.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--acd);outline-offset:2px}
+/* accessibilité : limites des champs à 3:1 (--champ, comme le site), texte indicatif à 4,5:1 */
+input:not([type=checkbox]):not([type=radio]):not([type=color]),select,textarea{border-color:var(--champ)!important}::placeholder{color:var(--mut);opacity:1}
 main{max-width:1180px;margin:0 auto;padding:24px clamp(16px,4vw,32px) 60px}
 h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{color:var(--mut);margin:0 0 20px}
 </style></head><body>
@@ -756,7 +758,7 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <section id="acc" hidden style="margin-top:34px">
 <style>#acc h2{font-size:22px;margin:0 0 4px}#acc .accr{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px}#acc .accr input{height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px;font-size:16px;min-width:220px;flex:1;max-width:320px}#acc .acct{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;font-size:14px}</style>
 <h2>Accès aux comptes</h2><p class="sub" id="acc-maj">Chargement…</p>
-<div class="accr"><input id="acc-g" type="email" placeholder="Courriel du compte Google de LMS" aria-label="Courriel du compte Google de LMS (gestionnaire des fiches)"><input id="acc-m" type="text" inputmode="numeric" placeholder="ID du portefeuille Meta Business de LMS" aria-label="ID du portefeuille Meta Business de LMS"><button class="btn" id="acc-sauver">Enregistrer les réglages</button></div>
+<div class="accr" data-tiers><input id="acc-g" type="email" autocomplete="off" placeholder="Courriel du compte Google de LMS" aria-label="Courriel du compte Google de LMS (gestionnaire des fiches)"><input id="acc-m" type="text" inputmode="numeric" placeholder="ID du portefeuille Meta Business de LMS" aria-label="ID du portefeuille Meta Business de LMS"><button class="btn" id="acc-sauver">Enregistrer les réglages</button></div>
 <div id="acc-l"></div>
 </section>
 <!-- Boutiques en ligne (boutique.js) -->
@@ -3109,6 +3111,8 @@ function piedLcap(a, corps, repondreA) {
  * Heures : calculées dans le fuseau du site (America/Toronto) avec Intl, heure avancée comprise ; enregistrées en UTC (ISO).
  * Jours fériés du Québec (Loi sur les normes du travail, liste de la CNESST) exclus automatiquement, calculés pour toute
  *   année (réglage « feries », vrai par défaut ; « feries_26dec » ajoute le 26 décembre). Les « conges » s'y ajoutent.
+ * Désabonnement (desabo.js) : le rappel de la veille n'est pas essentiel ; une personne désabonnée de ce commerce ne le reçoit pas.
+ *   La réservation le sait dans la même lecture que ses limites (RV_SQL_LIMITES) : la confirmation ne promet alors aucun rappel.
  * Dépendances reçues de index.js (o) : envoyerCourriel, hacher, autorise, assurerTables.
  */
 
@@ -3155,7 +3159,9 @@ const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horai
 const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec FROM rdv_reglages ORDER BY site_id";
 const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.adresse AS site_adresse, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, g.feries, g.feries_26dec FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
 const RV_SQL_OCCUPES = "SELECT debut, fin FROM rdv WHERE site_id = ?1 AND statut = 'confirme' AND fin > ?2 AND debut < ?3";
-const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip";
+// Limites et désabonnement dans la même lecture (aucune requête de plus) : désabonnée de ce commerce, la personne n'aura pas de rappel.
+const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip, " +
+  "(SELECT 1 FROM desabonnements WHERE site_id = ?1 AND empreinte = ?6) AS desabonne";
 // Vérifie le chevauchement dans la même instruction que l'insertion (atomique) ; l'index unique (site_id, debut) est le filet de sécurité.
 const RV_SQL_INSERER = "INSERT INTO rdv (id, site_id, service, debut, fin, nom, courriel, telephone, note, statut, jeton_hash, rappel_envoye, ip_hash, cree) " +
   "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'confirme', ?10, ?11, ?12, ?13 WHERE NOT EXISTS (SELECT 1 FROM rdv WHERE site_id = ?2 AND statut = 'confirme' AND debut < ?5 AND fin > ?4)";
@@ -3379,11 +3385,11 @@ function rvChamps(o) {
   const d = { service: rvT(o.service, 30), debut: rvT(o.debut, 40), nom: rvT(o.nom, 120), courriel: rvT(o.courriel || o.email, 160).toLowerCase(),
     telephone: rvT(o.telephone || o.tel, 40), note: rvT(o.note || o.message, 1000) };
   if (rvT(o.site_web, 200) || rvT(o._piege, 200)) return { d, piege: true };
-  if (!d.service) return { d, erreur: "Choisissez un service." };
-  if (!d.debut) return { d, erreur: "Choisissez une heure." };
-  if (!d.nom) return { d, erreur: "Indiquez votre nom." };
-  if (!RV_COURRIEL.test(d.courriel)) return { d, erreur: "Le courriel n'est pas valide : la confirmation y sera envoyée." };
-  if (d.telephone.replace(/\D/g, "").length < 10) return { d, erreur: "Indiquez un numéro de téléphone à 10 chiffres." };
+  if (!d.service) return { d, erreur: "Choisissez un service.", champ: "service" };
+  if (!d.debut) return { d, erreur: "Choisissez une heure.", champ: "debut" };
+  if (!d.nom) return { d, erreur: "Indiquez votre nom.", champ: "nom" };
+  if (!RV_COURRIEL.test(d.courriel)) return { d, erreur: "Le courriel n'est pas valide : la confirmation y sera envoyée.", champ: "courriel" };
+  if (d.telephone.replace(/\D/g, "").length < 10) return { d, erreur: "Indiquez un numéro de téléphone à 10 chiffres.", champ: "telephone" };
   return { d };
 }
 
@@ -3400,7 +3406,7 @@ function rvRetourSur(site, retour) {
 /* ------------------------------------------------------------------ pages */
 const rvEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const RV_STYLE = `<style>
-:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--bord:#CBC8C1;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--bord:#8A857B;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}body.integre{background:transparent}
 main{max-width:640px;margin:0 auto;padding:24px 16px 40px}.integre main{padding:8px 4px 16px}
 .carte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,32px)}
@@ -3412,9 +3418,9 @@ fieldset{border:0;padding:0;margin:24px 0 0}legend{font-weight:700;font-size:18p
 .heures{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}.heures label{margin:0;position:relative}
 .heures input{position:absolute;opacity:0;width:1px;height:1px}
 .heures span{display:flex;align-items:center;justify-content:center;min-height:46px;border:1px solid var(--bord);border-radius:10px;background:#fff;cursor:pointer;font-weight:600}
-.heures input:checked+span{background:var(--ink);color:#fff;border-color:var(--ink)}.heures input:focus-visible+span{outline:3px solid var(--ac);outline-offset:2px}
+.heures input:checked+span{background:var(--ink);color:#fff;border-color:var(--ink)}.heures input:focus-visible+span{outline:3px solid var(--acd);outline-offset:2px}
 .btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;min-height:48px;padding:8px 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:18px;text-decoration:none}
-.btn.sec{background:#fff;color:var(--ink);border:1px solid var(--bord)}:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.btn.sec{background:#fff;color:var(--ink);border:1px solid var(--bord)}:focus-visible{outline:3px solid var(--acd);outline-offset:2px}
 .jours{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;list-style:none}.jours a{display:inline-block;padding:6px 12px;border:1px solid var(--bord);border-radius:99px;color:var(--ink);text-decoration:none;font-size:14px}.jours a[aria-current]{background:var(--ink);color:#fff;border-color:var(--ink)}
 .err{background:var(--errs);color:var(--err);border-radius:12px;padding:12px 14px;margin:14px 0;font-weight:600}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:12px 14px;margin:0 0 14px;font-weight:700}
 .piege{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
@@ -3430,16 +3436,25 @@ function rvPageMessage(titre, texte, site = null, lien = "") {
 }
 const rvDomaine = site => { try { return (Array.isArray(site.domaines) ? site.domaines : JSON.parse(site.domaines || "[]"))[0] || ""; } catch { return ""; } };
 
-/** Page de réservation. v = { service, date, creneaux, jours, maintenant, erreur, valeurs, integre } */
+/**
+ * Page de réservation. v = { service, date, creneaux, jours, maintenant, erreur, champ, valeurs, integre }
+ * Erreur d'un champ (v.champ : service, debut, nom, courriel, telephone) : le message (annoncé, role="alert") est sous le champ, qui est
+ * marqué (aria-invalid), lié au message (aria-describedby) et focalisé au chargement (autofocus) ; une autre erreur reste en haut.
+ * WCAG 3.3.1, 4.1.3 ; au cellulaire, le message est à l'écran avec le champ focalisé.
+ */
 function rvPageReservation(site, reg, v) {
   const base = "/r/" + site.id, f = reg.fuseau, val = v.valeurs || {}, auj = rvLocal(v.maintenant, f).date;
+  const message = v.erreur ? `<p class="err" role="alert" id="rv-erreur">${rvEsc(v.erreur)}</p>` : "";
+  // champ des coordonnées : seulement si elles sont affichées (une journée sans heure libre les cache)
+  const sous = k => v.erreur && v.champ === k && (["service", "debut"].includes(k) || v.creneaux.length) ? k : "", champErreur = sous(v.champ);
+  const enErreur = k => champErreur === k ? ' aria-invalid="true" aria-describedby="rv-erreur" autofocus' : "", ici = k => (champErreur === k ? message : "");
   const cache = v.integre ? '<input type="hidden" name="integre" value="1">' : "";
   const lien = d => base + "?service=" + encodeURIComponent(v.service.id) + "&amp;date=" + d + (v.integre ? "&amp;integre=1" : "");
   const jours = v.jours.length
     ? `<p class="small mut" id="rv-jours-t">Prochaines journées avec des heures libres :</p><ul class="jours" aria-labelledby="rv-jours-t">${v.jours.map(d => `<li><a href="${lien(d)}"${d === v.date ? ' aria-current="date"' : ""}>${rvEsc(rvJourCourt(d))}</a></li>`).join("")}</ul>`
     : `<p class="small mut">Aucune heure libre dans les prochaines semaines en ligne. Communiquez directement avec ${rvEsc(site.nom)}.</p>`;
   const choix = `<form id="rv-choix" method="get" action="${base}">${cache}<h2>1. Service et date</h2>
-<label for="rv-service">Service</label><select id="rv-service" name="service">${reg.services.map(s => `<option value="${rvEsc(s.id)}"${s.id === v.service.id ? " selected" : ""}>${rvEsc(s.nom)} (${rvDuree(s.duree_min)})</option>`).join("")}</select>
+<label for="rv-service">Service</label><select id="rv-service" name="service"${enErreur("service")}>${reg.services.map(s => `<option value="${rvEsc(s.id)}"${s.id === v.service.id ? " selected" : ""}>${rvEsc(s.nom)} (${rvDuree(s.duree_min)})</option>`).join("")}</select>${ici("service")}
 <label for="rv-date">Date</label><input id="rv-date" type="date" name="date" value="${rvEsc(v.date)}" min="${auj}" max="${rvPlusJours(auj, reg.horizon_j)}" required>
 <button class="btn sec">Voir les heures libres</button>${jours}</form>`;
   const ferie = v.date ? rvFerie(reg, v.date) : "";
@@ -3447,17 +3462,17 @@ function rvPageReservation(site, reg, v) {
     ? v.creneaux.map((c, i) => `<label><input type="radio" name="debut" value="${c.debut}"${i ? "" : " required"}${c.debut === val.debut ? " checked" : ""}><span>${c.heure}</span></label>`).join("")
     : `<p class="mut">${ferie ? `Jour férié (${rvEsc(ferie)}) : aucune heure ce jour-là.` : "Aucune heure libre ce jour-là."} Choisissez une autre date.</p>`;
   const resa = v.date ? `<form id="rv-reserver" method="post" action="${base}">${cache}<input type="hidden" name="service" value="${rvEsc(v.service.id)}">
-<fieldset><legend id="rv-legende">2. Heure · ${rvEsc(rvJourLong(v.date))}</legend><div class="heures" id="rv-heures">${heures}</div><p class="small mut">Heures en ${RV_FUSEAUX[f]}.</p></fieldset>
+<fieldset${champErreur === "debut" ? ' aria-describedby="rv-erreur"' : ""}><legend id="rv-legende">2. Heure · ${rvEsc(rvJourLong(v.date))}</legend>${ici("debut")}<div class="heures" id="rv-heures">${heures}</div><p class="small mut">Heures en ${RV_FUSEAUX[f]}.</p></fieldset>
 <div id="rv-coord"${v.creneaux.length ? "" : " hidden"}><fieldset><legend>3. Vos coordonnées</legend>
-<label for="rv-nom">Nom</label><input id="rv-nom" type="text" name="nom" autocomplete="name" required maxlength="120" value="${rvEsc(val.nom)}">
-<label for="rv-courriel">Courriel</label><input id="rv-courriel" type="email" name="courriel" autocomplete="email" required maxlength="160" value="${rvEsc(val.courriel)}">
-<label for="rv-tel">Téléphone</label><input id="rv-tel" type="tel" name="telephone" autocomplete="tel" required maxlength="40" value="${rvEsc(val.telephone)}">
+<label for="rv-nom">Nom</label><input id="rv-nom" type="text" name="nom" autocomplete="name" required maxlength="120" value="${rvEsc(val.nom)}"${enErreur("nom")}>${ici("nom")}
+<label for="rv-courriel">Courriel</label><input id="rv-courriel" type="email" name="courriel" autocomplete="email" required maxlength="160" value="${rvEsc(val.courriel)}"${enErreur("courriel")}>${ici("courriel")}
+<label for="rv-tel">Téléphone</label><input id="rv-tel" type="tel" name="telephone" autocomplete="tel" required maxlength="40" value="${rvEsc(val.telephone)}"${enErreur("telephone")}>${ici("telephone")}
 <label for="rv-note">Note <span class="mut">(facultatif)</span></label><textarea id="rv-note" name="note" maxlength="1000" placeholder="Adresse, précisions utiles…">${rvEsc(val.note)}</textarea>
 <div class="piege" aria-hidden="true"><label for="rv-site-web">Ne pas remplir ce champ</label><input id="rv-site-web" type="text" name="site_web" tabindex="-1" autocomplete="off"></div></fieldset>
 <button class="btn">Réserver</button>
 <p class="small mut">Vous recevrez une confirmation par courriel, avec un lien pour annuler. Vos coordonnées servent seulement à ce rendez-vous : elles sont transmises à ${rvEsc(site.nom)} et effacées 90 jours après la date du rendez-vous.</p></div></form>` : "";
   const tete = `<p class="mut small">Prendre rendez-vous</p><h1>${rvEsc(site.nom)}</h1>${reg.adresse ? `<p class="mut">${rvEsc(reg.adresse)}</p>` : ""}`;
-  return rvPage("Prendre rendez-vous · " + site.nom, `<div class="carte">${tete}${v.erreur ? `<p class="err" role="alert">${rvEsc(v.erreur)}</p>` : ""}${choix}${resa}</div>`, { integre: v.integre, script: true });
+  return rvPage("Prendre rendez-vous · " + site.nom, `<div class="carte">${tete}${champErreur ? "" : message}${choix}${resa}</div>`, { integre: v.integre, script: true });
 }
 function rvRecap(rdv, f, adresse) {
   const d = Date.parse(rdv.debut);
@@ -3580,12 +3595,12 @@ async function rvPeriode(env, site, reg, service, maintenant, dateVoulue) {
   for (let d = auj; d <= dernier && jours.length < 6; d = rvPlusJours(d, 1)) if (rvCreneaux(reg, service, d, maintenant, occupes, 1).length) jours.push(d);
   return { jours, occupes };
 }
-async function rvRendre(env, site, reg, { service, date, erreur = "", valeurs = null, integre = false }, status = 200) {
+async function rvRendre(env, site, reg, { service, date, erreur = "", champ = "", valeurs = null, integre = false }, status = 200) {
   const maintenant = Date.now(), svc = service || reg.services[0];
   const { jours, occupes } = await rvPeriode(env, site, reg, svc, maintenant, date);
   const d = date || jours[0] || "";
   const creneaux = d ? rvCreneaux(reg, svc, d, maintenant, occupes) : [];
-  return rvHtml(rvPageReservation(site, reg, { service: svc, date: d, creneaux, jours, maintenant, erreur, valeurs, integre }), status, site);
+  return rvHtml(rvPageReservation(site, reg, { service: svc, date: d, creneaux, jours, maintenant, erreur, champ, valeurs, integre }), status, site);
 }
 
 async function rvCreneauxJson(req, env, site, reg, h) {
@@ -3610,27 +3625,30 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
   let b;
   try { b = (req.headers.get("Content-Type") || "").includes("application/json") ? JSON.parse(brut) : Object.fromEntries(new URLSearchParams(brut)); }
   catch { b = null; }
-  const { d, piege, erreur } = rvChamps(b);
+  const { d, piege, erreur, champ } = rvChamps(b);
   const integre = !!(b && (b.integre === "1" || b.integre === true)), retour = rvRetourSur(site, b && b._retour);
-  const echec = (status, message, date) => enJson ? rvJson({ ok: false, erreur: message }, status, h)
-    : rvRendre(env, site, reg, { service: rvService(reg, d && d.service), date, erreur: message, valeurs: d, integre }, status);
+  const echec = (status, message, date, ch = "") => enJson ? rvJson({ ok: false, erreur: message, ...(ch ? { champ: ch } : {}) }, status, h)
+    : rvRendre(env, site, reg, { service: rvService(reg, d && d.service), date, erreur: message, champ: ch, valeurs: d, integre }, status);
   if (piege) return enJson ? rvJson({ ok: true }, 200, h) : retour ? Response.redirect(retour, 303)      // robot : on fait semblant
     : rvHtml(rvPageMessage("Merci", "Votre demande est reçue.", site), 200, site);
-  if (erreur) return echec(400, erreur, "");
+  const t = Date.parse(d && d.debut), dateChoisie = isFinite(t) ? rvLocal(t, reg.fuseau).date : "";
+  if (erreur) return echec(400, erreur, dateChoisie, champ);           // la journée de l'heure choisie : l'heure reste cochée
   const svc = rvService(reg, d.service);
-  if (!svc) return echec(400, "Service inconnu : choisissez-en un dans la liste.", "");
-  const maintenant = Date.now(), t = Date.parse(d.debut);
-  if (!isFinite(t)) return echec(400, "Heure invalide : choisissez-en une dans la liste.", "");
-  const date = rvLocal(t, reg.fuseau).date, debut = new Date(t).toISOString();
+  if (!svc) return echec(400, "Service inconnu : choisissez-en un dans la liste.", "", "service");
+  const maintenant = Date.now();
+  if (!isFinite(t)) return echec(400, "Heure invalide : choisissez-en une dans la liste.", "", "debut");
+  const date = dateChoisie, debut = new Date(t).toISOString();
   const c = rvCreneaux(reg, svc, date, maintenant).find(x => x.debut === debut);
-  if (!c) return echec(409, "Cette heure n'est pas offerte. Choisissez-en une autre.", date);
-  const ipHash = await o.hacher(fiIp(req), env.SEL_IP);      // IPv6 : préfixe /64 (fiabilite.js)
-  const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString()).first();
+  if (!c) return echec(409, "Cette heure n'est pas offerte. Choisissez-en une autre.", date, "debut");
+  const [ipHash, empreinte] = await Promise.all([o.hacher(fiIp(req), env.SEL_IP), dsbEmpreinte(d.courriel)]);      // IPv6 : préfixe /64 (fiabilite.js)
+  const lim = await env.DB.prepare(RV_SQL_LIMITES).bind(site.id, d.courriel, new Date(maintenant).toISOString(), ipHash, new Date(maintenant - 3600e3).toISOString(), empreinte).first();
   if (lim && lim.par_courriel >= RV_MAX_PAR_COURRIEL) return echec(429, `Vous avez déjà ${RV_MAX_PAR_COURRIEL} rendez-vous à venir avec ${site.nom}. Annulez-en un ou communiquez directement avec le commerce.`, date);
   if (lim && lim.par_ip >= RV_MAX_PAR_IP_HEURE) return echec(429, `Trop de réservations depuis cet appareil. Réessayez dans une heure, ou communiquez directement avec ${site.nom}.`, date);
   const jeton = [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, "0")).join("");
   const id = "rv_" + [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, "0")).join("");
-  const rappel = t - maintenant >= RV_RAPPEL_MIN_H * 3600e3;          // pris moins de 30 h d'avance : la confirmation suffit
+  // Rappel la veille : pas pour un rendez-vous pris moins de 30 h d'avance (la confirmation suffit), ni pour une personne désabonnée
+  // de ce commerce (non essentiel, desabo.js) ; la confirmation ne le promet alors pas, et le rendez-vous est noté sans rappel.
+  const rappel = t - maintenant >= RV_RAPPEL_MIN_H * 3600e3 && !(lim && lim.desabonne);
   const rdv = { id, service: svc.nom, debut, fin: c.fin, nom: d.nom, courriel: d.courriel, telephone: d.telephone, note: d.note, rappel };
   let res;
   try {
@@ -3640,7 +3658,7 @@ async function rvReserver(req, env, ctx, o, site, reg, h) {
     if (!/UNIQUE/i.test(String(e && e.message))) throw e;
     res = { meta: { changes: 0 } };
   }
-  if (!res.meta || !res.meta.changes) return echec(409, "Cette heure vient d'être réservée par quelqu'un d'autre. Choisissez-en une autre.", date);
+  if (!res.meta || !res.meta.changes) return echec(409, "Cette heure vient d'être réservée par quelqu'un d'autre. Choisissez-en une autre.", date, "debut");
   const lienAnnuler = new URL(req.url).origin + "/r/" + site.id + "/annuler/" + jeton;
   const cc = rvCourrielClient(site, reg, rdv, lienAnnuler), cm = rvCourrielCommerce(site, reg, rdv);
   ctx.waitUntil((async () => {
@@ -3926,17 +3944,17 @@ function modifChamps(form) {
   const d = { description: modifT(champ("description"), MODIF_MAX_DESCRIPTION + 1), page: modifT(champ("page"), 120), urgence: champ("urgence") === "urgente" ? "urgente" : "normale" };
   if (modifT(champ("site_web"), 200)) return { d, fichiers: [], piege: true };
   const fichiers = (form ? form.getAll("fichiers") : []).filter(f => f && typeof f === "object" && typeof f.arrayBuffer === "function" && f.size > 0);
-  if (d.description.length < 3) return { d, fichiers, erreur: "Décrivez le changement voulu." };
-  if (d.description.length > MODIF_MAX_DESCRIPTION) return { d, fichiers, erreur: `Description trop longue : ${MODIF_MAX_DESCRIPTION} caractères au plus. Découpez-la en deux demandes.` };
-  if (fichiers.length > MODIF_MAX_FICHIERS) return { d, fichiers, erreur: `${MODIF_MAX_FICHIERS} fichiers au plus par demande.` };
+  if (d.description.length < 3) return { d, fichiers, erreur: "Décrivez le changement voulu.", champ: "description" };
+  if (d.description.length > MODIF_MAX_DESCRIPTION) return { d, fichiers, erreur: `Description trop longue : ${MODIF_MAX_DESCRIPTION} caractères au plus. Découpez-la en deux demandes.`, champ: "description" };
+  if (fichiers.length > MODIF_MAX_FICHIERS) return { d, fichiers, erreur: `${MODIF_MAX_FICHIERS} fichiers au plus par demande.`, champ: "fichiers" };
   const gros = fichiers.find(f => f.size > MODIF_MAX_OCTETS_FICHIER);
-  if (gros) return { d, fichiers, erreur: `« ${String(gros.name || "fichier").slice(0, 80)} » est trop lourd : 2,5 Mo au plus par fichier.`, statut: 413 };
+  if (gros) return { d, fichiers, erreur: `« ${String(gros.name || "fichier").slice(0, 80)} » est trop lourd : 2,5 Mo au plus par fichier.`, statut: 413, champ: "fichiers" };
   return { d, fichiers };
 }
 
 /* ------------------------------------------------------------------ pages */
 const MODIF_STYLE = `<style>
-:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--bord:#CBC8C1;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC;--jau:#8A5A00;--jaus:#FFF4DC}
+:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--bord:#8A857B;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC;--jau:#8A5A00;--jaus:#FFF4DC}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;padding:24px 16px 40px}.carte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,4vw,32px)}
 h1{font-size:26px;line-height:1.15;margin:2px 0 6px}h2{font-size:19px;margin:28px 0 6px;padding-top:18px;border-top:1px solid var(--line)}.mut{color:var(--mut)}.small{font-size:14px}p{margin:8px 0}
@@ -3945,7 +3963,7 @@ input[type=text],textarea{width:100%;min-height:46px;padding:10px 12px;border:1p
 input[type=file]{display:block;width:100%;padding:10px;border:1px dashed var(--bord);border-radius:10px;background:var(--bg);font:inherit}
 .choix{display:flex;gap:10px;align-items:flex-start;font-weight:400;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0 0;cursor:pointer}.choix input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--ink)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 22px;border-radius:12px;border:0;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:18px}.btn:disabled{opacity:.6;cursor:default}
-:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+:focus-visible{outline:3px solid var(--acd);outline-offset:2px}
 .jauge{height:12px;border-radius:99px;background:var(--line);overflow:hidden;margin:10px 0 6px}.jauge i{display:block;height:100%;background:var(--ink)}.jauge.plein i{background:var(--acd)}
 .err{background:var(--errs);color:var(--err);border-radius:12px;padding:12px 14px;margin:14px 0;font-weight:600}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:12px 14px;margin:14px 0;font-weight:600}
 .piege{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
@@ -3963,12 +3981,19 @@ function modifPageMessage(titre, texte) {
   return modifHtmlPage(titre + " · LMS Digital", `<div class="carte"><p class="mut small">LMS Digital</p><h1>${modifEsc(titre)}</h1><p>${modifEsc(texte)}</p><p class="small mut">Une question ? Écrivez à <a href="mailto:info@lmsdigital.ca">info@lmsdigital.ca</a> ou appelez au 819 921-2085.</p></div>`);
 }
 
-/** Page privée du client. v = { demandes, utilisees, maintenant, erreur, valeurs, envoye } */
+/**
+ * Page privée du client. v = { demandes, utilisees, maintenant, erreur, champ, valeurs, envoye }
+ * Erreur d'un champ (v.champ : description, fichiers) : le message (annoncé, role="alert") est sous le champ, qui est marqué
+ * (aria-invalid), lié au message (aria-describedby, avec son aide) et focalisé au chargement (autofocus) ; une autre erreur reste en
+ * haut. WCAG 3.3.1, 4.1.3.
+ */
 function modifPage(site, jeton, v) {
   const utilisees = Math.max(0, Number(v.utilisees) || 0), restantes = modifRestantes(utilisees), pct = Math.min(100, Math.round(utilisees / MODIF_MINUTES_MOIS * 100));
   const val = v.valeurs || {}, dom = modifDomaine(site), urg = val.urgence === "urgente" ? "urgente" : "normale";
   const bandeau = v.envoye ? `<p class="etat" role="status">Demande ${modifEsc(v.envoye)} reçue. Un accusé de réception part par courriel ; vous recevrez un autre courriel quand ce sera fait.</p>` : "";
-  const erreur = v.erreur ? `<p class="err" role="alert">${modifEsc(v.erreur)}${v.avecFichiers ? " Choisissez de nouveau vos fichiers avant d'envoyer." : ""}</p>` : "";
+  const enErreur = k => v.erreur && v.champ === k ? ' aria-invalid="true" autofocus' : "", decrit = (k, aide) => `aria-describedby="${v.erreur && v.champ === k ? "mo-erreur " : ""}${aide}"`;
+  const message = v.erreur ? `<p class="err" role="alert" id="mo-erreur">${modifEsc(v.erreur)}${v.avecFichiers ? " Choisissez de nouveau vos fichiers avant d'envoyer." : ""}</p>` : "";
+  const champ = v.erreur && ["description", "fichiers"].includes(v.champ) ? v.champ : "", ici = k => (champ === k ? message : ""), erreur = champ ? "" : message;
   const temps = `<h2>Temps de modification · ${modifEsc(modifNomMois(v.maintenant))}</h2>
 <div class="jauge${restantes ? "" : " plein"}" role="img" aria-label="${utilisees} minutes utilisées sur ${MODIF_MINUTES_MOIS}"><i style="width:${pct}%"></i></div>
 <p><b>${utilisees} min</b> utilisée${utilisees > 1 ? "s" : ""} sur ${MODIF_MINUTES_MOIS} ce mois-ci · <b>${restantes} min</b> restante${restantes > 1 ? "s" : ""}.</p>
@@ -3976,12 +4001,12 @@ function modifPage(site, jeton, v) {
   const urgences = Object.entries(MODIF_URGENCES).map(([k, u]) => `<label class="choix"><input type="radio" name="urgence" value="${k}"${k === urg ? " checked" : ""}><span><b>${u.nom}</b><br><span class="small mut">${modifEsc(u.texte)}</span></span></label>`).join("");
   const form = `<form id="mo-form" method="post" action="/m/${modifEsc(jeton)}" enctype="multipart/form-data"><h2>Nouvelle demande</h2>
 <label for="mo-desc">Que voulez-vous changer ?</label><p class="small mut" id="mo-desc-aide">Soyez précis : le texte à remplacer et le nouveau texte, la photo à changer, le prix, les heures… Une demande par sujet, c'est plus simple à suivre.</p>
-<textarea id="mo-desc" name="description" required minlength="3" maxlength="${MODIF_MAX_DESCRIPTION}" aria-describedby="mo-desc-aide">${modifEsc(val.description)}</textarea>
+<textarea id="mo-desc" name="description" required minlength="3" maxlength="${MODIF_MAX_DESCRIPTION}" ${decrit("description", "mo-desc-aide")}${enErreur("description")}>${modifEsc(val.description)}</textarea>${ici("description")}
 <label for="mo-page">Page visée <span class="mut">(choisissez ou écrivez)</span></label><input id="mo-page" type="text" name="page" list="mo-pages" maxlength="120" placeholder="Ex. : Accueil, Services, Contact…" value="${modifEsc(val.page)}">
 <datalist id="mo-pages">${MODIF_PAGES.map(p => `<option value="${modifEsc(p)}">`).join("")}</datalist>
 <fieldset><legend>Urgence</legend>${urgences}</fieldset>
 <label for="mo-fic">Fichiers joints <span class="mut">(facultatif)</span></label><p class="small mut" id="mo-fic-aide">Jusqu'à ${MODIF_MAX_FICHIERS} fichiers : photos (JPG, PNG, WebP, GIF) ou PDF, 2,5 Mo chacun au plus. Envoyez seulement des fichiers que vous avez le droit d'utiliser.</p>
-<input id="mo-fic" type="file" name="fichiers" multiple accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" aria-describedby="mo-fic-aide"><div id="mo-liste" class="small" aria-live="polite"></div>
+<input id="mo-fic" type="file" name="fichiers" multiple accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" ${decrit("fichiers", "mo-fic-aide")}${enErreur("fichiers")}>${ici("fichiers")}<div id="mo-liste" class="small" aria-live="polite"></div>
 <div class="piege" aria-hidden="true"><label for="mo-site-web">Ne pas remplir ce champ</label><input id="mo-site-web" type="text" name="site_web" tabindex="-1" autocomplete="off"></div>
 <button class="btn" type="submit">Envoyer la demande</button><p class="small mut">Vous recevez un accusé de réception par courriel, puis un avis quand c'est fait.</p></form>`;
   const liste = (v.demandes || []).map(d => {
@@ -4133,14 +4158,14 @@ async function modifRendre(env, site, jeton, v, status = 200) {
 async function modifRecevoir(req, env, ctx, o, site, jeton) {
   const soi = new URL(req.url).origin, origine = req.headers.get("Origin");
   if (origine && origine !== soi) return modifHtml(modifPageMessage("Envoi refusé", "Cette demande ne vient pas de votre page privée."), 403);
-  const echec = (status, erreur, valeurs, avecFichiers = false) => modifRendre(env, site, jeton, { erreur, valeurs, avecFichiers }, status);
+  const echec = (status, erreur, valeurs, avecFichiers = false, champ = "") => modifRendre(env, site, jeton, { erreur, champ, valeurs, avecFichiers }, status);
   if (Number(req.headers.get("Content-Length") || 0) > MODIF_MAX_OCTETS_REQUETE) return echec(413, "Envoi trop lourd : 5 fichiers de 2,5 Mo au plus.");
   let form = null;
   try { form = await req.formData(); } catch { form = null; }
   if (!form) return echec(400, "Formulaire invalide. Réessayez.");
-  const { d, fichiers, piege, erreur, statut } = modifChamps(form);
+  const { d, fichiers, piege, erreur, statut, champ } = modifChamps(form);
   if (piege) return Response.redirect(soi + "/m/" + jeton, 303);              // robot : on fait semblant
-  if (erreur) return echec(statut || 400, erreur, d, fichiers.length > 0);
+  if (erreur) return echec(statut || 400, erreur, d, fichiers.length > 0, champ);
 
   const maintenant = new Date(), jour = modifJour(maintenant), mois = jour.slice(0, 7);
   const lim = (await env.DB.prepare(MODIF_SQL_LIMITES).bind(site.id, mois, jour).first()) || {};
@@ -4152,7 +4177,7 @@ async function modifRecevoir(req, env, ctx, o, site, jeton) {
   for (const [i, f] of fichiers.entries()) {
     const octets = new Uint8Array(await f.arrayBuffer());
     const type = modifTypeReel(octets);
-    if (!type) return echec(415, `« ${String(f.name || "fichier").slice(0, 80)} » n'est pas une image (JPG, PNG, WebP, GIF) ni un PDF valide.`, d, true);
+    if (!type) return echec(415, `« ${String(f.name || "fichier").slice(0, 80)} » n'est pas une image (JPG, PNG, WebP, GIF) ni un PDF valide.`, d, true, "fichiers");
     const morceaux = morceauxBase64(octets);
     lus.push({ nom: modifNomFichier(f.name, type, i + 1), type, taille: octets.length, morceaux });
   }
@@ -5276,7 +5301,7 @@ const PC_ERREURS = {
 };
 
 /* ------------------------------------------------------------------ pages (aucun script ; style à nonce ; fonctionne au cellulaire) */
-const PC_STYLE = `:root{color-scheme:light;--bg:#F6F6F4;--card:#fff;--ink:#18181B;--mut:#56565F;--line:#E4E2DD;--bord:#B9B6AF;--ok:#18794E;--oks:#E9F6EF;--warn:#8A4B00;--warns:#FFF4E5;--err:#A11A1F;--errs:#FDECEC}
+const PC_STYLE = `:root{color-scheme:light;--bg:#F6F6F4;--card:#fff;--ink:#18181B;--mut:#56565F;--line:#E4E2DD;--bord:#8A857B;--ok:#18794E;--oks:#E9F6EF;--warn:#8A4B00;--warns:#FFF4E5;--err:#A11A1F;--errs:#FDECEC}
 *{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 .bande{height:6px;background:var(--ac)}header{background:var(--card);border-bottom:1px solid var(--line)}.tete{max-width:780px;margin:0 auto;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .marque{margin:0;font-weight:700;font-size:17px}main{max-width:780px;margin:0 auto;padding:20px 16px 40px}
@@ -5323,8 +5348,13 @@ function pcRedir(lieu, temoins = []) {
 const pcCarte = (titre, texte, lien = "") => `<div class="carte"><h1>${pcEsc(titre)}</h1><p>${pcEsc(texte)}</p>${lien}</div>`;
 const pcMessage = (site, titre, texte, status, lien = "") => pcVue(site, titre, pcCarte(titre, texte, lien), status);
 const pcCsrf = s => `<input type="hidden" name="_csrf" value="${pcEsc(s.csrf)}">`;
-const pcFlash = u => {
-  const ok = PC_AVIS[u.searchParams.get("ok")], er = PC_ERREURS[u.searchParams.get("erreur")];
+/** Section où mène l'adresse après une action (#messages, #documents, #factures) : son avis s'y affiche, là où arrive la personne
+ *  (en haut de la page, il serait hors de l'écran, et le lecteur d'écran partirait de la section). */
+const pcSectionDe = code => /^messages?-/.test(code) ? "messages" : /^(documents?|fichier)-|^(client|stockage)-plein$/.test(code) ? "documents" : /^factures?-/.test(code) ? "factures" : "";
+/** Avis (?ok=) et erreur (?erreur=) : section absente = tous ; "" = ceux sans section ; sinon ceux de cette section. */
+const pcFlash = (u, section) => {
+  const garde = c => section === undefined || pcSectionDe(c) === section, o = u.searchParams.get("ok") || "", e = u.searchParams.get("erreur") || "";
+  const ok = garde(o) && PC_AVIS[o], er = garde(e) && PC_ERREURS[e];
   return (ok ? `<p class="etat" role="status">${pcEsc(ok)}</p>` : "") + (er ? `<p class="err" role="alert">${pcEsc(er)}</p>` : "");
 };
 const pcTemoin = (nom, valeur, chemin, secondes) => `${nom}=${valeur}; Path=${chemin}; Max-Age=${secondes}; HttpOnly; Secure; SameSite=Lax`;
@@ -5571,17 +5601,17 @@ async function pcEspace(req, env, o, site, s) {
   const [docs, factures, msgs, hist] = await pcLire(env, [
     env.DB.prepare(PC_SQL_DOCS).bind(site.id, s.client_id), env.DB.prepare(PC_SQL_FACTURES).bind(site.id, s.client_id),
     env.DB.prepare(PC_SQL_MESSAGES).bind(site.id, s.client_id), env.DB.prepare(PC_SQL_HISTORIQUE).bind(site.id, s.courriel)]);
-  const base = "/p/" + site.id, avecRdv = hist.length > 0 && Number(hist[0].actif) === 1, nom = pcNom(site);
+  const base = "/p/" + site.id, avecRdv = hist.length > 0 && Number(hist[0].actif) === 1, nom = pcNom(site), u = new URL(req.url);
   const aPayer = factures.filter(f => f.statut !== "payee").reduce((t, f) => t + f.montant, 0);
   const nav = [["documents", "Documents"], ["factures", "Factures"], ...(avecRdv ? [["historique", "Historique"]] : []), ["messages", "Messages"]];
   return pcVue(site, "Votre espace client", `<div class="barre"><div><p class="mut small">Espace client</p><h1>Bonjour ${pcEsc(pcPrenom(s.nom))}</h1><p class="mut small">Connecté : ${pcEsc(s.courriel)}</p></div>` +
-    `<form method="post" action="${base}/deconnexion">${pcCsrf(s)}<button class="btn sec">Déconnexion</button></form></div>${pcFlash(new URL(req.url))}` +
+    `<form method="post" action="${base}/deconnexion">${pcCsrf(s)}<button class="btn sec">Déconnexion</button></form></div>${pcFlash(u, "")}` +
     `<nav aria-label="Sections de l'espace client"><ul>${nav.map(([a, t]) => `<li><a href="#${a}">${t}</a></li>`).join("")}</ul></nav>` +
     `<section class="carte" id="documents" aria-labelledby="pc-h-docs"><h2 id="pc-h-docs">Documents</h2>${pcDocumentsHtml(docs, base, false)}</section>` +
     `<section class="carte" id="factures" aria-labelledby="pc-h-fact"><h2 id="pc-h-fact">Factures</h2>${aPayer ? `<p class="total">À payer : ${pcEsc(pcArgent(aPayer))}</p>` : ""}${pcFacturesHtml(factures, s, false)}` +
     `${factures.some(f => f.lien && f.statut !== "payee") ? `<p class="small mut">Le paiement en ligne se fait sur la page de paiement de ${pcEsc(nom)}.</p>` : ""}</section>` +
     (avecRdv ? `<section class="carte" id="historique" aria-labelledby="pc-h-hist"><h2 id="pc-h-hist">Historique des rendez-vous</h2>${pcHistoriqueHtml(hist, site)}</section>` : "") +
-    `<section class="carte" id="messages" aria-labelledby="pc-h-msg"><h2 id="pc-h-msg">Écrire à ${pcEsc(nom)}</h2><form method="post" action="${base}/message">${pcCsrf(s)}` +
+    `<section class="carte" id="messages" aria-labelledby="pc-h-msg"><h2 id="pc-h-msg">Écrire à ${pcEsc(nom)}</h2>${pcFlash(u, "messages")}<form method="post" action="${base}/message">${pcCsrf(s)}` +
     `<label for="pc-message">Votre message</label><textarea id="pc-message" name="message" required maxlength="4000"></textarea><button class="btn">Envoyer</button></form>` +
     `<p class="small mut">La réponse arrivera à ${pcEsc(s.courriel)}.</p><h3>Messages envoyés</h3>${pcMessagesHtml(msgs, false)}</section>` +
     `<p class="small mut">Vos renseignements servent seulement à votre relation avec ${pcEsc(nom)}. Ils sont conservés par LMS Digital, son fournisseur, et effacés 30 jours après la fin de votre accès à l'espace client.</p>`);
@@ -5722,12 +5752,12 @@ async function pcAdminPage(req, env, o, site, s, bearer) {
     const utilise = docs.reduce((t, d) => t + d.taille, 0);
     if (c.retire) return pcVue(site, c.nom, `<p><a href="${base}/admin">← Tous les clients</a></p>` + pcCarte(c.nom + " (retiré)",
       `Ce client ne peut plus se connecter. Ses données seront effacées le ${pcJour(pcIso(Date.parse(c.retire) + PC_RETRAIT_JOURS * 864e5))}. Pour le rétablir, ajoutez-le de nouveau avec le même courriel.`));
-    return pcVue(site, c.nom, `<p><a href="${base}/admin">← Tous les clients</a></p><div class="barre"><div><h1>${pcEsc(c.nom)}</h1><p class="mut">${pcEsc(c.courriel)} · inscrit le ${pcEsc(pcJour(c.cree))}</p></div></div>${pcFlash(u)}` +
-      `<section class="carte" id="documents"><h2>Documents</h2>${pcDocumentsHtml(docs, base + "/admin", true, site, s, c)}` +
+    return pcVue(site, c.nom, `<p><a href="${base}/admin">← Tous les clients</a></p><div class="barre"><div><h1>${pcEsc(c.nom)}</h1><p class="mut">${pcEsc(c.courriel)} · inscrit le ${pcEsc(pcJour(c.cree))}</p></div></div>${pcFlash(u, "")}` +
+      `<section class="carte" id="documents"><h2>Documents</h2>${pcFlash(u, "documents")}${pcDocumentsHtml(docs, base + "/admin", true, site, s, c)}` +
       `<form method="post" action="${base}/admin/document" enctype="multipart/form-data">${pcCsrf(s)}<input type="hidden" name="client" value="${pcEsc(c.id)}">` +
       `<label for="pc-fichier">Déposer un document (PDF, JPG, PNG ou WebP, 2 Mo au plus)</label><input id="pc-fichier" type="file" name="fichier" required accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp">` +
       `<button class="btn">Déposer et aviser le client</button></form><p class="small mut">${pcTaille(utilise)} utilisés sur 20 Mo.</p></section>` +
-      `<section class="carte" id="factures"><h2>Factures</h2>${pcFacturesHtml(factures, s, true, site, c)}<details><summary>Ajouter une facture</summary>${pcFormFacture(site, s, c)}</details>` +
+      `<section class="carte" id="factures"><h2>Factures</h2>${pcFlash(u, "factures")}${pcFacturesHtml(factures, s, true, site, c)}<details><summary>Ajouter une facture</summary>${pcFormFacture(site, s, c)}</details>` +
       `<p class="small mut">Le paiement se fait par votre propre lien (Stripe ou autre) : LMS Digital ne touche jamais à l'argent de vos clients.</p></section>` +
       `<section class="carte" id="messages"><h2>Messages du client</h2>${pcMessagesHtml(msgs, true)}<p class="small mut">Chaque message vous arrive aussi par courriel : répondez directement au courriel.</p></section>` +
       `<section class="carte"><h2>Retirer ce client</h2><p>Il ne pourra plus se connecter. Ses documents, factures et messages sont effacés ${PC_RETRAIT_JOURS} jours plus tard ; d'ici là, l'ajouter de nouveau avec le même courriel les rétablit.</p>` +
@@ -5740,7 +5770,7 @@ async function pcAdminPage(req, env, o, site, s, bearer) {
   const pl = (n, m) => n + " " + m + (n > 1 ? "s" : "");
   return pcVue(site, "Administration de l'espace client", `<div class="barre"><div><p class="mut small">Administration</p><h1>Espace client de ${pcEsc(pcNom(site))}</h1></div>` +
     `<form method="post" action="${base}/admin/deconnexion">${pcCsrf(s)}<button class="btn sec">Déconnexion</button></form></div>${pcFlash(u)}` +
-    `<section class="carte"><h2>Ajouter un client</h2><form method="post" action="${base}/admin/client">${pcCsrf(s)}<div class="deux"><div><label for="pc-nom">Nom</label><input id="pc-nom" name="nom" required maxlength="120" autocomplete="off"></div>` +
+    `<section class="carte"><h2>Ajouter un client</h2><form method="post" action="${base}/admin/client" data-tiers>${pcCsrf(s)}<div class="deux"><div><label for="pc-nom">Nom</label><input id="pc-nom" name="nom" required maxlength="120" autocomplete="off"></div>` +
     `<div><label for="pc-cour">Courriel</label><input id="pc-cour" type="email" name="courriel" required maxlength="160" autocomplete="off"></div></div><button class="btn">Ajouter</button></form></section>` +
     `<section class="carte"><h2>Clients (${actifs.length})</h2>${actifs.length ? `<ul class="liste">${actifs.map(c => `<li><div><b>${pcEsc(c.nom)}</b><br><span class="mut small">${pcEsc(c.courriel)} · ${pl(c.documents, "document")}` +
     `${c.a_payer ? " · " + pl(c.a_payer, "facture") + " à payer" : ""}${c.messages ? " · " + pl(c.messages, "message") : ""}</span></div><a class="btn mini sec" href="${base}/admin?client=${pcEsc(c.id)}">Gérer</a></li>`).join("")}</ul>` : '<p class="mut">Aucun client pour l\'instant. Ajoutez-en un ci-dessus.</p>'}</section>` +
@@ -5866,7 +5896,8 @@ async function pcPurger(env, maintenant = Date.now()) {
  *   et clients/<demande>/etude.json part dans la file de production (table sortie, comme depart.js).
  *   Après l'étude : /admin › Ajuster le prix, puis « Envoyer la soumission » (POST /admin/soumission { id, envoyer: true }).
  * - Rappel doux : un seul courriel, 48 h après la création d'une soumission ni payée ni expirée (tâche aux 5 minutes,
- *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours.
+ *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours. Non essentiel (desabo.js ›
+ *   DSB_TYPES, « lms_rappel_soumission ») : jamais envoyé à une personne désabonnée des courriels de LMS (une lecture D1, dans envoyerCourriel).
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 
@@ -6136,7 +6167,7 @@ async function paRappels(env, o, maintenant = new Date()) {
   await o.assurerTables(env);
   const iso = ms => new Date(ms).toISOString();
   const { results } = await env.DB.prepare(PA_SQL_RAPPELS).bind(iso(+maintenant - 48 * 3600e3), iso(+maintenant - 7 * 864e5), maintenant.toISOString(), PA_LOT_RAPPELS).all();
-  let envoyes = 0;
+  let envoyes = 0, exclus = 0;
   for (const x of results || []) {
     const noter = ok => env.DB.prepare("INSERT OR IGNORE INTO soumission_rappels (cle, demande, envoye, ok) VALUES (?1, ?2, ?3, ?4)").bind(x.demande + "|" + x.cree, x.demande, maintenant.toISOString(), ok).run();
     let d, c;
@@ -6147,12 +6178,14 @@ async function paRappels(env, o, maintenant = new Date()) {
     } catch { c = null; }
     if (!c || !paCourriel(d.contact)) { await noter(0); continue; }        // contact par téléphone ou soumission illisible : rien à envoyer
     const m = paCourrielSoumission(o.catalogue, d, PA_ORIGINE + "/s/" + x.jeton, x, c, "rappel");
-    // public : adresse jamais vérifiée (soumission ni acceptée ni payée, créée par un visiteur anonyme) : part des visiteurs
-    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal", public: true });
-    await noter(r && r.ok ? 1 : 0);                                          // noté même en échec : jamais deux rappels
-    if (r && r.ok) envoyes++;
+    // public : adresse jamais vérifiée (soumission ni acceptée ni payée, créée par un visiteur anonyme) : part des visiteurs.
+    // Non essentiel (desabo.js › DSB_TYPES) : retenu pour une personne désabonnée des courriels de LMS.
+    const r = await o.envoyerCourriel(env, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal", public: true,
+      desabo: { site: DSB_LMS, type: "lms_rappel_soumission" } });
+    await noter(r && r.ok ? 1 : 0);                                          // noté même en échec ou retenu : jamais deux rappels
+    if (r && r.ok) envoyes++; else if (r && r.exclu) exclus++;
   }
-  return { envoyes, examines: (results || []).length };
+  return { envoyes, examines: (results || []).length, ...(exclus ? { exclus } : {}) };
 }
 
 /** Tâches planifiées du parcours : rappels aux 5 minutes, purge chaque jour. */
@@ -7828,7 +7861,7 @@ var CSS = ":host{--ac:var(--lms-boutique-accent,var(--accent,var(--couleur-accen
   ".total{display:flex;justify-content:space-between;font-size:17px;font-weight:700;margin:0 0 2px}.note,.secu{margin:4px 0;color:#52525B;font-size:13.5px}" +
   ".erreur{margin:8px 0;padding:8px 10px;border-radius:8px;background:#FEF2F2;color:#991B1B;font-size:14px}.erreur:empty{display:none}" +
   ".payer{width:100%;min-height:50px;margin-top:8px;border:0;border-radius:10px;background:var(--ac);color:var(--act);font:inherit;font-size:16px;font-weight:700;cursor:pointer}" +
-  ".payer:disabled{opacity:.5;cursor:default}" +
+  ".payer:disabled,.payer[aria-disabled=true]{opacity:.5;cursor:default}" +
   ":focus-visible{outline:3px solid #1D4ED8;outline-offset:2px}" +
   ".sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}" +
   "@media print{.lancer,.tiroir,.voile{display:none!important}}";
@@ -7913,7 +7946,9 @@ function rendre() {
   totalMontant.textContent = lignes.length && connu ? argent(somme) : lignes.length ? "…" : argent(0);
   note.textContent = CAT ? (CAT.taxes && CAT.livraison ? T.tl : CAT.taxes ? T.t : CAT.livraison ? T.l : "") : "";
   var ouvert = !CAT || CAT.actif;
-  payer.disabled = occupe || !lignes.length || !ouvert || !connu;
+  // pendant l'envoi : aria-disabled, pas disabled (un bouton désactivé perd le focus : le clavier sortirait du dialogue)
+  payer.disabled = !lignes.length || !ouvert || !connu;
+  if (occupe) payer.setAttribute("aria-disabled", "true"); else payer.removeAttribute("aria-disabled");
   if (CAT && !CAT.actif && lignes.length) montrerErreur(T.bientot);
 }
 function marquer() {
@@ -7933,13 +7968,14 @@ function focusables() { return Array.prototype.filter.call(tiroir.querySelectorA
 function ouvrir(depuis) {
   if (!ouvertFlag) { avant = depuis || document.activeElement; ouvertFlag = true; }
   voile.hidden = false; tiroir.hidden = false; lancer.setAttribute("aria-expanded", "true");
+  lancer.setAttribute("inert", "");                 // dialogue modal : le bouton flottant, caché derrière, n'est plus atteignable
   try { document.documentElement.style.overflow = "hidden"; } catch (e) {}
   rendre(); fermer.focus();
   if (!CAT) catalogue();
 }
 function fermerTiroir() {
   if (!ouvertFlag) return;
-  ouvertFlag = false; voile.hidden = true; tiroir.hidden = true; lancer.setAttribute("aria-expanded", "false");
+  ouvertFlag = false; voile.hidden = true; tiroir.hidden = true; lancer.setAttribute("aria-expanded", "false"); lancer.removeAttribute("inert");
   try { document.documentElement.style.overflow = ""; } catch (e) {}
   var a = avant && avant.isConnected ? avant : lancer.hidden ? null : lancer; avant = null;
   if (a && a.focus) a.focus();
@@ -7952,6 +7988,8 @@ tiroir.addEventListener("keydown", function (e) {
   if (e.shiftKey && actif === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
   else if (!e.shiftKey && actif === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
 });
+// Échap ferme aussi le tiroir quand le focus n'y est plus (clic sur la page derrière le voile, par exemple)
+document.addEventListener("keydown", function (e) { if (ouvertFlag && e.key === "Escape") fermerTiroir(); });
 lancer.addEventListener("click", function () { ouvrir(lancer); });
 fermer.addEventListener("click", fermerTiroir);
 voile.addEventListener("click", fermerTiroir);
@@ -7981,10 +8019,15 @@ function retirer(sku) {
   dire((p ? p.nom : sku) + T.retire); var f = focusables(); (f[1] || fermer).focus();
 }
 var occupe = false;
-function finir() { occupe = false; payer.textContent = T.payer; rendre(); }
+// Fin d'un envoi refusé : le message est annoncé (role="alert") et le focus reste dans le dialogue (sur « Passer au paiement »).
+function finir() {
+  occupe = false; payer.textContent = T.payer; rendre();
+  var a = racine.activeElement || document.activeElement;
+  if (ouvertFlag && !(a && tiroir.contains(a))) (payer.disabled ? fermer : payer).focus();
+}
 payer.addEventListener("click", function () {
   if (occupe || !lignes.length) return;
-  occupe = true; payer.disabled = true; payer.textContent = T.attente; montrerErreur("");
+  occupe = true; payer.setAttribute("aria-disabled", "true"); payer.textContent = T.attente; montrerErreur("");
   fetch(API + "/boutique/" + encodeURIComponent(SITE) + "/panier", { method: "POST", mode: "cors", credentials: "omit", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lignes: lignes, retour: location.href }) })
     .then(function (r) { return r.json().catch(function () { return {}; }); })
@@ -10778,7 +10821,7 @@ const DSB_TYPES = {
   // Courriels de LMS Digital à ses propres clients (site « _lms »). Sans msg.desabo, un courriel de LMS est essentiel (accusé de
   // réception, soumission, factures, paiements, questionnaire, liens privés, avis de destruction, rappels de domaine) : il garde le lien.
   lms_rapport_mensuel: false,    // rapport mensuel du site (surveillance.js)
-  lms_rappel_soumission: false   // rappel d'une soumission jamais payée (parcours.js) : à brancher dans parcours.js
+  lms_rappel_soumission: false   // rappel doux d'une soumission ni payée ni expirée, 48 h après (parcours.js › paRappels)
 };
 const dsbEssentiel = type => DSB_TYPES[type] === true;
 
@@ -10890,13 +10933,13 @@ async function dsbExclu(env, msg) {
 
 /* ------------------------------------------------------------------ page publique */
 const dsbEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const DSB_STYLE = `:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--ac:#FF5B23;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
+const DSB_STYLE = `:root{color-scheme:light;--bg:#F7F7F5;--card:#fff;--ink:#18181B;--mut:#5C5C66;--line:#E6E4DF;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
 *{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:560px;margin:0 auto;padding:clamp(20px,6vh,64px) 16px 40px}.carte{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,5vw,32px)}
 h1{font-size:clamp(22px,5vw,27px);line-height:1.2;margin:2px 0 10px}p{margin:10px 0}.mut{color:var(--mut)}.small{font-size:14px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 26px;border-radius:12px;border:0;background:var(--ink);color:#fff;font:inherit;font-weight:600;cursor:pointer;margin-top:10px}
-.btn:focus-visible{outline:3px solid var(--ac);outline-offset:2px}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}
-.err{background:var(--errs);color:var(--err);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}a{color:#C2410C}footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}footer a{color:inherit}`;
+:focus-visible{outline:3px solid var(--acd);outline-offset:2px}.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}
+.err{background:var(--errs);color:var(--err);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}a{color:var(--acd)}footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}footer a{color:inherit}`;
 const DSB_POLITIQUE = "https://lmsdigital.ca/confidentialite.html#conservation";
 /**
  * Page HTML : aucun script, aucun témoin, aucune ressource externe ; CSP stricte (style permis par nonce), formulaire vers soi seulement.
@@ -10914,7 +10957,7 @@ function dsbPage(titre, corps, status = 200) {
 /** Ce qui s'arrête et ce qui continue, selon qui envoie. */
 function dsbQui(site, nom) {
   if (site === DSB_LMS) return { nom: "LMS Digital",
-    arret: "les courriels non essentiels de LMS Digital, comme le rapport mensuel de votre site",
+    arret: "les courriels non essentiels de LMS Digital, comme le rappel d'une soumission ou le rapport mensuel de votre site",
     continue: "Les messages nécessaires à un service en cours continuent : factures, paiements, liens que vous demandez et avis exigés par la loi." };
   const n = nom || "ce commerce";
   return { nom: n,
