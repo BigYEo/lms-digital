@@ -22,7 +22,7 @@ css: apercus
   <noscript><p class="nojs wrap">Le créateur de marque a besoin de JavaScript pour fonctionner.</p></noscript>
   <div class="bc-grid wrap">
     <form class="bc-ctrl" id="bcForm" autocomplete="off">
-      <div class="bc-f"><label for="bcNom">Nom de l'entreprise</label><input id="bcNom" name="nom" maxlength="30" value="Polaire Déneigement"></div>
+      <div class="bc-f"><label for="bcNom">Nom de l'entreprise</label><input id="bcNom" name="nom" maxlength="30" autocomplete="organization" value="Polaire Déneigement"></div>
       <div class="bc-f"><label for="bcSlogan">Slogan <span>(facultatif)</span></label><input id="bcSlogan" name="slogan" maxlength="42" placeholder="Ex. : Déneigement résidentiel depuis 2009"></div>
       <fieldset class="bc-f"><legend>Personnalité</legend><div class="seg" id="bcPerso"></div></fieldset>
       <fieldset class="bc-f"><legend>Symbole</legend><div class="seg seg-4" id="bcSym"></div></fieldset>
@@ -33,17 +33,17 @@ css: apercus
     </form>
     <div class="bc-out" data-nosnippet>
       <div class="bc-tiles">
-        <div class="tile t-main wm" id="bcMain"></div>
-        <div class="tile t-dark wm" id="bcDark"></div>
-        <div class="tile t-acc wm" id="bcAcc"></div>
+        <div class="tile t-main wm" id="bcMain" role="img"></div>
+        <div class="tile t-dark wm" id="bcDark" role="img"></div>
+        <div class="tile t-acc wm" id="bcAcc" role="img"></div>
       </div>
       <div class="bc-specs">
         <div class="tile t-pal" id="bcSw"></div>
         <div class="tile t-type" id="bcType"></div>
       </div>
       <div class="bc-apps">
-        <div class="tile t-card wm" id="bcCard"></div>
-        <div class="tile t-post wm" id="bcPost"></div>
+        <div class="tile t-card wm" id="bcCard" role="img"></div>
+        <div class="tile t-post wm" id="bcPost" role="img"></div>
       </div>
       <div class="bc-site">
         <div class="bc-site-h"><span class="kicker">Votre marque sur votre site</span><label class="sel"><span class="sr">Modèle</span><select id="bcTpl"></select></label></div>

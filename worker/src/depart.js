@@ -300,7 +300,7 @@ export function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   // section « Pour votre site » : questions courtes et facultatives du modèle (QUESTIONS_MODELE), juste après les services
   const champQ = q => {
     const n = "q_" + q.id, aide = q.aide ? `<span>${escD(q.aide)}</span>` : "";
-    if (q.type === "choix") return `<p class="qm-q">${escD(q.q)}</p><div class="choix">${q.choix.map(c => `<label><input type="radio" name="${n}" data-q="${q.id}" value="${escD(c)}"${rep[q.id] === c ? " checked" : ""}> ${escD(c)}</label>`).join("")}</div>`;
+    if (q.type === "choix") return `<p class="qm-q" id="qt_${q.id}">${escD(q.q)}</p><div class="choix" role="radiogroup" aria-labelledby="qt_${q.id}">${q.choix.map(c => `<label><input type="radio" name="${n}" data-q="${q.id}" value="${escD(c)}"${rep[q.id] === c ? " checked" : ""}> ${escD(c)}</label>`).join("")}</div>`;
     if (q.type === "lignes") return `<p class="qm-q">${escD(q.q)}</p>${aide ? `<p class="mut small" style="margin:2px 0 0">${escD(q.aide)}</p>` : ""}<div class="qm-l" data-ql="${q.id}" style="--n:${q.colonnes.length}"></div><button type="button" class="btn sec mini" data-qadd="${q.id}" style="margin-top:8px">+ Ajouter une ligne</button>`;
     if (q.type === "long") return `<label>${escD(q.q)}${aide}<textarea data-q="${q.id}" maxlength="${q.max || 2000}" style="min-height:${q.max ? 120 : 80}px">${escD(rep[q.id] || "")}</textarea></label>`;
     return `<label>${escD(q.q)}${aide}<input type="text" data-q="${q.id}" maxlength="300" value="${escD(rep[q.id] || "")}"></label>`;
@@ -316,8 +316,8 @@ main{max-width:820px;margin:0 auto;padding:28px 16px 80px}.doc{background:var(--
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}.logo i{width:28px;height:28px;border-radius:8px;background:var(--ac)}
 h1{font-size:28px;line-height:1.15;margin:14px 0 6px}h2{font-size:18px;margin:30px 0 4px;padding-top:18px;border-top:1px solid var(--line)}.mut{color:var(--mut)}.small{font-size:13px}
 label{display:block;margin:14px 0 0;font-weight:600;font-size:14.5px}label span{display:block;font-weight:400;color:var(--mut);font-size:13px}
-input[type=text],input[type=tel],input[type=email],textarea{width:100%;margin-top:6px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:inherit}textarea{min-height:96px;resize:vertical}
-input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+input[type=text],input[type=tel],input[type=email],textarea{width:100%;margin-top:6px;padding:12px 13px;border:1px solid #8A857B;border-radius:10px;font:inherit;background:#fff;color:inherit}textarea{min-height:96px;resize:vertical}
+input:focus-visible,textarea:focus-visible,button:focus-visible,.drop:focus-visible{outline:3px solid var(--acd);outline-offset:2px}html{scroll-padding-bottom:120px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}@media(max-width:600px){.row2{grid-template-columns:1fr}}
 .svc{border:1px solid var(--line);border-radius:12px;padding:4px 14px 14px;margin-top:12px;position:relative}.svc .btn.x{position:absolute;right:8px;top:8px}.svc .btn.x::after{top:-7px;bottom:-3px}
 .choix{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}.choix label{margin:0;font-weight:500;display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}.choix input{flex:none}
@@ -356,16 +356,16 @@ ${dep && dep.soumis ? `<div class="etat ok">Questionnaire reçu le ${escD(new Da
 ${secModele}
 
 <h2>3. Pour vous joindre</h2>
-<div class="row2"><label>Téléphone public<input type="tel" name="telephone" maxlength="40" value="${val("telephone")}"></label>
-<label>Courriel public<input type="email" name="courriel_public" maxlength="160" value="${val("courriel_public")}"></label></div>
-<label>Adresse${vente ? " *" : ""}<span>${vente ? "Adresse d'affaires : obligatoire pour vendre en ligne" : "Facultatif"}</span><input type="text" name="adresse" maxlength="300" value="${val("adresse")}"></label>
+<div class="row2"><label>Téléphone public<input type="tel" name="telephone" maxlength="40" autocomplete="work tel" value="${val("telephone")}"></label>
+<label>Courriel public<input type="email" name="courriel_public" maxlength="160" autocomplete="work email" value="${val("courriel_public")}"></label></div>
+<label>Adresse${vente ? " *" : ""}<span>${vente ? "Adresse d'affaires : obligatoire pour vendre en ligne" : "Facultatif"}</span><input type="text" name="adresse" maxlength="300" autocomplete="street-address" value="${val("adresse")}"></label>
 <div class="choix"><label><input type="checkbox" name="afficher_adresse"${x.afficher_adresse ? " checked" : ""}> Afficher l'adresse sur le site, la carte et la fiche Google</label></div>
 <label>Heures d'ouverture${leg ? " *" : ""}<span>Ex. : lundi au vendredi, 7 h à 17 h · urgences 24 h/24, 7 j/7</span><textarea name="heures" maxlength="600" style="min-height:70px">${val("heures")}</textarea></label>
 <label>Vos pages Facebook, Instagram, LinkedIn…<span>Une adresse par ligne</span><textarea name="reseaux" maxlength="2400" style="min-height:70px">${escD((x.reseaux || []).join("\n"))}</textarea></label>
-<label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
-<p class="qm-q">Combien de temps garder les demandes reçues par votre site ?</p>
+<label>Courriel qui recevra les messages du formulaire du site *<input type="email" name="courriel_formulaire" maxlength="160" autocomplete="work email" value="${val("courriel_formulaire", /@/.test(d.contact || "") ? d.contact : "")}"></label>
+<p class="qm-q" id="qt_conservation">Combien de temps garder les demandes reçues par votre site ?</p>
 <p class="mut small" style="margin:2px 0 0">Le temps de répondre, puis au plus cette durée : c'est écrit dans votre politique de confidentialité (Loi 25). Vous pourrez la changer plus tard.</p>
-<div class="choix">${DUREES_CONSERVATION.map(m => `<label><input type="radio" name="conservation_mois" value="${m}"${m === dureeC ? " checked" : ""}> ${m} mois${m === DUREE_CONSERVATION_DEFAUT ? " (recommandé)" : ""}</label>`).join("")}</div>
+<div class="choix" role="radiogroup" aria-labelledby="qt_conservation">${DUREES_CONSERVATION.map(m => `<label><input type="radio" name="conservation_mois" value="${m}"${m === dureeC ? " checked" : ""}> ${m} mois${m === DUREE_CONSERVATION_DEFAUT ? " (recommandé)" : ""}</label>`).join("")}</div>
 
 <h2>4. Photos et logo</h2>
 <p class="mut small">Vos réalisations, votre équipe, vos camions, votre local. Jusqu'à ${MAX_PHOTOS} photos ; elles sont réduites automatiquement. Envoyez seulement des photos qui vous appartiennent ou que vous avez le droit d'utiliser. Sous chaque photo, une légende facultative dit ce qu'elle montre (ex. : le nom d'un produit, le type de travaux, « menu »).</p>
@@ -380,7 +380,7 @@ ${secModele}
 <label>Vous avez déjà un domaine ?<span>Indiquez-le : on vous guidera pour le brancher.</span><input type="text" name="domaine_existant" maxlength="120" value="${val("domaine_existant", actuel)}"></label></div>
 
 <h2>6. Les textes</h2>
-${redac ? `<div class="choix"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi (inclus)</label></div>`
+${redac ? `<div class="choix" role="radiogroup" aria-label="Qui écrit les textes\u00a0?"><label><input type="radio" name="redaction" value="moi"${redacChoix === "moi" ? " checked" : ""}> J'ai écrit mes textes ci-dessus</label><label><input type="radio" name="redaction" value="nous"${redacChoix === "nous" ? " checked" : ""}> Écrivez-les pour moi (inclus)</label></div>`
   : redacRet ? `<p class="mut small" id="redacOpt">Vous avez choisi de fournir vos textes : ce sont ceux que vous écrivez ci-dessus. Nous les corrigeons et les mettons en page pour le Web, sans les réécrire. Vous changez d'idée ? La rédaction reste comprise dans votre ${escD((cat.gammes.find(g => g.id === p.gamme) || {}).nom || "gamme")}, sans frais : dites-le dans les remarques ci-dessous ou à info@lmsdigital.ca.</p>`
   : `<p class="mut small" id="redacOpt">Vos textes sont ceux que vous écrivez ci-dessus : nous les corrigeons et les mettons en forme pour le Web. Vous préférez qu'on les écrive pour vous ? ${oR ? `La ${escD(oR.nom.toLowerCase())} est offerte en option : ${escD(String(prixR))}${NB_D}$ par page, avant taxes (prix du catalogue). ` : ""}Demandez-la dans les remarques ci-dessous ou à info@lmsdigital.ca : on l'ajoute à votre projet sur une facture à part.</p>`}
 <label>Sites que vous aimez, ce qui vous plaît<textarea name="aime" maxlength="1000" style="min-height:70px">${val("aime")}</textarea></label>

@@ -97,8 +97,8 @@ ${renvoi}<meta property="og:type" content="website">
 <meta name="twitter:image:alt" content="${e(a.alt)}">
 <link rel="icon" href="${PT_SITE}favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="${PT_SITE}apple-touch-icon.png">
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F4F1EA;color:#121417;font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px;text-align:center}a{display:inline-block;margin-top:8px;padding:14px 22px;border-radius:999px;background:#121417;color:#F4F1EA;font-weight:600;text-decoration:none}a:focus-visible{outline:3px solid #FF5B23;outline-offset:3px}</style>
-</head><body><main><p>${l.nom ? `Ouverture de l'exemple de site pour <b>${e(l.nom)}</b>…` : "Ouverture de l'exemple de site…"}</p>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F4F1EA;color:#121417;font:17px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px;text-align:center}a{display:inline-block;margin-top:8px;padding:14px 22px;border-radius:999px;background:#121417;color:#F4F1EA;font-weight:600;text-decoration:none}h1{font:inherit;margin:1em 0}a:focus-visible{outline:3px solid #B03A0B;outline-offset:3px}</style>
+</head><body><main><h1>${l.nom ? `Ouverture de l'exemple de site pour <b>${e(l.nom)}</b>…` : "Ouverture de l'exemple de site…"}</h1>
 <a id="aller" href="${c}">Voir l'exemple de site</a></main>${script}</body></html>`;
 }
 
