@@ -2,7 +2,8 @@
  * LMS Digital — soumission en ligne (lien privé envoyé au client).
  *
  * GET  /s/<jeton>   la soumission, menée en 4 étapes : 1 Vérifier · 2 Accepter · 3 Payer le dépôt · 4 Questionnaire
- *                   (marque seule : 3 Payer · 4 Télécharger pour la Trousse de marque, 4 Démarrage sinon).
+ *                   (marque seule : 3 Payer · 4 Télécharger pour la Trousse de marque, 4 Questionnaire pour le Logo express et
+ *                   l'Image de marque complète : questionnaire de marque, depart.js).
  *                   Un seul gros bouton par état : « Accepter et payer le dépôt », « Payer le dépôt maintenant »,
  *                   « Remplir le questionnaire de démarrage » (ou « Télécharger votre Trousse de marque »).
  * POST /s/<jeton>   acceptation (case « J'accepte » obligatoire) : enregistre l'acceptation, crée la facture
@@ -10,7 +11,7 @@
  *                   Soumission déjà acceptée : renvoie vers la page de paiement (la facture est créée au besoin).
  * Les montants affichés suivent le même calcul que la facture (taxes arrondies ligne par ligne, comme Stripe).
  */
-import { lignesProjet, part, enSolde, modeExistant, urlExistant, conditionsVersion, descriptionLigne } from "./stripe.js";
+import { lignesProjet, part, enSolde, modeExistant, urlExistant, conditionsVersion, descriptionLigne, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
 
 export const VALIDITE_JOURS = 30;
 const escS = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -119,10 +120,12 @@ export function soTexteCalcul(cat, d, acceptee = false) {
 
 /** Trousse de marque fabriquée dans le navigateur (design enregistré avec la commande). */
 const soAvecKit = d => !!(d && d.donnees && d.donnees.marque && d.donnees.marque.forfait === "kit" && d.donnees.marque.design && typeof d.donnees.marque.design === "object");
+/** Logo express ou Image de marque complète commandés seuls : questionnaire de marque après le paiement (stripe.js › marqueAProduire). */
+const soMarque = d => !!(d && d.donnees && d.donnees.depart === "marque" && d.donnees.marque && d.donnees.marque.forfait && d.donnees.marque.forfait !== "kit");
 /** Les 4 étapes du parcours, selon la commande (aussi reprises dans les courriels de parcours.js). */
 export function soEtapes(c, d) {
   const site = c.type === "depot";
-  return ["Vérifier", "Accepter", site ? "Payer le dépôt" : "Payer", site ? "Questionnaire" : soAvecKit(d) ? "Télécharger" : "Démarrage"];
+  return ["Vérifier", "Accepter", site ? "Payer le dépôt" : "Payer", site || soMarque(d) ? "Questionnaire" : soAvecKit(d) ? "Télécharger" : "Démarrage"];
 }
 
 /** Conditions de la commande (stripe.js › conditionsVersion) : version, adresse permanente et date en toutes lettres. */
@@ -141,7 +144,7 @@ export const soAnnulationTexte = L => L.map((x, i) => (i ? x.charAt(0).toUpperCa
 export function soAnnulation(cat, d, c) {
   const p = (d && d.donnees) || {}, L = [];
   if (c.type === "depot") L.push("avant la réception de votre questionnaire de démarrage, vous pouvez annuler et le dépôt est remboursé en entier ; ensuite, vous pouvez annuler en tout temps : on garde seulement le prix du travail fait et on vous rembourse le reste");
-  else if (p.marque && p.marque.forfait && p.marque.forfait !== "kit") L.push("remboursement complet avant le début du travail ; ensuite, on garde seulement le prix du travail fait");
+  else if (p.marque && p.marque.forfait && p.marque.forfait !== "kit") L.push("remboursement complet avant le début du travail, qui commence à la réception de votre questionnaire de marque ; ensuite, on garde seulement le prix du travail fait");
   else if (!soAvecKit(d)) L.push("avant le début du travail, vous pouvez annuler et être remboursé en entier ; ensuite, on garde seulement le prix du travail fait");
   if (soAvecKit(d)) L.push("la Trousse de marque est livrée tout de suite après le paiement, à votre demande : une fois ses fichiers téléchargés, elle n'est ni reprise ni remboursée, sauf si elle est défectueuse ou ne correspond pas à la description");
   if (c.lignes.some(l => /^mel_/.test(l.cle))) L.push("les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables");
@@ -275,9 +278,10 @@ function blocChangement(cat, d, c, changement) {
 /**
  * s = { jeton, cree, expire, statut, accepte_le } ; f = facture du premier paiement (facultatif) ; env pour TPS_NO, TVQ_NO, STRIPE_KEY.
  * paye : dépôt (ou paiement complet) reçu ; termine : questionnaire de démarrage envoyé ; solde : facture du solde (facultatif).
- * kit, depart : liens de la Trousse de marque et du questionnaire, donnés seulement une fois payé.
+ * kit, depart : liens de la Trousse de marque et du questionnaire (de démarrage, ou de marque), donnés seulement une fois payé ;
+ * suivi : page de suivi (propositions et fichiers d'une marque), une fois le questionnaire de marque reçu.
  */
-export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "", paye = false, termine = false, solde = null,
+export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "", suivi = "", paye = false, termine = false, solde = null,
   saisie = null, erreurs = null, coche = false, changement = null, haut = false } = {}) {
   const c = chiffrer(cat, d), e = cat.entreprise, p = d.donnees || {};
   const site = c.type === "depot";
@@ -296,9 +300,14 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   const exU = p.depart === "existant" && p.existant ? urlExistant(p.existant.url) : null, exH = exU ? new URL(exU).hostname.replace(/^www\./, "") : "";
   const dem = !site && modeExistant(p) === "demenager", melD = dem ? cat.mise_en_ligne.forfaits.find(x => x.id === p.mise_en_ligne) : null;
   const rondes = g ? `${g.corrections} série${g.corrections > 1 ? "s" : ""} de corrections incluse${g.corrections > 1 ? "s" : ""}` : "";
+  // Marque (seule, ou avec le site) : comment ses fichiers sont livrés (LPC, art. 54.4 i et j), d'après le catalogue (stripe.js › livraisonMarque).
+  // Logo express et Image de marque commandés seuls : questionnaire de marque après le paiement (depart.js), comme le questionnaire d'un site.
+  const fmL = forfaitMarque(cat, p), mq = !site && marqueAProduire(cat, p);
+  const livr = fmL && !dem ? livraisonMarque(fmL, { site }) : "";
+  const sP = n => (n > 1 ? "s" : "");
 
   // Où en est le client : 0 vérifier et accepter, 2 payer, 3 étape 4 (questionnaire, kit), 4 tout est fait ; -1 expirée.
-  const ici = expiree ? -1 : !acceptee ? 0 : !paye ? 2 : (site && !termine) || (!site && kit) ? 3 : 4;
+  const ici = expiree ? -1 : !acceptee ? 0 : !paye ? 2 : (site && !termine) || (!site && kit) || (mq && !termine) ? 3 : 4;
   const etapes = ici < 0 ? "" : `<ol class="etapes" aria-label="Étapes">${soEtapes(c, d).map((t, i) =>
     `<li class="${i < ici ? "fait" : i === ici ? "ici" : ""}"${i === ici ? ' aria-current="step"' : ""}><span class="n" aria-hidden="true">${i < ici ? ICO.coche : i + 1}</span>${i < ici ? '<span class="vh">Fait : </span>' : ""}${escS(t)}</li>`).join("")}</ol>`;
 
@@ -318,6 +327,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   const vendeur = `${escS(e.raison_sociale)} (${escS(e.nom_commercial)}), ${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)} · <span class="nw">${escS(cat.contact.telephone)}</span> · ${courrielC}`;
   const avant = !acceptee && !expiree ? `<section class="avant" aria-labelledby="avant-t"><h2 id="avant-t">Avant d'accepter</h2><ul class="bon">
     <li><b>Annulation et remboursement :</b> ${escS(annul)}</li>
+    ${livr ? `<li><b>Livraison${site ? " de votre marque" : ""} :</b> ${escS(livr)}</li>` : ""}
     <li><b>Vendeur :</b> ${vendeur}.</li>
     <li><b>Conditions de service et de vente :</b> ${lienCond}, à conserver. Une erreur dans cette soumission ? <a href="mailto:${courrielC}?subject=${encodeURIComponent("Corriger ma soumission " + no)}">Écrivez-nous</a> avant d'accepter : on la corrige.</li></ul></section>` : "";
   const calcul = `<p class="calcul"><b>${escS(tc.titre)}</b> ${escS(tc.texte).replace(courrielC, `<a href="mailto:${courrielC}?subject=${encodeURIComponent("Revoir ma soumission " + no)}">${courrielC}</a>`)}</p>`;
@@ -327,7 +337,8 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     ${site ? `<li>${ICO.coche}<span>Le solde (${enDollars(c.reste)}) seulement quand vous approuvez le site.</span></li>` : ""}
     ${g ? `<li>${ICO.horloge}<span>Production en ${escS(g.delai)} après votre questionnaire de démarrage, ${rondes}.</span></li>` : ""}
     ${!site && soAvecKit(d) ? `<li>${ICO.horloge}<span>Trousse de marque téléchargeable ici tout de suite après le paiement.</span></li>` : ""}
-    ${fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
+    ${mq ? `<li>${ICO.horloge}<span>Juste après le paiement, un questionnaire de marque de 5 minutes. Puis ${escS(fm.propositions)} propositions en ${escS(fm.delai)}, ${escS(fm.corrections)} série${sP(fm.corrections)} de corrections, et vos fichiers par lien de téléchargement privé.</span></li>`
+      : fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
     ${melD ? `<li>${ICO.horloge}<span>${escS(melD.delai)} après la réception de vos accès (domaine et fichiers du site). Les mensualités commencent à la mise en ligne.</span></li>` : ""}
     <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
   </ul>`;
@@ -365,6 +376,8 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     action = site
       ? `<div class="etat">Dépôt reçu. Merci !</div><p>Prochaine étape : le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure. Dès qu'il est envoyé, nous produisons votre site.</p>
         ${depart ? `<a class="btn" href="${escS(depart)}">Remplir le questionnaire de démarrage${ICO.fleche}</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Trousse de marque</a>` : ""}`
+      : mq ? `<div class="etat">Paiement reçu. Merci !</div><p>Prochaine étape : le questionnaire de marque (le nom à mettre dans le logo, vos goûts, vos exemples). Comptez 5 minutes ; vos réponses sont gardées à mesure. Dès qu'il est envoyé, nous préparons vos ${escS(fm.propositions)} propositions (${escS(fm.delai)}).</p>
+        ${depart ? `<a class="btn" href="${escS(depart)}">Remplir le questionnaire de marque${ICO.fleche}</a>` : ""}`
       : `<div class="etat">Paiement reçu. Merci !</div><p>Vos fichiers sont prêts : logo, icônes et fiche de marque.</p><a class="btn" href="${escS(kit)}">Télécharger votre Trousse de marque${ICO.fleche}</a>`;
   } else {
     enHaut = true;
@@ -372,6 +385,8 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     action = site
       ? `<div class="etat">Questionnaire reçu. Merci !</div><p>${soldeOuvert ? "Votre site est prêt. Dernière étape : le solde, puis nous le mettons en ligne." : `Nous produisons votre site : vous recevez un courriel dès que l'aperçu est prêt. Ensuite, vos corrections (${escS(rondes)}), puis le solde, seulement quand vous approuvez le site.`}</p>
         ${soldeOuvert ? `<a class="btn" href="${escS(solde.url)}">${ICO.cadenas}${libelle("Payer le solde", Math.round((solde.montant || 0) * 100))}</a>` : ""}${depart ? `<br><a class="lien2" href="${escS(depart)}">Revoir ou compléter le questionnaire</a>` : ""}${kit ? `<br><a class="lien2" href="${escS(kit)}">Télécharger votre Trousse de marque</a>` : ""}`
+      : mq && termine ? `<div class="etat">Questionnaire reçu. Merci !</div><p>Nous préparons vos ${escS(fm.propositions)} propositions : vous les recevez par courriel d'ici ${escS(fm.delai)}, avec le lien de votre page de suivi. Ensuite, vos corrections (${escS(fm.corrections)} série${sP(fm.corrections)} incluse${sP(fm.corrections)}), puis vos fichiers par lien de téléchargement privé.</p>
+        ${suivi ? `<a class="btn" href="${escS(suivi)}">Votre page de suivi${ICO.fleche}</a>` : ""}${depart ? `<br><a class="lien2" href="${escS(depart)}">Revoir ou compléter le questionnaire</a>` : ""}`
       : `<div class="etat">Paiement reçu. Merci !</div><p>Nous commençons votre projet${fm && fm.delai ? ` (${escS(fm.delai)})` : ""} et vous écrivons pour la suite.</p>${kit ? `<a class="btn" href="${escS(kit)}">Télécharger votre Trousse de marque${ICO.fleche}</a>` : ""}`;
   }
   const bloc = `<section class="action np${enHaut ? " haut" : ""}" id="action">${action}</section>`;
@@ -381,6 +396,11 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
       <li>Production${g ? ` en ${escS(g.delai)}` : ""}, puis l'aperçu de votre site.</li>
       <li>Vos corrections${g ? ` : ${escS(rondes)}` : ""}.</li>
       <li>Vous approuvez le site, payez le solde, et nous le mettons en ligne.</li></ol>`
+    : mq ? `<h2>Après le paiement</h2><ol class="suite small">
+      <li>Questionnaire de marque : le nom à mettre dans le logo, votre secteur, vos goûts et vos exemples, environ 5 minutes.</li>
+      <li>${escS(fm.propositions)} propositions par courriel, ${escS(fm.delai)} après le questionnaire.</li>
+      <li>Vos corrections : ${escS(fm.corrections)} série${sP(fm.corrections)} incluse${sP(fm.corrections)}, en réponse au courriel.</li>
+      <li>Vous approuvez, et vos fichiers vous arrivent ${escS(fm.delai_final)} plus tard, par un lien de téléchargement privé.</li></ol>`
     : dem ? `<h2>Après le paiement</h2><ol class="suite small">
       <li>Nous vous écrivons pour l'accès à votre domaine${exH ? ` (${escS(exH)})` : ""} et aux fichiers de votre site.</li>
       <li>Nous vérifions que votre site est fait de fichiers HTML, puis l'installons chez nous, avec le cadenas HTTPS. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25).</li>
@@ -410,7 +430,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     ${des}
     ${dem && cat.existant && cat.existant.verification ? `<li>${escS(cat.existant.verification)}</li>` : ""}
     ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
-    ${avant ? "" : `<li>Annulation et remboursement : ${escS(annul)}</li>`}
+    ${avant ? "" : `${livr ? `<li>Livraison${site ? " de votre marque" : ""} : ${escS(livr)}</li>` : ""}<li>Annulation et remboursement : ${escS(annul)}</li>`}
     <li>Conditions de service et de vente${acceptee ? " acceptées" : ""} : ${lienCond}. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
   </ul>
   <div class="parties">

@@ -354,6 +354,32 @@ export function descriptionLigne(cat, cle, p) {
   return o ? o.desc || "" : "";
 }
 
+/**
+ * Forfait de marque de la commande (createur_marque.forfaits), ou null. aProduire : seulement un forfait fait par la production
+ * (Logo express, Image de marque complète : propositions, corrections, fichiers livrés par lien privé), jamais la Trousse
+ * (fabriquée dans le navigateur du client). Marque seule ou avec un site.
+ */
+export function forfaitMarque(cat, p, aProduire = false) {
+  const id = p && p.marque && typeof p.marque === "object" ? p.marque.forfait : null;
+  const fm = typeof id === "string" ? (cat.createur_marque.forfaits || []).find(f => f.id === id) || null : null;
+  return fm && (!aProduire || Number(fm.propositions) > 0) ? fm : null;
+}
+/** Commande de marque seule (sans site) d'un forfait à produire : questionnaire de marque après le paiement (depart.js), fichiers par lien privé. */
+export const marqueAProduire = (cat, p) => !!(p && p.depart === "marque" && forfaitMarque(cat, p, true));
+/**
+ * Livraison d'un forfait de marque (LPC, art. 54.4 i et j), en une phrase, d'après le catalogue : délais, propositions, séries de
+ * corrections, mode de livraison et formats. Page de la soumission (« Avant d'accepter »), exemplaire du contrat, fiche de production.
+ * Même contenu que l'article 7 des conditions (tools/build.py › MARQUE_FORFAITS). "" sans forfait de marque.
+ * site : marque commandée avec un site, dont le questionnaire de démarrage tient lieu de questionnaire de marque.
+ */
+export function livraisonMarque(fm, { site = false } = {}) {
+  if (!fm || !fm.livraison) return "";
+  const formats = (fm.formats || []).join(" ; "), s = n => (n > 1 ? "s" : "");
+  if (!(Number(fm.propositions) > 0)) return fm.livraison.charAt(0).toUpperCase() + fm.livraison.slice(1) + (formats ? " : " + formats : "") + ".";
+  return `${fm.propositions} proposition${s(fm.propositions)} ${fm.delai} après la réception de votre questionnaire de ${site ? "démarrage" : "marque"}, ${fm.corrections} série${s(fm.corrections)} de corrections, ` +
+    `puis les fichiers finaux ${fm.delai_final} après votre approbation, par ${fm.livraison}${formats ? " : " + formats : ""}.`;
+}
+
 export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
   const p = projet || {};

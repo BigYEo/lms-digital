@@ -315,6 +315,27 @@ R = {
     "COURRIEL": E(CON["courriel"]),
     "BUILD": time.strftime("%y%m%d%H%M"),
 }
+# Renouvellement d'un domaine autre que .ca (conditions, art. 6 ; /mise-en-ligne/) : prix coûtant du registraire en $ US et son
+# estimation en $ CA (LPC, art. 54.4), au taux fixe prudent de catalogue.json › domaines, arrondie au dollar supérieur (même calcul
+# que worker/src/domaines.js › domCad). Changer un prix ou le taux change les conditions : nouvelle version datée (plus bas).
+DOMS = cat["domaines"]
+def dom_cad(usd):
+    import decimal
+    return int((decimal.Decimal(str(usd)) * decimal.Decimal(str(DOMS["taux_usd_cad"]))).to_integral_value(rounding=decimal.ROUND_CEILING))
+def _usd(x): return f"{x:.2f}".replace(".", ",") + NB + "$" + NB + "US"
+R.update({"DOM_COM_USD": _usd(DOMS["prix_usd"]["com"]), "DOM_COM_CAD": f"{dom_cad(DOMS['prix_usd']['com'])}{NB}${NB}CA",
+          "DOM_CA_CAD": f"{dom_cad(DOMS['prix_usd']['ca'])}{NB}${NB}CA",
+          "DOM_TAUX": str(DOMS["taux_usd_cad"]).replace(".", ",") + NB + "$" + NB + "CA pour 1" + NB + "$" + NB + "US", "DOM_TAUX_DATE": date_fr(DOMS["taux_date"])})
+assert f"environ {DOMS['prix_usd']['com']:.2f} $ US, soit environ {dom_cad(DOMS['prix_usd']['com'])} $ CA".replace(".", ",", 1) in PLF["hebergement"]["texte"], \
+    "forfaits[hebergement].texte : l'estimation du .com en $ CA doit suivre catalogue.json › domaines"
+# Forfaits de marque (conditions, art. 7) : livraison, propositions, séries de corrections, délais et formats, tirés du catalogue
+# (même phrase que worker/src/stripe.js › livraisonMarque, sans le mode de livraison, dit à part dans l'article).
+def _s(n): return "s" if n > 1 else ""
+R["KIT_FORMATS"] = html.escape(" ; ".join(KIT["formats"]), quote=False)
+R["MARQUE_FORFAITS"] = "\n".join(
+    f'      <li><b>{E(f["nom"])}</b> : {f["propositions"]} proposition{_s(f["propositions"])} {E(f["delai"])} après la réception de votre questionnaire, '
+    f'{f["corrections"]} série{_s(f["corrections"])} de corrections, puis les fichiers finaux {E(f["delai_final"])} après votre approbation : {html.escape(" ; ".join(f["formats"]), quote=False)}.</li>'
+    for f in cat["createur_marque"]["forfaits"] if f.get("propositions"))
 # Entreprise : coordonnées légales (pied de page, pages légales, données structurées)
 R.update({"NOM": E(ENT["nom_commercial"]), "RAISON": E(ENT["raison_sociale"]), "NEQ": E(ENT["neq"]), "ADRESSE_COMPLETE": E(ADRESSE),
           "RUE": E(ENT["adresse"]), "VILLE": E(ENT["ville"]), "PROV": E(ENT["province_code"]), "CP": E(ENT["code_postal"]),

@@ -36,8 +36,8 @@
     "province_code": "QC",
     "code_postal": "J8Y 1B5",
     "responsable_rp": "Simon Martel",
-    "legal_maj": "2026-12-17",
-    "legal_maj_texte": "17 décembre 2026"
+    "legal_maj": "2026-12-18",
+    "legal_maj_texte": "18 décembre 2026"
   },
   "gammes": [
     {
@@ -295,7 +295,7 @@
       "id": "hebergement",
       "nom": "Hébergement",
       "prix": 19,
-      "texte": "Hébergement, certificat SSL, renouvellement du domaine .ca (autres extensions au prix coûtant), surveillance.",
+      "texte": "Hébergement, certificat SSL, renouvellement du domaine .ca (autres extensions au prix coûtant du registraire, ex. .com : environ 11,17 $ US, soit environ 17 $ CA par année), surveillance.",
       "regulier": 39
     },
     {
@@ -348,6 +348,12 @@
           "Icône pour Facebook, Instagram et favicône",
           "Fiche couleurs et polices"
         ],
+        "livraison": "téléchargement sur la page privée de votre commande, tout de suite après le paiement (fichiers fabriqués dans votre navigateur, réunis dans un fichier .zip)",
+        "formats": [
+          "logo en SVG, PNG et PDF, versions claire et foncée",
+          "icônes en SVG et PNG (Facebook, Instagram, favicône)",
+          "fiche couleurs et polices en PDF"
+        ],
         "regulier": 79
       },
       {
@@ -360,7 +366,17 @@
         "inclus": [
           "3 propositions à partir de votre création",
           "2 séries de corrections",
-          "Tous les fichiers de la trousse autonome"
+          "Tous les fichiers de la trousse autonome",
+          "Fichiers livrés par lien de téléchargement privé (SVG, PNG, PDF)"
+        ],
+        "propositions": 3,
+        "corrections": 2,
+        "delai_final": "2 jours ouvrables",
+        "livraison": "lien de téléchargement privé, envoyé par courriel (fichiers réunis dans un fichier .zip)",
+        "formats": [
+          "logo en SVG, PNG et PDF, versions claire et foncée",
+          "icônes en SVG et PNG (Facebook, Instagram, favicône)",
+          "fiche couleurs et polices en PDF"
         ],
         "regulier": 259
       },
@@ -372,11 +388,24 @@
         "delai": "10 jours ouvrables",
         "texte": "Votre identité complète, prête pour le site, le camion et les réseaux.",
         "inclus": [
-          "Logo peaufiné et ses variantes",
+          "Logo peaufiné et ses variantes : 3 propositions, 2 séries de corrections",
           "Guide de marque (couleurs, polices, usages)",
           "Cartes d'affaires et papeterie",
           "Gabarits de publications pour les réseaux sociaux",
-          "Lettrage de véhicule (fichier prêt à imprimer)"
+          "Lettrage de véhicule (fichier prêt à imprimer)",
+          "Fichiers livrés par lien de téléchargement privé (SVG, PNG, PDF)"
+        ],
+        "propositions": 3,
+        "corrections": 2,
+        "delai_final": "2 jours ouvrables",
+        "livraison": "lien de téléchargement privé, envoyé par courriel (fichiers réunis dans un fichier .zip)",
+        "formats": [
+          "logo et ses variantes en SVG, PNG et PDF, versions claire et foncée",
+          "icônes en SVG et PNG (Facebook, Instagram, favicône)",
+          "guide de marque en PDF",
+          "cartes d'affaires et en-tête de lettre en PDF prêts à imprimer",
+          "gabarits de publications en PNG et SVG, carrés et verticaux, pour Facebook et Instagram",
+          "lettrage de véhicule en PDF vectoriel prêt à imprimer"
         ],
         "regulier": 699
       }
@@ -1150,6 +1179,15 @@
     "fin": "2027-03-31",
     "fin_texte": "31 mars 2027",
     "texte": "Tout est automatisé : vous payez le résultat, pas nos heures."
+  },
+  "domaines": {
+    "note": "Prix coûtants indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026), et taux fixe prudent pour les estimer en $ CA (LPC, art. 54.4) : au-dessus du taux de change du jour et des frais de conversion de la carte. Estimation = prix en $ US x taux, arrondie au dollar supérieur. Changer un prix ou le taux change les conditions (art. 6) : nouvelle version datée (entreprise.legal_maj), et revoir forfaits[hebergement].texte (test.mjs le vérifie).",
+    "prix_usd": {
+      "ca": 9.19,
+      "com": 11.17
+    },
+    "taux_usd_cad": 1.45,
+    "taux_date": "2026-12-17"
   },
   "mise_en_ligne": {
     "texte": "Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.",

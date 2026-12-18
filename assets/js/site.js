@@ -1300,7 +1300,7 @@
       const g = site ? GAM[s.gamme] : null, fm = s.marque ? FM[s.marque.forfait] : null;
       const kitSeul = s.depart === "marque" && !!s.marque && s.marque.forfait === "kit";
       const r = { envoye: false, lien: "", etude: false, erreur: "", ref: code, kind: site ? "site" : s.depart === "existant" ? "existant" : kitSeul ? "kit" : "marque",
-        premierC: k.premierC, resteC: k.resteC, delai: g ? g.delai : fm ? fm.delai : dem && MEL[dem.mise_en_ligne] ? MEL[dem.mise_en_ligne].delai : "", corr: g ? g.corrections : 0, etu: etu.map(o => OPT[o].nom), hote: exh };
+        premierC: k.premierC, resteC: k.resteC, delai: g ? g.delai : fm ? fm.delai : dem && MEL[dem.mise_en_ligne] ? MEL[dem.mise_en_ligne].delai : "", corr: g ? g.corrections : 0, etu: etu.map(o => OPT[o].nom), hote: exh, prop: fm && fm.propositions ? fm.propositions : 0 };
       if (CONFIG.endpoint) {
         this.envoi = true; this.next.disabled = true; this.next.setAttribute("aria-busy", "true");
         this.next.innerHTML = '<span class="l-l">Envoi en cours…</span><span class="l-c">Envoi…</span>';
@@ -1370,7 +1370,7 @@
         kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
         intro = `Elle reprend exactement votre commande : ${P(r.premierC)} taxes incluses, payable en ligne.`;
         cta = `<a class="btn btn-big" href="${esc(r.lien)}">Voir ma soumission et payer${AR}</a>`; note = `${STRIPE} Vous recevez aussi votre soumission par courriel ; elle reste valide 30 jours.`;
-        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et le total."], ["Accepter", "L'adresse de votre entreprise (pour la facture), puis « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["On peaufine votre marque", `${esc(r.delai)}, à partir de votre création. Vous approuvez, puis tous les fichiers sont à vous.`]]);
+        suite = etapes([["Vérifier", "Relisez votre soumission : chaque ligne, les taxes et le total."], ["Accepter", "L'adresse de votre entreprise (pour la facture), puis « J'accepte » : nos conditions de service s'appliquent."], ["Payer", `${P(r.premierC)} taxes incluses, sur la page sécurisée de Stripe.`], ["Questionnaire de marque", `5 minutes, juste après le paiement. Puis ${r.prop ? r.prop + " propositions" : "vos propositions"} en ${esc(r.delai)}, à partir de votre création, et vos corrections. Vous approuvez : vos fichiers arrivent par un lien de téléchargement privé.`]]);
       } else if (r.lien) {
         kicker = `Soumission prête · <span class="nw">${esc(r.ref)}</span>`; titre = `${merci} Votre soumission est prête.`;
         intro = `Elle reprend exactement votre projet. Pour commencer, payez le dépôt de 50 % : <b>${P(r.premierC)}</b> taxes incluses. Le solde, seulement quand votre site vous plaît.`;
