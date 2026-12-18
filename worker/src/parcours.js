@@ -11,7 +11,7 @@
  *   3 par passage, de 9 h à 19 h, heure du Québec). Noté dans soumission_rappels, purgé après 90 jours.
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
-import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul, soConditions, soDescription, soAnnulation, soAnnulationTexte } from "./soumission.js";
+import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul, soConditions, soDescription, soAnnulation, soAnnulationTexte, adrDe, adrTexte } from "./soumission.js";
 import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
@@ -78,7 +78,7 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
     intro, "",
     "Les étapes, toutes au même lien :",
     `1. Vérifier la soumission : les lignes, les taxes et les conditions.${fait(0)}`,
-    `2. L'accepter en ligne : une case à cocher.${fait(1)}`,
+    `2. L'accepter en ligne : l'adresse de votre entreprise (pour la facture et les taxes) et une case à cocher.${fait(1)}`,
     `3. ${site ? "Payer le dépôt de 50 %" : "Payer la commande"} (${premier}) par carte, sur la page sécurisée de Stripe.`,
     quatre, "",
     "Votre soumission :", url, "",
@@ -144,7 +144,8 @@ export function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
     "Votre contrat (exemplaire à conserver)",
     so ? `Soumission ${paNo(d)}, émise le ${dateLongue(so.cree)}${so.accepte_le ? `, acceptée le ${dateLongue(so.accepte_le)}` : ""}` : `Commande ${d.id}`,
     `Vendeur : ${e.raison_sociale} (${e.nom_commercial}), NEQ ${e.neq}, ${e.adresse}, ${e.ville} (${e.province_code}) ${e.code_postal} · ${cat.contact.telephone} · ${cat.contact.courriel}`,
-    `Client : ${d.entreprise} · ${d.nom} · ${d.contact}`, "",
+    `Client : ${d.entreprise} · ${d.nom} · ${d.contact}`,
+    ...(adrDe(d) ? [`Adresse d'affaires : ${adrTexte(adrDe(d))}`] : []), "",
     ...c.lignes.flatMap(l => { const x = soDescription(cat, d, l); return [`- ${l.nom} · ${enDollars(l.cents)}`, ...(x ? [`  ${x}`] : [])]; }),
     `Sous-total : ${enDollars(c.sous)}`, ...taxes(c.tx), `Total : ${enDollars(c.total)}, taxes incluses`,
     site ? `Dépôt de 50 % payé : ${paiement} · Solde, payable à l'approbation du site : ${enDollars(c.reste)}` : `Payé : ${paiement}`,
@@ -173,6 +174,7 @@ export function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine =
     const sa = paSiteActuel(cat, p) || {};
     suite = [`Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
       "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
+      "Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25) : nous vous demanderons alors le nom, le titre et le courriel de la personne responsable des renseignements personnels de votre entreprise.", "",
       "Les mensualités commencent seulement à la mise en ligne."];
   } else if (site) {
     suite = ["Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",

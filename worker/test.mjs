@@ -28,7 +28,7 @@ const CAT = JSON.parse(readFileSync(new URL("../data/catalogue.json", import.met
 const rows = [], factures = [], etat = new Map(), soums = [], ajusts = new Map(), sitesT = new Map(), msgs = [], departsT = new Map(), fichiersT = [], sortieT = [], gh = new Map(), depAlter = [];
 /* D1 simulée : rendez-vous en ligne (rdv.js) — tables rdv_reglages, rdv, rdv_envois */
 const rvReg = new Map(), rvRows = [], rvEnvois = new Map(), rvAlter = [];
-const rvJoint = r => { const s = sitesT.get(r.site_id) || {}, g = rvReg.get(r.site_id) || {}; return { ...r, site_nom: s.nom, site_courriel: s.courriel, site_domaines: s.domaines, adresse: g.adresse ?? null, fuseau: g.fuseau ?? null }; };
+const rvJoint = r => { const s = sitesT.get(r.site_id) || {}, g = rvReg.get(r.site_id) || {}; return { ...r, site_nom: s.nom, site_courriel: s.courriel, site_domaines: s.domaines, site_adresse: s.adresse ?? null, adresse: g.adresse ?? null, fuseau: g.fuseau ?? null }; };
 const rvParDebut = (a, b) => a.debut.localeCompare(b.debut);
 function rvSim(sql, a, mode) {
   if (!/\brdv/.test(sql) || sql.startsWith("CREATE")) return undefined;
@@ -49,7 +49,7 @@ function rvSim(sql, a, mode) {
     if (sql.startsWith("DELETE FROM rdv_envois")) { for (const k of [...rvEnvois.keys()]) if (k < a[0]) rvEnvois.delete(k); return { meta: {} }; }
   }
   if (mode === "first") {
-    if (/FROM sites s JOIN rdv_reglages g/.test(sql)) { const s = sitesT.get(a[0]), g = rvReg.get(a[0]); return s && g ? { ...g, id: s.id, nom: s.nom, domaines: s.domaines, courriel: s.courriel, site_actif: s.actif, rv_actif: g.actif } : null; }
+    if (/FROM sites s JOIN rdv_reglages g/.test(sql)) { const s = sitesT.get(a[0]), g = rvReg.get(a[0]); return s && g ? { ...g, id: s.id, nom: s.nom, domaines: s.domaines, courriel: s.courriel, site_adresse: s.adresse ?? null, site_actif: s.actif, rv_actif: g.actif } : null; }
     if (/^SELECT \(SELECT COUNT\(\*\) FROM rdv/.test(sql)) return { par_courriel: rvRows.filter(r => r.site_id === a[0] && r.courriel === a[1] && r.statut === "confirme" && r.debut > a[2]).length, par_ip: rvRows.filter(r => r.ip_hash === a[3] && r.cree > a[4]).length };
     if (/WHERE r\.site_id = \?1 AND r\.jeton_hash = \?2$/.test(sql)) { const r = rvRows.find(x => x.site_id === a[0] && x.jeton_hash === a[1]); return r ? rvJoint(r) : null; }
     if (/WHERE r\.id = \?1$/.test(sql)) { const r = rvRows.find(x => x.id === a[0]); return r ? rvJoint(r) : null; }
@@ -99,6 +99,9 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("INSERT INTO soumissions")) { soums.push({ jeton: this._a[0], demande: this._a[1], cree: this._a[2], expire: this._a[3], statut: "envoyee", accepte_le: null }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE soumissions")) { const x = soums.find(y => y.jeton === this._a[2] && y.statut !== "acceptee"); if (x) Object.assign(x, { statut: "acceptee", accepte_le: this._a[0], accepte_ip: this._a[1] }); return { meta: { changes: x ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("UPDATE demandes SET region = ?1, donnees = json_set(COALESCE(donnees, '{}'), '$.adresse_affaires', json(?2)) WHERE id = ?3")) {   // adresse d'affaires (acceptation)
+      const r = rows.find(x => x.id === this._a[2]); if (r) { r.region = this._a[0]; r.donnees = JSON.stringify({ ...JSON.parse(r.donnees || "{}"), adresse_affaires: JSON.parse(this._a[1]) }); } return { meta: { changes: r ? 1 : 0 } };
+    }
     if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO departs")) { const [demande, donnees, quand, soumis] = this._a; const x = departsT.get(demande); departsT.set(demande, { demande, donnees, cree: x ? x.cree : quand, maj: quand, soumis: soumis || (x && x.soumis) || null }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO fichiers")) { assert.match(sql, /, parties\) VALUES \(.*\?9\)$/); const [id, demande, role, nom, type, taille, chemin, cree, parties] = this._a; fichiersT.push({ id, demande, role, nom, type, taille, chemin, cree, parties }); return { meta: { changes: 1 } }; }
@@ -110,7 +113,11 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("UPDATE sortie SET pousse = 1")) { const x = sortieT.find(y => y.id === this._a[0]); Object.assign(x, { pousse: 1, contenu: null, erreur: null }); return { meta: {} }; }
     if (sql.startsWith("UPDATE sortie SET essais")) { const x = sortieT.find(y => y.id === this._a[1]); x.essais++; x.erreur = this._a[0]; return { meta: {} }; }
     if (sql.startsWith("INSERT OR IGNORE INTO sites")) { const [id, nom, domaines, courriel, cree] = this._a; if (!sitesT.has(id)) sitesT.set(id, { id, nom, domaines, courriel, actif: 1, cree }); return { meta: { changes: 1 } }; }
-    if (sql.startsWith("INSERT INTO sites")) { const [id, nom, domaines, courriel, actif, cree] = this._a; sitesT.set(id, { id, nom, domaines, courriel, actif, cree: (sitesT.get(id) || {}).cree || cree }); return { meta: { changes: 1 } }; }
+    if (sql.startsWith("INSERT INTO sites")) {   // fiche d'un site : /admin/sites (actif ?5, adresse ?7) ou questionnaire (actif 1, adresse ?6) ; adresse gardée si absente (COALESCE)
+      assert.match(sql, /adresse = COALESCE\(excluded\.adresse, sites\.adresse\)$/, "une adresse postale déjà connue n'est jamais effacée");
+      const q = /VALUES \(\?1, \?2, \?3, \?4, 1, \?5, \?5, \?6\)/.test(sql), [id, nom, domaines, courriel] = this._a, x = sitesT.get(id) || {};
+      sitesT.set(id, { id, nom, domaines, courriel, actif: q ? 1 : this._a[4], cree: x.cree || (q ? this._a[4] : this._a[5]), adresse: (q ? this._a[5] : this._a[6]) ?? x.adresse ?? null }); return { meta: { changes: 1 } };
+    }
     if (sql.startsWith("INSERT INTO messages")) { msgs.push({ id: msgs.length + 1, site: this._a[0], recu: this._a[1], donnees: this._a[2], ip_hash: this._a[3], envoye: 0 }); return { meta: { changes: 1, last_row_id: msgs.length } }; }
     if (sql.startsWith("UPDATE messages SET envoye")) { const m = msgs.find(x => x.id === this._a[0]); if (m) m.envoye = 1; return { meta: { changes: m ? 1 : 0 } }; }
     if (sql.startsWith("DELETE FROM messages")) { for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].recu < this._a[0]) msgs.splice(i, 1); return { meta: {} }; }
@@ -262,7 +269,7 @@ function pcSim(sql, a) {
   if (/FROM sites s LEFT JOIN portail_reglages g/.test(sql)) return [...sitesT.values()].sort((x, y) => x.nom.localeCompare(y.nom)).map(s => { const g = pcReg.get(s.id) || {};
     return { id: s.id, nom: s.nom, courriel: s.courriel, site_actif: s.actif, actif: g.actif ?? null, nom_affiche: g.nom_affiche ?? null, couleur: g.couleur ?? null, maj: g.maj ?? null,
       clients: pcCli.filter(c => c.site_id === s.id && !c.retire).length, octets: pcDocs.filter(d => d.site_id === s.id).reduce((t, d) => t + d.taille, 0) }; });
-  if (/FROM sites s JOIN portail_reglages g ON g\.site_id = s\.id WHERE s\.id = \?1$/.test(sql)) { const s = sitesT.get(a[0]), g = pcReg.get(a[0]); return s && g ? [{ id: s.id, nom: s.nom, courriel: s.courriel, site_actif: s.actif, pc_actif: g.actif, nom_affiche: g.nom_affiche, couleur: g.couleur }] : []; }
+  if (/FROM sites s JOIN portail_reglages g ON g\.site_id = s\.id WHERE s\.id = \?1$/.test(sql)) { const s = sitesT.get(a[0]), g = pcReg.get(a[0]); return s && g ? [{ id: s.id, nom: s.nom, courriel: s.courriel, domaines: s.domaines, adresse: s.adresse ?? null, site_actif: s.actif, pc_actif: g.actif, nom_affiche: g.nom_affiche, couleur: g.couleur }] : []; }
   if (S("SELECT (SELECT COUNT(*) FROM portail_demandes WHERE ip_hash = ?1")) return [{ par_ip: pcDem.filter(d => d.ip_hash === a[0] && d.quand > a[1]).length, par_cle: pcDem.filter(d => d.cle === a[2] && d.quand > a[3]).length }];
   if (S("SELECT COUNT(*) AS n FROM portail_demandes WHERE cle = 'admin-cle'")) return [{ n: pcDem.filter(d => d.cle === "admin-cle" && d.ip_hash === a[0] && d.quand > a[1]).length }];
   if (S("INSERT INTO portail_demandes")) { pcDem.push({ site_id: a[0], cle: a[1], ip_hash: a[2], quand: a[3] }); return ok(); }
@@ -385,6 +392,7 @@ function fgRequete(sql) { fgSqlVus.push(sql); return { _a: [], bind(...a) { this
       assert.ok(!Object.values(a).some(v => /^[0-9a-f]{40}$/.test(String(v))), "aucun jeton de soumission dans prix_figes");
       fgT.set(cle, { cle, demande, emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix }); return { meta: { changes: 1 } };
     }
+    if (sql === "UPDATE prix_figes SET prix = ?1 WHERE cle = ?2") { const x = fgT.get(a[1]); if (x) x.prix = a[0]; return { meta: { changes: x ? 1 : 0 } }; }   // taxes de la province de l'adresse
     if (sql.startsWith("UPDATE prix_figes SET engage_le = ?1 WHERE cle = ?2 AND engage_le IS NULL")) { const x = fgT.get(a[1]); if (x && !x.engage_le) x.engage_le = a[0]; return { meta: { changes: x ? 1 : 0 } }; }
     // acceptation d'une soumission figée avant la version des conditions : la version acceptée s'ajoute à ses prix
     if (sql.startsWith("UPDATE prix_figes SET engage_le = ?1, prix = ?3 WHERE cle = ?2 AND engage_le IS NULL")) { const x = fgT.get(a[1]); if (x && !x.engage_le) Object.assign(x, { engage_le: a[0], prix: a[2] }); return { meta: { changes: x ? 1 : 0 } }; }
@@ -444,7 +452,8 @@ async function stripe(url, o) {
   }
   if (res === "prices" && id) { const pr = st.prices.find(x => x.id === id); pr.active = p.get("active") !== "false"; return Response.json(pr); }
   if (res === "tax_rates") return Response.json({ data: st.taxes });
-  if (res === "customers") { const c = { id: nid("cus"), name: p.get("name"), email: p.get("email"), phone: p.get("phone"), state: p.get("address[state]") }; st.customers.push(c); return Response.json(c); }
+  if (res === "customers") { const c = { id: nid("cus"), name: p.get("name"), email: p.get("email"), phone: p.get("phone"), state: p.get("address[state]"),
+    address: { line1: p.get("address[line1]"), city: p.get("address[city]"), postal_code: p.get("address[postal_code]"), state: p.get("address[state]"), country: p.get("address[country]") }, idem: o.headers["Idempotency-Key"] || null }; st.customers.push(c); return Response.json(c); }
   if (res === "invoices" && !id) {
     const f = { id: nid("in"), status: "draft", customer: p.get("customer"), default_tax_rates: liste(p, "default_tax_rates"), metadata: { demande: p.get("metadata[demande]"), type: p.get("metadata[type]") },
       collection_method: p.get("collection_method"), footer: p.get("footer"), description: p.get("description"), envoyee: false };
@@ -497,6 +506,8 @@ env.COURRIELS_JOUR = "100000";   // plafond commun (envois.js) : la suite envoie
 const waits = []; const ctx = { waitUntil: p => waits.push(p) };
 const req = (body, o = {}) => new Request("https://api.lmsdigital.ca/demande", { method: "POST", headers: { "Content-Type": "application/json", "Origin": "https://lmsdigital.ca", "CF-Connecting-IP": "1.2.3.4", ...(o.h || {}) }, body: typeof body === "string" ? body : JSON.stringify(body) });
 const admin = (chemin, corps, e = env) => W.fetch(new Request("https://api.lmsdigital.ca" + chemin, { method: corps ? "POST" : "GET", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
+/* Acceptation d'une soumission : la case et l'adresse d'affaires (au Québec : les taxes ne changent pas). */
+const ACCEPTE = "accepte=1&" + new URLSearchParams({ rue: "12, rue Exemple", ville: "Gatineau", code_postal: "J8Y 1A1" });
 const bonne = { entreprise: "Toitures Gagnon", nom: "Marc Gagnon", contact: "marc@exemple.ca", metier: "Toiture : Site vitrine", message: "Bonjour", options: "Galerie",
   projet: { ref: "LMS-261216-AB12", region: "QC", totaux: { avant_taxes: 128, economie: 200, mensuel: 15 } } };
 
@@ -654,13 +665,13 @@ assert.ok(html.includes(fmtC(ch.total)) && html.includes(fmtC(ch.premier)), "tot
 assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script dans la page client");
 r = await pub("POST", ""); assert.equal(r.status, 400); assert.match(await r.text(), /Cochez la case/);
 const nbFact = st.invoices.size;
-r = await pub("POST", "accepte=1"); assert.equal(r.status, 303);
+r = await pub("POST", ACCEPTE); assert.equal(r.status, 303);
 const fSou = [...st.invoices.values()].at(-1); assert.equal(st.invoices.size, nbFact + 1);
 assert.equal(r.headers.get("Location"), fSou.hosted_invoice_url, "redirigé vers la page de paiement Stripe");
 assert.equal(fSou.metadata.type, "depot"); assert.equal(fSou.total, ch.premier, "la facture = le dépôt affiché sur la soumission");
 assert.equal(soums.find(x => x.jeton === jeton).statut, "acceptee"); assert.match(soums.find(x => x.jeton === jeton).accepte_ip, /^[0-9a-f]{64}$/);
 await Promise.all(waits); assert.ok(sent.some(m => /Soumission acceptée · LMS-261216-SOU1/.test(m.subject)), "avis à info@");
-r = await pub("POST", "accepte=1"); assert.equal(r.status, 303); assert.equal(st.invoices.size, nbFact + 1, "pas de deuxième facture");
+r = await pub("POST", ACCEPTE); assert.equal(r.status, 303); assert.equal(st.invoices.size, nbFact + 1, "pas de deuxième facture");
 r = await pub("GET"); html = await r.text(); assert.match(html, /Soumission acceptée le/); assert.ok(!/name="accepte"/.test(html));
 j = await (await admin("/admin/demandes", null, envS)).json();
 assert.equal(j.demandes.find(d => d.id === "LMS-261216-SOU1").soumission.statut, "acceptee");
@@ -671,16 +682,16 @@ r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-EXP1", ...projet, t
 j = await (await admin("/admin/soumission", { id: "LMS-261216-EXP1" }, envS)).json();
 const jExp = j.url.split("/s/")[1]; soums.find(x => x.jeton === jExp).expire = "2026-01-01T00:00:00Z";
 r = await pub("GET", null, envSZ, jExp); assert.match(await r.text(), /a expiré/);
-r = await pub("POST", "accepte=1", envSZ, jExp); assert.equal(r.status, 200); assert.equal(soums.find(x => x.jeton === jExp).statut, "envoyee", "expirée : pas d'acceptation");
+r = await pub("POST", ACCEPTE, envSZ, jExp); assert.equal(r.status, 200); assert.equal(soums.find(x => x.jeton === jExp).statut, "envoyee", "expirée : pas d'acceptation");
 j = await (await admin("/admin/soumission", { id: "LMS-261216-EXP1" }, envS)).json(); assert.notEqual(j.url.split("/s/")[1], jExp, "nouveau lien après expiration");
 r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ2", depart: "marque", marque: { forfait: "kit" }, region: "QC", totaux: { avant_taxes: 35 } } }, { h: { "CF-Connecting-IP": "9.9.9.4" } }), envS, ctx);
 j = await (await admin("/admin/soumission", { id: "LMS-261216-MRQ2" }, envS)).json();
-r = await pub("POST", "accepte=1", envSZ, j.url.split("/s/")[1]); assert.equal(r.status, 303);
+r = await pub("POST", ACCEPTE, envSZ, j.url.split("/s/")[1]); assert.equal(r.status, 303);
 assert.equal([...st.invoices.values()].at(-1).metadata.type, "complet"); assert.equal([...st.invoices.values()].at(-1).sous_total, 3500);
 // sans Stripe : l'acceptation est quand même enregistrée
 r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-NOS1", ...projet, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "9.9.9.3" } }), env, ctx);
 j = await (await admin("/admin/soumission", { id: "LMS-261216-NOS1" }, env)).json();
-r = await pub("POST", "accepte=1", { ...env }, j.url.split("/s/")[1]); assert.equal(r.status, 200); assert.match(await r.text(), /Votre facture vous sera envoyée/);
+r = await pub("POST", ACCEPTE, { ...env }, j.url.split("/s/")[1]); assert.equal(r.status, 200); assert.match(await r.text(), /Votre facture vous sera envoyée/);
 
 /* ------------------------------------------------------------------ ajustements (options « dès », rabais) */
 r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU1", ...projet, options: ["page", "modele3d"], totaux: { avant_taxes: 786 } } }, { h: { "CF-Connecting-IP": "9.9.9.2" } }), envS, ctx);
@@ -696,7 +707,7 @@ assert.equal(dAj.calcul.total, 920); assert.equal(dAj.ajustements.length, 2); as
 j = await (await admin("/admin/soumission", { id: "LMS-261216-AJU1" }, envS)).json();
 const jAj = j.url.split("/s/")[1];
 html = await (await pub("GET", null, envSZ, jAj)).text(); assert.match(html, /Modèle 3D : deuxième objet/); assert.match(html, /Rabais de voisinage/);
-r = await pub("POST", "accepte=1", envSZ, jAj); assert.equal(r.status, 303);
+r = await pub("POST", ACCEPTE, envSZ, jAj); assert.equal(r.status, 303);
 const fAj = [...st.invoices.values()].at(-1); const dAj2 = { ...rows.find(x => x.id === "LMS-261216-AJU1") }; dAj2.donnees = JSON.parse(dAj2.donnees); dAj2.ajustements = JSON.parse(ajusts.get("LMS-261216-AJU1"));
 assert.equal(fAj.sous_total, 46000, "dépôt = 50 % de 920 $"); assert.equal(fAj.total, SO.chiffrer(CAT, dAj2).premier, "facture = soumission, ajustements compris");
 assert.ok(st.items.some(i => i.invoice === fAj.id && i.amount === -800), "rabais facturé en ligne négative");
@@ -788,7 +799,7 @@ assert.ok(j.ok && !j.soumission, "sans Stripe : pas de soumission automatique");
 r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/kit"), envS, ctx); html = await r.text();
 assert.match(html, /disponible ici dès que nous aurons reçu votre paiement/, "avant paiement : en attente"); assert.ok(!/kit\.js/.test(html));
 verifKit(r, html, "kit en attente", false);
-r = await pub("POST", "accepte=1", envSZ, jKit); const fKit = [...st.invoices.values()].at(-1);
+r = await pub("POST", ACCEPTE, envSZ, jKit); const fKit = [...st.invoices.values()].at(-1);
 assert.ok(String(fKit.description || "").includes("/s/" + jKit + "/kit"), "la facture Stripe donne le lien du kit");
 r = await hook({ id: "evt_k", type: "invoice.paid", data: { object: { id: fKit.id, total: fKit.total, metadata: { demande: "LMS-261216-KIT1", type: "complet" } } } });
 r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jKit + "/kit"), envS, ctx); html = await r.text();
@@ -824,7 +835,7 @@ j = await (await admin("/admin/soumission", { id: "LMS-261216-DEP1" }, envS)).js
 const dep = (m = "GET", corps, act = "", h = {}) => W.fetch(new Request("https://api.lmsdigital.ca/s/" + jDep + "/depart" + act, { method: m, headers: { "CF-Connecting-IP": "4.4.4.1", ...h }, body: corps }), envSZ, ctx);
 html = await (await dep()).text(); assert.match(html, /disponible ici dès que votre dépôt est payé/, "avant le dépôt : fermé");
 assert.equal((await dep("POST", JSON.stringify({ donnees: {} }), "", { "Content-Type": "application/json" })).status, 403);
-r = await pub("POST", "accepte=1", envSZ, jDep); const fDep = [...st.invoices.values()].at(-1);
+r = await pub("POST", ACCEPTE, envSZ, jDep); const fDep = [...st.invoices.values()].at(-1);
 assert.ok(String(fDep.description).includes("/s/" + jDep + "/depart"), "la facture du dépôt donne le lien du questionnaire");
 sent.length = 0; waits.length = 0;
 r = await hook({ id: "evt_dep", type: "invoice.paid", data: { object: { id: fDep.id, total: fDep.total, metadata: { demande: "LMS-261216-DEP1", type: "depot" } } } }); await Promise.all(waits);
@@ -877,7 +888,7 @@ r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/sites", { method:
 assert.equal(r.status, 400, "identifiant invalide refusé");
 r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/sites", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }), envF, ctx);
 assert.equal(r.status, 401, "fiches des sites : clé requise");
-j = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin/sites", { method: "POST", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: JSON.stringify({ id: "toitures-gagnon", nom: "Toitures Gagnon", domaines: ["https://www.ToituresGagnon.ca/", "gagnon.com"], courriel: "marc@toituresgagnon.ca" }) }), envF, ctx)).json();
+j = await (await W.fetch(new Request("https://api.lmsdigital.ca/admin/sites", { method: "POST", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: JSON.stringify({ id: "toitures-gagnon", nom: "Toitures Gagnon", domaines: ["https://www.ToituresGagnon.ca/", "gagnon.com"], courriel: "marc@toituresgagnon.ca", adresse: "12, rue Exemple, Gatineau (Québec) J8Y 1A1" }) }), envF, ctx)).json();
 assert.deepEqual(j.site.domaines, ["toituresgagnon.ca", "gagnon.com"]); assert.equal(j.formulaire, "https://api.lmsdigital.ca/f/toitures-gagnon");
 const formu = (corps, o = {}) => W.fetch(new Request("https://api.lmsdigital.ca/f/" + (o.id || "toitures-gagnon"), { method: o.m || "POST", headers: { "Origin": o.origin ?? "https://www.toituresgagnon.ca", "CF-Connecting-IP": o.ip || "8.8.8.8", "Content-Type": o.json ? "application/json" : "application/x-www-form-urlencoded", ...(o.json ? { Accept: "application/json" } : {}), ...(o.ref ? { Referer: o.ref } : {}) }, body: o.m === "OPTIONS" ? undefined : (o.json ? JSON.stringify(corps) : new URLSearchParams(corps).toString()) }), envF, ctx);
 r = await formu(null, { m: "OPTIONS" }); assert.equal(r.status, 204); assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://www.toituresgagnon.ca");
@@ -1004,6 +1015,7 @@ j = await (await admin("/admin/demandes", null, envV)).json(); assert.equal(j.co
   assert.ok(copie && copie.to[0].email_address.address === "info@lmsdigital.ca", "copie à LMS"); assert.match(copie.textbody, /1 autre partira les jours suivants/); assert.ok(copie.textbody.includes(rapports()[0].textbody), "copie conforme");
   const rB = rapports()[0].textbody;
   assert.match(rapports()[0].subject, new RegExp(nomMois)); assert.match(rB, /Disponibilité : 100\s%/); assert.match(rB, /Aucune interruption/); assert.match(rB, /aucun message reçu/); assert.match(rB, /819 921-2085/);
+  assert.ok(rB.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5") && /répondez « désabonner »/.test(rB), "LCAP : adresse postale de LMS et désabonnement dans le rapport mensuel");
   await jour(premier + 3600e3, envR); assert.equal(rapports().length, 1, "même jour : plafond déjà atteint");
   await jour(premier + 864e5, envR);
   assert.equal(rapports().length, 2, "le lendemain : la suite"); const rR = rapports()[1];
@@ -2462,7 +2474,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   assert.ok(html.includes('Accepter et payer le dépôt<span class="m"><span class="pt"> · </span>' + fmtC(cStd.premier)));
   for (const t of ["Sous-total", "TPS (5&nbsp;%)", "TVQ (9,975&nbsp;%)", "Aujourd'hui : dépôt de 50&nbsp;%", "Solde, à l'approbation du site", "Mensualités, à part", "Paiement sécurisé par Stripe", "Apple Pay et Google Pay si votre appareil les offre", "TPS 123456789 RT0001", "TVQ 1234567890 TQ0001", "2 séries de corrections incluses", "Prix garantis jusqu'au", "valide jusqu'au", fmtC(cStd.total), fmtC(cStd.reste), fmtC(cStd.totalM)]) assert.ok(html.includes(t), "page à accepter : " + t);
   assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script");
-  r = await pub("POST", "accepte=1", envP, jStd); assert.equal(r.status, 303); const fStd = [...st.invoices.values()].at(-1); assert.equal(r.headers.get("Location"), fStd.hosted_invoice_url);
+  r = await pub("POST", ACCEPTE, envP, jStd); assert.equal(r.status, 303); const fStd = [...st.invoices.values()].at(-1); assert.equal(r.headers.get("Location"), fStd.hosted_invoice_url);
   html = await pageDe(jStd); garder("2-a-payer", html);
   assert.equal(ici(html), "Payer le dépôt"); assert.equal(faits(html), 2); assert.equal(gros(html), 1);
   assert.match(html, /Soumission acceptée le/); assert.ok(html.includes(`href="${fStd.hosted_invoice_url}"`)); assert.ok(html.includes('Payer le dépôt maintenant<span class="m"><span class="pt"> · </span>' + fmtC(cStd.premier)));
@@ -2512,12 +2524,12 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   rows.find(x => x.id === "LMS-261216-RP00").statut = "fermee";                                     // hors du reste du scénario
   const s1 = await nouvelle("LMS-261216-RP01", "3.2.2.1", "r1@exemple.ca", M - 49 * H);           // à relancer
   const s2 = await nouvelle("LMS-261216-RP02", "3.2.2.2", "r2@exemple.ca", M - 50 * H);           // acceptée, pas payée : à relancer
-  r = await pub("POST", "accepte=1", envP, s2.jeton); assert.equal(r.status, 303);
+  r = await pub("POST", ACCEPTE, envP, s2.jeton); assert.equal(r.status, 303);
   await nouvelle("LMS-261216-RP03", "3.2.2.3", "r3@exemple.ca", M - 40 * H);                       // trop récente
   await nouvelle("LMS-261216-RP04", "3.2.2.4", "r4@exemple.ca", M - 60 * H, { expire: Date.now() - H });   // expirée
   await nouvelle("LMS-261216-RP05", "3.2.2.5", "r5@exemple.ca", M - 8 * 864e5);                    // plus de 7 jours : jamais relancée
   const s6 = await nouvelle("LMS-261216-RP06", "3.2.2.6", "r6@exemple.ca", M - 52 * H);            // payée
-  await pub("POST", "accepte=1", envP, s6.jeton); const f6 = [...st.invoices.values()].at(-1);
+  await pub("POST", ACCEPTE, envP, s6.jeton); const f6 = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_rp6", type: "invoice.paid", data: { object: { id: f6.id, total: f6.total, metadata: { demande: "LMS-261216-RP06", type: "depot" } } } });
   const s7 = await nouvelle("LMS-261216-RP07", "3.2.2.7", "819 555-0107", M - 51 * H);            // contact par téléphone : noté, rien d'envoyé
   sent.length = 0;
@@ -2529,7 +2541,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   const r1 = rappels().find(m => m.to[0].email_address.address === "r1@exemple.ca"), r2 = rappels().find(m => m.to[0].email_address.address === "r2@exemple.ca");
   assert.equal(r1.subject, "Rappel : votre soumission S-261216-RP01 vous attend"); assert.equal(liens(r1.textbody), 1); assert.ok(r1.textbody.includes(API + "/s/" + s1.jeton));
   assert.match(r1.textbody, /1\. Vérifier la soumission/); assert.match(r1.textbody, /c'est le seul rappel/); assert.match(r1.textbody, /Soumission valide jusqu'au/); assert.match(r1.textbody, /13952983 Canada inc\./);
-  assert.equal(r2.subject, "Dernière étape : le dépôt pour Paysagement Roy"); assert.match(r2.textbody, /2\. L'accepter en ligne : une case à cocher\. \(fait\)/); assert.ok(!/valide jusqu'au/.test(r2.textbody));
+  assert.equal(r2.subject, "Dernière étape : le dépôt pour Paysagement Roy"); assert.match(r2.textbody, /2\. L'accepter en ligne : l'adresse de votre entreprise \(pour la facture et les taxes\) et une case à cocher\. \(fait\)/); assert.ok(!/valide jusqu'au/.test(r2.textbody));
   assert.ok(paRappelsT.has("LMS-261216-RP07|" + s7.cree) && paRappelsT.get("LMS-261216-RP07|" + s7.cree).ok === 0, "téléphone : noté sans envoi");
   j = await PA.paRappels(envP, OUTILS, new Date(M + H)); assert.equal(j.envoyes, 0); assert.equal(rappels().length, 2, "rappel envoyé une seule fois");
   await W.scheduled({ cron: "*/5 * * * *" }, envP); assert.equal(rappels().length, 2, "la tâche planifiée non plus ne relance pas");
@@ -2875,7 +2887,7 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   const tousP = [...CAT.gammes, ...Object.values(OPTp), ...CAT.mise_en_ligne.forfaits, ...CAT.createur_marque.forfaits, ...CAT.forfaits];
   for (const o of tousP) {
     for (const k of ["prix", "regulier", "mensuel", "mensuel_regulier"]) if (k in o) assert.ok(Number.isInteger(o[k]) && o[k] > 0, `${o.id}.${k} : entier positif`);
-    assert.ok(o.regulier >= o.prix, o.id + " : le prix régulier barré est au moins le prix de lancement");
+    assert.ok(o.regulier >= o.prix, o.id + " : le prix régulier (à venir) est au moins le prix de lancement");
     if ("mensuel" in o) assert.ok(o.mensuel_regulier >= o.mensuel, o.id + " : mensuel régulier ≥ mensuel de lancement");
   }
   for (const f of CAT.createur_marque.forfaits.filter(x => x.option)) {
@@ -2971,10 +2983,12 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   const dem = (projet, region = "QC") => ({ region, donnees: { depart: "toiture-soumission", ...projet } });
 
   // 1. ce que la commande exige
-  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express" })), { legal: false, vente: false, on: false }, "Express : rien de légal");
-  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "legale" })), { legal: true, vente: false, on: false });
-  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "boutique" })), { legal: true, vente: true, on: false });
-  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express", options: ["paiements"] }, "ON")), { legal: true, vente: true, on: true }, "paiements en ligne : légal et vente, même en Express");
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express" })), { legal: false, vente: false, on: false, responsable: true }, "Express : pas de pages légales, mais le responsable de la politique de base (tâche f41)");
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "legale" })), { legal: true, vente: false, on: false, responsable: true });
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "boutique" })), { legal: true, vente: true, on: false, responsable: true });
+  assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express", options: ["paiements"] }, "ON")), { legal: true, vente: true, on: true, responsable: true }, "paiements en ligne : légal et vente, même en Express");
+  assert.equal(AC.accLegalBesoin({ donnees: { depart: "marque" } }).responsable, false, "marque seule : pas de site, pas de politique");
+  assert.equal(AC.accLegalBesoin(null).responsable, false, "sans la demande : rien d'exigé (comme avant)");
   assert.equal(AC.accLegalBesoin(dem({ options: ["boutique"] })).vente, true);
   assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["hebergement", "seo"] }), ["google"]);
   assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["reseaux"] }), ["meta"]);
@@ -2997,7 +3011,11 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
 
   // 3. ce qui manque, selon la commande (envoi final seulement)
   const base = DP.validerDepart({ nom_affiche: "Maison Grès", telephone: "819 555-0101", services: [{ nom: "Céramique" }], courriel_formulaire: "a@exemple.ca", redaction: "nous" }).donnees;
-  assert.deepEqual(DP.manquants(base, 1, dem({ mise_en_ligne: "express" })), [], "Express : rien de plus");
+  const RP = "le nom, le titre et le courriel de la personne responsable des renseignements personnels (Loi 25)";
+  assert.deepEqual(DP.manquants(base, 1, dem({ mise_en_ligne: "express" })), [RP], "Express sans responsable : seulement lui (ni nom légal, ni NEQ, ni adresse, ni heures, ni taxes)");
+  const rpE = { rp_nom: "Léa Roy", rp_titre: "Propriétaire", rp_courriel: "lea@exemple.ca" };
+  for (const k of Object.keys(rpE)) assert.deepEqual(DP.manquants({ ...base, legal: { ...rpE, [k]: "" } }, 1, dem({ mise_en_ligne: "express" })), [RP], "Express : " + k + " exigé");
+  assert.deepEqual(DP.manquants({ ...base, legal: rpE }, 1, dem({ mise_en_ligne: "express" })), [], "Express avec le responsable : rien de plus");
   assert.deepEqual(DP.manquants(base, 1), [], "appel sans la demande : comme avant");
   let m = DP.manquants(base, 1, dem({ mise_en_ligne: "legale" }));
   assert.equal(m.length, 5, m.join(" | ")); for (const x of [/nom légal/, /NEQ/, /responsable des renseignements personnels \(Loi 25\)/, /adresse publique .* territoire desservi/, /heures d'ouverture/]) assert.ok(m.some(y => x.test(y)), "manque : " + x);
@@ -3011,6 +3029,33 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.deepEqual(DP.manquants({ ...plein, afficher_adresse: false, legal: { ...plein.legal, neq: "", sans_neq: true } }, 1, dem({ mise_en_ligne: "legale" })), ["votre adresse publique (cochez « Afficher l'adresse ») ou, sans adresse publique, votre territoire desservi"], "adresse non affichée : territoire requis ; sans NEQ : accepté");
   assert.deepEqual(DP.manquants({ ...plein, afficher_adresse: false, territoire: "Gatineau" }, 1, dem({ mise_en_ligne: "legale" })), [], "territoire desservi au lieu de l'adresse");
 
+  // 3 bis. Express : section « Politique de confidentialité (Loi 25) », responsable prérempli, nom légal facultatif, rien d'autre
+  const demE = (o = {}) => ({ id: "LMS-261217-PC01", entreprise: "Paysagement Exemple", nom: "Léa Roy", contact: "lea@exemple.ca", ...o, region: "QC", donnees: { depart: "paysagement-reservation", gamme: "minimaliste", options: [], mise_en_ligne: "express" } });
+  const pageE = (d, x = null) => DP.pageDepart(CAT, d, "e5".repeat(20), x ? { donnees: x, soumis: null } : null, []);
+  html = pageE(demE());
+  assert.match(html, /<h2>7\. Politique de confidentialité \(Loi\u00a025\)<\/h2>/); assert.ok(!/Renseignements légaux/.test(html), "Express : pas la section de la légale");
+  assert.ok(html.includes('data-legal="rp_nom" maxlength="120" autocomplete="name" value="Léa Roy"') && html.includes('data-legal="rp_titre" maxlength="120" autocomplete="organization-title" value="Propriétaire"')
+    && html.includes('data-legal="rp_courriel" maxlength="160" autocomplete="email" value="lea@exemple.ca"'), "responsable prérempli : nom et courriel de la commande, titre « Propriétaire »");
+  assert.ok(html.includes("Nom légal de l'entreprise<span>Facultatif."), "nom légal facultatif (sans astérisque)"); assert.ok(html.includes('data-legal="nom_legal"'));
+  for (const x of ['data-legal="neq"', 'data-legal="sans_neq"', 'data-legal="taxes"', 'data-legal="tps"', "Numéro de TVQ", "Heures d'ouverture *", "Territoire desservi *", "Adresse d'affaires"]) assert.ok(!html.includes(x), "Express : pas de « " + x + " »");
+  assert.equal((html.match(/data-legal=/g) || []).length, 4, "une seule petite section : 3 champs du responsable et le nom légal");
+  assert.match(pageE(demE({ contact: "819 555-0101" })), /data-legal="rp_courriel" maxlength="160" autocomplete="email" value=""/, "contact par téléphone : courriel du responsable à remplir");
+  html = pageE(demE(), { legal: { nom_legal: "Roy Paysagement inc.", rp_nom: "Marc Roy", rp_titre: "Président", rp_courriel: "marc@exemple.ca" } });
+  assert.ok(html.includes('value="Marc Roy"') && html.includes('value="Président"') && html.includes('value="marc@exemple.ca"') && html.includes('value="Roy Paysagement inc."') && !html.includes('value="Léa Roy"'), "réponses gardées : réaffichées, jamais remplacées par le préremplissage");
+  html = pageE(demE(), { legal: { nom_legal: "Roy Paysagement inc.", rp_nom: "", rp_titre: "", rp_courriel: "" } });
+  assert.ok(html.includes('value="Léa Roy"') && html.includes('value="Roy Paysagement inc."'), "responsable jamais rempli : prérempli, nom légal gardé");
+  for (const s of pageE(demE()).match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
+  html = DP.pageDepart(CAT, { ...demE(), donnees: { ...demE().donnees, mise_en_ligne: "legale" } }, "e5".repeat(20), null, []);
+  assert.match(html, /<h2>7\. Renseignements légaux<\/h2>/); assert.ok(html.includes('value="Léa Roy"') && html.includes('value="Propriétaire"') && html.includes('data-legal="neq"'), "légale : mêmes exigences, responsable prérempli aussi");
+  // ce que la production reçoit : à l'Express, seulement le nom légal et le responsable (un NEQ ou des taxes envoyés de force sont ignorés)
+  q = DP.validerDepart({ ...base, legal: { ...rpE, nom_legal: " Roy  Paysagement inc. ", neq: "1171234567", taxes: "inscrit", tps: "123456789 RT0001" } }, demE()).donnees;
+  assert.deepEqual(q.legal, { nom_legal: "Roy Paysagement inc.", ...rpE }, "Express : questionnaire.legal = nom légal et responsable");
+  assert.deepEqual(DP.validerDepart({ ...base, legal: { ...rpE, nom_legal: "" } }, demE()).donnees.legal, { nom_legal: "", ...rpE });
+  assert.ok(!("legal" in DP.validerDepart({ ...base, legal: { neq: "1171234567" } }, demE()).donnees), "Express : rien d'utile, pas de legal");
+  assert.match(DP.validerDepart({ ...base, legal: { ...rpE, rp_courriel: "lea@" } }, demE()).erreur, /responsable des renseignements personnels n'est pas valide/, "Express : courriel du responsable vérifié");
+  assert.equal(Object.keys(DP.validerDepart({ ...base, legal: { ...rpE, neq: "1171234567" } }, { ...demE(), donnees: { ...demE().donnees, mise_en_ligne: "legale" } }).donnees.legal).length, 9, "légale : tous les champs, comme avant");
+  assert.match(DP.CONSIGNE_QUESTIONNAIRE, /toute commande de site, Express comprise/); assert.match(DP.CONSIGNE_QUESTIONNAIRE, /rp_nom et rp_titre = \{\{RESPONSABLE\}\}/); assert.match(DP.CONSIGNE_QUESTIONNAIRE, /valeurs par défaut de l'annexe A\.1/);
+
   // 4. bout en bout : boutique + Croissance (fiche Google et Meta), questionnaire et étape « Donnez-nous accès »
   const ID = "LMS-261216-ACC1", projetAcc = { ref: ID, depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "maisongres.ca", forfaits_mensuels: ["hebergement", "croissance"], region: "QC", totaux: { avant_taxes: 1 } };
   r = await W.fetch(req({ ...bonne, entreprise: "Maison Grès", nom: "Léa Roy", contact: "acces@exemple.ca", projet: projetAcc }, { h: { "CF-Connecting-IP": "6.6.6.1" } }), envS, ctx); j = await r.json();
@@ -3019,7 +3064,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   const depA = (o = null, e = envSZ) => W.fetch(new Request("https://api.lmsdigital.ca/s/" + jAcc + "/depart", o ? json(o) : {}), e, ctx);
   r = await acc(); assert.equal(r.status, 200); assert.match(await r.text(), /dès que votre dépôt est payé/, "avant le dépôt : fermé");
   assert.equal((await acc({ type: "google", etat: "envoye" })).status, 403);
-  r = await pub("POST", "accepte=1", envSZ, jAcc); const fAcc = [...st.invoices.values()].at(-1);
+  r = await pub("POST", ACCEPTE, envSZ, jAcc); const fAcc = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_acc1", type: "invoice.paid", data: { object: { id: fAcc.id, total: fAcc.total, metadata: { demande: ID, type: "depot" } } } }); await Promise.all(waits);
   // sans identifiants de LMS : « on vous envoie les instructions par courriel », jamais un faux numéro
   html = await (await depA()).text();
@@ -3094,7 +3139,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   const OUTILS_ACC_T = { envoyerCourriel: async () => assert.fail("aucun courriel sans ZEPTO_TOKEN"), courriels: { pied: "" }, catalogue: CAT };
   const ID2 = "LMS-261216-ACC2";
   r = await W.fetch(req({ ...bonne, entreprise: "Plomberie Rivière", nom: "Paul Rivière", contact: "rappel@exemple.ca", projet: { ref: ID2, depart: "plomberie-urgence", gamme: "essentiel", options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement", "seo"], region: "QC", totaux: { avant_taxes: 1 } } }, { h: { "CF-Connecting-IP": "6.6.6.2" } }), envS, ctx); j = await r.json();
-  const j2 = j.soumission.split("/s/")[1]; r = await pub("POST", "accepte=1", envSZ, j2); const f2 = [...st.invoices.values()].at(-1);
+  const j2 = j.soumission.split("/s/")[1]; r = await pub("POST", ACCEPTE, envSZ, j2); const f2 = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_acc2", type: "invoice.paid", data: { object: { id: f2.id, total: f2.total, metadata: { demande: ID2, type: "depot" } } } }); await Promise.all(waits);
   assert.ok(!accBD.lignes.has(ID2), "pas encore de suivi : la tâche le crée");
   const passe = async (ms, e = envR) => { sent.length = 0; await W.scheduled({ cron: "*/5 * * * *", scheduledTime: T0 + ms }, e); return sent.filter(x => x.to[0].email_address.address === "rappel@exemple.ca"); };
@@ -4248,7 +4293,7 @@ function rtExec(sql, a) {
     const j = await r.json(); assert.equal(r.status, 201, JSON.stringify(j)); return j.soumission ? j.soumission.split("/s/")[1] : null;
   };
   const page = async (Wx, jt, e = envS) => (await Wx.fetch(new Request(API + "/s/" + jt), e, ctx)).text();
-  const accepter = (Wx, jt, e = envS) => Wx.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "8.8.9.9" }, body: "accepte=1" }), e, ctx);
+  const accepter = (Wx, jt, e = envS) => Wx.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "8.8.9.9" }, body: ACCEPTE }), e, ctx);
   const adm = (Wx, chemin, corps, e = envS) => Wx.fetch(new Request(API + chemin, { method: corps ? "POST" : "GET", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
   const payer = async (Wx, f) => { const corps = JSON.stringify({ id: "evt_" + f.id, type: "invoice.paid", data: { object: { id: f.id, total: f.total, metadata: f.metadata } } }); return Wx.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), envS, ctx); };
   const fige = jt => { const so = soums.find(x => x.jeton === jt), x = fgT.get(so ? so.demande + "|" + so.cree : jt); return x ? { ...x, ...JSON.parse(x.prix) } : null; };
@@ -4451,7 +4496,7 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   const { createHash } = await import("node:crypto");
   // Empreinte du schéma : toutes les créations de la migration (tables, index, colonnes, rangées de démonstration), triées.
   // Elle change → monte VERSION_SCHEMA (worker/src/fiabilite.js), puis recopie ici les deux valeurs données par le message d'erreur.
-  const FI_EMPREINTE = { version: "2026-12-17-2", hash: "ff03be8177df3d59" };
+  const FI_EMPREINTE = { version: "2026-12-17-3", hash: "55b2e748464324ab" };
   const envZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const projetFi = { depart: "toiture-soumission", gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } };
   const commande = (ref, o = {}) => ({ ...bonne, entreprise: "Toitures Fiables", nom: "Rémi Fiable", contact: "remi@exemple.ca", projet: { ref, ...projetFi, ...o } });
@@ -5010,7 +5055,8 @@ function csRequete(sql) {
   const apres = { ...etX, gamme: undefined, options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], panier_client: { gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [] } };
   assert.equal(S.lignesProjet(CAT, apres, { ajustements: [{ nom: "WordPress exporté en fichiers statiques", montant: 200 }] }).total, px(MELX("express")) + 200);
   // questionnaire : avec la Migration, ni la description ni les photos ne sont exigées
-  const qBase = { nom_affiche: "Plomberie Roy", telephone: "819 555-0100", courriel_public: "", services: [{ nom: "Débouchage", texte: "" }], courriel_formulaire: "a@b.ca", redaction: "moi", description: "", remarques: "" };
+  const qBase = { nom_affiche: "Plomberie Roy", telephone: "819 555-0100", courriel_public: "", services: [{ nom: "Débouchage", texte: "" }], courriel_formulaire: "a@b.ca", redaction: "moi", description: "", remarques: "",
+    legal: { rp_nom: "Luc Roy", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" } };     // responsable de la politique : exigé à toute commande de site (tâche f41)
   const qDem = p => ({ id: "LMS-000000-Q", region: "QC", donnees: p });
   assert.ok(DPX.manquants(qBase, 0, qDem({ depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express" })).some(x => /photo/.test(x)), "sans Migration : photos demandées");
   assert.deepEqual(DPX.manquants(qBase, 0, qDem(ex("refaire", null, { gamme: "essentiel", mise_en_ligne: "express" }))), [], "site actuel refait : textes et photos repris de l'ancien site");
@@ -5043,7 +5089,7 @@ function csRequete(sql) {
   j = await (await WX.fetch(req(corpsX("LMS-261217-EX02", demX), { h: { "CF-Connecting-IP": "4.4.1.2" } }), envX, ctx)).json(); await Promise.all(waits);
   assert.ok((await pageX(j.soumission.split("/s/")[1], WX)).includes(fmtC(Math.round((px(MELX("express")) + 20) * 100 * (1 + 0.05 + 0.09975)))), "une nouvelle demande suit le nouveau catalogue");
   // accepter → facture « complet » (Stripe) ; payée → fiche de production, courriel « prochaine étape », pas de questionnaire
-  r = await pub("POST", "accepte=1", envX, jX); assert.equal(r.status, 303); const fX1 = [...st.invoices.values()].at(-1);
+  r = await pub("POST", ACCEPTE, envX, jX); assert.equal(r.status, 303); const fX1 = [...st.invoices.values()].at(-1);
   assert.equal(fX1.metadata.type, "complet"); assert.equal(fX1.total, cX1.total, "facture = soumission, au cent près");
   sent.length = 0; waits.length = 0; const nSortie = sortieT.length;
   await hook({ id: "evt_ex1", type: "invoice.paid", data: { object: { id: fX1.id, total: fX1.total, metadata: { demande: "LMS-261217-EX01", type: "complet" } } } }); await Promise.all(waits);
@@ -5053,6 +5099,10 @@ function csRequete(sql) {
   assert.ok(cmd.a_faire.some(x => /remboursé|rembourser/.test(x)) && cmd.a_faire.some(x => /le retour mise_en_ligne_faite/.test(x) && /forfaits mensuels/.test(x)) && !cmd.a_faire.some(x => /Démarrer les forfaits mensuels|(GET|POST) [^ ]*\/admin/.test(x)), "la production sait quoi faire (forfaits démarrés par le retour, sans /admin)");
   const pX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(pX.length, 1); assert.match(pX[0].subject, /^Merci ! Prochaine étape pour le site de Plomberie Roy$/);
   assert.ok(pX[0].textbody.includes("l'accès à votre domaine (plomberieroy.ca)") && !/\/depart/.test(pX[0].textbody), "pas de questionnaire à remplir");
+  // Loi 25 (toute mise en ligne) : copié tel quel, plus la politique de base et l'avis sous le formulaire s'il en a un ; la production demande le responsable
+  assert.ok(cmd.a_faire.some(x => /Loi 25/.test(x) && /responsable des renseignements personnels/.test(x) && /politique de confidentialité de base/.test(x) && /avis sous chaque formulaire/.test(x)), "déménagement : politique de base et avis, responsable demandé au client");
+  assert.ok(pX[0].textbody.includes("Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25)"), "déménagement : le client le sait");
+  assert.ok(CAT.existant.demenagement.some(x => /tel quel/.test(x) && /politique de confidentialité/.test(x)) && !CAT.existant.demenagement.some(x => /sans rien changer/.test(x)), "catalogue : plus de « sans rien changer »");
   assert.equal((await W.fetch(new Request(API + "/s/" + jX + "/depart"), envX, ctx)).status, 404, "déménagement : pas de questionnaire de démarrage");
   html = await pageX(jX); assert.match(html, /Paiement reçu\. Merci/);
 
@@ -5083,7 +5133,7 @@ function csRequete(sql) {
   const jR = j.soumission.split("/s/")[1], cR = SO.chiffrer(CAT, deX("LMS-261217-EX06"));
   assert.equal(cR.type, "depot"); assert.equal(cR.sous, (px(GAMX("minimaliste")) + px(OPTX("migration")) + px(MELX("legale"))) * 100);
   html = await pageX(jR); assert.ok(html.includes("Migration d&#39;un ancien site") && html.includes("Payer le dépôt") && /Questionnaire<\/li>/.test(html), "site refait : dépôt et questionnaire");
-  r = await pub("POST", "accepte=1", envX, jR); const fR = [...st.invoices.values()].at(-1); assert.equal(fR.metadata.type, "depot");
+  r = await pub("POST", ACCEPTE, envX, jR); const fR = [...st.invoices.values()].at(-1); assert.equal(fR.metadata.type, "depot");
   await hook({ id: "evt_ex6", type: "invoice.paid", data: { object: { id: fR.id, total: fR.total, metadata: { demande: "LMS-261217-EX06", type: "depot" } } } }); await Promise.all(waits);
   const q = await W.fetch(new Request(API + "/s/" + jR + "/depart"), envX, ctx); assert.equal(q.status, 200); html = await q.text();
   assert.ok(html.includes("<b>Migration de plomberieroy.ca :</b>") && html.includes('name="domaine_existant" maxlength="120" value="plomberieroy.ca"'), "questionnaire : site actuel repris");
@@ -5433,7 +5483,7 @@ function csRequete(sql) {
   assert.ok(avisO && avisO.textbody.includes("Options du modèle retirées par le client : Soumission avec calcul, Paiements et dépôts"), "LMS voit les options retirées");
   let html = await (await W.fetch(new Request(API + "/s/" + jO), envO, ctx)).text();
   assert.ok(!html.includes("Soumission avec calcul") && !html.includes("Paiements et dépôts") && html.includes(fmtC(SO.chiffrer(CAT, { ...rows.find(x => x.id === "LMS-261217-OP01"), donnees: projO([]), ajustements: [] }).premier)), "la soumission n'a pas les options retirées");
-  r = await pub("POST", "accepte=1", envO, jO); const fO = [...st.invoices.values()].at(-1);
+  r = await pub("POST", ACCEPTE, envO, jO); const fO = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_op1", type: "invoice.paid", data: { object: { id: fO.id, total: fO.total, metadata: { demande: "LMS-261217-OP01", type: "depot" } } } }); await Promise.all(waits);
   const cmdO = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-OP01/commande.json").at(-1).contenu, "base64").toString());
   assert.deepEqual([cmdO.modele.id, cmdO.modele.retirees, cmdO.modele.gardees, cmdO.calcul.lignes.map(x => x.cle)], ["deneigement-saison", ["soumission", "paiements"], [], ["gamme_essentiel", "mel_legale"]], "la production sait quelles fonctions retirer du modèle");
@@ -5467,8 +5517,9 @@ function csRequete(sql) {
   assert.equal(DPQ.validerDepart(base, demQ({})).donnees.redaction, "moi", "« nous » envoyé sans rédaction payée : textes du client");
   assert.equal(DPQ.validerDepart(base, demQ({ options: ["redaction"] })).donnees.redaction, "nous");
   assert.equal(DPQ.validerDepart(base).donnees.redaction, "nous", "sans la demande : comme avant");
-  assert.deepEqual(DPQ.manquants(DPQ.validerDepart(base, demQ({})).donnees, 1, demQ({ mise_en_ligne: "express" })), ["une courte description de l'entreprise"], "description demandée, sans renvoyer à un choix absent");
-  assert.deepEqual(DPQ.manquants(DPQ.validerDepart(base, demQ({ gamme: "haut" })).donnees, 1, demQ({ gamme: "haut", mise_en_ligne: "express" })), [], "Haut de gamme : on écrit les textes");
+  const rpQ = { rp_nom: "Ana Polaire", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" };     // Express : le responsable de la politique est exigé (tâche f41)
+  assert.deepEqual(DPQ.manquants(DPQ.validerDepart({ ...base, legal: rpQ }, demQ({})).donnees, 1, demQ({ mise_en_ligne: "express" })), ["une courte description de l'entreprise"], "description demandée, sans renvoyer à un choix absent");
+  assert.deepEqual(DPQ.manquants(DPQ.validerDepart({ ...base, legal: rpQ }, demQ({ gamme: "haut" })).donnees, 1, demQ({ gamme: "haut", mise_en_ligne: "express" })), [], "Haut de gamme : on écrit les textes");
   // b) questions propres au modèle : chaque modèle du catalogue en a, facultatives, validées et bornées
   for (const t of CAT.templates) assert.ok((DPQ.QUESTIONS_MODELE[t.id] || []).length >= 2, t.id + " : questions du modèle");
   assert.deepEqual(Object.keys(DPQ.QUESTIONS_MODELE).filter(id => !CAT.templates.some(t => t.id === id)), [], "aucune question pour un modèle disparu");
@@ -5501,7 +5552,7 @@ function csRequete(sql) {
   const pQ = { ref: "LMS-261217-QQ02", depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "gresdemo.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
   let r = await W.fetch(req({ ...bonne, entreprise: "Grès Démo", nom: "Ana Grès", contact: "ana@exemple.ca", projet: { ...pQ, totaux: { avant_taxes: S.lignesProjet(CAT, pQ).total } } }, { h: { "CF-Connecting-IP": "4.8.1.1" } }), envSZ, ctx);
   let j = await r.json(); await Promise.all(waits); const jQ = j.soumission.split("/s/")[1];
-  await pub("POST", "accepte=1", envSZ, jQ); const fQ = [...st.invoices.values()].at(-1);
+  await pub("POST", ACCEPTE, envSZ, jQ); const fQ = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_qq2", type: "invoice.paid", data: { object: { id: fQ.id, total: fQ.total, metadata: { demande: "LMS-261217-QQ02", type: "depot" } } } }); await Promise.all(waits);
   const depQ = (m, corps, suf = "", h = {}) => W.fetch(new Request(API + "/s/" + jQ + "/depart" + suf, m ? { method: m, headers: h, body: corps } : {}), envSZ, ctx);
   html = await (await depQ()).text();
@@ -5517,7 +5568,25 @@ function csRequete(sql) {
   assert.equal(qq.fichiers.find(f => f.role === "photo").legende, "Tasse en grès", "légende de la photo du produit");
   assert.match(qq.consigne, /questions_modele/); assert.match(qq.consigne, /conservation_mois/); assert.match(qq.consigne, /annexe D\.2/);
   html = await (await depQ()).text(); assert.ok(html.includes('"Tasse en grès"') && /name="conservation_mois" value="6" checked/.test(html), "réponses réaffichées");
-  console.log("Questionnaire de démarrage : « Écrivez-les pour moi » seulement avec la rédaction payée (sinon option et prix du catalogue), questions propres à chaque modèle, prix des services, légendes des photos, durée de conservation des demandes");
+  // commande Express, par la route (tâche f41) : sans responsable, refusé (rien d'autre de légal) ; avec, envoyé à la production
+  const pE = { ref: "LMS-261217-QQ03", depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express", domaine: "toitureexpress.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
+  r = await W.fetch(req({ ...bonne, entreprise: "Toiture Express Démo", nom: "Éric Toit", contact: "eric@exemple.ca", projet: { ...pE, totaux: { avant_taxes: S.lignesProjet(CAT, pE).total } } }, { h: { "CF-Connecting-IP": "4.8.1.3" } }), envSZ, ctx);
+  j = await r.json(); await Promise.all(waits); const jE = j.soumission.split("/s/")[1];
+  await pub("POST", ACCEPTE, envSZ, jE); const fE = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_qq3", type: "invoice.paid", data: { object: { id: fE.id, total: fE.total, metadata: { demande: "LMS-261217-QQ03", type: "depot" } } } }); await Promise.all(waits);
+  const depE = (m, corps) => W.fetch(new Request(API + "/s/" + jE + "/depart", m ? { method: m, headers: { "Content-Type": "application/json" }, body: corps } : {}), envSZ, ctx);
+  html = await (await depE()).text();
+  assert.ok(/<h2>7\. Politique de confidentialité \(Loi 25\)<\/h2>/.test(html) && html.includes('value="Éric Toit"') && html.includes('value="eric@exemple.ca"') && html.includes('value="Propriétaire"') && !html.includes('data-legal="neq"'), "page servie : section Loi 25 de l'Express, préremplie");
+  const repE = { ...base, nom_affiche: "Toiture Express Démo", description: "Toitures en bardeaux.", remarques: "Photos sous licence, svp." };
+  r = await depE("POST", JSON.stringify({ donnees: repE, final: true })); j = await r.json();
+  assert.equal(r.status, 400); assert.deepEqual(j.manquants, ["le nom, le titre et le courriel de la personne responsable des renseignements personnels (Loi 25)"], "Express sans responsable : refusé, et rien d'autre de légal");
+  assert.ok(!sortieT.some(x => x.chemin === "clients/LMS-261217-QQ03/questionnaire.json"), "rien d'envoyé à la production");
+  r = await depE("POST", JSON.stringify({ donnees: { ...repE, legal: { rp_nom: "Éric Toit", rp_titre: "Propriétaire", rp_courriel: "eric@exemple.ca", nom_legal: "" } }, final: true })); j = await r.json();
+  assert.ok(j.ok && j.final, JSON.stringify(j));
+  const qE = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/LMS-261217-QQ03/questionnaire.json").contenu, "base64").toString());
+  assert.deepEqual(qE.questionnaire.legal, { nom_legal: "", rp_nom: "Éric Toit", rp_titre: "Propriétaire", rp_courriel: "eric@exemple.ca" }, "production : le responsable de la politique de base, sans NEQ ni taxes");
+  assert.match(qE.consigne, /Express comprise/);
+  console.log("Questionnaire de démarrage : « Écrivez-les pour moi » seulement avec la rédaction payée (sinon option et prix du catalogue), questions propres à chaque modèle, prix des services, légendes des photos, durée de conservation des demandes, responsable de la politique exigé à l'Express");
 }
 
 /* ------------------------------------------------------------------ cohérence d'une commande : option requise, mise en ligne qui suit la vente, alertes */
@@ -5582,7 +5651,7 @@ function csRequete(sql) {
   const jC = j.soumission.split("/s/")[1];
   const html = await (await W.fetch(new Request(API + "/s/" + jC), envC, ctx)).text();
   assert.ok(html.includes("Boutique en ligne") && html.includes("Mise en ligne boutique") && !html.includes("Mise en ligne Express"), "la soumission montre ce qui est facturé");
-  await pub("POST", "accepte=1", envC, jC); const fC = [...st.invoices.values()].at(-1);
+  await pub("POST", ACCEPTE, envC, jC); const fC = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_coh1", type: "invoice.paid", data: { object: { id: fC.id, total: fC.total, metadata: { demande: "LMS-261217-COH1", type: "depot" } } } }); await Promise.all(waits);
   const cmdC = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-COH1/commande.json").at(-1).contenu, "base64").toString());
   assert.equal(cmdC.alertes.length, 3, "commande.json : 3 alertes " + JSON.stringify(cmdC.alertes));
@@ -5646,7 +5715,8 @@ function csRequete(sql) {
   assert.ok(sansNb(html).includes("Vous avez choisi de fournir vos textes") && sansNb(html).includes("La rédaction reste comprise dans votre Haut de gamme, sans frais") && !html.includes("offerte en option"), "rédaction retirée : rappel, jamais le prix de l'option");
   assert.match(html, /Décrivez votre entreprise en quelques phrases \*/, "rédaction retirée : la description est obligatoire");
   for (const o of [{}, { inclus_retires: ["anglais"] }, { inclus_retires: ["anglais", "redaction"] }]) assert.ok(!/anglais|english|FR \/ EN/i.test(pageI(dI(o))), "rien n'est demandé en anglais : " + JSON.stringify(o));
-  const repI = { nom_affiche: "Ampère", telephone: "819 555-0100", services: [{ nom: "Urgence", texte: "Jour et nuit" }], courriel_formulaire: "a@b.ca", redaction: "nous" };
+  const repI = { nom_affiche: "Ampère", telephone: "819 555-0100", services: [{ nom: "Urgence", texte: "Jour et nuit" }], courriel_formulaire: "a@b.ca", redaction: "nous",
+    legal: { rp_nom: "Lou Ampère", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" } };     // responsable de la politique : exigé à toute commande de site (tâche f41)
   assert.equal(DPI.validerDepart(repI, dI({ inclus_retires: ["redaction"] })).donnees.redaction, "moi", "« nous » forgé alors que la rédaction est retirée : les textes du client");
   assert.equal(DPI.validerDepart(repI, dI({ inclus_retires: ["anglais"] })).donnees.redaction, "nous");
   assert.equal(DPI.validerDepart(repI, dI({ options: ["redaction"], inclus_retires: ["redaction"] })).donnees.redaction, "moi", "forgée (retirée et envoyée) : retirée");
@@ -5670,7 +5740,7 @@ function csRequete(sql) {
   assert.ok(!html.includes("<tr><td>Version anglaise") && !html.includes("<tr><td>Rédaction des textes"), "la soumission n'a aucune ligne pour les options comprises");
   // la description de la gamme (LPC, art. 54.4 d) suit le retrait : plus de « Version anglaise incluse », la phrase lue par le client à la place
   assert.ok(!html.includes("Version anglaise incluse") && html.includes("Rédaction des textes incluse") && html.includes(haut.sans_inclus.anglais.replace(/\.$/, "")), "description de la gamme sans l'anglais retiré");
-  await pub("POST", "accepte=1", envI, jE); const fE = [...st.invoices.values()].at(-1);
+  await pub("POST", ACCEPTE, envI, jE); const fE = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_inc1", type: "invoice.paid", data: { object: { id: fE.id, total: fE.total, metadata: { demande: "LMS-261217-INC1", type: "depot" } } } }); await Promise.all(waits);
   const cmdE = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-INC1/commande.json").at(-1).contenu, "base64").toString());
   assert.deepEqual(cmdE.gamme, S.inclusGamme(CAT, pE), "commande.json › gamme");
@@ -5943,7 +6013,7 @@ function csRequete(sql) {
   const commander = async ref => {
     const r = await W2.fetch(req({ ...bonne, projet: { ref, ...projet, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "7.7.0." + (++ipN) } }), e, ctx), j = await r.json();
     assert.equal(r.status, 201, JSON.stringify(j)); const jeton = j.soumission.split("/s/")[1];
-    const a = await W2.fetch(new Request(API + "/s/" + jeton, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "7.7.9." + ipN }, body: "accepte=1" }), e, ctx);
+    const a = await W2.fetch(new Request(API + "/s/" + jeton, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "7.7.9." + ipN }, body: ACCEPTE }), e, ctx);
     assert.equal(a.status, 303); const fa = [...st.invoices.values()].at(-1); assert.equal(fa.metadata.demande, ref); assert.equal(statutFacture(fa.id), "open");
     await vider();
     return { id: fa.id, total: fa.total, number: fa.number, customer: fa.customer, hosted_invoice_url: fa.hosted_invoice_url, metadata: { demande: ref, type: "depot" } };
@@ -6045,7 +6115,7 @@ function csRequete(sql) {
     const j = await r.json(); assert.equal(r.status, 201, JSON.stringify(j)); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/, ref + " : soumission tout de suite"); return j.soumission.split("/s/")[1];
   };
   const pageC = async (jt, Wx = W) => (await Wx.fetch(new Request(API + "/s/" + jt), envC, ctx)).text();
-  const accepterC = (jt, Wx = W) => Wx.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "5.9.9.9" }, body: "accepte=1" }), envC, ctx);
+  const accepterC = (jt, Wx = W) => Wx.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "5.9.9.9" }, body: ACCEPTE }), envC, ctx);
   const payerC = async (f, Wx = W) => { const corps = JSON.stringify({ id: "evt_c_" + f.id, type: "invoice.paid", data: { object: { id: f.id, total: f.total, number: f.number, metadata: f.metadata } } });
     return Wx.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), envC, ctx); };
   const figeC = jt => { const so = soums.find(x => x.jeton === jt), x = so && fgT.get(so.demande + "|" + so.cree); return x ? { ...x, ...JSON.parse(x.prix) } : null; };
@@ -6156,6 +6226,260 @@ function csRequete(sql) {
   assert.equal(PA2.paCourrielPaye(CAT, { ...dX, contact: "819 555-0199" }, null, { montant: 1 }), null, "contact par téléphone : pas de courriel");
   assert.equal(PA2.paCourrielPaye(CAT, { ...dX, donnees: { depart: "paysagement-reservation", gamme: "essentiel" } }, null, { montant: 1, site: true }), null, "site sans soumission : pas de questionnaire, pas de courriel (comme avant)");
   console.log("Contrat à distance (LPC) : Trousse (annulation, vendeur, conditions avant la case ; courriel de la Trousse avec le contrat), Logo express, site (aucun courriel de plus), version des conditions notée à l'émission, gardée à l'acceptation, dans la facture, commande.json et /admin");
+}
+
+/* ------------------------------------------------------------------ adresse d'affaires à l'acceptation (taxes de l'Ontario) et pied LCAP des courriels envoyés pour les clients */
+/* ARC, mémorandum TPS/TVH 3-3-6 : les taxes d'un service suivent la province de l'adresse d'affaires du client (pas son courriel ni son IP).
+   LCAP, art. 6(6) : un message transactionnel est dispensé du consentement seulement ; identification (nom, adresse postale, contact) et
+   désabonnement restent exigés. Sur une vraie base SQLite (node:sqlite), comme les sections « Loi 25 » et « événements Stripe ». */
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const SI = await import(new URL("./src/sites.js", import.meta.url).href);
+  const COURRIELS = JSON.parse(readFileSync(new URL("../data/courriels.json", import.meta.url), "utf8"));
+  const API = "https://api.lmsdigital.ca";
+  const adBase = () => {
+    const db = new DatabaseSync(":memory:"), c = { n: 0 };
+    const exec = (s, a) => s.columns().length ? { results: s.all(...a).map(x => ({ ...x })), success: true, meta: { changes: 0 } }
+      : (x => ({ results: [], success: true, meta: { changes: Number(x.changes), last_row_id: Number(x.lastInsertRowid) } }))(s.run(...a));
+    const DBs = {
+      prepare(sql) { let s = null; const w = { _a: [], bind(...a) { w._a = a.map(v => (v === undefined ? null : typeof v === "boolean" ? Number(v) : v)); return w; },
+        _x() { s = s || db.prepare(sql); return exec(s, w._a); }, async first() { c.n++; return w._x().results[0] || null; }, async all() { c.n++; return w._x(); }, async run() { c.n++; return w._x(); } }; return w; },
+      async batch(ws) { c.n++; db.exec("SAVEPOINT lot"); try { const out = ws.map(w => w._x()); db.exec("RELEASE lot"); return out; } catch (x) { db.exec("ROLLBACK TO lot"); db.exec("RELEASE lot"); throw x; } }
+    };
+    return { db, c, DB: DBs };
+  };
+  const W2 = visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat adresse").toString("base64"))).default);
+  const B = adBase(), e = { ...envSZ, DB: B.DB };
+  const un = (sql, ...a) => { const x = B.db.prepare(sql).get(...a); return x ? { ...x } : null; };
+  const vider = async () => { await Promise.all(waits); waits.length = 0; const m = [...sent]; sent.length = 0; return m; };
+  const texte = h => h.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+  const { writeFileSync: ecrireF, mkdirSync: dossierF } = await import("node:fs");
+  const garder = (nom, h) => { if (!process.env.PAGES_DIR) return; dossierF(process.env.PAGES_DIR + "/adresse", { recursive: true }); ecrireF(process.env.PAGES_DIR + "/adresse/" + nom + ".html", h); };
+  // base neuve : la migration d'un isolat neuf crée toutes les tables (la colonne sites.adresse comprise)
+  assert.equal((await W2.fetch(new Request(API + "/admin/demandes", { headers: { Authorization: "Bearer cle-test-123456" } }), e, ctx)).status, 200);
+  assert.ok(B.db.prepare("PRAGMA table_info(sites)").all().some(x => x.name === "adresse"), "colonne sites.adresse créée par la migration");
+  await vider();
+
+  // 1. Code postal → province (Postes Canada : G, H, J au Québec ; K, L, M, N, P en Ontario) ; adresse validée.
+  assert.deepEqual([SO.adrCodePostal(" j8y-1b5 "), SO.adrCodePostal("J8Y1B"), SO.adrCodePostal("D8Y 1B5"), SO.adrCodePostal("W8Y 1B5")], ["J8Y 1B5", null, null, null]);
+  assert.deepEqual(["G1R 4P5", "H2X 1Y4", "J8Y 1A1", "K2P 0A1", "L4C 1A1", "M5V 1A1", "N6A 1A1", "P3A 1A1", "V6B 1A1", "X0A 0H0", "X1A 1A1", "T5J 1A1"].map(SO.adrProvince),
+    ["QC", "QC", "QC", "ON", "ON", "ON", "ON", "ON", "BC", "NU", "NT", "AB"]);
+  assert.deepEqual([SO.adrRegion("ON", "QC"), SO.adrRegion("QC", "ON"), SO.adrRegion("BC", "QC"), SO.adrRegion("BC", "ON"), SO.adrRegion(null, "ON")], ["ON", "QC", "QC", "ON", "ON"], "ailleurs : la province choisie au départ (comme avant)");
+  let v = SO.adrValider({ rue: "  12,   rue Exemple ", ville: "Gatineau", code_postal: "j8y1a1" });
+  assert.deepEqual(v.adresse, { rue: "12, rue Exemple", ville: "Gatineau", code_postal: "J8Y 1A1", province: "QC" });
+  v = SO.adrValider({ rue: "rue Exemple", ville: "", code_postal: "123" });
+  assert.deepEqual(Object.keys(v.erreurs).sort(), ["code_postal", "rue", "ville"]); assert.equal(v.saisie.rue, "rue Exemple", "ce que le client a tapé, pour le lui remontrer");
+  assert.ok(SO.adrValider({ rue: "C.P. 123", ville: "Gatineau", code_postal: "J8Y 1A1" }).adresse, "une case postale convient");
+  assert.equal(SO.adrNomsTaxes(CAT, "QC"), "la TPS (5 %) et la TVQ (9,975 %)"); assert.equal(SO.adrNomsTaxes(CAT, "ON"), "la TVH (13 %)");
+
+  // 2. Une commande par cas ; la soumission est créée tout de suite (panier standard).
+  let ipN = 0;
+  const demander = async (ref, region) => {
+    const r = await W2.fetch(req({ ...bonne, entreprise: "Entreprise Exemple", nom: "Marie Exemple", contact: "marie@exemple.ca", projet: { ref, ...projet, region, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "6.6.0." + (++ipN) } }), e, ctx);
+    const j = await r.json(); assert.equal(r.status, 201, JSON.stringify(j)); await vider(); return j.soumission.split("/s/")[1];
+  };
+  const poster = (jt, champs) => W2.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "6.6.9.9" }, body: new URLSearchParams(champs).toString() }), e, ctx);
+  const page = async jt => (await W2.fetch(new Request(API + "/s/" + jt), e, ctx)).text();
+  const demande = id => { const x = un("SELECT * FROM demandes WHERE id = ?", id); x.donnees = JSON.parse(x.donnees); return x; };
+  const soum = jt => un("SELECT statut FROM soumissions WHERE jeton = ?", jt).statut;
+  const derniere = () => [...st.invoices.values()].at(-1);
+  const QC = { rue: "12, rue Exemple", ville: "Gatineau", code_postal: "J8Y 1A1" }, ON = { rue: "250, rue Exemple", ville: "Ottawa", code_postal: "k2p0a1" };
+
+  // 3. La page : trois champs, remplis par le navigateur (autocomplete), et l'avis de confidentialité sous le formulaire.
+  const jA = await demander("LMS-261217-ADR1", "QC");
+  let r = await W2.fetch(new Request(API + "/s/" + jA), e, ctx), html = await r.text(); garder("1-acceptation", r.brut);
+  assert.match(html, /<legend>Adresse de votre entreprise<\/legend>/);
+  for (const a of ['name="rue" autocomplete="street-address"', 'name="ville" autocomplete="address-level2"', 'name="code_postal" autocomplete="postal-code"', 'autocapitalize="characters"']) assert.ok(html.includes(a), a);
+  assert.match(texte(html), /Votre adresse sert seulement à calculer les taxes et à préparer votre facture\. Elle est gardée avec votre demande/);
+  assert.ok(html.includes("confidentialite.html#recueillis")); assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "toujours aucun script");
+  assert.ok(html.indexOf('name="code_postal"') < html.indexOf('name="accepte"'), "l'adresse, puis la case, puis le bouton");
+
+  // 4. Adresse invalide ou case non cochée : rien n'est accepté ni facturé ; ce qui est tapé reste.
+  const nf0 = st.invoices.size;
+  r = await poster(jA, { accepte: "1", ...QC, code_postal: "D8Y 1A1" }); html = await r.text(); garder("1b-adresse-invalide", r.brut);
+  assert.equal(r.status, 400); assert.match(texte(html), /Vérifiez l'adresse de votre entreprise : elle paraît sur votre facture\./); assert.match(html, /<span class="fe" id="adr-cp-e">À vérifier \(ex\. : J8Y 1B5\)\.<\/span>/);
+  assert.match(html, /id="adr-cp" name="code_postal"[^>]*aria-invalid="true" aria-describedby="adr-cp-e"/); assert.ok(html.includes('value="12, rue Exemple"'), "rien à retaper");
+  assert.match(html, /name="accepte" value="1" required checked/, "la case cochée le reste"); assert.ok(html.indexOf('id="action"') < html.indexOf("Détail de la soumission"), "le message en haut de la page");
+  r = await poster(jA, QC); assert.equal(r.status, 400); assert.match(await r.text(), /Cochez la case pour accepter la soumission et les conditions\./);
+  r = await poster(jA, { accepte: "1", ...QC, rue: "rue Exemple" }); assert.equal(r.status, 400); assert.match(await r.text(), /Indiquez le numéro et la rue/);
+  assert.equal(soum(jA), "envoyee"); assert.equal(st.invoices.size, nf0); assert.ok(!("adresse_affaires" in demande("LMS-261217-ADR1").donnees), "rien de gardé");
+
+  // 5. Même province : un seul geste, comme avant. L'adresse va avec la demande et sur le client Stripe (donc sur la facture).
+  B.c.n = 0; let appels = st.appels;
+  r = await poster(jA, { accepte: "1", ...QC });
+  assert.equal(r.status, 303); const fA = derniere(); assert.equal(r.headers.get("Location"), fA.hosted_invoice_url);
+  assert.deepEqual(fA.default_tax_rates, ["txr_tps", "txr_tvq"]);
+  const dA = demande("LMS-261217-ADR1");
+  assert.equal(dA.region, "QC"); assert.match(dA.donnees.adresse_affaires.recueillie_le, /^\d{4}-\d\d-\d\dT/);
+  assert.deepEqual({ ...dA.donnees.adresse_affaires, recueillie_le: 0 }, { rue: "12, rue Exemple", ville: "Gatineau", code_postal: "J8Y 1A1", province: "QC", recueillie_le: 0 });
+  const cuA = st.customers.find(c => c.id === fA.customer);
+  assert.deepEqual(cuA.address, { line1: "12, rue Exemple", city: "Gatineau", postal_code: "J8Y 1A1", state: "QC", country: "CA" }, "adresse du client Stripe : imprimée sur ses factures");
+  assert.equal(cuA.idem, "lms-client-LMS-261217-ADR1-J8Y1A1");
+  const nLignesA = st.items.filter(i => i.invoice === fA.id).length, nStripeA = st.appels - appels;
+  assert.equal(nStripeA, 4 + nLignesA, "aucun appel Stripe de plus : l'adresse part avec la création du client");
+  let m = await vider(); const nD1 = B.c.n;
+  assert.ok(nD1 + nStripeA + 1 < 50, `acceptation sous les 50 sous-requêtes (${nD1} D1 + ${nStripeA} Stripe + 1 courriel)`);
+  const avA = m.find(x => /^Soumission acceptée · LMS-261217-ADR1/.test(x.subject));
+  assert.match(avA.textbody, /Adresse d'affaires : 12, rue Exemple, Gatineau \(QC\) J8Y 1A1/); assert.ok(!/Taxes :|À vérifier/.test(avA.textbody));
+  html = await page(jA); assert.match(html, /12, rue Exemple<br>Gatineau \(QC\) J8Y 1A1/, "« Pour » : l'adresse de l'entreprise");
+
+  // 6. Québec choisi, adresse en Ontario : le nouveau montant est montré, rien n'est accepté ni facturé avant la confirmation.
+  const jB = await demander("LMS-261217-ADR2", "QC"), dB0 = demande("LMS-261217-ADR2");
+  const cQC = SO.chiffrer(CAT, dB0), cON = SO.chiffrer(CAT, { ...dB0, region: "ON" });
+  assert.notEqual(cQC.total, cON.total);
+  const nf1 = st.invoices.size;
+  r = await poster(jB, { accepte: "1", ...ON }); html = await r.text(); garder("2-taxes-changent", r.brut);
+  assert.equal(r.status, 200); const tB = texte(html);
+  assert.match(tB, /Votre adresse est en Ontario : les taxes changent\./); assert.match(tB, /La TVH \(13 %\) remplace la TPS \(5 %\) et la TVQ \(9,975 %\) : pour un service, c'est la province de l'adresse de l'entreprise qui compte/);
+  assert.ok(tB.includes(`Total : ${fmtC(cON.total)} taxes incluses (au lieu de ${fmtC(cQC.total)})`), "nouveau total, et l'ancien");
+  assert.ok(tB.includes(`Dépôt aujourd'hui : ${fmtC(cON.premier)} (au lieu de ${fmtC(cQC.premier)})`));
+  assert.ok(tB.includes(`Par mois : ${fmtC(cON.totalM)} taxes incluses (au lieu de ${fmtC(cQC.totalM)})`));
+  assert.match(html, /<input type="hidden" name="taxes" value="ON">/); assert.ok(html.includes("Confirmer et payer le dépôt<span class=\"m\"><span class=\"pt\"> · </span>" + fmtC(cON.premier)), "le bouton dit le nouveau montant");
+  assert.match(html, /TVH \(13(&nbsp;| )%\)<\/td>/, "le détail montre déjà la TVH"); assert.ok(!/TVQ \(9,975(&nbsp;| )%\)<\/td>/.test(html));
+  assert.ok(html.includes('value="K2P 0A1"'), "code postal remis en forme"); assert.match(html, /role="alert"/);
+  assert.equal(soum(jB), "envoyee"); assert.equal(st.invoices.size, nf1, "aucune facture avant la confirmation"); assert.equal(demande("LMS-261217-ADR2").region, "QC", "rien d'enregistré");
+
+  // 7. Confirmé : TVH sur la facture, demande et prix figés à l'Ontario (mêmes lignes), avis à LMS ; une écriture D1 de plus.
+  B.c.n = 0; appels = st.appels;
+  r = await poster(jB, { accepte: "1", ...ON, taxes: "ON" });
+  assert.equal(r.status, 303); const fB = derniere();
+  assert.deepEqual(fB.default_tax_rates, ["txr_tvh"], "facture à la TVH"); assert.equal(fB.total, cON.premier, "la facture = le dépôt montré au client");
+  const dB = demande("LMS-261217-ADR2"); assert.equal(dB.region, "ON");
+  assert.deepEqual([dB.donnees.adresse_affaires.province, dB.donnees.adresse_affaires.region_choisie, dB.donnees.adresse_affaires.code_postal], ["ON", "QC", "K2P 0A1"]);
+  const fgB = un("SELECT prix, engage_le FROM prix_figes WHERE demande = ?", "LMS-261217-ADR2"), pB = JSON.parse(fgB.prix);
+  assert.deepEqual([pB.region, pB.taux, pB.base.total, pB.base.premier], ["ON", [["TVH", 13]], cON.total, cON.premier], "prix figés : mêmes lignes, taxes de l'Ontario");
+  assert.ok(fgB.engage_le, "engagés à l'acceptation");
+  assert.deepEqual(st.customers.find(c => c.id === fB.customer).address, { line1: "250, rue Exemple", city: "Ottawa", postal_code: "K2P 0A1", state: "ON", country: "CA" });
+  m = await vider();
+  assert.equal(B.c.n, nD1 + 1, "une seule écriture D1 de plus quand la province change (taxes des prix figés)");
+  const avB = m.find(x => /^Soumission acceptée · LMS-261217-ADR2/.test(x.subject));
+  assert.match(avB.textbody, /Taxes : TVH \(Ontario\), selon l'adresse ; province choisie au départ : Québec\. Le client a vu et confirmé le nouveau montant\./);
+  assert.ok(avB.textbody.includes(`Total : ${fmtC(cON.total)} taxes incluses.`));
+  html = await page(jB);
+  assert.match(html, /TVH \(13(&nbsp;| )%\)/); assert.ok(!/TVQ \(/.test(html), "plus de TVQ"); assert.match(html, /250, rue Exemple<br>Ottawa \(ON\) K2P 0A1/); assert.match(texte(html), /plus les taxes de l'Ontario/);
+
+  // 8. Ontario choisi, adresse au Québec : même règle dans l'autre sens ; une faute de frappe corrigée ne change rien.
+  const jC = await demander("LMS-261217-ADR3", "ON");
+  r = await poster(jC, { accepte: "1", ...QC }); html = await r.text();
+  assert.equal(r.status, 200); assert.match(texte(html), /Votre adresse est au Québec : les taxes changent\.\s+La TPS \(5 %\) et la TVQ \(9,975 %\) remplacent la TVH \(13 %\)/);
+  r = await poster(jC, { accepte: "1", ...QC, ville: "Ottawa", code_postal: "K2P 0A1", taxes: "QC" });
+  assert.equal(r.status, 303, "code postal corrigé : l'adresse est en Ontario, comme choisi"); assert.deepEqual(derniere().default_tax_rates, ["txr_tvh"]);
+  assert.equal(demande("LMS-261217-ADR3").region, "ON"); assert.ok(!("region_choisie" in demande("LMS-261217-ADR3").donnees.adresse_affaires));
+  const jD = await demander("LMS-261217-ADR4", "ON"), cD = SO.chiffrer(CAT, { ...demande("LMS-261217-ADR4"), region: "QC" });
+  assert.equal((await poster(jD, { accepte: "1", ...QC })).status, 200);
+  r = await poster(jD, { accepte: "1", ...QC, taxes: "QC" }); assert.equal(r.status, 303);
+  assert.deepEqual(derniere().default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(derniere().total, cD.premier);
+  assert.equal(demande("LMS-261217-ADR4").region, "QC"); await vider();
+
+  // 9. Hors Québec et Ontario : comportement d'avant (taxes de la province choisie au départ), adresse gardée telle quelle, LMS avisé.
+  const jE = await demander("LMS-261217-ADR5", "QC");
+  r = await poster(jE, { accepte: "1", rue: "8, rue Exemple", ville: "Vancouver", code_postal: "V6B 1A1" });
+  assert.equal(r.status, 303, "aucune étape de plus"); const fE = derniere();
+  assert.deepEqual(fE.default_tax_rates, ["txr_tps", "txr_tvq"], "taxes de la province choisie au départ, comme avant");
+  assert.deepEqual([demande("LMS-261217-ADR5").region, demande("LMS-261217-ADR5").donnees.adresse_affaires.province], ["QC", "BC"]);
+  assert.equal(st.customers.find(c => c.id === fE.customer).address.state, "BC", "la facture porte la vraie adresse");
+  m = await vider(); assert.match(m.find(x => /^Soumission acceptée · LMS-261217-ADR5/.test(x.subject)).textbody, /À vérifier : adresse hors Québec et Ontario \(Colombie-Britannique\)\. Taxes de la province choisie au départ \(TPS et TVQ, Québec\), comme avant/);
+
+  // 10. Soumission acceptée avant cette mise à jour, sans facture : l'adresse avant la facture (même règle, mêmes étapes).
+  const jF = await demander("LMS-261217-ADR6", "QC");
+  B.db.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ? WHERE jeton = ?").run(new Date().toISOString(), jF);
+  html = await page(jF);
+  assert.match(html, /Soumission acceptée le/); assert.match(html, /name="code_postal" autocomplete="postal-code"/); assert.ok(!/name="accepte"/.test(html));
+  const nf2 = st.invoices.size;
+  r = await poster(jF, {}); assert.equal(r.status, 400); assert.match(texte(await r.text()), /Vérifiez l'adresse de votre entreprise/); assert.equal(st.invoices.size, nf2);
+  r = await poster(jF, ON); html = await r.text(); assert.equal(r.status, 200); assert.match(texte(html), /les taxes changent/); assert.match(html, /Confirmer et payer le dépôt/);
+  r = await poster(jF, { ...ON, taxes: "ON" }); assert.equal(r.status, 303); assert.deepEqual(derniere().default_tax_rates, ["txr_tvh"]);
+  m = await vider(); assert.ok(m.some(x => /^Adresse d'affaires reçue · LMS-261217-ADR6/.test(x.subject)));
+  r = await poster(jF, {}); assert.equal(r.status, 303, "facture déjà là : plus de question");
+
+  // 11. Paiement : la fiche de production (commande.json) n'emporte pas l'adresse ; le « Merci » porte l'identification de LMS.
+  const evtP = { id: "evt_adr_paye", object: "event", type: "invoice.paid", created: Math.floor(Date.now() / 1000), livemode: false,
+    data: { object: { id: fB.id, total: fB.total, number: fB.number, customer: fB.customer, hosted_invoice_url: fB.hosted_invoice_url, metadata: { demande: "LMS-261217-ADR2", type: "depot" } } } };
+  const corpsP = JSON.stringify(evtP);
+  r = await W2.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corpsP) }, body: corpsP }), e, ctx); assert.equal(r.status, 200);
+  const cmd = JSON.parse(Buffer.from(un("SELECT contenu FROM sortie WHERE chemin = ?", "clients/LMS-261217-ADR2/commande.json").contenu, "base64").toString("utf8"));
+  assert.equal(cmd.region, "ON"); assert.ok(!("adresse_affaires" in cmd.projet) && !JSON.stringify(cmd).includes("K2P 0A1"), "l'adresse reste avec la demande, pas au dépôt de production");
+  m = await vider(); const merciB = m.find(x => /^Merci ! Prochaine étape/.test(x.subject));
+  assert.match(merciB.textbody, /\n—\nLMS Digital · nom utilisé par 13952983 Canada inc\. \(NEQ 1177624757\)\n1 Lanctot, Gatineau \(Québec\) J8Y 1B5 · 819 921-2085 · info@lmsdigital\.ca\nVous recevez ce courriel à cause de votre demande LMS-261217-ADR2\. Pour ne plus recevoir de courriels de notre part, répondez « désabonner »\./, "LCAP : identification et désabonnement");
+  assert.equal(merciB.textbody.split("1 Lanctot, Gatineau").length, 3, "le vendeur (contrat) et le pied, une fois chacun : pas de second pied ajouté par le filet");
+  // l'exemplaire du contrat (LPC, art. 54.7, parcours.js › paContrat) porte l'adresse d'affaires et les taxes recalculées, comme la facture
+  for (const t of ["Votre contrat (exemplaire à conserver)", "Client : Entreprise Exemple · Marie Exemple · marie@exemple.ca\nAdresse d'affaires : 250, rue Exemple, Ottawa (ON) K2P 0A1\n",
+    "TVH (13 %) : ", `Total : ${fmtC(cON.total)}, taxes incluses`, "Dépôt de 50 % payé : " + fmtC(cON.premier)])
+    assert.ok(merciB.textbody.includes(t), "contrat après le paiement : " + t + "\n---\n" + merciB.textbody);
+  assert.ok(!merciB.textbody.includes("TVQ"), "contrat : taxes de l'adresse (Ontario), plus de TVQ");
+
+  // 12. Exportation et destruction (vieprivee.js) : l'adresse est dans la demande ; elle part avec elle.
+  const adm = (chemin, corps) => W2.fetch(new Request(API + chemin, { method: corps ? "POST" : "GET", headers: { Authorization: "Bearer cle-test-123456", Origin: API, ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined }), e, ctx);
+  const ex = await (await adm("/admin/export?demande=LMS-261217-ADR1")).json();
+  assert.deepEqual([ex.renseignements.demande.donnees.adresse_affaires.code_postal, ex.renseignements.demande.region], ["J8Y 1A1", "QC"], "exportation : l'adresse avec la demande");
+  assert.ok(ex.ailleurs.some(x => /Stripe : client \(.*adresse d'affaires/.test(x)), "et chez Stripe, dit");
+  r = await adm("/admin/detruire", { demande: "LMS-261217-ADR1", confirmation: "LMS-261217-ADR1" }); assert.equal(r.status, 200, await r.clone().text());
+  assert.equal(un("SELECT COUNT(*) AS n FROM demandes WHERE id = ?", "LMS-261217-ADR1").n, 0);
+  for (const [t, w] of [["demandes", "id = ?"], ["prix_figes", "demande = ?"], ["cs_archives", "demande = ?"], ["sortie", "chemin LIKE '%' || ? || '%'"]])
+    assert.ok(!JSON.stringify(B.db.prepare(`SELECT * FROM ${t} WHERE ${w}`).all("LMS-261217-ADR1")).includes("rue Exemple"), "détruite : " + t);
+  assert.equal(un("SELECT region FROM cs_archives WHERE demande = ?", "LMS-261217-ADR1").region, "QC", "archive comptable : la province seulement");
+  await vider();
+
+  // 13. LCAP : le pied de LMS (courriels.json) a son adresse postale ; LMS_IDENT en est la copie exacte.
+  assert.ok(COURRIELS.pied.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5"), "adresse postale de LMS dans le pied");
+  assert.ok(COURRIELS.pied.includes(SI.LMS_IDENT), "sites.js › LMS_IDENT = pied de courriels.json"); assert.match(COURRIELS.pied, /répondez « désabonner »/);
+  // filet (envoyerZepto) : tout courriel qui sort de LMS sans identification la reçoit ; jamais deux fois ; jamais vers LMS.
+  assert.equal(SI.piedLcap("info@lmsdigital.ca", "Avis interne", null), "Avis interne");
+  assert.equal(SI.piedLcap("client@exemple.ca", "Bonjour\n\n" + COURRIELS.pied, null), "Bonjour\n\n" + COURRIELS.pied, "pied déjà là");
+  assert.match(SI.piedLcap("client@exemple.ca", "Bonjour", null), /^Bonjour\n\n—\nLMS Digital · .*\n1 Lanctot, .*\nPour ne plus recevoir de courriels de notre part, répondez « désabonner »\./);
+  assert.match(SI.piedLcap("commerce@exemple.ca", "Nouveau rendez-vous", "client@exemple.ca"), /écrivez « désabonner » à info@lmsdigital\.ca\./, "avis relayé : la réponse irait au client du commerce");
+
+  // 14. Fiche du site : adresse postale du commerce (facultative ici, gardée si absente d'une mise à jour, exportée) ; exigée pour activer
+  //     la prise de rendez-vous ou l'espace client, dont les courriels la portent.
+  const SITE = "deneigement-exemple", ficheS = { id: SITE, nom: "Déneigement Exemple", domaines: ["deneigementexemple.ca"], courriel: "bonjour@deneigementexemple.ca" };
+  let j = await (await adm("/admin/sites", ficheS)).json(); assert.ok(j.ok, j.erreur); assert.equal(j.site.adresse, null);
+  const jours = Object.fromEntries(["lun", "mar", "mer", "jeu", "ven", "sam", "dim"].map(x => [x, ["08:00-17:00"]]));
+  const regl = { site_id: SITE, services: [{ nom: "Estimation", duree_min: 30 }], horaires: jours, pas_min: 30, delai_h: 0, horizon_j: 60, feries: false };
+  r = await adm("/admin/rdv-reglages", regl); assert.equal(r.status, 400); assert.match((await r.json()).erreur, /Adresse postale du commerce manquante/);
+  r = await adm("/admin/portail", { site_id: SITE, actif: true }); assert.equal(r.status, 400); assert.match((await r.json()).erreur, /Adresse postale du commerce manquante/);
+  assert.equal((await adm("/admin/rdv-reglages", { ...regl, actif: false })).status, 200, "en pause : permis sans adresse");
+  r = await adm("/admin/sites", { ...ficheS, adresse: "rue Exemple, Gatineau" }); assert.equal(r.status, 400); assert.match((await r.json()).erreur, /Adresse postale invalide/);
+  j = await (await adm("/admin/sites", { ...ficheS, adresse: "45, rue Exemple\nGatineau (Québec) J8T 1A1" })).json(); assert.equal(j.site.adresse, "45, rue Exemple, Gatineau (Québec) J8T 1A1");
+  j = await (await adm("/admin/sites", ficheS)).json(); assert.ok(j.ok);
+  assert.equal(un("SELECT adresse FROM sites WHERE id = ?", SITE).adresse, "45, rue Exemple, Gatineau (Québec) J8T 1A1", "une mise à jour sans adresse ne l'efface pas");
+  assert.equal((await adm("/admin/rdv-reglages", regl)).status, 200); assert.equal((await adm("/admin/portail", { site_id: SITE, actif: true })).status, 200);
+  j = await (await adm("/admin/rdv")).json(); assert.ok(!("avertissement" in j.sites.find(s => s.id === SITE)));
+  assert.equal(j.sites.find(s => s.id === "demo-toiture").avertissement, RV.RV_SANS_ADRESSE, "démo active sans adresse : signalée");
+  assert.equal((await (await adm("/admin/sites")).json()).sites.find(s => s.id === SITE).adresse, "45, rue Exemple, Gatineau (Québec) J8T 1A1");
+
+  // 15. Rendez-vous : confirmation, rappel et annulation au client du commerce portent le pied du commerce (nom, adresse, contact, ARRÊT).
+  const D = RV.rvPlusJours(RV.rvLocal(Date.now(), "America/Toronto").date, 2);
+  const libres = (await (await W2.fetch(new Request(`${API}/r/${SITE}/creneaux?service=estimation&date=${D}`), e, ctx)).json()).creneaux;
+  r = await W2.fetch(new Request(API + "/r/" + SITE, { method: "POST", headers: { Origin: API, "CF-Connecting-IP": "6.6.7.1", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ service: "estimation", debut: libres[0].debut, nom: "Client Exemple", courriel: "client@exemple.ca", telephone: "819 555-0100" }).toString() }), e, ctx);
+  assert.equal(r.status, 200, (await r.clone().text()).slice(0, 200));
+  m = await vider();
+  const conf = m.find(x => x.to[0].email_address.address === "client@exemple.ca"), avisC = m.find(x => x.to[0].email_address.address === "bonjour@deneigementexemple.ca");
+  const piedDe = t => t.slice(t.lastIndexOf("\n—\n") + 1);
+  const PIED_RDV = "—\nDéneigement Exemple · 45, rue Exemple, Gatineau (Québec) J8T 1A1 · bonjour@deneigementexemple.ca · deneigementexemple.ca\n" +
+    "Courriel envoyé pour Déneigement Exemple par LMS Digital (13952983 Canada inc.), 1 Lanctot, Gatineau (Québec) J8Y 1B5, qui gère ses rendez-vous en ligne.\n" +
+    "Vous recevez ce courriel parce que vous avez pris rendez-vous en ligne. Pour ne plus recevoir de messages non essentiels de Déneigement Exemple, répondez « ARRÊT » à ce courriel.\n" +
+    "Vos coordonnées servent seulement à ce rendez-vous et sont effacées 90 jours après sa date.";
+  assert.equal(piedDe(conf.textbody), PIED_RDV, "confirmation : nom, adresse postale et coordonnées du commerce, qui envoie pour lui, « ARRÊT »");
+  assert.equal(conf.reply_to[0].address, "bonjour@deneigementexemple.ca", "« ARRÊT » arrive au commerce"); assert.equal((conf.textbody.match(/1 Lanctot/g) || []).length, 1, "un seul pied");
+  assert.match(conf.brut.textbody, /répondez «\u00a0ARRÊT\u00a0» à ce courriel/, "typographie : guillemets et espaces insécables");
+  assert.match(piedDe(avisC.textbody), /^—\nLMS Digital · nom utilisé par 13952983 Canada inc\. \(NEQ 1177624757\)\n1 Lanctot, Gatineau \(Québec\) J8Y 1B5 · 819 921-2085 · info@lmsdigital\.ca\nPour ne plus recevoir ces avis de notre part, écrivez « désabonner » à info@lmsdigital\.ca\./, "avis au commerce : pied de LMS");
+  // rappel la veille
+  B.db.prepare("UPDATE rdv SET debut = ?, fin = ? WHERE site_id = ?").run(new Date(Date.now() + 20 * 3600e3).toISOString(), new Date(Date.now() + 20.5 * 3600e3).toISOString(), SITE);
+  const rappelsVus = []; await RV.rvRappels(e, { envoyerCourriel: async (x, msg) => { rappelsVus.push(msg); return { ok: true }; }, assurerTables: async () => {} });
+  assert.equal(rappelsVus.length, 1); assert.equal(piedDe(rappelsVus[0].corps), PIED_RDV, "rappel : même pied"); assert.equal(rappelsVus[0].repondreA, "bonjour@deneigementexemple.ca");
+  // annulation par LMS : le client du commerce est avisé, avec le même pied
+  r = await adm("/admin/rdv/annuler", { id: un("SELECT id FROM rdv WHERE site_id = ?", SITE).id }); assert.equal(r.status, 200);
+  m = await vider(); assert.equal(piedDe(m.find(x => x.to[0].email_address.address === "client@exemple.ca").textbody), PIED_RDV, "annulation : même pied");
+
+  // 16. Espace client : lien de connexion et avis au client du commerce, même règle.
+  const siteP = { id: SITE, nom: "Déneigement Exemple", nom_affiche: null, courriel: "bonjour@deneigementexemple.ca", domaines: '["deneigementexemple.ca"]', adresse: "45, rue Exemple, Gatineau (Québec) J8T 1A1" };
+  for (const c of [PC.pcCourrielLien(siteP, "Client Exemple", API + "/p/x", API, false), PC.pcCourrielAvis(siteP, { nom: "Client Exemple" }, "document", "Contrat", API)]) {
+    assert.match(piedDe(c.corps), /^—\nDéneigement Exemple · 45, rue Exemple, Gatineau \(Québec\) J8T 1A1 · bonjour@deneigementexemple\.ca · deneigementexemple\.ca\nCourriel envoyé pour Déneigement Exemple par LMS Digital \(13952983 Canada inc\.\), 1 Lanctot, Gatineau \(Québec\) J8Y 1B5, qui gère son espace client en ligne\.\nVous recevez ce courriel parce que vous avez un espace client chez Déneigement Exemple\. Pour ne plus recevoir de messages non essentiels de Déneigement Exemple, répondez « ARRÊT » à ce courriel\.$/);
+  }
+  assert.ok(!/ARRÊT/.test(PC.pcCourrielLien(siteP, "", API + "/p/x/admin", API, true).corps), "lien d'administration (au commerce) : pied de LMS, pas celui du commerce");
+
+  console.log(`Adresse d'affaires : demandée à l'acceptation (autocomplete, avis Loi 25), province du code postal, taxes recalculées et confirmées avant paiement (QC → ON et ON → QC), hors QC/ON comme avant et signalé, client Stripe avec adresse sans appel de plus, prix figés à la bonne province (+1 écriture D1, ${nD1} en tout), absente de commande.json, exportée et détruite avec la demande ; LCAP : pied du commerce (rendez-vous, rappel, annulation, espace client) et de LMS (filet), adresse exigée pour activer`);
 }
 
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */

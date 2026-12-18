@@ -56,6 +56,9 @@
 .gd-tab tbody tr:last-child>*{border-bottom:0}
 .gd-tab .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .gd-tab td.n b{font-weight:700}
+/* en-têtes datés des colonnes de prix (« Prix de lancement · jusqu'au… », « Prix régulier · à partir du… ») : passent à la ligne au cellulaire */
+.gd-tab thead th small{font-size:12.5px}
+@media (max-width:520px){.gd-tab thead th.n{white-space:normal}}
 @media (max-width:520px){.gd-tab table{font-size:15px}.gd-tab th,.gd-tab td{padding:10px 12px}.gd-tab thead th{white-space:normal}.gd-tab caption{padding-inline:12px}}
 /* fin d'article : un seul bouton vers le configurateur, modèle déjà choisi (le libellé peut passer sur deux lignes au cellulaire) */
 .gd-cta{margin:30px 0 6px;padding:20px 22px 22px;border-radius:22px;background:var(--pg-card);box-shadow:inset 0 0 0 1px var(--pg-line)}
@@ -81,6 +84,10 @@
 .gd-autres a:hover{color:var(--pg-sigd);text-decoration:underline;text-underline-offset:3px}
 @media (min-width:1000px){
   .gd-g{grid-template-columns:minmax(0,44rem) minmax(280px,340px);justify-content:space-between;gap:clamp(40px,5vw,96px)}
-  .gd-cote{display:grid;gap:14px;align-content:start;align-self:start;position:sticky;top:96px}
+  .gd-cote{display:flex;flex-direction:column;gap:14px;align-self:start;position:sticky;top:96px;max-height:calc(100vh - 112px)}
+  /* colonne plus haute que la fenêtre (11 guides et plus, écran de 800 px) : le prix reste en vue, la liste défile dans son cadre */
+  .gd-cote>.pg-ticket{flex:none}
+  .gd-autres{display:flex;flex-direction:column;min-height:0}
+  .gd-autres ul{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;margin:-4px -8px -4px -4px;padding:4px 8px 4px 4px}
 }
 @media print{.gd-cote,.pg-sujets{display:none}}

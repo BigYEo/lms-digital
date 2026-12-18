@@ -41,11 +41,11 @@ import catalogue from "../../data/catalogue.json";
 import { typoTexte, typoHtml } from "./typo.js";
 import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
-import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS } from "./soumission.js";
+import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS, adrValider, adrRegion, adrDe, adrTexte, ADR_NOMS } from "./soumission.js";
 import { pageKit, cspKit, DESIGN_EXEMPLE } from "./kitpage.js";
 import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, MAX_OCTETS_SVG, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, svgActif, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie } from "./depart.js";
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
-import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, MESSAGES_JOURS, LIMITE_MESSAGES, LIMITE_MESSAGES_JOUR, LIMITE_MESSAGES_SITE_JOUR, SQL_LIMITES_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
+import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, SQL_SITES_COLONNES, adressePostaleValide, piedLcap, MESSAGES_JOURS, LIMITE_MESSAGES, LIMITE_MESSAGES_JOUR, LIMITE_MESSAGES_SITE_JOUR, SQL_LIMITES_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
 import { modifTables, modifRouter, modifPurger, modifAbonnement } from "./modif.js";
 import { iaRouter, iaTables, iaPurger } from "./chat.js";
@@ -56,7 +56,7 @@ import { accTables, accRouter, accTache, accPourDepart } from "./acces.js";
 import { bqRouter, bqTables, bqPurger } from "./boutique.js";
 import { rtTables, rtTraiter, rtRouter, rtPurger, RT_SQL_EN_LIGNE_TOUS, rtEnLigneParDemande } from "./retours.js";
 import { domTables, domQuotidien, domRouter } from "./domaines.js";
-import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger } from "./figer.js";
+import { FG_SQL_TOUS, fgTables, fgAttacher, fgSoumission, fgEmettre, fgEngager, fgChoisir, fgParDemande, fgResume, fgPurger, fgRegion } from "./figer.js";
 import { fiAssurerSchema, fiVerifier, fiMemeAppareil, FI_LIMITE_JOUR, fiLireBorne, fiIp, fiUneFois, fiPurgerEvenements } from "./fiabilite.js";
 import { csTables, csQuotidien, csRouter } from "./conservation.js";
 import { vpRouter } from "./vieprivee.js";
@@ -134,6 +134,7 @@ const uneLigne = (v, max = 200) => String(v ?? "").replace(/[\u0000-\u001F\u007F
 async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   objet = uneLigne(objet, 300); nom = uneLigne(nom, 120); repondreNom = uneLigne(repondreNom, 120);
+  corps = piedLcap(a, corps, repondreA);
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": env.ZEPTO_TOKEN },
@@ -260,6 +261,7 @@ async function creerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
+  await Promise.allSettled(SQL_SITES_COLONNES.map(q => env.DB.prepare(q).run()));   // sites : adresse postale du commerce (bases créées avant)
   await departColonnes(env);                             // fichiers : colonne « parties » (bases créées avant)
   for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
   await svColonnes(env);                                 // surveillance : colonnes de la lecture RDAP (bases créées avant)
@@ -282,6 +284,8 @@ async function creerTables(env) {
 // en retard (Stripe ne garantit pas l'ordre : invoice.finalized après invoice.paid remettrait sinon la facture « open »).
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
   "ON CONFLICT(id) DO UPDATE SET statut = CASE WHEN factures.statut IN ('paid', 'void', 'canceled', 'incomplete_expired') THEN factures.statut ELSE excluded.statut END, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
+/** Adresse d'affaires reçue à l'acceptation (soumission.js › adrValider) : gardée dans donnees, et la province de la demande la suit. */
+const SQL_ADRESSE = "UPDATE demandes SET region = ?1, donnees = json_set(COALESCE(donnees, '{}'), '$.adresse_affaires', json(?2)) WHERE id = ?3";
 const requeteFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
   .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString());
 const enregistrerFacture = (env, f) => requeteFacture(env, f).run();
@@ -536,7 +540,8 @@ async function fileCommande(env, d, origine) {
   let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
   const sa = paSiteActuel(catalogue, d.donnees);
-  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul, prix_figes: fgResume(d.fige),
+  // L'adresse d'affaires (facture, taxes) ne sert pas à la production : elle reste avec la demande, pas dans le dépôt de production.
+  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: (({ adresse_affaires, ...p }) => p)(d.donnees || {}), calcul, prix_figes: fgResume(d.fige),
     factures: await facturesDe(env, d.id), questionnaire: so && projetSite(d) ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString(),
     ...(sa ? { site_actuel: sa } : {}),
     ...((mo => mo ? { modele: mo } : {})(optionsModele(catalogue, d.donnees))),     // options du modèle gardées et retirées : produire sans les sections retirées
@@ -546,6 +551,7 @@ async function fileCommande(env, d, origine) {
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
       `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,
       "Copier le site tel quel, l'installer sur l'hébergement LMS (HTTPS), créer la fiche du site (/admin/sites) pour la surveillance, puis brancher le domaine.",
+      "Loi 25 (toute mise en ligne, Express comprise) : si le site a un formulaire ou recueille des renseignements, demander au client son responsable des renseignements personnels (nom, titre, courriel), puis ajouter la politique de confidentialité de base et l'avis sous chaque formulaire (annexe A.1 de lms-sites). Rien d'autre ne change.",
       "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
     ] } : {}) };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
@@ -614,9 +620,11 @@ async function departClient(req, env, ctx, jeton, action) {
       ...(Number(f.parties) > 1 ? { parties: cheminsParties(f.chemin, Number(f.parties)) } : {}) })) };
     if (fiche.fichiers.some(f => f.parties)) fiche.consigne_fichiers = CONSIGNE_PARTIES;
     // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
-    const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire });
-    if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj")
-      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand).run();
+    // Adresse du questionnaire (complète, avec le code postal) : adresse postale du commerce au bas des courriels envoyés à ses clients (LCAP).
+    const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire,
+      adresse: adressePostaleValide(donnees.adresse) ? donnees.adresse : "" });
+    if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj, adresse) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5, ?6) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj, adresse = COALESCE(excluded.adresse, sites.adresse)")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand, site.adresse).run();
     fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/" } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
     ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
@@ -643,19 +651,46 @@ async function soumissionPublique(req, env, ctx, jeton) {
   const etat = { paye: kitPaye(fs), termine: !!(dep && dep.soumis), solde: fs.find(x => x.type === "solde" && x.statut !== "void") || null };
   if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart, ...etat }));
 
-  if (so.statut !== "acceptee") {
-    if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
-    const form = await req.formData().catch(() => null);
-    if (!form || form.get("accepte") !== "1") return pageHtml(pageSoumission(catalogue, d, so, { f, env, erreur: "Cochez la case pour accepter la soumission et les conditions." }), 400);
-    const quand = new Date().toISOString();
+  const acceptee = so.statut === "acceptee";
+  if (!acceptee && new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+  const form = await req.formData().catch(() => null);
+  // Adresse d'affaires (ARC, mémorandum 3-3-6 : lieu de fourniture d'un service) : demandée avec l'acceptation, ou avant la première
+  // facture d'une soumission acceptée sans elle. Sa province décide des taxes ; si elles changent, le nouveau montant est montré
+  // et le client confirme (champ « taxes ») avant toute acceptation ou facture : jamais de changement silencieux.
+  let adr = null, region = d.region, avant = null;
+  if (!acceptee || (!f && env.STRIPE_KEY && !adrDe(d))) {
+    const v = adrValider(form || {}), coche = !!form && form.get("accepte") === "1";
+    const refaire = (o, statut = 400) => pageHtml(pageSoumission(catalogue, o.dx || d, so, { f, env, saisie: v.saisie, coche, haut: true, ...o }), statut);
+    if (!acceptee && !coche) return refaire({ erreurs: v.erreurs, erreur: "Cochez la case pour accepter la soumission et les conditions" + (v.erreurs ? ", et vérifiez l'adresse de votre entreprise." : ".") });
+    if (v.erreurs) return refaire({ erreurs: v.erreurs, erreur: "Vérifiez l'adresse de votre entreprise : elle paraît sur votre facture." });
+    adr = v.adresse; region = adrRegion(adr.province, d.region);
+    if (region !== d.region && form.get("taxes") !== region)
+      return refaire({ dx: { ...d, region, donnees: { ...d.donnees, adresse_affaires: adr } }, changement: { de: d.region, avant: c } }, 200);
+  }
+  const quand = new Date().toISOString();
+  if (adr) {
+    // Gardée avec la demande (même conservation, même exportation, même destruction) ; la province de la demande suit l'adresse.
+    const a = { ...adr, recueillie_le: quand, ...(region !== d.region ? { region_choisie: d.region } : {}) };
+    await env.DB.prepare(SQL_ADRESSE).bind(region, JSON.stringify(a), d.id).run();
+    if (region !== d.region) { avant = d.region; d.region = region; await fgRegion(env, catalogue, d, region); c = chiffrer(catalogue, d); }
+    d.donnees = { ...d.donnees, adresse_affaires: a };
+  }
+  if (!acceptee) {
     const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
     await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
     await fgEngager(env, catalogue, d, { so, quand });     // acceptée : ses prix valent jusqu'à la livraison (figer.js)
     so.statut = "acceptee"; so.accepte_le = quand;
+  }
+  if (!acceptee || adr) {
+    const a = adrDe(d), ailleurs = a && a.province !== "QC" && a.province !== "ON";
     ctx.waitUntil(envoyerCourriel(env, {
       a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
-      objet: `Soumission acceptée · ${d.id} · ${d.entreprise}`,
-      corps: [`${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`, `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].join("\n")
+      objet: `${acceptee ? "Adresse d'affaires reçue" : "Soumission acceptée"} · ${d.id} · ${d.entreprise}`,
+      corps: [acceptee ? `${d.nom} (${d.entreprise}) a donné l'adresse de son entreprise avant de payer (demande ${d.id}).` : `${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`,
+        a ? `Adresse d'affaires : ${adrTexte(a)}` : "",
+        avant ? `Taxes : ${d.region === "ON" ? "TVH (Ontario)" : "TPS et TVQ (Québec)"}, selon l'adresse ; province choisie au départ : ${avant === "ON" ? "Ontario" : "Québec"}. Le client a vu et confirmé le nouveau montant.` : "",
+        ailleurs ? `À vérifier : adresse hors Québec et Ontario (${ADR_NOMS[a.province] || a.province}). Taxes de la province choisie au départ (${d.region === "ON" ? "TVH, Ontario" : "TPS et TVQ, Québec"}), comme avant : à valider avec le comptable avant d'encaisser.` : "",
+        `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].filter(Boolean).join("\n")
     }).catch(() => {}));
   }
   if (!f && env.STRIPE_KEY) {
@@ -814,11 +849,11 @@ async function adminSites(req, env) {
     const { site, erreur: er } = validerSite(await corpsJson(req));
     if (er) return json({ ok: false, erreur: er }, 400);
     const quand = new Date().toISOString();
-    await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, actif = excluded.actif, maj = excluded.maj")
-      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, site.actif, quand).run();
+    await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj, adresse) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, actif = excluded.actif, maj = excluded.maj, adresse = COALESCE(excluded.adresse, sites.adresse)")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, site.actif, quand, site.adresse).run();
     return json({ ok: true, site, formulaire: new URL(req.url).origin + "/f/" + site.id });
   }
-  const { results } = await env.DB.prepare("SELECT id, nom, domaines, courriel, actif, cree FROM sites ORDER BY cree DESC").all();
+  const { results } = await env.DB.prepare("SELECT id, nom, domaines, courriel, adresse, actif, cree FROM sites ORDER BY cree DESC").all();
   const depuis = new Date(Date.now() - 30 * 864e5).toISOString();
   const { results: cpt } = await env.DB.prepare("SELECT site, COUNT(*) AS n, SUM(envoye) AS envoyes FROM messages WHERE recu > ?1 GROUP BY site").bind(depuis).all();
   const par = Object.fromEntries((cpt || []).map(x => [x.site, x]));

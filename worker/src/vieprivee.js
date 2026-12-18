@@ -47,7 +47,7 @@ export const VP_SQL_EXPORT = [
   ["avis_destruction", "SELECT ferme_le, envoye, etat FROM cs_avis WHERE demande = ?1", "d"],
   ["archive_comptable", "SELECT recu, entreprise, region, total, mensuel, archive_le FROM cs_archives WHERE demande = ?1", "d"],
   ["file_production", "SELECT chemin, message, cree, pousse, length(contenu) AS octets_en_attente FROM sortie WHERE substr(chemin, 1, 24) IN (?1, ?2) ORDER BY id" + VP_L, "c"],
-  ["site", "SELECT id, nom, domaines, courriel, actif, cree, maj FROM sites WHERE id = ?1", "s"],
+  ["site", "SELECT id, nom, domaines, courriel, adresse, actif, cree, maj FROM sites WHERE id = ?1", "s"],
   ["formulaire_messages", "SELECT recu, donnees, envoye FROM messages WHERE site = ?1 ORDER BY recu" + VP_L, "s"],
   ["modifications", "SELECT id, jour, n, mois, recue, statut, urgence, page, description, fichiers, minutes, note, maj, ferme FROM modif_demandes WHERE site_id = ?1 ORDER BY recue" + VP_L, "s"],
   ["modifications_temps", "SELECT mois, minutes FROM modif_temps WHERE site_id = ?1 ORDER BY mois" + VP_L, "s"],
@@ -86,7 +86,7 @@ const VP_OMIS = [
 ];
 const VP_AILLEURS = [
   "Dépôt privé de production (GitHub, BigYEo/lms-production) : clients/<demande>/ et clients/<site>/ (commande, questionnaire, photos, logo, étude, cadrage, demandes de modifications).",
-  "Stripe : client, factures et abonnements (tableau de bord Stripe, exportation CSV).",
+  "Stripe : client (nom, courriel ou téléphone, adresse d'affaires donnée à l'acceptation), factures et abonnements (tableau de bord Stripe, exportation CSV).",
   "Boîte info@lmsdigital.ca (Zoho Mail) : correspondance et copies des avis.",
   "Logiciel comptable : factures.",
   "Journaux techniques du serveur (Cloudflare Workers Logs) : 7 jours au plus, adresse IP et adresse demandée.",

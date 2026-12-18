@@ -63,19 +63,35 @@ def prix(n, des=False):
     s = f"{n:,}".replace(",", NB) + NB + "$"
     return ("dès" + NB + s) if des else s
 
-def barre(p, r, suf=""):
-    """Prix régulier barré, seulement s'il est plus haut que le prix affiché."""
-    return f"<s>{prix(r)}{suf}</s>" if r and r > p else ""
+MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+def date_fr(d):
+    a, m, j = (int(x) for x in d.split("-"))
+    return f"{'1er' if j == 1 else j}{NB}{MOIS[m - 1]} {a}"
+
+# Prix régulier : l'entreprise est nouvelle, aucun prix régulier n'a encore été pratiqué. C'est un prix FUTUR, en vigueur le
+# lendemain de solde.fin : on ne le barre jamais, on l'annonce avec sa date (« Prix régulier à partir du 1er avril 2027 : 259 $ »),
+# et seulement là où la phrase entière tient (cartes de prix, résumé du configurateur, tableaux des guides). Listes denses
+# (options, forfaits, mise en ligne) : prix de lancement seul. Loi sur la concurrence, art. 74.01(2) à (4) ; LPC, art. 225.
+# Après solde.fin : plus aucune mention (prix_reguliers a déjà remplacé les prix ; solde() n'affiche que le prix).
+REG_DEBUT = (datetime.date.fromisoformat(cat["solde"]["fin"]) + datetime.timedelta(days=1)).isoformat()
+REG_DEBUT_TEXTE = date_fr(REG_DEBUT).replace(" ", NB)          # « 1er avril 2027 » ne se coupe pas
+REG_LIBELLE = f"Prix régulier à partir du {REG_DEBUT_TEXTE}"
+
+def reg_ligne(r, suf=""):
+    """Le prix régulier annoncé comme prix futur, avec sa date (lu tel quel par les lecteurs d'écran)."""
+    return f'<small class="px-r">{REG_LIBELLE}{NB}:{NB}{prix(r)}{suf}</small>'
 
 def pct(p, r):
-    return round((1 - p / r) * 100) if r else 0
+    """Rabais en pour cent, arrondi vers le bas : la pastille ne promet jamais plus que le vrai rabais (55,7 % → 55 %)."""
+    return int((1 - p / r) * 100 + 1e-9) if r else 0
 
-def solde(p, r, des=False, cls="px", suf=""):
-    """Prix de lancement, prix régulier barré et pastille de rabais (prix seul quand il n'y a plus de rabais)."""
-    if not r or p >= r:
+def solde(p, r, des=False, cls="px", suf="", reg=True):
+    """Prix de lancement, pastille de rabais et prix régulier à venir, avec sa date (prix seul quand il n'y a plus de rabais).
+    reg=False : prix de lancement seul (petites cartes de navigation, où la phrase du prix régulier ne tient pas)."""
+    if not r or p >= r or not reg:
         return f'<span class="{cls}"><b>{"<small>dès</small> " if des else ""}{prix(p)}{suf}</b></span>'
-    return (f'<span class="{cls}"><b>{"<small>dès</small> " if des else ""}{prix(p)}{suf}</b><s aria-label="Prix régulier">{prix(r)}{suf}</s>'
-            f'<em class="off">−{pct(p, r)}{NB}%</em></span>')
+    return (f'<span class="{cls}"><b>{"<small>dès</small> " if des else ""}{prix(p)}{suf}</b>'
+            f'<em class="off">−{pct(p, r)}{NB}%</em>{reg_ligne(r, suf)}</span>')
 
 OPT = {o["id"]: o for g in cat["options"] for o in g["items"]}
 GAM = {g["id"]: g for g in cat["gammes"]}
@@ -120,11 +136,15 @@ FLECHE = '<svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h
 show = [t for t in cat["templates"] if not t.get("vedette")]
 shops = [t for t in cat["templates"] if t.get("vedette")]
 
-# rabais maximal affiché (« jusqu'à −X % »)
+# Rabais global annoncé (bandeau, titre des prix) : celui de la grande majorité des produits, jamais le plus gros. Un « jusqu'à −X % »
+# appuyé sur un seul produit (la Trousse, −55 %) donnerait une fausse impression générale (Loi sur la concurrence, art. 52 et 74.01) :
+# on annonce le rabais le plus fréquent, sans « jusqu'à » ; chaque carte garde sa pastille exacte (pct, arrondie vers le bas).
 tous = [(g["prix"], g["regulier"]) for g in cat["gammes"]] + [(o["prix"], o["regulier"]) for o in OPT.values()] \
      + [(f["prix"], f["regulier"]) for f in cat["forfaits"]] + [(f["prix"], f["regulier"]) for f in cat["createur_marque"]["forfaits"]] \
      + [(f["prix"], f["regulier"]) for f in cat["mise_en_ligne"]["forfaits"]]
-MAX_OFF = max(pct(p, r) for p, r in tous)
+_rabais = [pct(p, r) for p, r in tous if r and p < r]
+RABAIS = max(set(_rabais), key=lambda x: (_rabais.count(x), -x)) if _rabais else 0      # le plus fréquent (à égalité, le plus petit)
+assert _rabais.count(RABAIS) * 4 >= len(_rabais) * 3, f"Rabais global : −{RABAIS} % ne vaut que pour {_rabais.count(RABAIS)} produits sur {len(_rabais)} ; revoir le bandeau"
 ESS = GAM["essentiel"]
 
 # ---------------------------------------------------------------- emblèmes (un dessin par sujet, en code)
@@ -159,7 +179,7 @@ for i, t in enumerate(show):
     rail.append(f'<li><a href="#t-{t["id"]}" data-id="{t["id"]}" data-cat="{t["categorie"]}" aria-controls="t-{t["id"]}"{" class=\"on\" aria-current=\"true\"" if on else ""}>'
                 f'<span class="rl-m">{E(t["metier"])}</span><span class="rl-p">{prix(p, True)}</span></a></li>')
     incl = " + ".join([g["nom"]] + [OPT[o]["nom"] for o in t["inclus"]])
-    opts = "".join(f'<li title="{E(OPT[o]["desc"])}"><span>{E(OPT[o]["nom"])}</span><b>{prix(OPT[o]["prix"], OPT[o].get("des"))}</b>{barre(OPT[o]["prix"], OPT[o]["regulier"])}</li>' for o in t["recommandees"])
+    opts = "".join(f'<li title="{E(OPT[o]["desc"])}"><span>{E(OPT[o]["nom"])}</span><b>{prix(OPT[o]["prix"], OPT[o].get("des"))}</b></li>' for o in t["recommandees"])
     chaps.append(f'''<article class="chap{" on" if on else ""}" id="t-{t["id"]}" data-id="{t["id"]}" data-cat="{t["categorie"]}" data-url="{slug_url(t["apercu"]["marque"])}">
   <div class="chap-top"><span class="chap-type">{E(t["type"])}</span></div>
   <h3 class="chap-m">{E(t["metier"])}</h3>
@@ -234,10 +254,11 @@ def mens(o):
 ol = []
 for grp in cat["options"]:
     ol.append(f'<div class="ol-g"><h4>{E(grp["groupe"])}</h4><ul>' + "".join(
-        f'<li><span>{E(o["nom"])}<small>{E(o["desc"])}</small></span><span class="ol-p">{barre(o["prix"], o["regulier"])}<b>{prix(o["prix"], o.get("des"))}{mens(o)}</b></span></li>' for o in grp["items"]) + "</ul></div>")
+        f'<li><span>{E(o["nom"])}<small>{E(o["desc"])}</small></span><span class="ol-p"><b>{prix(o["prix"], o.get("des"))}{mens(o)}</b></span></li>' for o in grp["items"]) + "</ul></div>")
 
-fo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["texte"])}</span></div><strong>{f'<s>{p["regulier"]}{NB}$</s>' if p["regulier"] > p["prix"] else ""}{p["prix"]}{NB}$<small>/mois</small></strong></li>' for p in cat["forfaits"]) + "</ul>"
-mo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["delai"])} · {E(p["texte"])}</span></div><strong>{f'<s>{p["regulier"]}{NB}$</s>' if p["regulier"] > p["prix"] else ""}{p["prix"]}{NB}$</strong></li>' for p in cat["mise_en_ligne"]["forfaits"]) + "</ul>"
+# listes denses (prix ligne par ligne) : prix de lancement seul, jamais de prix régulier barré (voir REG_LIBELLE)
+fo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["texte"])}</span></div><strong>{p["prix"]}{NB}$<small>/mois</small></strong></li>' for p in cat["forfaits"]) + "</ul>"
+mo = '<ul class="plans">' + "".join(f'<li><div><b>{E(p["nom"])}</b><span>{E(p["delai"])} · {E(p["texte"])}</span></div><strong>{p["prix"]}{NB}$</strong></li>' for p in cat["mise_en_ligne"]["forfaits"]) + "</ul>"
 
 # « J'ai déjà un site » (étape 1 du configurateur) : écrit dans la page avec le même balisage que site.js (CF.init), qui le remplace
 # à l'identique : le haut du configurateur est complet dès le premier rendu, sans attendre site.js.
@@ -283,7 +304,7 @@ R = {
     "GAMMES": "".join(gm), "OPTIONS": '<div class="ol">' + "".join(ol) + "</div>", "FORFAITS": fo, "MEL_LISTE": mo, "REFS": refs, "CFG_EX": cfg_ex,
     "FORFAITS_CARTES": forfaits_cartes(),
     "N_TEMPLATES": str(len(cat["templates"])), "N_SHOW": str(len(show)),
-    "MAX_OFF": f"{MAX_OFF}{NB}%", "SOLDE_FIN": E(SOLDE["fin_texte"]), "SOLDE_TEXTE": E(SOLDE["texte"]),
+    "RABAIS": f"{RABAIS}{NB}%", "SOLDE_FIN": E(SOLDE["fin_texte"]), "REG_DEBUT": REG_DEBUT_TEXTE, "SOLDE_TEXTE": E(SOLDE["texte"]),
     "DES_MIN": prix(ESS["prix"]), "DES_MIN_REG": prix(ESS["regulier"]),
     "PRIX_MINI": prix(GAM["minimaliste"]["prix"]), "PRIX_HAUT": prix(GAM["haut"]["prix"]),
     "DELAI_ESS": E(ESS["delai"]), "DELAI_MINI": E(GAM["minimaliste"]["delai"]), "DELAI_HAUT": E(GAM["haut"]["delai"]),
@@ -404,7 +425,7 @@ def entete(p):
     cle = p["cle"]
     liens = "".join(f'<a href="{lien(c)}"{" aria-current=\"page\"" if c == cle else ""}>{E(PAGES[c]["nav"])}{"<span class=\"pg-u\" aria-hidden=\"true\"></span>" if c == cle else ""}</a>' for c in ORDRE_NAV)
     ici = cle == "soumission"
-    promo = (f'<!--lancement--><a class="pg-promo" href="{RR}soumission/#prix" data-fin="{SOLDE["fin"]}"><span class="pg-promo-l">Prix de lancement : jusqu\'à −{MAX_OFF}{NB}%</span><span class="pg-promo-c"><span class="pg-promo-m">Lancement : </span>−{MAX_OFF}{NB}%</span><b class="pg-promo-j"></b></a><!--/lancement-->')
+    promo = (f'<!--lancement--><a class="pg-promo" href="{RR}soumission/#prix" data-fin="{SOLDE["fin"]}"><span class="pg-promo-l">Prix de lancement : −{RABAIS}{NB}%</span><span class="pg-promo-c"><span class="pg-promo-m">Lancement : </span>−{RABAIS}{NB}%</span><b class="pg-promo-j"></b></a><!--/lancement-->')
     return f'''<header class="pg-entete">
   <div class="pg-entete-in">
     <a class="pg-logo" href="{{{{ACCUEIL}}}}" aria-label="LMS Digital, accueil"{" aria-current=\"page\"" if cle == "accueil" else ""}>{LOGO}<span>LMS <b>Digital</b></span></a>
@@ -501,7 +522,7 @@ def cartes_accueil():
             px = '<span class="pg-carte-p"><b>Prix en direct</b></span>'
         else:
             lib, p0, r0, suf = PRIX_PAGE[c]
-            px = f'<span class="pg-carte-p">{solde(p0, r0, True, "px", suf)}</span>'
+            px = f'<span class="pg-carte-p">{solde(p0, r0, True, "px", suf, reg=False)}</span>'
         out.append(f'<li><a class="pg-carte{" pg-carte-go" if c == "soumission" else ""}" href="{lien(c)}">{emb(c, "pg-carte-emb", vt=True)}'
                    f'<span class="pg-carte-n">{E(q.get("carte_nom") or q["nom"])}</span><span class="pg-carte-d">{E(q["carte"])}</span>{px}</a></li>')
     return '<ul class="pg-cartes">' + "".join(out) + "</ul>"
@@ -588,10 +609,6 @@ def jsonld(p, page):
 # Les guides entrent dans PAGES : la boucle de rendu les écrit et les met au sitemap ; la navigation principale ne change pas.
 # Pour les articles seulement : tête de page (fil à 3 niveaux, sommaire), « Étape suivante » vers /soumission/, JSON-LD Article.
 # Pour /guides/ : JSON-LD CollectionPage. Le pied de page de toutes les pages reçoit un lien « Guides » après « Questions ».
-MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
-def date_fr(d):
-    a, m, j = (int(x) for x in d.split("-"))
-    return f"{'1er' if j == 1 else j}{NB}{MOIS[m - 1]} {a}"
 fr = TYPO.fr          # espaces insécables (data/typo.json) : le deux-points ne commence jamais une ligne
 def mots(h):
     return len([w for w in _txt(re.sub(r"\{\{[A-Z_0-9]+\}\}", "", h)).split() if re.search(r"\w", w)])
@@ -608,7 +625,8 @@ for g in GUIDES:
 
 def _gd_tableau(legende, lignes, col="Forfait"):
     """(nom, délai, prix, régulier, « dès ») → tableau ; la colonne « lancement » disparaît après solde.fin."""
-    tete = '<th scope="col" class="n">Lancement</th><th scope="col" class="n">Régulier</th>' if not TERMINE else '<th scope="col" class="n">Prix</th>'
+    tete = (f'<th scope="col" class="n">Prix de lancement<small>jusqu\'au {E(SOLDE["fin_texte"])}</small></th>'
+            f'<th scope="col" class="n">Prix régulier<small>à partir du {REG_DEBUT_TEXTE}</small></th>') if not TERMINE else '<th scope="col" class="n">Prix</th>'
     corps = "".join(f'<tr><th scope="row">{E(n)}<small>{E(d)}</small></th>'
                     + (f'<td class="n"><b>{prix(p, des)}</b></td><td class="n">{prix(r, des)}</td>' if not TERMINE else f'<td class="n"><b>{prix(r, des)}</b></td>')
                     + "</tr>" for n, d, p, r, des in lignes)
@@ -879,7 +897,7 @@ for f in sorted(VERSIONS.glob("conditions-*.html")):
     (ROOT / p["chemin"]).write_text(page, encoding="utf-8")
     ECRITS.append((p["chemin"], p["chemin"]))
     print(f"{p['chemin']} :", len(page), "octets")
-print(len(show), "modèles métier ·", len(shops), "boutiques · rabais max", MAX_OFF, "%")
+print(len(show), "modèles métier ·", len(shops), "boutiques · rabais annoncé", RABAIS, "% (" + str(_rabais.count(RABAIS)) + " produits sur " + str(len(_rabais)) + ")")
 
 # ---------------------------------------------------------------- robots.txt et sitemap.xml
 # lastmod = date du dernier changement réel de la page (empreinte sans le ?v= du build), pas la date du build.

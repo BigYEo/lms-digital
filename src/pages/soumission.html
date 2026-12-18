@@ -89,7 +89,7 @@ scripts: apercus marque site
           <label class="cfg-f"><span>Courriel *</span><input type="email" name="courriel" required maxlength="160" autocomplete="email" inputmode="email" spellcheck="false" autocapitalize="off" aria-describedby="cfE-courriel"><small class="cfg-fe" id="cfE-courriel"></small></label>
           <label class="cfg-f"><span>Nom de l'entreprise *</span><input name="entreprise" required maxlength="160" autocomplete="organization" aria-describedby="cfE-entreprise"><small class="cfg-fe" id="cfE-entreprise"></small></label>
           <label class="cfg-f"><span>Téléphone <i>(facultatif)</i></span><input type="tel" name="telephone" maxlength="40" autocomplete="tel" inputmode="tel" aria-describedby="cfE-telephone"><small class="cfg-fe" id="cfE-telephone"></small></label>
-          <label class="cfg-f"><span>Région</span><select name="region"><option value="QC">Québec (TPS + TVQ)</option><option value="ON">Ontario (TVH)</option></select></label>
+          <label class="cfg-f"><span>Province de l'entreprise</span><select name="region" autocomplete="address-level1"><option value="QC">Québec (TPS + TVQ)</option><option value="ON">Ontario (TVH)</option></select></label>
         </div>
         <label class="hp" aria-hidden="true">Ne pas remplir<input name="site_web" tabindex="-1" autocomplete="off"></label>
         <details class="cfg-plus" id="cfgPlus"><summary>Ajouter un message<span id="cfgPlusRefs"> ou des sites que vous aimez</span><i>(facultatif)</i></summary>
@@ -97,7 +97,7 @@ scripts: apercus marque site
           <div id="cfgRefsSlot"></div>
         </details>
         <div class="cfg-rass" id="cfgRass"></div>
-        <p class="legal">Vos renseignements servent seulement à préparer votre projet et votre soumission. Ils ne sont jamais vendus. Détails dans notre <a href="{{R}}confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a> ; responsable : {{RESPONSABLE}}. Si vous acceptez la soumission, nos <a href="{{R}}conditions.html" target="_blank" rel="noopener">conditions de service</a> s'appliquent.</p>
+        <p class="legal">Vos renseignements servent seulement à préparer votre projet et votre soumission. Ils ne sont jamais vendus. Détails dans notre <a href="{{R}}confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a> ; responsable : {{RESPONSABLE}}. Si vous acceptez la soumission, nos <a href="{{R}}conditions.html" target="_blank" rel="noopener">conditions de service</a> s'appliquent, et on vous demande alors l'adresse de votre entreprise, seulement pour la facture et les taxes.</p>
       </div>
       <div class="cfg-nav" id="cfgNav"><a class="cfg-mini" id="cfgMini" href="#cfgSum"><small>Votre total s'affiche ici</small></a><span class="cfg-err" id="cfgErr" role="alert"></span><button type="button" class="btn" id="cfgNext"><span class="l-l">Continuer vers le design</span><span class="l-c">Continuer</span><svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
       <div class="cfg-done" id="cfgDone" hidden tabindex="-1"></div>
@@ -124,7 +124,7 @@ scripts: apercus marque site
 <!-- PRIX -->
 <section class="prix" id="prix">
   <header class="sec-head wrap">
-    <h2><!--lancement-->Prix de lancement : jusqu'à −{{MAX_OFF}} sur tout.<!--/lancement--><!--regulier-->Le prix d'un site web, affiché et sans surprise.<!--/regulier--></h2>
+    <h2><!--lancement-->Prix de lancement : −{{RABAIS}} sur presque tout.<!--/lancement--><!--regulier-->Le prix d'un site web, affiché et sans surprise.<!--/regulier--></h2>
     <p class="sec-sub">{{SOLDE_TEXTE}}<!--lancement--> Prix de lancement en vigueur jusqu'au {{SOLDE_FIN}}.<!--/lancement--></p>
   </header>
   <div class="gammes wrap">{{GAMMES}}</div>

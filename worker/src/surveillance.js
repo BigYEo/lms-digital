@@ -19,6 +19,7 @@
  * Aucun import : l'envoi de courriel (envoyerCourriel de index.js) est passé en paramètre.
  * Tout le code finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés sv / SV_.
  */
+import { LMS_IDENT } from "./sites.js";
 export const SQL_SURVEILLANCE = [
   "CREATE TABLE IF NOT EXISTS surveillance (site_id TEXT PRIMARY KEY, url TEXT, etat TEXT NOT NULL DEFAULT 'attente', depuis TEXT, echecs INTEGER NOT NULL DEFAULT 0, premier_echec TEXT, derniere_verif TEXT, ms INTEGER, code INTEGER, detail TEXT, methode TEXT, alerte INTEGER NOT NULL DEFAULT 0, en_ligne TEXT, surveiller INTEGER NOT NULL DEFAULT 1, rapport INTEGER NOT NULL DEFAULT 1, domaine_expire TEXT, maj TEXT, domaine_expire_source TEXT, domaine_verifie TEXT)",
   "CREATE TABLE IF NOT EXISTS surveillance_jours (site_id TEXT NOT NULL, jour TEXT NOT NULL, verifs INTEGER NOT NULL DEFAULT 0, reussites INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, jour))",
@@ -450,7 +451,7 @@ function svRapport(s, periode, { verifs, reussites, pannes, messages, debut, mai
     "Une question, ou un changement à apporter à votre site ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
     "L'équipe LMS Digital", "",
     "—",
-    "LMS Digital · lmsdigital.ca · 819 921-2085 · info@lmsdigital.ca",
+    LMS_IDENT,                                                    // LCAP : nom, adresse postale et coordonnées (sites.js)
     "Vous recevez ce rapport mensuel parce que LMS Digital héberge votre site. Pour ne plus le recevoir, répondez « désabonner »."
   ].filter(x => x !== null);
   return { objet: `Rapport mensuel de votre site · ${mois} · ${s.domaine}`, corps: corps.join("\n") };

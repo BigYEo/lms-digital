@@ -37,7 +37,7 @@
  * Plafond commun des courriels (src/envois.js) : COURRIELS_JOUR (100 par défaut), seuils COURRIELS_SEUIL_BAS / _NORMAL / _ALERTE (%).
  */
 const courriels = {"version":"2026-12-16","note":"Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).","expediteur":{"nom":"LMS Digital","adresse":"info@lmsdigital.ca","repondre_a":"info@lmsdigital.ca"},"pied":"—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html","modeles":[{"id":"accuse_reception","declencheur":"Demande reçue par le configurateur","delai":"Immédiat","objet":"Demande {code} reçue : votre soumission arrive d'ici 24 h","texte":"Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (le prix exact est celui de votre soumission)\n\nLa suite :\n1. On vérifie votre projet.\n2. Vous recevez votre soumission écrite d'ici 24 h, avec un lien pour l'accepter.\n3. Vous l'acceptez et payez en ligne le dépôt de 50 % (le montant complet pour une commande de marque seule). Pour un site, vous remplissez ensuite le questionnaire de démarrage : la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"},{"id":"maquette_prete","declencheur":"Maquette publiée","delai":"48 h maximum après la demande","objet":"Votre maquette {entreprise} est prête","texte":"Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix : {total_avant_taxes} avant taxes, garanti jusqu'au {date_validite}.\n\nElle vous plaît ? Acceptez-la et payez le dépôt de 50 % ({montant_depot} taxes incluses), et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"},{"id":"relance_maquette","declencheur":"Maquette sans réponse","delai":"3 jours après « maquette_prete », une seule fois","objet":"Votre maquette vous attend toujours","texte":"Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"},{"id":"recu_depot","declencheur":"Paiement du dépôt confirmé","delai":"Immédiat","objet":"Reçu : dépôt de {montant_paye} pour {entreprise}","texte":"Bonjour {prenom},\n\nMerci, votre dépôt est reçu. Prochaine étape : le questionnaire de démarrage. La production de votre site commence dès qu'on le reçoit.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nLe délai de {delai} compte à partir de la réception du questionnaire. Remplissez-le dès que possible :\n{lien_questionnaire}\nVous y donnez vos textes (ou dites-nous si on les rédige), vos photos, votre logo et les accès dont on a besoin, s'il y a lieu.\n\nL'équipe LMS Digital"},{"id":"site_pret","declencheur":"Site terminé, avant mise en ligne","delai":"À la fin de la production","objet":"Votre site est prêt : dernière étape avant la mise en ligne","texte":"Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Approuvez votre site sur votre page de suivi :\n{lien_approbation}\nEnsuite, vous payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine}.\n\nIl reste une correction ? Répondez à ce courriel avec la liste, en une seule fois. Il vous reste {rondes_restantes} série(s) de corrections incluse(s).\n\nL'équipe LMS Digital"},{"id":"site_en_ligne","declencheur":"Mise en ligne terminée","delai":"Immédiat","objet":"{domaine} est en ligne !","texte":"Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"},{"id":"kit_marque_livre","declencheur":"Achat de la Trousse de marque payé","delai":"Immédiat","objet":"Vos fichiers de marque {nom_marque} sont prêts","texte":"Bonjour {prenom},\n\nMerci pour votre achat ! Votre Trousse de marque, sans filigrane, se télécharge tout de suite sur la page de votre commande :\n{lien_telechargement}\n(Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicône\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"},{"id":"rappel_renouvellement","declencheur":"Renouvellement annuel à venir (domaine ou abonnement annuel)","delai":"60 jours, puis 45 jours avant l'échéance (domaines : worker/src/domaines.js)","objet":"Renouvellement de {element} le {date_renouvellement}","texte":"Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"},{"id":"echec_paiement","declencheur":"Paiement d'abonnement refusé","delai":"Immédiat, puis 3 et 7 jours après","objet":"Paiement refusé pour {element}","texte":"Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"}]};
-const catalogue = {"version":"2026-12-16h","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-17","legal_maj_texte":"17 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":129,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Profil d'entreprise Google optimisé","Référencement de base"],"regulier":259},{"id":"minimaliste","nom":"Minimaliste","prix":349,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","Référencement local page par page","Statistiques de visite sans témoins","Liens vers vos réseaux sociaux"],"regulier":699},{"id":"haut","nom":"Haut de gamme","prix":999,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée : 3D, réservation ou portail"],"sans_inclus":{"redaction":"Vous fournissez vos textes ; on les met en page.","anglais":"Votre site sera en français seulement."},"desc_inclus":{"redaction":"On écrit les textes de toutes vos pages, pensés pour Google.","anglais":"Tout le site traduit en anglais, avec un bouton FR / EN."},"regulier":1999}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":59,"regulier":119,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":119,"regulier":239,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":29,"regulier":59,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":79,"regulier":159,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":119,"regulier":239,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":89,"regulier":179,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":109,"regulier":219,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":149,"regulier":299,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":129,"regulier":259,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":399,"regulier":799,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Importation de produits (jusqu'à 50)","prix":79,"regulier":159,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur en livraison directe","prix":149,"regulier":299,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":149,"regulier":299,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":399,"des":true,"regulier":799,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":799,"des":true,"regulier":1599,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true}]},{"groupe":"Applications intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":149,"mensuel":19,"regulier":299,"mensuel_regulier":39,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une application","prix":99,"regulier":199,"desc":"On branche votre outil : agenda, gestion de la relation client, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":599,"des":true,"mensuel":19,"regulier":1199,"mensuel_regulier":39,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"Application de gestion sur mesure","prix":1299,"des":true,"mensuel":49,"regulier":2599,"mensuel_regulier":99,"desc":"Une application faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":129,"regulier":259,"desc":"Nous peaufinons votre logo : 3 propositions, 2 séries de corrections."},{"id":"marque","nom":"Image de marque complète","prix":349,"regulier":699,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":19,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca (autres extensions au prix coûtant), surveillance.","regulier":39},{"id":"courriel","nom":"Courriel pro","prix":9,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":15},{"id":"tranquillite","nom":"Tranquillité","prix":39,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":79},{"id":"seo","nom":"Référencement local","prix":149,"texte":"Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.","regulier":299},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).","regulier":299},{"id":"croissance","nom":"Croissance","prix":349,"texte":"Référencement local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.","regulier":699}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Trousse autonome","prix":35,"delai":"Téléchargé tout de suite après le paiement","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicône","Fiche couleurs et polices"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":129,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 séries de corrections","Tous les fichiers de la trousse autonome"],"regulier":259},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":349,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule (fichier prêt à imprimer)"],"regulier":699}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"sans_option":{"galerie":"Vos réalisations s'afficheront en 3 à 6 photos fixes avec une légende, sans filtre ni curseur avant/après."},"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"sans_option":{"soumission":"Le site affichera un formulaire « Demander une soumission » (adresse, type de toit, précisions) : vous répondez avec votre prix."},"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé pour Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Profil d'entreprise Google optimisé","Service d'urgence 24 h/24, 7 j/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Page d'urgence pour vos annonces","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"sans_option":{"paiements":"Vos forfaits gardent leur prix affiché : le bouton « Réserver ma date » mène à un formulaire, et le dépôt se paie selon vos modes habituels."},"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"sans_option":{"rdv":"Le site affichera un formulaire « Demander une visite » : vous confirmez la date au client."},"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (application)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"sans_option":{"soumission":"Le site affichera un tableau de vos prix et un formulaire « Réserver ma place ».","paiements":"Vos clients réservent par le formulaire ou au téléphone et vous paient selon vos modes habituels (virement, chèque), sans paiement ni signature en ligne."},"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"sans_option":{"rdv":"Le site affichera un bouton « Réserver » qui appelle le restaurant, et un formulaire de demande de réservation si vous le voulez."},"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"sans_option":{"rdv":"Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.","paiements":"Vos prix par forfait restent affichés : vos clients paient après le service, selon vos modes de paiement."},"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (livraison directe)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"requises":{"boutique":"c'est la boutique en ligne de ce modèle"},"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"sans_option":{"boutique":"Votre catalogue sera une vitrine : réservation par téléphone ou formulaire, paiement en boutique."},"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":149,"regulier":299,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, profil d'entreprise Google"]},{"id":"legale","nom":"Mise en ligne légale","prix":199,"regulier":399,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus ce que la loi demande à un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité et responsable des renseignements personnels (Loi 25)","Sans témoins de suivi ; bandeau de consentement si vous en ajoutez un jour","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":349,"regulier":699,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]},"existant":{"titre":"J'ai déjà un site","texte":"Le refaire sur un modèle, le déménager chez nous, le faire trouver sur Google ou le faire entretenir.","buts":[{"id":"refaire","nom":"Le refaire, plus moderne","texte":"Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel.","option":"migration"},{"id":"heberger","nom":"Le déménager chez nous","texte":"Tel quel, à votre nom : hébergement, cadenas HTTPS et surveillance.","mise_en_ligne":"express","forfaits":["hebergement"]},{"id":"google","nom":"Être trouvé sur Google","texte":"Référencement local : fiche Google suivie, une page ou un article par mois, rapport mensuel.","mise_en_ligne":"express","forfaits":["hebergement","seo"],"note":"Pour ajouter une page ou un article à votre site chaque mois, on l'héberge chez nous : c'est le forfait Hébergement.","ailleurs":"Le référencement local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."},{"id":"entretenir","nom":"Le faire entretenir","texte":"Tranquillité : hébergement, sauvegardes et 30 minutes de modifications par mois.","mise_en_ligne":"express","forfaits":["tranquillite"]}],"plateformes":[{"id":"html","nom":"Des fichiers HTML","texte":"Codé à la main, sans tableau de bord pour le modifier."},{"id":"wordpress","nom":"WordPress","texte":"Avec un tableau de bord WordPress.","pourquoi":"WordPress a besoin d'un serveur PHP et d'une base de données. Nos sites tournent sur une plateforme statique, plus rapide et plus sûre, qui ne fait pas tourner WordPress : on ne peut pas l'héberger tel quel."},{"id":"constructeur","nom":"Wix, Squarespace, GoDaddy ou Shopify","texte":"Un constructeur de site en ligne, avec abonnement.","pourquoi":"Ces plateformes ne laissent pas emporter un site : il ne fonctionne que chez elles. On ne peut donc pas le déménager tel quel."},{"id":"inconnu","nom":"Je ne sais pas","texte":"Aucun problème : on regarde pour vous.","pourquoi":"Sans savoir comment votre site est fait, on ne peut pas vous promettre de le déménager tel quel."}],"hebergent":["hebergement","tranquillite"],"demenagement":["Votre site copié tel quel, sans rien changer","Votre domaine transféré à votre nom (.ca ou .com : 1re année incluse)","Cadenas HTTPS (certificat SSL)","1 adresse courriel pro configurée","Google Search Console et profil d'entreprise Google"],"verification":"Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.","etude":"On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."}};
+const catalogue = {"version":"2026-12-16h","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-17","legal_maj_texte":"17 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":129,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Profil d'entreprise Google optimisé","Référencement de base"],"regulier":259},{"id":"minimaliste","nom":"Minimaliste","prix":349,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","Référencement local page par page","Statistiques de visite sans témoins","Liens vers vos réseaux sociaux"],"regulier":699},{"id":"haut","nom":"Haut de gamme","prix":999,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée : 3D, réservation ou portail"],"sans_inclus":{"redaction":"Vous fournissez vos textes ; on les met en page.","anglais":"Votre site sera en français seulement."},"desc_inclus":{"redaction":"On écrit les textes de toutes vos pages, pensés pour Google.","anglais":"Tout le site traduit en anglais, avec un bouton FR / EN."},"regulier":1999}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":59,"regulier":119,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":119,"regulier":239,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":29,"regulier":59,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":79,"regulier":159,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":119,"regulier":239,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":89,"regulier":179,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":109,"regulier":219,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":149,"regulier":299,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":129,"regulier":259,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":399,"regulier":799,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Importation de produits (jusqu'à 50)","prix":79,"regulier":159,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur en livraison directe","prix":149,"regulier":299,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":149,"regulier":299,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":399,"des":true,"regulier":799,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":799,"des":true,"regulier":1599,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true}]},{"groupe":"Applications intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":149,"mensuel":19,"regulier":299,"mensuel_regulier":39,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une application","prix":99,"regulier":199,"desc":"On branche votre outil : agenda, gestion de la relation client, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":599,"des":true,"mensuel":19,"regulier":1199,"mensuel_regulier":39,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"Application de gestion sur mesure","prix":1299,"des":true,"mensuel":49,"regulier":2599,"mensuel_regulier":99,"desc":"Une application faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":129,"regulier":259,"desc":"Nous peaufinons votre logo : 3 propositions, 2 séries de corrections."},{"id":"marque","nom":"Image de marque complète","prix":349,"regulier":699,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":19,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca (autres extensions au prix coûtant), surveillance.","regulier":39},{"id":"courriel","nom":"Courriel pro","prix":9,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":15},{"id":"tranquillite","nom":"Tranquillité","prix":39,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":79},{"id":"seo","nom":"Référencement local","prix":149,"texte":"Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.","regulier":299},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).","regulier":299},{"id":"croissance","nom":"Croissance","prix":349,"texte":"Référencement local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.","regulier":699}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Trousse autonome","prix":35,"delai":"Téléchargé tout de suite après le paiement","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicône","Fiche couleurs et polices"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":129,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 séries de corrections","Tous les fichiers de la trousse autonome"],"regulier":259},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":349,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule (fichier prêt à imprimer)"],"regulier":699}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"sans_option":{"galerie":"Vos réalisations s'afficheront en 3 à 6 photos fixes avec une légende, sans filtre ni curseur avant/après."},"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"sans_option":{"soumission":"Le site affichera un formulaire « Demander une soumission » (adresse, type de toit, précisions) : vous répondez avec votre prix."},"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé pour Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Profil d'entreprise Google optimisé","Service d'urgence 24 h/24, 7 j/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Page d'urgence pour vos annonces","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"sans_option":{"paiements":"Vos forfaits gardent leur prix affiché : le bouton « Réserver ma date » mène à un formulaire, et le dépôt se paie selon vos modes habituels."},"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"sans_option":{"rdv":"Le site affichera un formulaire « Demander une visite » : vous confirmez la date au client."},"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (application)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"sans_option":{"soumission":"Le site affichera un tableau de vos prix et un formulaire « Réserver ma place ».","paiements":"Vos clients réservent par le formulaire ou au téléphone et vous paient selon vos modes habituels (virement, chèque), sans paiement ni signature en ligne."},"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"sans_option":{"rdv":"Le site affichera un bouton « Réserver » qui appelle le restaurant, et un formulaire de demande de réservation si vous le voulez."},"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"sans_option":{"rdv":"Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.","paiements":"Vos prix par forfait restent affichés : vos clients paient après le service, selon vos modes de paiement."},"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (livraison directe)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"requises":{"boutique":"c'est la boutique en ligne de ce modèle"},"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"sans_option":{"boutique":"Votre catalogue sera une vitrine : réservation par téléphone ou formulaire, paiement en boutique."},"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":149,"regulier":299,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, profil d'entreprise Google","Politique de confidentialité de base (Loi 25) et avis sous le formulaire"]},{"id":"legale","nom":"Mise en ligne légale","prix":199,"regulier":399,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus les pages légales complètes d'un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité complète (Loi 25) : sécurité, incidents, évaluation des fournisseurs","Sans témoins de suivi ; bandeau de consentement si vous en ajoutez un jour","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":349,"regulier":699,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]},"existant":{"titre":"J'ai déjà un site","texte":"Le refaire sur un modèle, le déménager chez nous, le faire trouver sur Google ou le faire entretenir.","buts":[{"id":"refaire","nom":"Le refaire, plus moderne","texte":"Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel.","option":"migration"},{"id":"heberger","nom":"Le déménager chez nous","texte":"Tel quel, à votre nom : hébergement, cadenas HTTPS et surveillance.","mise_en_ligne":"express","forfaits":["hebergement"]},{"id":"google","nom":"Être trouvé sur Google","texte":"Référencement local : fiche Google suivie, une page ou un article par mois, rapport mensuel.","mise_en_ligne":"express","forfaits":["hebergement","seo"],"note":"Pour ajouter une page ou un article à votre site chaque mois, on l'héberge chez nous : c'est le forfait Hébergement.","ailleurs":"Le référencement local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."},{"id":"entretenir","nom":"Le faire entretenir","texte":"Tranquillité : hébergement, sauvegardes et 30 minutes de modifications par mois.","mise_en_ligne":"express","forfaits":["tranquillite"]}],"plateformes":[{"id":"html","nom":"Des fichiers HTML","texte":"Codé à la main, sans tableau de bord pour le modifier."},{"id":"wordpress","nom":"WordPress","texte":"Avec un tableau de bord WordPress.","pourquoi":"WordPress a besoin d'un serveur PHP et d'une base de données. Nos sites tournent sur une plateforme statique, plus rapide et plus sûre, qui ne fait pas tourner WordPress : on ne peut pas l'héberger tel quel."},{"id":"constructeur","nom":"Wix, Squarespace, GoDaddy ou Shopify","texte":"Un constructeur de site en ligne, avec abonnement.","pourquoi":"Ces plateformes ne laissent pas emporter un site : il ne fonctionne que chez elles. On ne peut donc pas le déménager tel quel."},{"id":"inconnu","nom":"Je ne sais pas","texte":"Aucun problème : on regarde pour vous.","pourquoi":"Sans savoir comment votre site est fait, on ne peut pas vous promettre de le déménager tel quel."}],"hebergent":["hebergement","tranquillite"],"demenagement":["Votre site copié tel quel, plus la politique de confidentialité et l'avis sous le formulaire s'il en a un (Loi 25)","Votre domaine transféré à votre nom (.ca ou .com : 1re année incluse)","Cadenas HTTPS (certificat SSL)","1 adresse courriel pro configurée","Google Search Console et profil d'entreprise Google"],"verification":"Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.","etude":"On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."}};
 // typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
 /* ---- typo.js (intégré) ---- */
 /**
@@ -512,14 +512,25 @@ async function tauxTaxes(env, region) {
 
 const courrielValide = s => /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(String(s || ""));
 
+/**
+ * Client Stripe de la demande. Adresse d'affaires donnée à l'acceptation (donnees.adresse_affaires, soumission.js) : elle va au client
+ * Stripe, qui l'imprime sur ses factures ; sinon, comme avant, la province seulement. Aucun appel de plus : elle part avec la création.
+ */
 async function creerClient(env, d) {
+  const a = adresseClient(d);
   return appel(env, "POST", "customers", {
     name: d.nom || d.entreprise, email: courrielValide(d.contact) ? d.contact : undefined,
     phone: courrielValide(d.contact) ? undefined : d.contact,
     description: d.entreprise, preferred_locales: ["fr-CA"],
-    address: { country: "CA", state: d.region === "ON" ? "ON" : "QC" },
+    address: a ? { line1: a.rue, city: a.ville, postal_code: a.code_postal, state: a.province, country: "CA" } : { country: "CA", state: d.region === "ON" ? "ON" : "QC" },
     metadata: { demande: d.id, entreprise: d.entreprise }
-  }, { idem: "lms-client-" + d.id });
+  }, { idem: "lms-client-" + d.id + (a ? "-" + a.code_postal.replace(" ", "") : "") });
+}
+/** Adresse d'affaires gardée avec la demande (forme vérifiée à l'acceptation), ou null. */
+function adresseClient(d) {
+  const a = d && d.donnees && d.donnees.adresse_affaires;
+  const ok = v => typeof v === "string" && v.length > 1 && v.length <= 120;
+  return a && typeof a === "object" && ok(a.rue) && ok(a.ville) && /^[A-Z]\d[A-Z] \d[A-Z]\d$/.test(a.code_postal || "") && /^[A-Z]{2}$/.test(a.province || "") ? a : null;
 }
 
 const TITRES = {
@@ -1149,11 +1160,66 @@ function taxes(cat, region, montantsCents) {
   return taux.map(([nom, pct]) => ({ nom, pct, montant: montantsCents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
 }
 
-/** Tout ce qu'affiche la soumission, en cents. Prix figés (d.fige, figer.js) : leurs lignes et leurs taux, plus les ajustements. */
+/* ------------------------------------------------------------------ adresse d'affaires : elle décide des taxes */
+/**
+ * ARC, mémorandum TPS/TVH 3-3-6 (lieu de fourniture d'un service) : le service est fourni dans la province de l'adresse d'affaires
+ * (ou du domicile) du client obtenue dans le cours normal des affaires ; un courriel ou une adresse IP ne compte pas. On la demande donc
+ * à l'acceptation de la soumission, avant toute facture (POST /s/<jeton>, index.js). La province vient de la première lettre du code
+ * postal (Postes Canada) et les taxes la suivent : Québec (G, H, J) → TPS + TVQ ; Ontario (K, L, M, N, P) → TVH.
+ * Ailleurs au Canada : comportement d'avant gardé (taxes de la province choisie au configurateur, Québec ou Ontario) ; l'adresse est
+ * notée telle quelle et LMS est avisé (à valider avec le comptable). Gardée dans demandes.donnees.adresse_affaires, détruite avec la demande.
+ */
+const ADR_PROVINCES = { A: "NL", B: "NS", C: "PE", E: "NB", G: "QC", H: "QC", J: "QC", K: "ON", L: "ON", M: "ON", N: "ON", P: "ON", R: "MB", S: "SK", T: "AB", V: "BC", X: "NT", Y: "YT" };
+const ADR_NOMS = { QC: "Québec", ON: "Ontario", NL: "Terre-Neuve-et-Labrador", NS: "Nouvelle-Écosse", PE: "Île-du-Prince-Édouard", NB: "Nouveau-Brunswick",
+  MB: "Manitoba", SK: "Saskatchewan", AB: "Alberta", BC: "Colombie-Britannique", NT: "Territoires du Nord-Ouest", NU: "Nunavut", YT: "Yukon" };
+/** Code postal canadien → « A1A 1A1 », ou null (lettres D, F, I, O, Q, U jamais utilisées ; W et Z jamais en premier). */
+function adrCodePostal(v) {
+  const s = String(v ?? "").toUpperCase().replace(/[\s-]/g, "");
+  return /^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]\d[ABCEGHJ-NPRSTV-Z]\d$/.test(s) ? s.slice(0, 3) + " " + s.slice(3) : null;
+}
+/** Province (code) d'un code postal ; X0A, X0B et X0C : Nunavut. */
+function adrProvince(cp) {
+  const c = adrCodePostal(cp);
+  return c ? (/^X0[ABC]/.test(c) ? "NU" : ADR_PROVINCES[c[0]]) : null;
+}
+/** Taxes de la soumission : celles de la province de l'adresse au Québec et en Ontario ; ailleurs, la province choisie au départ (comme avant). */
+const adrRegion = (province, regionChoisie) => (province === "QC" || province === "ON" ? province : regionChoisie === "ON" ? "ON" : "QC");
+const adrT = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001F\u007F\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+/**
+ * Champs « rue », « ville » et « code_postal » d'un formulaire (FormData ou objet) → { adresse, saisie } ou { erreurs, saisie }.
+ * saisie : ce que le client a tapé, pour le lui réafficher ; erreurs : un message par champ.
+ */
+function adrValider(f) {
+  const lire = k => (f && typeof f.get === "function" ? f.get(k) : f ? f[k] : null);
+  const saisie = { rue: adrT(lire("rue"), 120), ville: adrT(lire("ville"), 80), code_postal: adrT(lire("code_postal"), 12) };
+  const cp = adrCodePostal(saisie.code_postal), erreurs = {};
+  if (saisie.rue.length < 4 || !/\d/.test(saisie.rue) || (saisie.rue.match(/\p{L}/gu) || []).length < 2) erreurs.rue = "Indiquez le numéro et la rue (par exemple : 123, rue Principale).";
+  if (!/\p{L}{2}/u.test(saisie.ville)) erreurs.ville = "Indiquez la ville.";
+  if (!cp) erreurs.code_postal = "À vérifier (ex. : J8Y 1B5).";
+  if (Object.keys(erreurs).length) return { erreurs, saisie };
+  return { adresse: { rue: saisie.rue, ville: saisie.ville, code_postal: cp, province: adrProvince(cp) }, saisie: { ...saisie, code_postal: cp } };
+}
+/** Adresse d'affaires gardée avec la demande (donnees.adresse_affaires), revalidée, ou null. */
+function adrDe(d) {
+  const a = d && d.donnees && d.donnees.adresse_affaires;
+  if (!a || typeof a !== "object") return null;
+  const v = adrValider(a);
+  return v.adresse ? { ...a, ...v.adresse } : null;
+}
+/** « 123, rue Principale, Gatineau (QC) J8Y 1B5 » */
+const adrTexte = a => (a ? `${a.rue}, ${a.ville} (${a.province}) ${a.code_postal}` : "");
+/** Noms des taxes d'une province, avec leurs taux : « la TPS (5 %) et la TVQ (9,975 %) », « la TVH (13 %) ». */
+function adrNomsTaxes(cat, region) {
+  const t = ((cat.taxes && cat.taxes[region]) || cat.taxes.QC).map(([nom, pct]) => `la ${nom} (${String(pct).replace(".", ",")} %)`);
+  return t.length > 1 ? t.slice(0, -1).join(", ") + " et " + t.at(-1) : t[0];
+}
+
+/** Tout ce qu'affiche la soumission, en cents. Prix figés (d.fige, figer.js) : leurs lignes et leurs taux, plus les ajustements.
+ *  Les taux figés valent pour la province où ils ont été figés ; si l'adresse d'affaires mène à une autre province, ceux de cette province. */
 function chiffrer(cat, d) {
   const f = d.fige && Array.isArray(d.fige.lignes) ? d.fige : null;
   const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: f });
-  const T = f && Array.isArray(f.taux) ? { taxes: { [d.region]: f.taux, QC: f.taux } } : cat;
+  const T = f && Array.isArray(f.taux) && (f.region === "ON" ? "ON" : "QC") === (d.region === "ON" ? "ON" : "QC") ? { taxes: { [d.region]: f.taux, QC: f.taux } } : cat;
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
   const sous = lignes.reduce((t, l) => t + l.cents, 0);
@@ -1241,7 +1307,7 @@ a{color:var(--acd)}
 table{width:100%;border-collapse:collapse;margin:6px 0 0;font-variant-numeric:tabular-nums}td{padding:10px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;white-space:nowrap;padding-left:14px}
 tr.st td{border-bottom:0;padding:3px 0;color:var(--mut);font-size:14.5px}tr.st1 td{padding-top:11px}
 td small.desc{display:block;margin-top:2px;font-size:13px;line-height:1.45;color:var(--mut)}
-.nw{white-space:nowrap}.avant{margin:20px 0 0;padding:4px 0 0}.avant h2{margin-top:0}.avant ul.bon li{margin:6px 0}
+.nw{white-space:nowrap}.avant{margin:20px 0 0;padding:4px 0 0}.avant h2{margin-top:0}.avant ul.bon li{margin:6px 0}.action .avant{margin:4px 0 14px;padding:0}
 tr.tot td{border-top:2px solid var(--ink);border-bottom:0;font-weight:700;font-size:18px;padding-top:12px}
 .paie{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .paie div{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:12px 14px}.paie div+div{border-top:1px solid var(--line)}
@@ -1264,6 +1330,14 @@ label.ok{display:flex;gap:12px;align-items:flex-start;font-size:15px;cursor:poin
 .rassure li{display:flex;gap:10px;align-items:flex-start}.rassure svg{flex:none;width:18px;height:18px;margin-top:1px;color:var(--ok)}
 .valide{margin:14px 0 0;font-size:13.5px;color:var(--mut)}
 .etat{border-radius:12px;padding:12px 14px;margin:0 0 4px;background:var(--oks);color:var(--ok);font-weight:600}.err{background:#FDECEC;color:#A11A1F}
+/* adresse d'affaires (taxes et facture) */
+fieldset.adr{border:0;margin:14px 0 16px;padding:0}.adr legend{padding:0;font-weight:650;font-size:16px}.adr .aide{margin:2px 0 10px;font-size:14px;color:var(--ink2)}
+.adr label{display:block;font-size:14px;font-weight:600;margin:10px 0 4px}.adr input{display:block;width:100%;min-height:48px;padding:10px 12px;border:1px solid #C9C6BF;border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+.adr input[aria-invalid="true"]{border-color:#A11A1F;box-shadow:0 0 0 1px #A11A1F}.adr .fe{display:block;margin:4px 0 0;font-size:13.5px;color:#A11A1F}
+.adr2{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:0 10px}.adr .cp{text-transform:uppercase}
+.adr .note{margin:10px 0 0;font-size:12.5px;line-height:1.45;color:var(--mut)}
+.avis{border-radius:12px;padding:12px 14px;margin:0 0 14px;background:var(--acs);border:1px solid #F7C3AC;color:var(--ink)}.avis .t{display:block;font-size:16px;margin-bottom:4px}
+.avis p{margin:4px 0 0;font-size:14.5px}.avis ul{margin:6px 0 0;padding-left:20px;font-size:14.5px;font-variant-numeric:tabular-nums}.avis li{margin:2px 0}
 .lien2{display:inline-block;margin-top:12px;font-size:14.5px}
 .suite{margin:6px 0 0;padding-left:22px;color:var(--ink2)}.suite li{margin:5px 0;padding-left:2px}
 ul.bon{padding-left:20px;margin:6px 0;font-size:14px;color:var(--ink2)}ul.bon li{margin:4px 0}
@@ -1295,11 +1369,48 @@ const ICO = {
 };
 
 /**
+ * Champs de l'adresse d'affaires (formulaire d'acceptation). Préremplis avec ce que le client a tapé (saisie), sinon l'adresse déjà
+ * gardée avec la demande ; le navigateur les remplit aussi (autocomplete). Trois champs : la province vient du code postal.
+ * Avis (Loi 25, art. 8) : à quoi sert l'adresse et combien de temps on la garde.
+ */
+function champsAdresse(cat, d, saisie, erreurs, changement) {
+  const a = saisie || adrDe(d) || {}, er = erreurs || {};
+  const champ = (id, nom, etiquette, auto, max, extra = "") => {
+    const msg = er[nom];
+    return `<label for="adr-${id}">${etiquette}</label><input id="adr-${id}" name="${nom}" autocomplete="${auto}" required maxlength="${max}" value="${escS(a[nom] || "")}"${extra}${msg ? ` aria-invalid="true" aria-describedby="adr-${id}-e"` : ""}>${msg ? `<span class="fe" id="adr-${id}-e">${escS(msg)}</span>` : ""}`;
+  };
+  return `<fieldset class="adr"><legend>Adresse de votre entreprise</legend>
+      <p class="aide">Elle paraît sur votre facture, et les taxes suivent sa province.</p>
+      ${champ("rue", "rue", "Numéro et rue", "street-address", 120, ' enterkeyhint="next"')}
+      <div class="adr2"><div>${champ("ville", "ville", "Ville", "address-level2", 80, ' enterkeyhint="next"')}</div>
+      <div>${champ("cp", "code_postal", "Code postal", "postal-code", 7, ' class="cp" autocapitalize="characters" spellcheck="false" enterkeyhint="done"')}</div></div>
+      ${changement ? `<input type="hidden" name="taxes" value="${d.region === "ON" ? "ON" : "QC"}">` : ""}
+      <p class="note">Votre adresse sert seulement à calculer les taxes et à préparer votre facture. Elle est gardée avec votre demande, et sur la facture le temps qu'exigent les lois fiscales. Voir la <a href="https://lmsdigital.ca/confidentialite.html#recueillis" target="_blank" rel="noopener">politique de confidentialité</a>.</p>
+    </fieldset>`;
+}
+/**
+ * Les taxes changent avec la province de l'adresse (changement = { de: région choisie au départ, avant: chiffrage d'avant }) :
+ * le nouveau montant est dit clairement avant le paiement ; le client confirme d'un geste (rien n'est accepté ni facturé avant).
+ */
+function blocChangement(cat, d, c, changement) {
+  if (!changement) return "";
+  const vers = d.region === "ON" ? "ON" : "QC", de = changement.de === "ON" ? "ON" : "QC", av = changement.avant, site = c.type === "depot";
+  const nv = adrNomsTaxes(cat, vers), an = adrNomsTaxes(cat, de), plusieurs = (cat.taxes[vers] || []).length > 1;
+  return `<div class="avis" role="alert"><b class="t">Votre adresse est ${vers === "ON" ? "en Ontario" : "au Québec"} : les taxes changent.</b>
+      <p>${escS(nv.charAt(0).toUpperCase() + nv.slice(1))} ${plusieurs ? "remplacent" : "remplace"} ${escS(an)} : pour un service, c'est la province de l'adresse de l'entreprise qui compte (Agence du revenu du Canada).</p>
+      <ul><li>Total : <b>${enDollars(c.total)}</b> taxes incluses (au lieu de ${enDollars(av.total)})</li>
+      <li>${site ? "Dépôt aujourd'hui" : "À payer aujourd'hui"} : <b>${enDollars(c.premier)}</b> (au lieu de ${enDollars(av.premier)})</li>
+      ${c.mensuels.length ? `<li>Par mois : ${enDollars(c.totalM)} taxes incluses (au lieu de ${enDollars(av.totalM)})</li>` : ""}</ul>
+      <p>Vérifiez votre adresse ci-dessous, puis confirmez.</p></div>`;
+}
+
+/**
  * s = { jeton, cree, expire, statut, accepte_le } ; f = facture du premier paiement (facultatif) ; env pour TPS_NO, TVQ_NO, STRIPE_KEY.
  * paye : dépôt (ou paiement complet) reçu ; termine : questionnaire de démarrage envoyé ; solde : facture du solde (facultatif).
  * kit, depart : liens de la Trousse de marque et du questionnaire, donnés seulement une fois payé.
  */
-function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "", paye = false, termine = false, solde = null } = {}) {
+function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", depart = "", paye = false, termine = false, solde = null,
+  saisie = null, erreurs = null, coche = false, changement = null, haut = false } = {}) {
   const c = chiffrer(cat, d), e = cat.entreprise, p = d.donnees || {};
   const site = c.type === "depot";
   const g = site ? cat.gammes.find(x => x.id === p.gamme) : null;
@@ -1362,16 +1473,23 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
     action = `<div class="etat err">Cette soumission a expiré le ${escS(dateLongue(s.expire))}.</div><p>Ses prix étaient garantis jusqu'à cette date. Demandez-en une nouvelle : elle sera calculée aux prix en vigueur le jour où nous l'émettons, et nous vous l'envoyons par courriel. Vous pouvez aussi appeler au ${escS(cat.contact.telephone)}.</p>
       <a class="btn" href="mailto:${escS(cat.contact.courriel)}?subject=${encodeURIComponent("Nouvelle soumission " + no + " · " + d.entreprise)}">${libelle("Demander une nouvelle soumission")}</a>`;
   } else if (!acceptee) {
-    const bouton = env.STRIPE_KEY ? libelle(site ? "Accepter et payer le dépôt" : "Accepter et payer", c.premier) : libelle("Accepter la soumission");
-    action = `<form method="post">${erreur ? `<div class="etat err" style="margin:0 0 14px">${escS(erreur)}</div>` : ""}
+    enHaut = haut;
+    const bouton = env.STRIPE_KEY ? libelle(changement ? (site ? "Confirmer et payer le dépôt" : "Confirmer et payer") : site ? "Accepter et payer le dépôt" : "Accepter et payer", c.premier)
+      : libelle(changement ? "Confirmer et accepter" : "Accepter la soumission");
+    action = `<form method="post">${erreur ? `<div class="etat err" role="alert" style="margin:0 0 14px">${escS(erreur)}</div>` : ""}
       <h2>${env.STRIPE_KEY ? "2. Accepter et payer" : "2. Accepter"}</h2>
-      <label class="ok"><input type="checkbox" name="accepte" value="1" required> <span>J'ai lu cette soumission et j'accepte les <a href="${escS(cv.url)}" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
+      ${blocChangement(cat, d, c, changement)}${champsAdresse(cat, d, saisie, erreurs, changement)}
+      ${avant}
+      <label class="ok"><input type="checkbox" name="accepte" value="1" required${coche ? " checked" : ""}> <span>J'ai lu cette soumission et j'accepte les <a href="${escS(cv.url)}" target="_blank" rel="noopener">conditions de service et de vente</a> de ${escS(e.raison_sociale)} (${escS(e.nom_commercial)}).</span></label>
       <button class="btn">${ICO.cadenas}${bouton}</button></form>
       ${env.STRIPE_KEY ? rassure : `<p class="valide">Votre facture vous est envoyée par courriel après l'acceptation.</p>`}${valide}`;
   } else if (!paye) {
     enHaut = true;
-    const payer = f && f.url ? `<a class="btn" href="${escS(f.url)}">${ICO.cadenas}${libelle(site ? "Payer le dépôt maintenant" : "Payer maintenant", c.premier)}</a>`
-      : env.STRIPE_KEY ? `<form method="post"><button class="btn">${ICO.cadenas}${libelle(site ? "Payer le dépôt maintenant" : "Payer maintenant", c.premier)}</button></form>` : "";
+    // Acceptée avant que l'adresse soit demandée, et sans facture encore : l'adresse d'abord (elle décide des taxes de la facture).
+    const sansAdr = !(f && f.url) && env.STRIPE_KEY && (changement || erreurs || !adrDe(d));
+    const libP = libelle(changement ? (site ? "Confirmer et payer le dépôt" : "Confirmer et payer") : site ? "Payer le dépôt maintenant" : "Payer maintenant", c.premier);
+    const payer = f && f.url ? `<a class="btn" href="${escS(f.url)}">${ICO.cadenas}${libP}</a>`
+      : env.STRIPE_KEY ? `<form method="post">${erreur ? `<div class="etat err" role="alert" style="margin:0 0 14px">${escS(erreur)}</div>` : ""}${sansAdr ? blocChangement(cat, d, c, changement) + champsAdresse(cat, d, saisie, erreurs, changement) : ""}<button class="btn">${ICO.cadenas}${libP}</button></form>` : "";
     action = `<div class="etat">Soumission acceptée le ${escS(dateLongue(s.accepte_le))}. Merci !</div>
       ${payer ? `<p>Dernière étape avant le démarrage : ${site ? "le dépôt de 50&nbsp;%" : "le paiement"}.</p>${payer}${rassure}${recharger}` : `<p class="small mut">Votre facture vous sera envoyée sous peu par courriel.</p>`}`;
   } else if (ici === 3) {
@@ -1397,7 +1515,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
       <li>Vous approuvez le site, payez le solde, et nous le mettons en ligne.</li></ol>`
     : dem ? `<h2>Après le paiement</h2><ol class="suite small">
       <li>Nous vous écrivons pour l'accès à votre domaine${exH ? ` (${escS(exH)})` : ""} et aux fichiers de votre site.</li>
-      <li>Nous vérifions que votre site est fait de fichiers HTML, puis l'installons chez nous, avec le cadenas HTTPS.</li>
+      <li>Nous vérifions que votre site est fait de fichiers HTML, puis l'installons chez nous, avec le cadenas HTTPS. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25).</li>
       <li>Nous branchons votre domaine : votre site actuel reste en ligne jusque-là.</li>
       <li>Les mensualités commencent à la mise en ligne, sans engagement.</li></ol>`
     : "") : "";
@@ -1415,7 +1533,6 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   ${paie}
   ${mens}
   ${calcul}
-  ${avant}
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
@@ -1430,7 +1547,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   </ul>
   <div class="parties">
     <div><h2>De</h2><p><b>${escS(e.raison_sociale)}</b> (${escS(e.nom_commercial)})<br>${escS(e.adresse)}, ${escS(e.ville)} (${escS(e.province_code)}) ${escS(e.code_postal)}<br>NEQ ${escS(e.neq)}${numeros ? `<br>${numeros}` : ""}<br>${escS(cat.contact.courriel)} · ${escS(cat.contact.telephone)}</p></div>
-    <div><h2>Pour</h2><p><b>${escS(d.entreprise)}</b><br>${escS(d.nom)}<br>${escS(d.contact)}<br>${d.region === "ON" ? "Ontario" : "Québec"}</p></div>
+    <div><h2>Pour</h2><p><b>${escS(d.entreprise)}</b><br>${escS(d.nom)}<br>${escS(d.contact)}<br>${(a => a ? `${escS(a.rue)}<br>${escS(a.ville)} (${escS(a.province)}) ${escS(a.code_postal)}` : d.region === "ON" ? "Ontario" : "Québec")(adrDe(d))}</p></div>
   </div>
   </div><footer>${escS(e.raison_sociale)} · ${escS(e.nom_commercial)} · NEQ ${escS(e.neq)} · Référence ${escS(d.id)}</footer>`);
 }
@@ -1690,7 +1807,8 @@ function questionsModeleFiche(p, reponses) {
 const COURRIEL_D = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const lienD = v => { const s = tD(v, 300); if (!s) return ""; try { const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s); return /\./.test(u.hostname) && /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; } };
 
-/** Champs du questionnaire, nettoyés et bornés. Les champs légaux (acces.js) suivent la commande : format vérifié ici, manquants à l'envoi final.
+/** Champs du questionnaire, nettoyés et bornés. Les champs légaux (acces.js) suivent la commande : format vérifié ici, manquants à l'envoi final
+ *  (le responsable de la politique de confidentialité pour toute commande de site ; à l'Express, seulement lui et le nom légal sont gardés).
  *  dem = la demande (facultatif) : sans rédaction payée ou comprise, les textes sont ceux du client (« moi ») ; questions de son modèle. */
 function validerDepart(o, dem = null) {
   if (!o || typeof o !== "object") return { erreur: "Questionnaire invalide." };
@@ -1716,7 +1834,7 @@ function validerDepart(o, dem = null) {
   if (mo) d.modele = mo;
   if (d.courriel_public && !COURRIEL_D.test(d.courriel_public)) return { erreur: "Le courriel public n'est pas valide." };
   if (d.courriel_formulaire && !COURRIEL_D.test(d.courriel_formulaire)) return { erreur: "Le courriel qui recevra les messages du site n'est pas valide." };
-  const lg = accLegalValider(o.legal);
+  const lg = accLegalValider(o.legal, dem ? accLegalBesoin(dem) : null);     // Express : nom légal et responsable seulement
   if (lg.erreur) return { erreur: lg.erreur };
   if (lg.legal) d.legal = lg.legal;
   return { donnees: d };
@@ -1802,7 +1920,11 @@ const CONSIGNE_QUESTIONNAIRE = "Textes : questionnaire.redaction « nous » = r�
   "(aussi quand il a retiré la rédaction comprise dans sa gamme : commande.json › gamme.inclus_retires). " +
   "Services : prix facultatif (services[].prix), à afficher tel quel. questions_modele : réponses facultatives propres au modèle ; reponse null = rien donné : " +
   "appliquer l'annexe D.2 de lms-sites (aucun prix, délai ou place inventé). fichiers[].legende : ce que montre la photo (produit, type de travaux, saison, « menu »). " +
-  "questionnaire.conservation_mois : durée de conservation des demandes reçues par le site ({{DUREE}} de la politique, annexe A.1).";
+  "questionnaire.conservation_mois : durée de conservation des demandes reçues par le site ({{DUREE}} de la politique, annexe A.1). " +
+  "Politique de confidentialité (annexe A.1) : toute commande de site, Express comprise, a dans questionnaire.legal son responsable, exigé à l'envoi " +
+  "(rp_nom et rp_titre = {{RESPONSABLE}} « nom, titre » ; rp_courriel dans {{RESPONSABLE_COORDONNEES}}) ; à l'Express, seulement nom_legal (facultatif : bloc RAISON " +
+  "s'il est donné, sans NEQ) et le responsable ; Légale et Boutique : aussi neq ou sans_neq, taxes, tps, tvq. Politique de base ou complète (blocs COMPLETE) " +
+  "selon la mise en ligne facturée (commande.json › calcul.lignes). Sans questionnaire.legal (ancien questionnaire) : valeurs par défaut de l'annexe A.1.";
 /** Consigne pour la production (questionnaire.json, demande.json des modifications) quand un fichier arrive en parties. */
 const CONSIGNE_PARTIES = "Fichiers en parties : un fichier qui a une liste « parties » est arrivé en morceaux (une ligne de la base du serveur ne dépasse pas 2 Mo). " +
   "Recolle exactement ces parties, dans l'ordre de la liste (ex. cat photo.jpg.partie-1 photo.jpg.partie-2 photo.jpg.partie-3 > photo.jpg), " +
@@ -1814,7 +1936,8 @@ const escD = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<":
 const jsonPage = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
 /** La page du questionnaire. d = demande, dep = { donnees, soumis } ou null, fs = fichiers déjà reçus,
- * acc = étape « Donnez-nous accès » (acces.js › accPourDepart) ou null. Sections 7 et 8 selon la commande : renseignements légaux, accès. */
+ * acc = étape « Donnez-nous accès » (acces.js › accPourDepart) ou null. Section 7 : politique de confidentialité (Express : le responsable)
+ * ou renseignements légaux (Légale, Boutique, vente) ; puis, selon les forfaits, l'accès aux comptes. */
 function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const p = d.donnees || {}, x = (dep && dep.donnees) || {};
   const { legal: leg, vente } = accLegalBesoin(d), secLegal = accLegalSection(d, x, 7), secAcces = accBlocAcces(acc, jeton, secLegal ? 8 : 7);
@@ -2520,7 +2643,7 @@ function svRapport(s, periode, { verifs, reussites, pannes, messages, debut, mai
     "Une question, ou un changement à apporter à votre site ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "",
     "L'équipe LMS Digital", "",
     "—",
-    "LMS Digital · lmsdigital.ca · 819 921-2085 · info@lmsdigital.ca",
+    LMS_IDENT,                                                    // LCAP : nom, adresse postale et coordonnées (sites.js)
     "Vous recevez ce rapport mensuel parce que LMS Digital héberge votre site. Pour ne plus le recevoir, répondez « désabonner »."
   ].filter(x => x !== null);
   return { objet: `Rapport mensuel de votre site · ${mois} · ${s.domaine}`, corps: corps.join("\n") };
@@ -2594,6 +2717,8 @@ const SQL_SITES = [
   "CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, site TEXT NOT NULL, recu TEXT NOT NULL, donnees TEXT NOT NULL, ip_hash TEXT, envoye INTEGER NOT NULL DEFAULT 0)",
   "CREATE INDEX IF NOT EXISTS idx_messages_site ON messages (site, recu)"
 ];
+/** Adresse postale du commerce (LCAP : pied des courriels envoyés à ses clients) ; bases créées avant : colonne ajoutée (« duplicate column » ignorée). */
+const SQL_SITES_COLONNES = ["ALTER TABLE sites ADD COLUMN adresse TEXT"];
 const MESSAGES_JOURS = 90;
 /** Sites de démonstration (entreprises fictives) : leurs formulaires marchent vraiment, les messages arrivent à LMS Digital. */
 const SITES_DEMO = [
@@ -2628,7 +2753,36 @@ function validerSite(b) {
   if (!domaines.length || domaines.length > 10 || !domaines.every(d => DOMAINE.test(d))) return { erreur: "Domaine invalide (ex. toituresgagnon.ca)." };
   const courriel = t(b.courriel, 254);
   if (!COURRIEL.test(courriel)) return { erreur: "Courriel du client invalide." };
-  return { site: { id, nom, domaines, courriel, actif: b.actif === false || b.actif === 0 ? 0 : 1 } };
+  // Adresse postale du commerce (facultative ici ; exigée pour activer la prise de rendez-vous ou l'espace client) : une ligne, avec un code postal.
+  const adresse = t(b.adresse, 200).replace(/\s*\n\s*/g, ", ") || null;
+  if (adresse && !adressePostaleValide(adresse)) return { erreur: "Adresse postale invalide : numéro, rue, ville et code postal (une case postale convient)." };
+  return { site: { id, nom, domaines, courriel, adresse, actif: b.actif === false || b.actif === 0 ? 0 : 1 } };
+}
+/** Adresse postale complète : un numéro, des lettres et un code postal canadien (A1A 1A1). */
+const adressePostaleValide = a => typeof a === "string" && a.length >= 10 && a.length <= 200 && /\d/.test(a) && /[A-Za-z][0-9][A-Za-z] ?[0-9][A-Za-z][0-9]/.test(a);
+
+/* ------------------------------------------------------------------ pied des courriels (Loi canadienne anti-pourriel) */
+/**
+ * Un message transactionnel (confirmation, rappel, avis sur un compte) est dispensé du consentement seulement (LCAP, art. 6(6)) :
+ * il doit quand même identifier l'expéditeur, et la personne pour qui il est envoyé, avec une adresse postale et un moyen de contact,
+ * et offrir un moyen de désabonnement valide au moins 60 jours (art. 6(2) et 11 ; Règlement du CRTC, art. 2 et 3).
+ * LMS_IDENT : l'identification de LMS Digital, la même que data/courriels.json › pied (les tests le vérifient).
+ */
+const LMS_IDENT = "LMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca";
+const LMS_ENVOI = "LMS Digital (13952983 Canada inc.), 1 Lanctot, Gatineau (Québec) J8Y 1B5";
+/**
+ * Pied d'un courriel envoyé par LMS pour un commerce, à un client de ce commerce (rendez-vous, espace client) : nom du commerce,
+ * son adresse postale (sites.adresse) et ses coordonnées, qui envoie pour lui, et « répondez « ARRÊT » » (la réponse va au commerce :
+ * repondreA = sites.courriel). site = { nom, adresse, courriel, domaines } ; service : « ses rendez-vous » ; motif et garde : une phrase chacun.
+ */
+function piedCommerce(site, service, motif, garde = "") {
+  let doms = []; try { doms = Array.isArray(site.domaines) ? site.domaines : JSON.parse(site.domaines || "[]"); } catch { doms = []; }
+  const nom = String(site.nom || "").trim();
+  return ["—",
+    [nom, site.adresse || "", site.courriel || "", doms[0] || ""].filter(Boolean).join(" · "),
+    `Courriel envoyé pour ${nom} par ${LMS_ENVOI}, qui gère ${service} en ligne.`,
+    `${motif} Pour ne plus recevoir de messages non essentiels de ${nom}, répondez « ARRÊT » à ce courriel.`,
+    garde].filter(Boolean).join("\n");
 }
 
 /** Origines permises : chaque domaine, avec et sans www, en HTTPS seulement. */
@@ -2691,6 +2845,22 @@ function pageMerci(site, erreur = "") {
 <body><main><h1>${erreur ? "Message non envoyé" : "Merci, votre message est envoyé."}</h1><p>${erreur ? e(erreur) : `${e(site.nom)} vous répondra rapidement.`}</p>${d ? `<p><a href="https://${e(d)}">Retour au site</a></p>` : ""}</main></body></html>`;
 }
 
+/**
+ * Loi canadienne anti-pourriel (art. 6(2) et 6(6) : un message transactionnel est dispensé du consentement seulement) : tout courriel
+ * qui sort de LMS porte l'identification de LMS (nom, adresse postale, coordonnées) et un moyen de se désabonner. Ceux qui l'ont déjà
+ * (pied de data/courriels.json, pied d'un commerce : piedCommerce) ne sont pas touchés, ni ceux adressés à LMS. La réponse à
+ * un avis relayé (repondreA : un client du commerce, un visiteur) ne vient pas à LMS : le désabonnement passe alors par info@.
+ * Appelé par index.js › envoyerZepto, juste avant l'envoi (courriels en file d'attente compris).
+ */
+function piedLcap(a, corps, repondreA) {
+  const texte = String(corps ?? "");
+  if (/@lmsdigital\.ca$/i.test(String(a || "").trim()) || texte.includes(LMS_IDENT.split("\n")[1].split(" · ")[0])) return texte;
+  const desabo = repondreA && !/@lmsdigital\.ca$/i.test(String(repondreA).trim())
+    ? "Pour ne plus recevoir ces avis de notre part, écrivez « désabonner » à info@lmsdigital.ca."
+    : "Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».";
+  return texte.replace(/\s+$/, "") + "\n\n" + ["—", LMS_IDENT, desabo, "Politique de confidentialité : https://lmsdigital.ca/confidentialite.html"].join("\n");
+}
+
 /* ---- fin de sites.js ---- */
 /* ---- rdv.js (intégré) ---- */
 /**
@@ -2720,6 +2890,8 @@ const RV_FUSEAUX = {
 };
 const RV_PAS = [15, 30, 60];
 const RV_RETENTION_JOURS = 90;          // rendez-vous effacés 90 jours après leur date
+/** Activation refusée sans adresse postale du commerce (sites.adresse) : elle paraît au bas des courriels envoyés à ses clients. */
+const RV_SANS_ADRESSE = "Adresse postale du commerce manquante : ajoutez-la à la fiche du site (POST /admin/sites, champ adresse, avec le code postal). Elle paraît au bas des courriels envoyés à ses clients (Loi canadienne anti-pourriel).";
 const RV_MAX_PAR_COURRIEL = 3;          // rendez-vous à venir par courriel et par site
 const RV_MAX_PAR_IP_HEURE = 5;          // réservations par adresse IP (empreinte) et par heure, tous sites
 const RV_RAPPELS_LOT = 5;               // rappels envoyés au plus par passage (aux 5 minutes)
@@ -2751,13 +2923,13 @@ const RV_SQL_DEMO = "INSERT OR IGNORE INTO rdv_reglages (site_id, actif, service
 const RV_SQL_REGLER = "INSERT INTO rdv_reglages (site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) " +
   "ON CONFLICT(site_id) DO UPDATE SET actif = excluded.actif, services = excluded.services, horaires = excluded.horaires, conges = excluded.conges, pas_min = excluded.pas_min, delai_h = excluded.delai_h, horizon_j = excluded.horizon_j, fuseau = excluded.fuseau, adresse = excluded.adresse, maj = excluded.maj, feries = excluded.feries, feries_26dec = excluded.feries_26dec";
 const RV_SQL_REGLAGES = "SELECT site_id, actif, services, horaires, conges, pas_min, delai_h, horizon_j, fuseau, adresse, maj, feries, feries_26dec FROM rdv_reglages ORDER BY site_id";
-const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, g.feries, g.feries_26dec FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
+const RV_SQL_SITE = "SELECT s.id, s.nom, s.domaines, s.courriel, s.adresse AS site_adresse, s.actif AS site_actif, g.actif AS rv_actif, g.services, g.horaires, g.conges, g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, g.feries, g.feries_26dec FROM sites s JOIN rdv_reglages g ON g.site_id = s.id WHERE s.id = ?1";
 const RV_SQL_OCCUPES = "SELECT debut, fin FROM rdv WHERE site_id = ?1 AND statut = 'confirme' AND fin > ?2 AND debut < ?3";
 const RV_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM rdv WHERE site_id = ?1 AND courriel = ?2 AND statut = 'confirme' AND debut > ?3) AS par_courriel, (SELECT COUNT(*) FROM rdv WHERE ip_hash = ?4 AND cree > ?5) AS par_ip";
 // Vérifie le chevauchement dans la même instruction que l'insertion (atomique) ; l'index unique (site_id, debut) est le filet de sécurité.
 const RV_SQL_INSERER = "INSERT INTO rdv (id, site_id, service, debut, fin, nom, courriel, telephone, note, statut, jeton_hash, rappel_envoye, ip_hash, cree) " +
   "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'confirme', ?10, ?11, ?12, ?13 WHERE NOT EXISTS (SELECT 1 FROM rdv WHERE site_id = ?2 AND statut = 'confirme' AND debut < ?5 AND fin > ?4)";
-const RV_COLS = "r.id, r.site_id, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree, s.nom AS site_nom, s.courriel AS site_courriel, s.domaines AS site_domaines, g.adresse, g.fuseau " +
+const RV_COLS = "r.id, r.site_id, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree, s.nom AS site_nom, s.courriel AS site_courriel, s.domaines AS site_domaines, s.adresse AS site_adresse, g.adresse, g.fuseau " +
   "FROM rdv r JOIN sites s ON s.id = r.site_id LEFT JOIN rdv_reglages g ON g.site_id = r.site_id";
 const RV_SQL_PAR_JETON = "SELECT " + RV_COLS + " WHERE r.site_id = ?1 AND r.jeton_hash = ?2";
 const RV_SQL_PAR_ID = "SELECT " + RV_COLS + " WHERE r.id = ?1";
@@ -3095,7 +3267,9 @@ function rvQuand(rdv, f) {
   const d = Date.parse(rdv.debut);
   return { date: rvDateLongue(d, f), court: rvDateCourte(d, f), heure: rvHeureDe(d, f), fin: rvHeureDe(Date.parse(rdv.fin), f), fuseau: RV_FUSEAUX[f] };
 }
-const RV_PIED = "Rendez-vous en ligne par LMS Digital (lmsdigital.ca). Vos coordonnées servent seulement à ce rendez-vous et sont effacées 90 jours après sa date.";
+/** Pied des courriels au client du commerce (LCAP : nom, adresse postale et coordonnées du commerce, LMS qui envoie pour lui, « ARRÊT »). */
+const rvPied = site => piedCommerce(site, "ses rendez-vous", "Vous recevez ce courriel parce que vous avez pris rendez-vous en ligne.",
+  "Vos coordonnées servent seulement à ce rendez-vous et sont effacées 90 jours après sa date.");
 const rvPrenom = nom => String(nom || "").split(/\s+/)[0];
 const rvLignes = l => l.filter(x => x !== null && x !== undefined).join("\n");
 function rvCourrielClient(site, reg, rdv, lienAnnuler) {
@@ -3103,7 +3277,7 @@ function rvCourrielClient(site, reg, rdv, lienAnnuler) {
   return { objet: `Rendez-vous confirmé · ${site.nom} · ${q.court} à ${q.heure}`, corps: rvLignes([
     `Bonjour ${rvPrenom(rdv.nom)},`, "", `Votre rendez-vous avec ${site.nom} est confirmé.`, "",
     `Service : ${rdv.service}`, `Date : ${q.date}`, `Heure : ${q.heure} à ${q.fin} (${q.fuseau})`, reg.adresse ? `Adresse : ${reg.adresse}` : null, "",
-    `Un empêchement ? Annulez en un clic : ${lienAnnuler}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", rdv.rappel ? "Vous recevrez un rappel la veille." : null, rdv.rappel ? "" : null, "—", RV_PIED]) };
+    `Un empêchement ? Annulez en un clic : ${lienAnnuler}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", rdv.rappel ? "Vous recevrez un rappel la veille." : null, rdv.rappel ? "" : null, rvPied(site)]) };
 }
 function rvCourrielCommerce(site, reg, rdv) {
   const q = rvQuand(rdv, reg.fuseau);
@@ -3117,7 +3291,7 @@ function rvCourrielRappel(site, f, rdv, adresse, maintenant) {
   return { objet: `Rappel : rendez-vous ${quand} à ${q.heure} · ${site.nom}`, corps: rvLignes([
     `Bonjour ${rvPrenom(rdv.nom)},`, "", `Petit rappel : votre rendez-vous avec ${site.nom} est ${quand}.`, "",
     `Service : ${rdv.service}`, `Date : ${q.date}`, `Heure : ${q.heure} à ${q.fin} (${q.fuseau})`, adresse ? `Adresse : ${adresse}` : null, "",
-    "Un empêchement ? Utilisez le lien d'annulation de votre courriel de confirmation, ou répondez à ce courriel pour prévenir " + site.nom + ".", "", "—", RV_PIED]) };
+    "Un empêchement ? Utilisez le lien d'annulation de votre courriel de confirmation, ou répondez à ce courriel pour prévenir " + site.nom + ".", "", rvPied(site)]) };
 }
 function rvCourrielAnnulation(site, f, rdv, parLms) {
   const q = rvQuand(rdv, f);
@@ -3130,7 +3304,7 @@ function rvCourrielAnnulationClient(site, f, rdv, origine) {
   const q = rvQuand(rdv, f);
   return { objet: `Rendez-vous annulé · ${site.nom} · ${q.court} à ${q.heure}`, corps: rvLignes([
     `Bonjour ${rvPrenom(rdv.nom)},`, "", `Votre rendez-vous avec ${site.nom} du ${q.date} à ${q.heure} est annulé.`, "",
-    `Pour en prendre un autre : ${origine}/r/${site.id}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", "—", RV_PIED]) };
+    `Pour en prendre un autre : ${origine}/r/${site.id}`, `Une question ? Répondez à ce courriel : il ira directement à ${site.nom}.`, "", rvPied(site)]) };
 }
 
 /** Réserve une place dans le plafond quotidien de courriels (compteur atomique). reserve : places gardées pour les confirmations. */
@@ -3255,7 +3429,7 @@ async function rvAnnulation(req, env, ctx, o, id, jeton) {
   await o.assurerTables(env);
   const r = await env.DB.prepare(RV_SQL_PAR_JETON).bind(id, await o.hacher(jeton, "rdv")).first();
   if (!r) return invalide();
-  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines }, f = rvFuseau(r.fuseau);
+  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, f = rvFuseau(r.fuseau);
   const page = (etat, status = 200) => rvHtml(rvPageAnnulation(site, f, r, etat, "/r/" + id + "/annuler/" + jeton), status, site);
   if (r.statut !== "confirme") return page("deja");
   if (Date.parse(r.debut) <= Date.now()) return page("passe");
@@ -3276,8 +3450,10 @@ async function rvAdminReglages(req, env, o) {
     let b; try { b = await req.json(); } catch { b = null; }
     const { reglages: g, erreur } = rvValiderReglages(b);
     if (erreur) return rvJson({ ok: false, erreur }, 400);
-    const s = await env.DB.prepare("SELECT id, nom FROM sites WHERE id = ?1").bind(g.site_id).first();
+    const s = await env.DB.prepare("SELECT id, nom, adresse FROM sites WHERE id = ?1").bind(g.site_id).first();
     if (!s) return rvJson({ ok: false, erreur: "Site introuvable : créez d'abord sa fiche (POST /admin/sites)." }, 404);
+    // LCAP : les courriels aux clients du commerce donnent son adresse postale ; pas d'activation sans elle.
+    if (g.actif && !s.adresse) return rvJson({ ok: false, erreur: RV_SANS_ADRESSE }, 400);
     await env.DB.prepare(RV_SQL_REGLER).bind(g.site_id, g.actif, JSON.stringify(g.services), JSON.stringify(g.horaires), JSON.stringify(g.conges),
       g.pas_min, g.delai_h, g.horizon_j, g.fuseau, g.adresse, new Date().toISOString(), g.feries ? 1 : 0, g.feries_26dec ? 1 : 0).run();
     return rvJson({ ok: true, reglages: g, lien: new URL(req.url).origin + "/r/" + g.site_id });
@@ -3291,7 +3467,7 @@ async function rvAdminListe(req, env, o) {
   if (!(await o.autorise(req, env))) return rvJson({ ok: false, erreur: "Clé invalide." }, 401);
   await o.assurerTables(env);
   const maintenant = new Date(), origine = new URL(req.url).origin;
-  const { results: ss } = await env.DB.prepare("SELECT id, nom, domaines, actif FROM sites ORDER BY nom").all();
+  const { results: ss } = await env.DB.prepare("SELECT id, nom, domaines, actif, adresse FROM sites ORDER BY nom").all();
   const { results: gs } = await env.DB.prepare(RV_SQL_REGLAGES).all();
   const { results: rs } = await env.DB.prepare(RV_SQL_A_VENIR).bind(maintenant.toISOString()).all();
   const q = await env.DB.prepare(RV_SQL_QUOTA_LIRE).bind(maintenant.toISOString().slice(0, 10)).first();
@@ -3299,7 +3475,7 @@ async function rvAdminListe(req, env, o) {
   const sites = (ss || []).map(s => {
     const reg = regDe[s.id] || null, f = reg ? reg.fuseau : "America/Toronto";
     const rdv = (rs || []).filter(r => r.site_id === s.id).map(r => ({ ...r, quand: rvDateCourte(Date.parse(r.debut), f) + ", " + rvHeureDe(Date.parse(r.debut), f) + " à " + rvHeureDe(Date.parse(r.fin), f) }));
-    return { id: s.id, nom: s.nom, actif: s.actif, lien: origine + "/r/" + s.id, reglages: reg, rdv };
+    return { id: s.id, nom: s.nom, actif: s.actif, adresse: s.adresse || null, ...(reg && reg.actif && !s.adresse ? { avertissement: RV_SANS_ADRESSE } : {}), lien: origine + "/r/" + s.id, reglages: reg, rdv };
   });
   return rvJson({ ok: true, courriels: { jour: maintenant.toISOString().slice(0, 10), n: q ? q.n : 0, plafond: Number(env.RDV_COURRIELS_JOUR) || RV_COURRIELS_JOUR, actifs: !!env.ZEPTO_TOKEN }, sites });
 }
@@ -3312,7 +3488,7 @@ async function rvAdminAnnuler(req, env, ctx, o) {
   if (!r) return rvJson({ ok: false, erreur: "Rendez-vous introuvable." }, 404);
   const u = r.statut === "confirme" ? await env.DB.prepare(RV_SQL_ANNULER).bind(r.id).run() : null;
   if (!u || !u.meta || !u.meta.changes) return rvJson({ ok: false, erreur: "Ce rendez-vous est déjà annulé." }, 409);
-  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, f = rvFuseau(r.fuseau);
+  const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, f = rvFuseau(r.fuseau);
   const cc = rvCourrielAnnulationClient(site, f, r, new URL(req.url).origin), cm = rvCourrielAnnulation(site, f, r, true);
   ctx.waitUntil((async () => {
     await rvEnvoyer(env, o, { a: r.courriel, nom: r.nom, objet: cc.objet, corps: cc.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "critique" });
@@ -3335,7 +3511,7 @@ async function rvRouter(req, env, ctx, o) {
   if (r[3] !== undefined) return m === "OPTIONS" ? new Response(null, { status: 403 }) : rvAnnulation(req, env, ctx, o, id, r[3]);
   await o.assurerTables(env);
   const row = await env.DB.prepare(RV_SQL_SITE).bind(id).first();
-  const site = row && Number(row.site_actif) ? { id: row.id, nom: row.nom, domaines: row.domaines, courriel: row.courriel } : null;
+  const site = row && Number(row.site_actif) ? { id: row.id, nom: row.nom, domaines: row.domaines, courriel: row.courriel, adresse: row.site_adresse || null } : null;
   const reg = site ? rvDepuisLigne({ ...row, actif: row.rv_actif }) : null;
   const h = rvCors(site, req.headers.get("Origin") || "");
   if (m === "OPTIONS") return reg && h["Access-Control-Allow-Origin"] ? new Response(null, { status: 204, headers: h }) : new Response(null, { status: 403 });
@@ -3362,7 +3538,7 @@ async function rvRappels(env, o, maintenant = Date.now()) {
     if (!(await rvQuota(env, RV_RESERVE_CONFIRMATIONS))) { console.log("Rappels de rendez-vous : plafond quotidien atteint, reprise demain."); break; }
     const pris = await env.DB.prepare(RV_SQL_RAPPEL_PRIS).bind(r.id).run();
     if (!pris.meta || !pris.meta.changes) continue;                 // déjà pris par un autre passage
-    const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
+    const site = { id: r.site_id, nom: r.site_nom, courriel: r.site_courriel, domaines: r.site_domaines, adresse: r.site_adresse || null }, c = rvCourrielRappel(site, rvFuseau(r.fuseau), r, r.adresse, maintenant);
     const res = await o.envoyerCourriel(env, { a: r.courriel, nom: r.nom, objet: c.objet, corps: c.corps, repondreA: site.courriel, repondreNom: site.nom, priorite: "normal", differer: false });
     if (res && res.plafond) { await env.DB.prepare(RV_SQL_RAPPEL_RENDRE).bind(r.id).run(); console.log("Rappels de rendez-vous : plafond commun atteint, reprise au prochain passage."); break; }
     if (res && res.ok) envoyes++; else console.log("Rappel " + r.id + " :", res && (res.status + " " + (res.detail || "")));
@@ -4653,7 +4829,7 @@ const PC_SQL_REGLER = "INSERT INTO portail_reglages (site_id, actif, nom_affiche
 const PC_SQL_LISTE_LMS = "SELECT s.id, s.nom, s.courriel, s.actif AS site_actif, g.actif, g.nom_affiche, g.couleur, g.maj, " +
   "(SELECT COUNT(*) FROM portail_clients c WHERE c.site_id = s.id AND c.retire IS NULL) AS clients, (SELECT COALESCE(SUM(d.taille), 0) FROM portail_documents d WHERE d.site_id = s.id) AS octets " +
   "FROM sites s LEFT JOIN portail_reglages g ON g.site_id = s.id ORDER BY s.nom";
-const PC_SQL_SITE = "SELECT s.id, s.nom, s.courriel, s.actif AS site_actif, g.actif AS pc_actif, g.nom_affiche, g.couleur FROM sites s JOIN portail_reglages g ON g.site_id = s.id WHERE s.id = ?1";
+const PC_SQL_SITE = "SELECT s.id, s.nom, s.courriel, s.domaines, s.adresse, s.actif AS site_actif, g.actif AS pc_actif, g.nom_affiche, g.couleur FROM sites s JOIN portail_reglages g ON g.site_id = s.id WHERE s.id = ?1";
 const PC_SQL_LIMITES = "SELECT (SELECT COUNT(*) FROM portail_demandes WHERE ip_hash = ?1 AND quand > ?2) AS par_ip, (SELECT COUNT(*) FROM portail_demandes WHERE cle = ?3 AND quand > ?4) AS par_cle";
 const PC_SQL_ESSAIS_CLE = "SELECT COUNT(*) AS n FROM portail_demandes WHERE cle = 'admin-cle' AND ip_hash = ?1 AND quand > ?2";
 const PC_SQL_NOTER = "INSERT INTO portail_demandes (site_id, cle, ip_hash, quand) VALUES (?1, ?2, ?3, ?4)";
@@ -4979,6 +5155,8 @@ function pcHistoriqueHtml(rangs, site) {
 
 /* ------------------------------------------------------------------ courriels */
 const PC_PIED = "Espace client sécurisé par LMS Digital (lmsdigital.ca).";
+/** Pied des courriels aux clients du commerce (LCAP : nom, adresse postale et coordonnées du commerce, LMS qui envoie pour lui, « ARRÊT »). */
+const pcPiedClient = site => piedCommerce({ ...site, nom: pcNom(site) }, "son espace client", `Vous recevez ce courriel parce que vous avez un espace client chez ${pcNom(site)}.`);
 const pcLignes = l => l.filter(x => x !== null && x !== undefined).join("\n");
 function pcCourrielLien(site, nom, url, origine, admin) {
   const n = pcNom(site);
@@ -4988,14 +5166,14 @@ function pcCourrielLien(site, nom, url, origine, admin) {
   return { objet: `Votre lien de connexion · Espace client de ${n}`, corps: pcLignes([`Bonjour ${pcPrenom(nom)},`, "",
     `Voici votre lien pour ouvrir votre espace client de ${n} :`, url, "",
     `Il est valide ${PC_LIEN_MIN} minutes et ne sert qu'une fois. Pas de mot de passe à retenir : demandez un nouveau lien quand vous voulez à ${origine}/p/${site.id}`, "",
-    "Vous n'avez rien demandé ? Ignorez ce courriel : personne ne peut entrer sans ce lien.", "", "—", PC_PIED]) };
+    "Vous n'avez rien demandé ? Ignorez ce courriel : personne ne peut entrer sans ce lien.", "", pcPiedClient(site)]) };
 }
 function pcCourrielAvis(site, client, quoi, detail, origine) {
   const n = pcNom(site), doc = quoi === "document";
   return { objet: `${doc ? "Nouveau document" : "Nouvelle facture"} dans votre espace client · ${n}`, corps: pcLignes([`Bonjour ${pcPrenom(client.nom)},`, "",
     `${n} a ${doc ? "déposé un document" : "ajouté une facture"} dans votre espace client : « ${detail} ».`, "",
     `Pour ${doc ? "le" : "la"} consulter, ouvrez votre espace client : ${origine}/p/${site.id}`, "Vous recevrez un lien de connexion par courriel (aucun mot de passe).", "",
-    `Une question ? Répondez à ce courriel : il ira directement à ${n}.`, "", "—", PC_PIED]) };
+    `Une question ? Répondez à ce courriel : il ira directement à ${n}.`, "", pcPiedClient(site)]) };
 }
 function pcCourrielMessage(site, client, corps, origine) {
   return { objet: `Message de ${client.nom} · Espace client`.slice(0, 200), corps: pcLignes([`${client.nom} (${client.courriel}) vous a écrit depuis l'espace client de ${pcNom(site)} :`, "",
@@ -5356,8 +5534,10 @@ async function pcAdminLms(req, env, o) {
     let b; try { b = await req.json(); } catch { b = null; }
     const { reglages: g, erreur } = pcValiderReglages(b);
     if (erreur) return pcJson({ ok: false, erreur }, 400);
-    const s = await env.DB.prepare("SELECT id, nom FROM sites WHERE id = ?1").bind(g.site_id).first();
+    const s = await env.DB.prepare("SELECT id, nom, adresse FROM sites WHERE id = ?1").bind(g.site_id).first();
     if (!s) return pcJson({ ok: false, erreur: "Site introuvable : créez d'abord sa fiche (POST /admin/sites)." }, 404);
+    // LCAP : les courriels aux clients du commerce donnent son adresse postale ; pas d'activation sans elle.
+    if (g.actif && !s.adresse) return pcJson({ ok: false, erreur: "Adresse postale du commerce manquante : ajoutez-la à la fiche du site (POST /admin/sites, champ adresse, avec le code postal). Elle paraît au bas des courriels envoyés à ses clients (Loi canadienne anti-pourriel)." }, 400);
     await env.DB.prepare(PC_SQL_REGLER).bind(g.site_id, g.actif, g.nom_affiche, g.couleur, pcIso(Date.now()), g.nom_change, g.couleur_change).run();
     return pcJson({ ok: true, site_id: g.site_id, actif: !!g.actif, lien: origine + "/p/" + g.site_id, admin: origine + "/p/" + g.site_id + "/admin" });
   }
@@ -5512,7 +5692,7 @@ function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
     intro, "",
     "Les étapes, toutes au même lien :",
     `1. Vérifier la soumission : les lignes, les taxes et les conditions.${fait(0)}`,
-    `2. L'accepter en ligne : une case à cocher.${fait(1)}`,
+    `2. L'accepter en ligne : l'adresse de votre entreprise (pour la facture et les taxes) et une case à cocher.${fait(1)}`,
     `3. ${site ? "Payer le dépôt de 50 %" : "Payer la commande"} (${premier}) par carte, sur la page sécurisée de Stripe.`,
     quatre, "",
     "Votre soumission :", url, "",
@@ -5578,7 +5758,8 @@ function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
     "Votre contrat (exemplaire à conserver)",
     so ? `Soumission ${paNo(d)}, émise le ${dateLongue(so.cree)}${so.accepte_le ? `, acceptée le ${dateLongue(so.accepte_le)}` : ""}` : `Commande ${d.id}`,
     `Vendeur : ${e.raison_sociale} (${e.nom_commercial}), NEQ ${e.neq}, ${e.adresse}, ${e.ville} (${e.province_code}) ${e.code_postal} · ${cat.contact.telephone} · ${cat.contact.courriel}`,
-    `Client : ${d.entreprise} · ${d.nom} · ${d.contact}`, "",
+    `Client : ${d.entreprise} · ${d.nom} · ${d.contact}`,
+    ...(adrDe(d) ? [`Adresse d'affaires : ${adrTexte(adrDe(d))}`] : []), "",
     ...c.lignes.flatMap(l => { const x = soDescription(cat, d, l); return [`- ${l.nom} · ${enDollars(l.cents)}`, ...(x ? [`  ${x}`] : [])]; }),
     `Sous-total : ${enDollars(c.sous)}`, ...taxes(c.tx), `Total : ${enDollars(c.total)}, taxes incluses`,
     site ? `Dépôt de 50 % payé : ${paiement} · Solde, payable à l'approbation du site : ${enDollars(c.reste)}` : `Payé : ${paiement}`,
@@ -5607,6 +5788,7 @@ function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine = PA_ORI
     const sa = paSiteActuel(cat, p) || {};
     suite = [`Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
       "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
+      "Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25) : nous vous demanderons alors le nom, le titre et le courriel de la personne responsable des renseignements personnels de votre entreprise.", "",
       "Les mensualités commencent seulement à la mise en ligne."];
   } else if (site) {
     suite = ["Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
@@ -5735,7 +5917,7 @@ async function paTache(env, o, cron, maintenant = new Date()) {
 /**
  * LMS Digital — Courriels : plafond commun du jour (ZeptoMail).
  *
- * ZeptoMail (Zoho CPaaS, centre de données du Canada) n'accepte que 100 courriels par jour tant que la validation du
+ * ZeptoMail (Zoho CPaaS ; emplacement des données du compte à confirmer) n'accepte que 100 courriels par jour tant que la validation du
  * compte n'est pas faite (tâche s07 du Centre de commande) ; ensuite, la limite suit les crédits achetés.
  * Tous les modules envoient par envoyerCourriel (index.js), qui passe par envoisEnvoyer : UN compteur par jour
  * (heure du Québec) dans D1 (courriels_jour), réservé de façon atomique AVANT l'appel à ZeptoMail.
@@ -5979,6 +6161,10 @@ function envoisCourrielAlerte(lim, n, jour) {
  * LMS Digital — promesses du questionnaire et des forfaits mensuels.
  *
  * 1. Champs légaux du questionnaire de démarrage (depart.js les affiche et les valide avec ces fonctions).
+ *    Toute commande de site, Express comprise (tâche f41, « garder légal le côté client ») : son site a une politique de
+ *    confidentialité (lms-sites, annexe A.1), donc un responsable de la protection des renseignements personnels (Loi 25,
+ *    art. 3.1 : nom, titre, courriel), prérempli avec le nom et le courriel de la commande et le titre « Propriétaire ».
+ *    Express sans vente : section « Politique de confidentialité (Loi 25) », ce responsable et le nom légal (facultatif) seulement.
  *    Commande avec la mise en ligne Légale ou Boutique, ou les options boutique / paiements :
  *    nom légal, NEQ (10 chiffres, ou « pas de NEQ »), responsable de la protection des renseignements personnels (Loi 25 :
  *    nom, titre, courriel), adresse publique ou territoire desservi, heures d'ouverture.
@@ -6016,11 +6202,21 @@ const ACC_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const accTexte = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const accEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-/** Ce que la commande exige. d = la demande ({ donnees, region }). legal : pages légales ; vente : vente ou paiement en ligne. */
+/**
+ * Ce que la commande exige. d = la demande ({ donnees, region }). legal : pages légales (Légale, Boutique, vente) ;
+ * vente : vente ou paiement en ligne ; responsable : la politique de confidentialité du site nomme son responsable (toute
+ * commande de site, Express comprise ; pas une marque seule, ni un appel sans la demande).
+ */
 function accLegalBesoin(d) {
   const p = (d && d.donnees) || {}, opt = Array.isArray(p.options) ? p.options : [];
   const vente = p.mise_en_ligne === "boutique" || opt.some(o => ACC_OPTIONS_VENTE.includes(o));
-  return { legal: vente || ACC_MEL_LEGAL.includes(p.mise_en_ligne), vente, on: !!d && d.region === "ON" };
+  const legal = vente || ACC_MEL_LEGAL.includes(p.mise_en_ligne);
+  return { legal, vente, on: !!d && d.region === "ON", responsable: legal || (typeof p.depart === "string" && !!p.depart && p.depart !== "marque") };
+}
+/** Valeurs proposées pour le responsable : le nom et le courriel de la commande, titre « Propriétaire ». Le client les corrige. */
+function accResponsableDefaut(d) {
+  const c = String((d && d.contact) || "").trim();
+  return { rp_nom: accTexte(d && d.nom, 120), rp_titre: "Propriétaire", rp_courriel: ACC_COURRIEL.test(c) ? c.slice(0, 160) : "" };
 }
 /** NEQ : exactement 10 chiffres (espaces et tirets permis à la saisie). Retourne les 10 chiffres, ou null. */
 const accNeq = v => { const s = String(v ?? "").replace(/[\s-]/g, ""); return /^\d{10}$/.test(s) ? s : null; };
@@ -6029,8 +6225,17 @@ const accTps = v => { const m = String(v ?? "").toUpperCase().replace(/[\s-]/g, 
 /** Numéro de TVQ : 10 chiffres, TQ, 4 chiffres → « 1234567890 TQ0001 », ou null. */
 const accTvq = v => { const m = String(v ?? "").toUpperCase().replace(/[\s-]/g, "").match(/^(\d{10})TQ(\d{4})$/); return m ? m[1] + " TQ" + m[2] : null; };
 
-/** Champs légaux nettoyés : { legal } (null si tout est vide) ou { erreur } (format seulement ; accLegalManquants dit ce qui manque). */
-function accLegalValider(o) {
+const ACC_CHAMPS_BASE = ["nom_legal", "rp_nom", "rp_titre", "rp_courriel"];   // ce que demande la section de l'Express
+/** Champs légaux nettoyés : { legal } (null si tout est vide) ou { erreur } (format seulement ; accLegalManquants dit ce qui manque).
+ *  b = accLegalBesoin(demande), facultatif : sans pages légales (Express), seulement nom_legal et le responsable (la production
+ *  reçoit ce qu'il faut pour la politique de base, rien d'autre). */
+function accLegalValider(o, b = null) {
+  const r = accLegalNettoyer(o);
+  if (r.erreur || !r.legal || !b || b.legal) return r;
+  const L = Object.fromEntries(ACC_CHAMPS_BASE.map(k => [k, r.legal[k]]));
+  return { legal: Object.values(L).some(Boolean) ? L : null };
+}
+function accLegalNettoyer(o) {
   if (o == null) return { legal: null };
   if (typeof o !== "object" || Array.isArray(o)) return { erreur: "Renseignements légaux invalides." };
   const L = {
@@ -6052,11 +6257,12 @@ function accLegalValider(o) {
 
 /** Ce qui manque pour la commande, vérifié à l'envoi final. q = données du questionnaire (validerDepart), b = accLegalBesoin(demande). */
 function accLegalManquants(q, b) {
-  if (!b || !b.legal) return [];
+  if (!b || !(b.legal || b.responsable)) return [];
   const L = (q && q.legal) || {}, m = [];
-  if (!L.nom_legal) m.push("le nom légal de l'entreprise");
-  if (!L.neq && !L.sans_neq) m.push("votre NEQ (ou cochez « Je n'ai pas de NEQ »)");
+  if (b.legal && !L.nom_legal) m.push("le nom légal de l'entreprise");
+  if (b.legal && !L.neq && !L.sans_neq) m.push("votre NEQ (ou cochez « Je n'ai pas de NEQ »)");
   if (!L.rp_nom || !L.rp_titre || !L.rp_courriel) m.push("le nom, le titre et le courriel de la personne responsable des renseignements personnels (Loi 25)");
+  if (!b.legal) return m;                                // Express : ni nom légal, ni NEQ, ni adresse, ni heures, ni taxes
   if (!(q.adresse && q.afficher_adresse) && !q.territoire) m.push("votre adresse publique (cochez « Afficher l'adresse ») ou, sans adresse publique, votre territoire desservi");
   if (!q.heures) m.push("vos heures d'ouverture");
   if (b.vente) {
@@ -6070,22 +6276,35 @@ function accLegalManquants(q, b) {
   return m;
 }
 
-/** Section « Renseignements légaux » du questionnaire (vide si la commande n'en a pas besoin). x = réponses déjà gardées. */
+/** Responsable de la protection des renseignements personnels : trois champs, préremplis (accResponsableDefaut) tant qu'aucun
+ *  des trois n'est gardé (ils sont exigés à l'envoi final : les vider tous ne mène nulle part). */
+function accChampsResponsable(L, defaut) {
+  const R = L.rp_nom || L.rp_titre || L.rp_courriel ? L : defaut, v = k => accEsc(R[k] ?? "");
+  return `<div class="row2"><label>Nom *<input type="text" data-legal="rp_nom" maxlength="120" autocomplete="name" value="${v("rp_nom")}"></label>
+<label>Titre *<span>Ex. : Propriétaire, Présidente</span><input type="text" data-legal="rp_titre" maxlength="120" autocomplete="organization-title" value="${v("rp_titre")}"></label></div>
+<label>Courriel où la joindre *<span>Il paraît dans votre politique : vos clients l'utilisent pour leurs demandes.</span><input type="email" data-legal="rp_courriel" maxlength="160" autocomplete="email" value="${v("rp_courriel")}"></label>`;
+}
+
+/** Section du questionnaire sur la Loi 25 (vide sans commande de site). Express : « Politique de confidentialité (Loi 25) », le
+ *  responsable et le nom légal facultatif ; Légale, Boutique, vente : « Renseignements légaux ». x = réponses déjà gardées. */
 function accLegalSection(d, x, n) {
   const b = accLegalBesoin(d);
-  if (!b.legal) return "";
+  if (!b.legal && !b.responsable) return "";
   const L = (x && x.legal) || {}, v = k => accEsc(L[k] ?? ""), tps = b.on ? "TPS/TVH" : "TPS";
   const coche = (k, val) => (L[k] === val ? " checked" : "");
+  const rp = accChampsResponsable(L, accResponsableDefaut(d));
+  if (!b.legal) return `<h2>${n}. Politique de confidentialité (Loi\u00a025)</h2>
+<p class="mut small">Votre site aura sa politique de confidentialité, comprise dans votre mise en ligne. La Loi\u00a025 demande d'y nommer la personne responsable des renseignements personnels : en général, le propriétaire. Vérifiez ce qu'on a rempli pour vous.</p>
+${rp}
+<label>Nom légal de l'entreprise<span>Facultatif. Ex. : 9999-9999 Québec inc. Laissez vide s'il est le même que le nom affiché.</span><input type="text" data-legal="nom_legal" maxlength="160" autocomplete="organization" value="${v("nom_legal")}"></label>`;
   return `<h2>${n}. Renseignements légaux</h2>
 <p class="mut small">Votre ${b.vente ? "commande comprend la vente ou le paiement en ligne" : "mise en ligne légale comprend vos pages légales"}. Ces renseignements y paraissent (politique de confidentialité, mentions légales${b.vente ? ", conditions de vente" : ""}), ainsi que sur votre fiche Google${b.vente ? " et vos reçus" : ""}. Écrivez-les exactement comme au Registraire des entreprises. Un doute ? Dites-le dans les remarques : nous ne devinons rien.</p>
 <div class="row2"><label>Nom légal de l'entreprise *<span>Ex. : 9999-9999 Québec inc., ou votre nom si vous êtes travailleur autonome</span><input type="text" data-legal="nom_legal" maxlength="160" value="${v("nom_legal")}"></label>
 <label>NEQ *<span>Numéro d'entreprise du Québec : 10 chiffres</span><input type="text" data-legal="neq" inputmode="numeric" maxlength="20" autocomplete="off" value="${v("neq")}"></label></div>
 <div class="choix"><label><input type="checkbox" data-legal="sans_neq"${L.sans_neq ? " checked" : ""}> Je n'ai pas de NEQ (travailleur autonome sous mon propre nom)</label></div>
-<p style="margin:20px 0 0;font-weight:600">Responsable de la protection des renseignements personnels *</p>
-<p class="mut small" style="margin:2px 0 0">La Loi 25 exige que son titre et ses coordonnées paraissent sur votre site. C'est en général le propriétaire.</p>
-<div class="row2"><label>Nom<input type="text" data-legal="rp_nom" maxlength="120" value="${v("rp_nom")}"></label>
-<label>Titre<span>Ex. : Président, Propriétaire</span><input type="text" data-legal="rp_titre" maxlength="120" value="${v("rp_titre")}"></label></div>
-<label>Courriel où la joindre<input type="email" data-legal="rp_courriel" maxlength="160" value="${v("rp_courriel")}"></label>
+<p style="margin:20px 0 0;font-weight:600">Responsable de la protection des renseignements personnels</p>
+<p class="mut small" style="margin:2px 0 0">La Loi 25 exige que son titre et ses coordonnées paraissent sur votre site. C'est en général le propriétaire : vérifiez ce qu'on a rempli pour vous.</p>
+${rp}
 <p class="mut small">Remplissez aussi, plus haut : vos <b>heures d'ouverture</b> (section 3), et votre <b>adresse</b> avec la case « Afficher l'adresse » ou, si vous n'avez pas d'adresse publique, votre <b>territoire desservi</b> (section 1).${b.vente ? " Pour vendre en ligne, l'adresse d'affaires est obligatoire : elle paraît dans vos conditions de vente." : ""}</p>
 <p style="margin:20px 0 0;font-weight:600">Taxes${b.vente ? " *" : " <span class=\"mut small\" style=\"font-weight:400\">(facultatif)</span>"}</p>
 <div class="choix"><label><input type="radio" name="legal_taxes" data-legal="taxes" value="inscrit"${coche("taxes", "inscrit")}> Je suis inscrit aux fichiers de la ${b.on ? "TPS/TVH" : "TPS et de la TVQ"}</label>
@@ -8723,6 +8942,8 @@ const FG_SQL_ENGAGER_CONDITIONS = "UPDATE prix_figes SET engage_le = ?1, prix = 
 /** Étude revue avant l'acceptation : seule une ligne pas encore engagée peut être refigée. */
 const FG_SQL_REFIGER = "UPDATE prix_figes SET fige_le = ?1, version = ?2, periode = ?3, source = ?4, prix = ?5 WHERE cle = ?6 AND engage_le IS NULL";
 const FG_SQL_PURGER = "DELETE FROM prix_figes WHERE demande NOT IN (SELECT id FROM demandes)";
+/** Province de l'adresse d'affaires différente de celle du départ : mêmes lignes, taxes de la province de l'adresse (fgRegion). */
+const FG_SQL_TAXES = "UPDATE prix_figes SET prix = ?1 WHERE cle = ?2";
 /** Indices pour la migration : la dernière soumission (ou des NULL), les factures du projet et la première facturée. */
 const FG_FACT = "FROM factures f WHERE f.demande = ?1 AND f.statut != 'void' AND f.type IN ";
 const FG_SQL_INDICES = "SELECT s.cree, s.expire, s.statut, s.accepte_le, " +
@@ -8769,18 +8990,20 @@ async function fgTables(env) { for (const q of FG_SQL) await env.DB.prepare(q).r
  */
 function fgCalculer(cat, d, periode) {
   const calc = lignesProjet(cat, d.donnees, { prixRegulier: periode === "regulier" });
-  const taux = ((cat.taxes && cat.taxes[d.region]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]);
   const type = calc.site ? "depot" : "complet";
   const desc = cle => descriptionLigne(cat, cle, d.donnees);                         // ce que le client achète, tel qu'il l'a lu (LPC, art. 54.4 d)
   const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant, desc: desc(l.cle) }));
   const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant, desc: desc(m.cle) }));
-  const c = lignes.map(l => Math.round(l.montant * 100)), p = lignes.map(l => part(l.montant, type)), cm = mensuels.map(m => Math.round(m.montant * 100));
+  return fgAvecTaxes(cat, { v: 1, site: calc.site, type, lignes, mensuels }, d.region);
+}
+/** Taux et montants de taxes de la province (QC ou ON) sur des lignes figées : sous-total, taxes, total, premier paiement et solde, en cents. */
+function fgAvecTaxes(cat, prix, region) {
+  const r = region === "ON" ? "ON" : "QC", taux = ((cat.taxes && cat.taxes[r]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]), type = prix.type;
+  const c = prix.lignes.map(l => Math.round(l.montant * 100)), p = prix.lignes.map(l => part(l.montant, type)), cm = (prix.mensuels || []).map(m => Math.round(m.montant * 100));
   const tx = fgTaxes(taux, c), txP = fgTaxes(taux, p), txM = fgTaxes(taux, cm);
   const sous = fgSomme(c), total = sous + fgSomme(tx.map(t => t.montant)), premier = fgSomme(p) + fgSomme(txP.map(t => t.montant));
-  return {
-    v: 1, site: calc.site, type, region: d.region === "ON" ? "ON" : "QC", taux, lignes, mensuels,
-    base: { sous_total: sous, taxes: tx, total, premier, solde: total - premier, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) }
-  };
+  return { ...prix, region: r, taux,
+    base: { sous_total: sous, taxes: tx, total, premier, solde: total - premier, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) } };
 }
 
 /** Premier paiement (dépôt ou complet), taxes incluses, ajustements compris : comme soumission.js › chiffrer. */
@@ -8943,6 +9166,20 @@ async function fgEngager(env, cat, d, { so = null, quand = new Date().toISOStrin
   return n;
 }
 
+/**
+ * Adresse d'affaires dans une autre province que celle choisie au départ (soumission.js › adrRegion, à l'acceptation) : les lignes
+ * figées ne bougent pas (prix garantis), seules les taxes suivent la province de l'adresse. Une écriture, seulement si la province change.
+ */
+async function fgRegion(env, cat, d, region) {
+  const f = d.fige, r = region === "ON" ? "ON" : "QC";
+  if (!f || !Array.isArray(f.lignes) || (f.region === "ON" ? "ON" : "QC") === r) return f;
+  const n = fgAvecTaxes(cat, { ...f, type: f.type || (f.site ? "depot" : "complet") }, r), p = {};
+  for (const k of FG_CHAMPS) if (n[k] !== undefined) p[k] = n[k];
+  await env.DB.prepare(FG_SQL_TAXES).bind(JSON.stringify(p), f.cle).run();
+  d.figes = [n, ...(d.figes || []).filter(x => x.cle !== f.cle)]; d.fige = n;
+  return n;
+}
+
 /** Tâche quotidienne : les lignes figées partent avec leur demande (purge de 12 mois, index.js). */
 async function fgPurger(env) { await env.DB.prepare(FG_SQL_PURGER).run(); }
 
@@ -8994,7 +9231,7 @@ async function fgPurger(env) { await env.DB.prepare(FG_SQL_PURGER).run(); }
  */
 
 /** Version du schéma D1. À monter (AAAA-MM-JJ-n) à chaque création ajoutée ou changée dans assurerTables (index.js et modules). */
-const VERSION_SCHEMA = "2026-12-17-2";
+const VERSION_SCHEMA = "2026-12-17-3";
 
 const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
 const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)
@@ -9720,7 +9957,7 @@ const VP_SQL_EXPORT = [
   ["avis_destruction", "SELECT ferme_le, envoye, etat FROM cs_avis WHERE demande = ?1", "d"],
   ["archive_comptable", "SELECT recu, entreprise, region, total, mensuel, archive_le FROM cs_archives WHERE demande = ?1", "d"],
   ["file_production", "SELECT chemin, message, cree, pousse, length(contenu) AS octets_en_attente FROM sortie WHERE substr(chemin, 1, 24) IN (?1, ?2) ORDER BY id" + VP_L, "c"],
-  ["site", "SELECT id, nom, domaines, courriel, actif, cree, maj FROM sites WHERE id = ?1", "s"],
+  ["site", "SELECT id, nom, domaines, courriel, adresse, actif, cree, maj FROM sites WHERE id = ?1", "s"],
   ["formulaire_messages", "SELECT recu, donnees, envoye FROM messages WHERE site = ?1 ORDER BY recu" + VP_L, "s"],
   ["modifications", "SELECT id, jour, n, mois, recue, statut, urgence, page, description, fichiers, minutes, note, maj, ferme FROM modif_demandes WHERE site_id = ?1 ORDER BY recue" + VP_L, "s"],
   ["modifications_temps", "SELECT mois, minutes FROM modif_temps WHERE site_id = ?1 ORDER BY mois" + VP_L, "s"],
@@ -9759,7 +9996,7 @@ const VP_OMIS = [
 ];
 const VP_AILLEURS = [
   "Dépôt privé de production (GitHub, BigYEo/lms-production) : clients/<demande>/ et clients/<site>/ (commande, questionnaire, photos, logo, étude, cadrage, demandes de modifications).",
-  "Stripe : client, factures et abonnements (tableau de bord Stripe, exportation CSV).",
+  "Stripe : client (nom, courriel ou téléphone, adresse d'affaires donnée à l'acceptation), factures et abonnements (tableau de bord Stripe, exportation CSV).",
   "Boîte info@lmsdigital.ca (Zoho Mail) : correspondance et copies des avis.",
   "Logiciel comptable : factures.",
   "Journaux techniques du serveur (Cloudflare Workers Logs) : 7 jours au plus, adresse IP et adresse demandée.",
@@ -10087,6 +10324,7 @@ const uneLigne = (v, max = 200) => String(v ?? "").replace(/[\u0000-\u001F\u007F
 async function envoyerZepto(env, { a, nom, objet, corps, repondreA, repondreNom }) {
   if (!env.ZEPTO_TOKEN) return { saute: true };
   objet = uneLigne(objet, 300); nom = uneLigne(nom, 120); repondreNom = uneLigne(repondreNom, 120);
+  corps = piedLcap(a, corps, repondreA);
   const r = await fetch(env.ZEPTO_API || "https://api.zeptomail.com/v1.1/email", {
     method: "POST",
     headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": env.ZEPTO_TOKEN },
@@ -10213,6 +10451,7 @@ async function creerTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS ajustements (demande TEXT PRIMARY KEY, lignes TEXT NOT NULL, maj TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS soumissions (jeton TEXT PRIMARY KEY, demande TEXT NOT NULL, cree TEXT NOT NULL, expire TEXT NOT NULL, statut TEXT NOT NULL, accepte_le TEXT, accepte_ip TEXT)").run();
   for (const q of [...SQL_SITES, ...SQL_DEPART]) await env.DB.prepare(q).run();
+  await Promise.allSettled(SQL_SITES_COLONNES.map(q => env.DB.prepare(q).run()));   // sites : adresse postale du commerce (bases créées avant)
   await departColonnes(env);                             // fichiers : colonne « parties » (bases créées avant)
   for (const q of SQL_SURVEILLANCE) await env.DB.prepare(q).run();
   await svColonnes(env);                                 // surveillance : colonnes de la lecture RDAP (bases créées avant)
@@ -10235,6 +10474,8 @@ async function creerTables(env) {
 // en retard (Stripe ne garantit pas l'ordre : invoice.finalized après invoice.paid remettrait sinon la facture « open »).
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
   "ON CONFLICT(id) DO UPDATE SET statut = CASE WHEN factures.statut IN ('paid', 'void', 'canceled', 'incomplete_expired') THEN factures.statut ELSE excluded.statut END, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
+/** Adresse d'affaires reçue à l'acceptation (soumission.js › adrValider) : gardée dans donnees, et la province de la demande la suit. */
+const SQL_ADRESSE = "UPDATE demandes SET region = ?1, donnees = json_set(COALESCE(donnees, '{}'), '$.adresse_affaires', json(?2)) WHERE id = ?3";
 const requeteFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
   .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString());
 const enregistrerFacture = (env, f) => requeteFacture(env, f).run();
@@ -10489,7 +10730,8 @@ async function fileCommande(env, d, origine) {
   let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
   const sa = paSiteActuel(catalogue, d.donnees);
-  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: d.donnees, calcul, prix_figes: fgResume(d.fige),
+  // L'adresse d'affaires (facture, taxes) ne sert pas à la production : elle reste avec la demande, pas dans le dépôt de production.
+  const fiche = { id: d.id, recu: d.recu, entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region, projet: (({ adresse_affaires, ...p }) => p)(d.donnees || {}), calcul, prix_figes: fgResume(d.fige),
     factures: await facturesDe(env, d.id), questionnaire: so && projetSite(d) ? origine + "/s/" + so.jeton + "/depart" : null, ecrit: new Date().toISOString(),
     ...(sa ? { site_actuel: sa } : {}),
     ...((mo => mo ? { modele: mo } : {})(optionsModele(catalogue, d.donnees))),     // options du modèle gardées et retirées : produire sans les sections retirées
@@ -10499,6 +10741,7 @@ async function fileCommande(env, d, origine) {
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
       `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,
       "Copier le site tel quel, l'installer sur l'hébergement LMS (HTTPS), créer la fiche du site (/admin/sites) pour la surveillance, puis brancher le domaine.",
+      "Loi 25 (toute mise en ligne, Express comprise) : si le site a un formulaire ou recueille des renseignements, demander au client son responsable des renseignements personnels (nom, titre, courriel), puis ajouter la politique de confidentialité de base et l'avis sous chaque formulaire (annexe A.1 de lms-sites). Rien d'autre ne change.",
       "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
     ] } : {}) };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
@@ -10567,9 +10810,11 @@ async function departClient(req, env, ctx, jeton, action) {
       ...(Number(f.parties) > 1 ? { parties: cheminsParties(f.chemin, Number(f.parties)) } : {}) })) };
     if (fiche.fichiers.some(f => f.parties)) fiche.consigne_fichiers = CONSIGNE_PARTIES;
     // Formulaire de contact du futur site : la fiche se crée toute seule (domaine choisi, courriel qui reçoit les messages).
-    const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire });
-    if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj")
-      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand).run();
+    // Adresse du questionnaire (complète, avec le code postal) : adresse postale du commerce au bas des courriels envoyés à ses clients (LCAP).
+    const { site } = validerSite({ id: idSiteDe(d.id), nom: donnees.nom_affiche || d.entreprise, domaines: [donnees.domaine_existant || donnees.domaine_choisi || (d.donnees && d.donnees.domaine) || ""].filter(Boolean), courriel: donnees.courriel_formulaire,
+      adresse: adressePostaleValide(donnees.adresse) ? donnees.adresse : "" });
+    if (site) await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj, adresse) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5, ?6) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, maj = excluded.maj, adresse = COALESCE(excluded.adresse, sites.adresse)")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand, site.adresse).run();
     fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/" } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
     ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
@@ -10596,19 +10841,46 @@ async function soumissionPublique(req, env, ctx, jeton) {
   const etat = { paye: kitPaye(fs), termine: !!(dep && dep.soumis), solde: fs.find(x => x.type === "solde" && x.statut !== "void") || null };
   if (req.method !== "POST") return pageHtml(pageSoumission(catalogue, d, so, { f, env, kit, depart, ...etat }));
 
-  if (so.statut !== "acceptee") {
-    if (new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
-    const form = await req.formData().catch(() => null);
-    if (!form || form.get("accepte") !== "1") return pageHtml(pageSoumission(catalogue, d, so, { f, env, erreur: "Cochez la case pour accepter la soumission et les conditions." }), 400);
-    const quand = new Date().toISOString();
+  const acceptee = so.statut === "acceptee";
+  if (!acceptee && new Date(so.expire) < new Date()) return pageHtml(pageSoumission(catalogue, d, so, { f, env }));
+  const form = await req.formData().catch(() => null);
+  // Adresse d'affaires (ARC, mémorandum 3-3-6 : lieu de fourniture d'un service) : demandée avec l'acceptation, ou avant la première
+  // facture d'une soumission acceptée sans elle. Sa province décide des taxes ; si elles changent, le nouveau montant est montré
+  // et le client confirme (champ « taxes ») avant toute acceptation ou facture : jamais de changement silencieux.
+  let adr = null, region = d.region, avant = null;
+  if (!acceptee || (!f && env.STRIPE_KEY && !adrDe(d))) {
+    const v = adrValider(form || {}), coche = !!form && form.get("accepte") === "1";
+    const refaire = (o, statut = 400) => pageHtml(pageSoumission(catalogue, o.dx || d, so, { f, env, saisie: v.saisie, coche, haut: true, ...o }), statut);
+    if (!acceptee && !coche) return refaire({ erreurs: v.erreurs, erreur: "Cochez la case pour accepter la soumission et les conditions" + (v.erreurs ? ", et vérifiez l'adresse de votre entreprise." : ".") });
+    if (v.erreurs) return refaire({ erreurs: v.erreurs, erreur: "Vérifiez l'adresse de votre entreprise : elle paraît sur votre facture." });
+    adr = v.adresse; region = adrRegion(adr.province, d.region);
+    if (region !== d.region && form.get("taxes") !== region)
+      return refaire({ dx: { ...d, region, donnees: { ...d.donnees, adresse_affaires: adr } }, changement: { de: d.region, avant: c } }, 200);
+  }
+  const quand = new Date().toISOString();
+  if (adr) {
+    // Gardée avec la demande (même conservation, même exportation, même destruction) ; la province de la demande suit l'adresse.
+    const a = { ...adr, recueillie_le: quand, ...(region !== d.region ? { region_choisie: d.region } : {}) };
+    await env.DB.prepare(SQL_ADRESSE).bind(region, JSON.stringify(a), d.id).run();
+    if (region !== d.region) { avant = d.region; d.region = region; await fgRegion(env, catalogue, d, region); c = chiffrer(catalogue, d); }
+    d.donnees = { ...d.donnees, adresse_affaires: a };
+  }
+  if (!acceptee) {
     const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
     await env.DB.prepare("UPDATE soumissions SET statut = 'acceptee', accepte_le = ?1, accepte_ip = ?2 WHERE jeton = ?3 AND statut != 'acceptee'").bind(quand, ipHash, jeton).run();
     await fgEngager(env, catalogue, d, { so, quand });     // acceptée : ses prix valent jusqu'à la livraison (figer.js)
     so.statut = "acceptee"; so.accepte_le = quand;
+  }
+  if (!acceptee || adr) {
+    const a = adrDe(d), ailleurs = a && a.province !== "QC" && a.province !== "ON";
     ctx.waitUntil(envoyerCourriel(env, {
       a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", priorite: "bas",
-      objet: `Soumission acceptée · ${d.id} · ${d.entreprise}`,
-      corps: [`${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`, `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].join("\n")
+      objet: `${acceptee ? "Adresse d'affaires reçue" : "Soumission acceptée"} · ${d.id} · ${d.entreprise}`,
+      corps: [acceptee ? `${d.nom} (${d.entreprise}) a donné l'adresse de son entreprise avant de payer (demande ${d.id}).` : `${d.nom} (${d.entreprise}) a accepté la soumission de la demande ${d.id}.`,
+        a ? `Adresse d'affaires : ${adrTexte(a)}` : "",
+        avant ? `Taxes : ${d.region === "ON" ? "TVH (Ontario)" : "TPS et TVQ (Québec)"}, selon l'adresse ; province choisie au départ : ${avant === "ON" ? "Ontario" : "Québec"}. Le client a vu et confirmé le nouveau montant.` : "",
+        ailleurs ? `À vérifier : adresse hors Québec et Ontario (${ADR_NOMS[a.province] || a.province}). Taxes de la province choisie au départ (${d.region === "ON" ? "TVH, Ontario" : "TPS et TVQ, Québec"}), comme avant : à valider avec le comptable avant d'encaisser.` : "",
+        `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].filter(Boolean).join("\n")
     }).catch(() => {}));
   }
   if (!f && env.STRIPE_KEY) {
@@ -10767,11 +11039,11 @@ async function adminSites(req, env) {
     const { site, erreur: er } = validerSite(await corpsJson(req));
     if (er) return json({ ok: false, erreur: er }, 400);
     const quand = new Date().toISOString();
-    await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, actif = excluded.actif, maj = excluded.maj")
-      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, site.actif, quand).run();
+    await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj, adresse) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, actif = excluded.actif, maj = excluded.maj, adresse = COALESCE(excluded.adresse, sites.adresse)")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, site.actif, quand, site.adresse).run();
     return json({ ok: true, site, formulaire: new URL(req.url).origin + "/f/" + site.id });
   }
-  const { results } = await env.DB.prepare("SELECT id, nom, domaines, courriel, actif, cree FROM sites ORDER BY cree DESC").all();
+  const { results } = await env.DB.prepare("SELECT id, nom, domaines, courriel, adresse, actif, cree FROM sites ORDER BY cree DESC").all();
   const depuis = new Date(Date.now() - 30 * 864e5).toISOString();
   const { results: cpt } = await env.DB.prepare("SELECT site, COUNT(*) AS n, SUM(envoye) AS envoyes FROM messages WHERE recu > ?1 GROUP BY site").bind(depuis).all();
   const par = Object.fromEntries((cpt || []).map(x => [x.site, x]));

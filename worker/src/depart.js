@@ -146,7 +146,8 @@ export function questionsModeleFiche(p, reponses) {
 const COURRIEL_D = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
 const lienD = v => { const s = tD(v, 300); if (!s) return ""; try { const u = new URL(/^https?:\/\//i.test(s) ? s : "https://" + s); return /\./.test(u.hostname) && /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; } };
 
-/** Champs du questionnaire, nettoyés et bornés. Les champs légaux (acces.js) suivent la commande : format vérifié ici, manquants à l'envoi final.
+/** Champs du questionnaire, nettoyés et bornés. Les champs légaux (acces.js) suivent la commande : format vérifié ici, manquants à l'envoi final
+ *  (le responsable de la politique de confidentialité pour toute commande de site ; à l'Express, seulement lui et le nom légal sont gardés).
  *  dem = la demande (facultatif) : sans rédaction payée ou comprise, les textes sont ceux du client (« moi ») ; questions de son modèle. */
 export function validerDepart(o, dem = null) {
   if (!o || typeof o !== "object") return { erreur: "Questionnaire invalide." };
@@ -172,7 +173,7 @@ export function validerDepart(o, dem = null) {
   if (mo) d.modele = mo;
   if (d.courriel_public && !COURRIEL_D.test(d.courriel_public)) return { erreur: "Le courriel public n'est pas valide." };
   if (d.courriel_formulaire && !COURRIEL_D.test(d.courriel_formulaire)) return { erreur: "Le courriel qui recevra les messages du site n'est pas valide." };
-  const lg = accLegalValider(o.legal);
+  const lg = accLegalValider(o.legal, dem ? accLegalBesoin(dem) : null);     // Express : nom légal et responsable seulement
   if (lg.erreur) return { erreur: lg.erreur };
   if (lg.legal) d.legal = lg.legal;
   return { donnees: d };
@@ -258,7 +259,11 @@ export const CONSIGNE_QUESTIONNAIRE = "Textes : questionnaire.redaction « nous 
   "(aussi quand il a retiré la rédaction comprise dans sa gamme : commande.json › gamme.inclus_retires). " +
   "Services : prix facultatif (services[].prix), à afficher tel quel. questions_modele : réponses facultatives propres au modèle ; reponse null = rien donné : " +
   "appliquer l'annexe D.2 de lms-sites (aucun prix, délai ou place inventé). fichiers[].legende : ce que montre la photo (produit, type de travaux, saison, « menu »). " +
-  "questionnaire.conservation_mois : durée de conservation des demandes reçues par le site ({{DUREE}} de la politique, annexe A.1).";
+  "questionnaire.conservation_mois : durée de conservation des demandes reçues par le site ({{DUREE}} de la politique, annexe A.1). " +
+  "Politique de confidentialité (annexe A.1) : toute commande de site, Express comprise, a dans questionnaire.legal son responsable, exigé à l'envoi " +
+  "(rp_nom et rp_titre = {{RESPONSABLE}} « nom, titre » ; rp_courriel dans {{RESPONSABLE_COORDONNEES}}) ; à l'Express, seulement nom_legal (facultatif : bloc RAISON " +
+  "s'il est donné, sans NEQ) et le responsable ; Légale et Boutique : aussi neq ou sans_neq, taxes, tps, tvq. Politique de base ou complète (blocs COMPLETE) " +
+  "selon la mise en ligne facturée (commande.json › calcul.lignes). Sans questionnaire.legal (ancien questionnaire) : valeurs par défaut de l'annexe A.1.";
 /** Consigne pour la production (questionnaire.json, demande.json des modifications) quand un fichier arrive en parties. */
 export const CONSIGNE_PARTIES = "Fichiers en parties : un fichier qui a une liste « parties » est arrivé en morceaux (une ligne de la base du serveur ne dépasse pas 2 Mo). " +
   "Recolle exactement ces parties, dans l'ordre de la liste (ex. cat photo.jpg.partie-1 photo.jpg.partie-2 photo.jpg.partie-3 > photo.jpg), " +
@@ -270,7 +275,8 @@ const escD = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<":
 const jsonPage = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
 /** La page du questionnaire. d = demande, dep = { donnees, soumis } ou null, fs = fichiers déjà reçus,
- * acc = étape « Donnez-nous accès » (acces.js › accPourDepart) ou null. Sections 7 et 8 selon la commande : renseignements légaux, accès. */
+ * acc = étape « Donnez-nous accès » (acces.js › accPourDepart) ou null. Section 7 : politique de confidentialité (Express : le responsable)
+ * ou renseignements légaux (Légale, Boutique, vente) ; puis, selon les forfaits, l'accès aux comptes. */
 export function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   const p = d.donnees || {}, x = (dep && dep.donnees) || {};
   const { legal: leg, vente } = accLegalBesoin(d), secLegal = accLegalSection(d, x, 7), secAcces = accBlocAcces(acc, jeton, secLegal ? 8 : 7);
