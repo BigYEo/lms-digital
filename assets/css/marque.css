@@ -53,7 +53,7 @@
 .lg-b:active{transform:scale(.98);transition-duration:.12s}
 .lg-c{display:grid;place-items:center;width:100%;height:100%;padding:13% 9%}
 .lg.on .lg-b{outline:3px solid var(--sig);outline-offset:3px}
-.lg-q{position:absolute;left:8px;bottom:8px;padding:5px 9px;border-radius:99px;background:rgba(14,17,22,.86);color:#fff;font:500 12px/1 var(--fs)}
+.lg-q{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);padding:5px 9px;border-radius:99px;background:rgba(14,17,22,.86);color:#fff;font:500 12px/1 var(--fs)}
 .lg-f{position:absolute;top:6px;right:6px;width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:50%;background:#fff;color:var(--ink);box-shadow:0 0 0 1px rgba(18,20,23,.14);cursor:pointer;transition:transform .5s var(--spring)}
 .lg-f:hover{transform:scale(1.1)}
 .lg-f svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
@@ -156,7 +156,7 @@
 @media (min-width:1024px){
   .stu-at{grid-template-columns:minmax(0,1fr) minmax(360px,420px);gap:clamp(20px,2.4vw,36px);align-items:start;scroll-margin-top:100px}
   .stu-scene-c{display:grid;gap:14px;min-width:0}
-  .stu-scene{position:relative;top:auto;height:clamp(300px,30vw,430px);border-radius:26px}
+  .stu-scene{position:relative;top:auto;height:clamp(260px,25vw,370px);border-radius:26px}
   .sc-in{padding:48px 56px}
 }
 @media (min-width:1024px) and (min-height:860px){.stu-scene-c{position:sticky;top:92px}}
@@ -176,7 +176,7 @@
 .fv-x{display:flex;flex-wrap:wrap;gap:8px}
 .stu-mel{margin-top:22px}
 .stu-mel .stu-l{color:var(--paper);margin-top:0}
-@media (min-width:760px){.stu-favs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:760px){.stu-favs{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}}
 
 /* ---------------------------------------------------------------- maquettes : le logo dans la vraie vie */
 .vie{padding-block:clamp(56px,6.5vw,104px);background:var(--paper)}

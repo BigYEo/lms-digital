@@ -68,7 +68,7 @@
   }
   function carte(s, i, groupe, quoi) {
     const nom = quoi || `Proposition ${i + 1}`, fav = estFav(s);
-    return `<li class="lg${M.cle(s) === M.cle(st()) ? " on" : ""}"><button type="button" class="lg-b" data-g="${groupe}" data-i="${i}" aria-label="${esc(nom)}${NB}: ${esc(decrire(s))}. Ajuster ce logo"><span class="lg-c" data-fit="26" aria-hidden="true" ${tuile(s)}>${M.logo(s, "clair", { slogan: false })}</span>${quoi ? `<span class="lg-q" aria-hidden="true">${esc(quoi)}</span>` : ""}</button><button type="button" class="lg-f" data-g="${groupe}" data-i="${i}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Garder en favori"}${NB}: ${esc(nom.toLowerCase())}">${COEUR}</button></li>`;
+    return `<li class="lg${M.cle(s) === M.cle(st()) ? " on" : ""}"><button type="button" class="lg-b" data-g="${groupe}" data-i="${i}" data-d="${esc(quoi ? "" : nom + NB + ": ")}${esc(decrire(s))}. Ajuster ce logo"><span class="lg-c" data-fit="26" aria-hidden="true" ${tuile(s)}>${M.logo(s, "clair", { slogan: false })}</span>${quoi ? `<span class="lg-q" aria-hidden="true">${esc(quoi)}</span>` : ""}</button><button type="button" class="lg-f" data-g="${groupe}" data-i="${i}" aria-pressed="${fav}" aria-label="${fav ? "Retirer des favoris" : "Garder en favori"}${NB}: ${esc(nom.toLowerCase())}">${COEUR}</button></li>`;
   }
   function rendre() {
     const s = st(), k = s.couleurs, per = N.PERS[s.perso], met = N.MET[s.metier] || N.MET.autre;
@@ -129,6 +129,8 @@
     favoris(s);
     vie(s); recap(s); liens(s);
     ajuster();
+    // nom accessible des cartes : le texte qu'on voit sur la carte, puis sa description (WCAG 2.5.3)
+    $$(".lg-b").forEach(b => b.setAttribute("aria-label", b.innerText.replace(/\s+/g, " ").trim() + ". " + b.dataset.d));
   }
 
   function favoris(s) {
@@ -228,7 +230,7 @@
     const F = CAT.createur_marque.forfaits;
     $("#stPrix").innerHTML = `<b>Créer, comparer et partager${NB}: gratuit.</b> Les fichiers${NB}: ${F.map(f => `<span>${esc(f.nom)} <b>${fmt(f.prix)}</b></span>`).join(", ")}. <a href="#fichiers">Voir ce que chaque forfait livre</a>`;
     const pl = n => (n > 1 ? "s" : "");
-    $("#stDetails").innerHTML = `<details class="sor-d"><summary>Le détail de chaque forfait${NB}: fichiers, propositions, corrections et délais</summary><div class="sor-dg">${F.map(f => {
+    $("#stDetails").innerHTML = `<details class="sor-d"${matchMedia("(min-width: 860px)").matches ? " open" : ""}><summary>Le détail de chaque forfait${NB}: fichiers, propositions, corrections et délais</summary><div class="sor-dg">${F.map(f => {
       const design = Number(f.propositions) > 0;
       const lignes = [["Qui dessine", design ? "LMS Digital, à partir de votre brouillon et de votre questionnaire de marque (5 minutes, après le paiement)" : "Vous, dans ce studio. Les fichiers sont ceux du logo affiché"],
         ["Propositions", design ? `${f.propositions} proposition${pl(f.propositions)}, ${f.delai} après la réception de votre questionnaire` : "Aucune : vous recevez le logo que vous avez créé"],

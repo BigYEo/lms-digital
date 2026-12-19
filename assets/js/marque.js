@@ -56,7 +56,7 @@
     "m-ferme": ["Ferme de toit", '<path fill="none" stroke="%B" stroke-width="5" stroke-linecap="round" d="M32 16v36M32 33 19 52M32 33l13 19"/><path fill="none" stroke="%A" stroke-width="6.500" stroke-linejoin="round" d="M6 53h52L32 13z"/>'],
     "m-equerre": ["Équerre", '<rect fill="%B" x="28" y="8" width="28" height="28" rx="5"/><path fill="%A" d="M8 8h13v35h35v13H8z"/>'],
     "m-marteau": ["Marteau", '<g transform="rotate(-45 32 32)"><rect fill="%B" x="27" y="24" width="10" height="36" rx="4"/><rect fill="%A" x="10" y="8" width="44" height="18" rx="4"/></g>'],
-    "m-ossature": ["Ossature", '<path fill="none" stroke="%B" stroke-width="6" stroke-linecap="round" d="M10 56h44M22 41h20"/><path fill="none" stroke="%A" stroke-width="6.500" stroke-linejoin="round" stroke-linecap="round" d="M10 56V30l22-19 22 19v26"/>'],
+    "m-ossature": ["Ossature", '<path fill="none" stroke="%B" stroke-width="6" stroke-linecap="round" d="M10 56h44"/><path fill="none" stroke="%A" stroke-width="6.500" stroke-linejoin="round" stroke-linecap="round" d="M10 56V30l22-19 22 19v26"/>'],
     // électricité
     "m-eclair": ["Éclair", '<path fill="%A" d="M38 4 10 36h16l-6 24 30-34H33z"/>'],
     "m-prise": ["Prise", '<path fill="%A" fill-rule="evenodd" d="M32 5a27 27 0 1 0 0 54 27 27 0 0 0 0-54zM20 21h8v15h-8zM36 21h8v15h-8zM27 43h10v6H27z"/>'],
@@ -275,7 +275,7 @@
       const ini = per === "elegant" || duo ? parts(s.nom).init[0] : parts(s.nom).init;
       const y = STY[per];
       const fs = duo ? 25 : ini.length === 1 ? 32 : (per === "solide" ? 30 : 24);
-      inner = (duo ? place(s.ico, cx, cy - 13, .3) : "")
+      inner = (duo ? place(s.ico, cx, cy - 13, .33) : "")
         + `<text x="${cx}" y="${duo ? cy + 10 : cy + 1}" text-anchor="middle" dominant-baseline="central" font-family="${P[PERS[per].police].replace(/"/g, "'")}" font-weight="${y.w}" font-size="${fs}" letter-spacing="${per === "elegant" ? 0 : -0.5}" fill="${col}" style="font-stretch:${y.st}">${esc(ini)}</text>`;
     }
     return forme + inner;
@@ -373,10 +373,10 @@
   function melanger(a, b) {
     const symDe = x => ({ sym: x.sym, ico: x.ico, cad: x.cad, mo: x.mo }), coulDe = x => ({ pal: x.pal, ac: x.ac });
     return sansDoublon([
-      { ...nu(b), ...symDe(a), quoi: "Symbole du premier, police et couleurs du second" },
-      { ...nu(a), ...symDe(b), quoi: "Symbole du second, police et couleurs du premier" },
-      { ...nu(a), ...coulDe(b), quoi: "Le premier, aux couleurs du second" },
-      { ...nu(b), ...coulDe(a), quoi: "Le second, aux couleurs du premier" }
+      { ...nu(b), ...symDe(a), quoi: "Symbole du 1, style du 2" },
+      { ...nu(a), ...symDe(b), quoi: "Symbole du 2, style du 1" },
+      { ...nu(a), ...coulDe(b), quoi: "Le 1, couleurs du 2" },
+      { ...nu(b), ...coulDe(a), quoi: "Le 2, couleurs du 1" }
     ].map(x => ({ ...nu(valider(x)), quoi: x.quoi })), [a, b]);
   }
   /* Hasard guidé : au hasard, mais dans ce qui va au métier. */
