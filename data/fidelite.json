@@ -15,7 +15,7 @@
   "categories": [
     { "id": "conseils", "nom": "Conseils mensuels", "texte": "L'infolettre : un guide, un conseil pratique, au plus une fois par mois." },
     { "id": "site", "nom": "Suivi de votre site", "texte": "Le bilan des 30 premiers jours et le bilan annuel du site que nous avons livré." },
-    { "id": "offres", "nom": "Offres et invitations", "texte": "L'offre du mois dans l'infolettre, la demande d'avis, le programme de recommandation et les forfaits mensuels." }
+    { "id": "offres", "nom": "Offres et invitations", "texte": "L'offre du mois dans l'infolettre, la demande d'avis, le programme de recommandation et les forfaits." }
   ],
   "recommandation": {
     "actif": false,

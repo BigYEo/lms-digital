@@ -24,7 +24,7 @@
  * Numéro mensuel (nlMensuel, tâche horaire NL_CRON) : au plus un par mois, à partir du premier mardi, de 9 h à 16 h (heure du Québec),
  * NL_LOT destinataires par passage. Contenu assemblé tout seul à partir de data/infolettre.json (fait par tools/build.py depuis
  * src/guides) et du catalogue : le guide du mois (jamais présenté, ou mis à jour depuis), un conseil tiré d'un autre guide, une offre
- * réelle du catalogue au prix du jour. Aucun guide à présenter : pas de numéro ce mois-là (« sans_contenu »). Aucun pixel de suivi,
+ * réelle du catalogue (nom et description ; jamais de montant dans le courriel : le prix se lit sur le site). Aucun guide à présenter : pas de numéro ce mois-là (« sans_contenu »). Aucun pixel de suivi,
  * aucun lien de suivi. Chaque destinataire est pris une seule fois (nl_envois, clé primaire) AVANT l'envoi : jamais deux fois le même numéro.
  *
  * Désabonnement : le lien « Se désabonner » de l'infolettre est celui de desabo.js (site « _lms », en un clic : RFC 8058). L'exclusion
@@ -35,7 +35,6 @@
  * Tous les noms de ce module commencent par « nl » ou « NL_ » (le Worker est assemblé en un seul fichier).
  */
 import { typoTexte, typoHtml } from "./typo.js";
-import { enSolde } from "./stripe.js";
 import { LMS_IDENT } from "./sites.js";
 import { fiLireBorne, fiIp } from "./fiabilite.js";
 import { CS_INFOLETTRE_ATTENTE_JOURS, CS_INFOLETTRE_PREUVE_ANS, CS_INFOLETTRE_ENVOIS_JOURS } from "./conservation.js";
@@ -268,7 +267,7 @@ async function nlConfirmer(req, env, o) {
   const prefs = await nlLienPreferences(env, a.courriel);
   const fait = () => nlPage("Inscription confirmée", `<p class="etat" role="status">C'est confirmé</p><h1>Vous êtes inscrit à l'infolettre</h1>` +
     `<p>Vous recevrez au plus un courriel par mois : un guide, un conseil pratique et une offre de LMS Digital.</p>` +
-    `<p><a href="${nlEsc(prefs)}">Choisir ce que vous recevez</a> · <a href="${NL_SITE}/guides/">Lire les guides</a></p>` +
+    `<p><a href="${nlEsc(prefs)}">Choisir ce que vous recevez</a></p><p><a href="${NL_SITE}/guides/">Lire les guides déjà parus</a></p>` +
     `<p class="mut small">Chaque envoi contient un lien pour vous désabonner en un clic.</p>`);
   if (a.statut === "confirme") return fait();
   if (req.method !== "POST") return nlPage("Confirmer mon inscription", `<p class="mut small">L'infolettre de LMS Digital</p><h1>Confirmer mon inscription</h1>` +
@@ -374,7 +373,6 @@ export function nlQuand(d = new Date()) {
 /** Le premier mardi du mois est-il arrivé ? (j : jour du mois, jsem : jour de la semaine d'aujourd'hui) */
 export const nlApresPremierMardi = q => q.j >= 1 + ((2 - ((q.jsem - (q.j - 1)) % 7 + 7) % 7 + 7) % 7);
 export const nlNomMois = mois => { const [a, m] = String(mois).split("-"); return `${NL_MOIS[Number(m) - 1]} ${a}`; };
-const nlDollars = n => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD", minimumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
 /**
  * Choix du contenu d'un mois. guides : data/infolettre.json › guides ; presentes : { cle du guide: date ISO de son dernier numéro }.
  * Guide : jamais présenté, ou mis à jour (maj) depuis ; le plus récent d'abord (publie, puis ordre). Aucun : null (pas de numéro).
@@ -388,9 +386,11 @@ export function nlChoisir(guides, presentes, cat, cfg, mois, maintenant = new Da
   const [an, m] = mois.split("-").map(Number), tour = an * 12 + (m - 1);
   const avecConseil = guides.filter(g => g.cle !== guide.cle && g.conseil && g.conseil.texte);
   const conseil = avecConseil.length ? avecConseil[tour % avecConseil.length] : null;
-  const forfaits = ((cfg.infolettre && cfg.infolettre.offres) || []).map(id => (cat.forfaits || []).find(f => f.id === id)).filter(Boolean);
-  const f = forfaits.length ? forfaits[tour % forfaits.length] : null, lancement = f ? enSolde(cat, maintenant.toISOString()) : false;
-  const offre = f ? { id: f.id, nom: f.nom, texte: f.texte, prix: lancement ? f.prix : f.regulier, lancement, fin: lancement ? cat.solde.fin_texte : "" } : null;
+  // Forfaits de la liste de data/fidelite.json encore au catalogue ; aucun (catalogue refait) : tous les forfaits du catalogue.
+  const voulus = ((cfg.infolettre && cfg.infolettre.offres) || []).map(id => (cat.forfaits || []).find(f => f.id === id)).filter(Boolean);
+  const forfaits = voulus.length ? voulus : (cat.forfaits || []);
+  const f = forfaits.length ? forfaits[tour % forfaits.length] : null;
+  const offre = f ? { id: f.id, nom: f.nom, texte: f.texte } : null;       // jamais de montant ici : le prix se lit sur le site, toujours à jour
   return { guide, conseil, offre };
 }
 const NL_HTML_STYLE = "margin:0;padding:0;background:#F4F1EA;color:#14161A;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55";
@@ -401,14 +401,13 @@ const NL_HTML_STYLE = "margin:0;padding:0;background:#F4F1EA;color:#14161A;font-
  */
 export function nlNumero(c, mois, liens, { avecOffre = true, inscrit = "" } = {}) {
   const g = c.guide, k = c.conseil, f = avecOffre ? c.offre : null, url = p => NL_SITE + "/" + p;
-  const titreMois = nlNomMois(mois), prixF = f ? `${nlDollars(f.prix)} par mois` : "";
-  const noteF = f ? (f.lancement ? `Prix de lancement jusqu'au ${f.fin}. Sans engagement : vous annulez quand vous voulez.` : "Sans engagement : vous annulez quand vous voulez.") : "";
+  const titreMois = nlNomMois(mois), noteF = "Son prix du jour est affiché sur le site.";
   const raison = `Vous recevez ce courriel parce que vous vous êtes inscrit à l'infolettre de LMS Digital${inscrit ? " le " + nlDate(inscrit) : ""}.`;
   const texte = [
     `L'infolettre de LMS Digital · ${titreMois}`, "",
     "LE GUIDE DU MOIS", g.titre, g.resume, `${g.lecture} min de lecture : ${url(g.chemin)}`, "",
     ...(k ? ["LE CONSEIL DU MOIS", k.conseil.titre ? `${k.conseil.titre} ${k.conseil.texte}` : k.conseil.texte, `Tiré du guide « ${k.titre} » : ${url(k.chemin)}`, ""] : []),
-    ...(f ? ["L'OFFRE DU MOIS", `Forfait ${f.nom} : ${prixF}`, f.texte, noteF, `Les forfaits : ${url("forfaits/")}`, ""] : []),
+    ...(f ? ["L'OFFRE DU MOIS", `Forfait ${f.nom}`, f.texte, `${noteF} Les forfaits et leurs prix : ${url("forfaits/")}`, ""] : []),
     "—", LMS_IDENT, raison,
     liens.prefs ? `Choisir ce que vous recevez : ${liens.prefs}` : null,
     liens.desabo ? `Se désabonner : ${liens.desabo}` : "Pour vous désabonner, répondez « désabonner » à ce courriel.",
@@ -426,7 +425,7 @@ export function nlNumero(c, mois, liens, { avecOffre = true, inscrit = "" } = {}
     `<h1 style="margin:6px 0 0;font-size:30px;line-height:1.08;letter-spacing:-.02em">L'infolettre</h1></td></tr>` +
     bloc("Le guide du mois", e(g.titre), p(g.resume) + `<p style="margin:0;color:#5C5C66;font-size:14px">${e(g.lecture + " min de lecture")}</p>`, url(g.chemin), "Lire le guide") +
     (k ? bloc("Le conseil du mois", e(k.conseil.titre || "À retenir"), p(k.conseil.texte), url(k.chemin), "Tiré du guide « " + k.titre + " »") : "") +
-    (f ? bloc("L'offre du mois", e(`Forfait ${f.nom} · ${prixF}`), p(f.texte) + `<p style="margin:0;color:#5C5C66;font-size:14px">${e(noteF)}</p>`, url("forfaits/"), "Voir les forfaits") : "") +
+    (f ? bloc("L'offre du mois", e(`Forfait ${f.nom}`), p(f.texte) + `<p style="margin:0;color:#5C5C66;font-size:14px">${e(noteF)}</p>`, url("forfaits/"), "Voir les forfaits et leurs prix") : "") +
     `<tr><td style="padding:22px 28px 28px;border-top:1px solid #E3DFD5;font-size:13px;line-height:1.5;color:#5C5C66">` +
     LMS_IDENT.split("\n").map(l => `<p style="margin:0">${e(l)}</p>`).join("") + `<p style="margin:10px 0 0">${e(raison)}</p><p style="margin:10px 0 0">` +
     (liens.prefs ? `<a href="${e(liens.prefs)}" style="color:#5C5C66">Choisir ce que vous recevez</a> · ` : "") +
@@ -467,9 +466,8 @@ export async function nlMensuel(env, o, maintenant = new Date()) {
     // Le contenu noté à la création du numéro : tous les destinataires reçoivent le même, même si un guide est publié entre deux passages.
     const par = Object.fromEntries((o.guides || []).map(g => [g.cle, g])), guide = par[num.guide];
     if (!guide) { await P(NL_SQL_NUMERO_FINI).bind(q.mois, iso).run(); console.log(`Infolettre ${q.mois} : guide « ${num.guide} » retiré du site, numéro arrêté.`); return { ...base, numero: q.mois, etat: "termine" }; }
-    const fo = (o.catalogue.forfaits || []).find(f => f.id === num.offre), lancement = enSolde(o.catalogue, iso);
-    c = { guide, conseil: par[num.conseil] && par[num.conseil].conseil ? par[num.conseil] : null,
-      offre: fo ? { id: fo.id, nom: fo.nom, texte: fo.texte, prix: lancement ? fo.prix : fo.regulier, lancement, fin: lancement ? o.catalogue.solde.fin_texte : "" } : null };
+    const fo = (o.catalogue.forfaits || []).find(f => f.id === num.offre);
+    c = { guide, conseil: par[num.conseil] && par[num.conseil].conseil ? par[num.conseil] : null, offre: fo ? { id: fo.id, nom: fo.nom, texte: fo.texte } : null };
   }
   // Prise du lot AVANT l'envoi (clé primaire numéro + abonné) : un passage interrompu n'envoie jamais deux fois le même numéro.
   const lot = nlLignes(await P(NL_SQL_A_ENVOYER).bind(q.mois, NL_LOT).all());

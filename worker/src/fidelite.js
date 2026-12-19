@@ -9,7 +9,7 @@
  *   bilan           chaque anniversaire, jusqu'à 30 jours après           suivi (non essentiel)   ZeptoMail              une fois par année
  *   avis            10 à 30 jours, si AVIS_GOOGLE existe                  promotionnel            fournisseur promo      une fois
  *   recommandation  45 à 90 jours, si le programme est actif              promotionnel            fournisseur promo      une fois
- *   forfait         60 à 120 jours, sans abonnement actif                 promotionnel            fournisseur promo      une fois
+ *   forfait         60 à 120 jours, sans forfait actif                    promotionnel            fournisseur promo      une fois
  *
  * Déjà faits ailleurs, jamais refaits ici : rapport mensuel des sites hébergés (surveillance.js), rappels avant l'échéance du nom de
  * domaine (domaines.js : 60 et 45 jours), « votre site est en ligne » avec le lien d'avis (retours.js), échec de paiement d'un
@@ -35,7 +35,7 @@
  * Tâche horaire (NL_CRON, index.js) : fdTache = numéro de l'infolettre, puis FD_LOT messages, puis une recommandation. De 9 h à 17 h.
  * Tous les noms de ce module commencent par « fd » ou « FD_ » (le Worker est assemblé en un seul fichier).
  */
-import { appel, enSolde } from "./stripe.js";
+import { appel } from "./stripe.js";
 import { LMS_IDENT } from "./sites.js";
 import { CS_FIDELITE_RELATION_JOURS } from "./conservation.js";
 import { DSB_LMS, dsbEmpreinte, dsbLien, dsbEntetes } from "./desabo.js";
@@ -199,7 +199,7 @@ export function fdCourrielBilan(x, ans, maintenant, prefs = "") {
     `${fdDomaine(x) ? "Votre site " + s : "Votre site"} est en ligne depuis ${ans} an${ans > 1 ? "s" : ""} (mise en ligne le ${fdDate(x.en_ligne)}). Voici son bilan des 12 derniers mois.`, "",
     ...fdFaits(x, { verifs: x.verifs_an, reussites: x.reussites_an, messages: x.messages_90j, periodeMessages: "au cours des 90 derniers jours (nous n'en gardons pas de copie plus longtemps)", maintenant }),
     modifs ? `Demandes de modifications traitées : ${fdNb(modifs)}.` : null,
-    `Forfait mensuel : ${fdAbonne(x) ? "actif" : "aucun"}.`, "",
+    `Forfait : ${fdAbonne(x) ? "actif" : "aucun"}.`, "",
     "À vérifier une fois par année, en cinq minutes :",
     "- vos heures d'ouverture, votre téléphone et votre adresse ;",
     "- vos services et vos prix ;",
@@ -219,16 +219,16 @@ export function fdTextePromo(type, x, env, cat, cfg, code = "", maintenant = new
     const p = fdProgramme(cfg), credit = fdDollars(p.credit);
     return { objet: `Recommandez LMS Digital : ${credit} de crédit pour vous`, lignes: [fdBonjour(x), "",
       "Vous connaissez une entreprise qui a besoin d'un site web ? Envoyez-lui votre lien :", `${NL_SITE}/soumission/?ref=${code}`, "",
-      `Quand son projet est payé au complet, un crédit de ${credit} est porté à votre compte chez LMS Digital. Il s'applique tout seul à votre prochaine facture, par exemple celle de votre forfait mensuel.`,
+      `Quand son projet est payé au complet, un crédit de ${credit} est porté à votre compte chez LMS Digital. Il s'applique tout seul à votre prochaine facture, par exemple celle de votre forfait.`,
       p.max ? `Au plus ${p.max} crédits par année. Le crédit n'est pas remboursable en argent.` : "Le crédit n'est pas remboursable en argent.", "", "L'équipe LMS Digital"] };
   }
-  const lancement = enSolde(cat, maintenant.toISOString());
-  const fs = ["hebergement", "tranquillite"].map(id => (cat.forfaits || []).find(f => f.id === id)).filter(Boolean);
-  return { objet: "Garder votre site en ligne et à jour : les forfaits mensuels", lignes: [fdBonjour(x), "",
-    `${depuis} Vous n'avez pas de forfait mensuel. Si vous préférez nous confier la suite, voici les deux forfaits qui gardent un site en ligne et à jour :`, "",
-    ...fs.map(f => `- ${f.nom} : ${fdDollars(Math.round((lancement ? f.prix : f.regulier) * 100))} par mois. ${f.texte}`), "",
-    (lancement ? `Prix de lancement jusqu'au ${cat.solde.fin_texte}. ` : "") + "Sans engagement : vous annulez quand vous voulez.",
-    `Tous les forfaits : ${NL_SITE}/forfaits/`, "", "L'équipe LMS Digital"] };
+  // Les forfaits du catalogue, tels qu'ils y sont (3 au plus) : nom et description, jamais de montant (le prix se lit sur le site).
+  const fs = (cat.forfaits || []).slice(0, 3);
+  return { objet: "Garder votre site en ligne et à jour : nos forfaits", lignes: [fdBonjour(x), "",
+    `${depuis} Vous n'avez pas de forfait. Si vous préférez nous confier la suite, voici ce que nous offrons :`, "",
+    ...fs.map(f => `- ${f.nom} : ${f.texte}`), "",
+    "Sans engagement : vous annulez quand vous voulez.",
+    `Les forfaits et leurs prix : ${NL_SITE}/forfaits/`, "", "L'équipe LMS Digital"] };
 }
 const fdEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fdLiens = t => fdEsc(t).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:#C2410C">${u}</a>`);

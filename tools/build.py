@@ -797,7 +797,7 @@ NLC = FID["consentement"]
 assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", NLC["version"]) and "LMS Digital" in NLC["texte"] and "désabonner" in NLC["texte"], "data/fidelite.json : consentement incomplet"
 assert ENDPOINT_CSP, "infolettre : contact.endpoint (https://…) requis dans data/catalogue.json"
 NL_API = ENDPOINT_CSP.strip() + "/infolettre"
-for _o in FID["infolettre"]["offres"]: assert _o in PLF, f"data/fidelite.json : forfait inconnu dans infolettre.offres ({_o})"
+# infolettre.offres : un forfait retiré du catalogue est simplement ignoré (le serveur prend alors les forfaits du catalogue).
 _RECO = FID["recommandation"]
 RECO_ACTIF = _RECO.get("actif") is True and isinstance(_RECO.get("credit_cents"), int) and _RECO["credit_cents"] > 0
 def nl_formulaire(source, n):
@@ -845,7 +845,6 @@ def tete_page(p):
 R["NL_FORM_PAGE"] = nl_formulaire("page", "i")
 R["NL_CADENCE"] = E(FID["infolettre"]["cadence"])
 R["NL_CATEGORIES"] = "".join(f'<li><b>{E(c["nom"])}</b><span>{E(c["texte"])}</span></li>' for c in FID["categories"])
-R["TRANQ_MOIS"] = prix(PLF["tranquillite"]["prix"])
 # Programme de recommandation : annoncé seulement si data/fidelite.json › recommandation est actif avec un crédit (décision de Simon).
 R["APRES_RECO"] = (f'<article class="ap-c"><p class="ap-k">Recommandation</p><h3>Un client en amène un autre</h3>'
                    f'<p>Chaque client reçoit un lien personnel. Quand le projet recommandé est payé au complet, un crédit de {prix(_RECO["credit_cents"] / 100)} est porté à son compte et s\'applique tout seul à sa prochaine facture.</p>'

@@ -7909,8 +7909,9 @@ if (process.env.E2E_DIR) {
   let c = NL.nlChoisir(GUIDES, {}, CAT, FID, "2027-01", MARDI);
   const recent = [...GUIDES].sort((x, y) => y.publie.localeCompare(x.publie) || x.ordre - y.ordre)[0];
   assert.equal(c.guide.cle, recent.cle, "le guide le plus récent jamais présenté"); assert.ok(c.conseil && c.conseil.cle !== c.guide.cle && c.conseil.conseil.texte, "le conseil vient d'un autre guide");
-  assert.ok(FID.infolettre.offres.includes(c.offre.id)); { const f = CAT.forfaits.find(x => x.id === c.offre.id); assert.deepEqual([c.offre.prix, c.offre.lancement, c.offre.texte], [f.prix, true, f.texte], "offre réelle du catalogue, au prix de lancement");
-    const apres = NL.nlChoisir(GUIDES, {}, CAT, FID, "2027-05", new Date("2027-05-04T15:00:00Z")), fa = CAT.forfaits.find(x => x.id === apres.offre.id); assert.deepEqual([apres.offre.prix, apres.offre.lancement], [fa.regulier, false], "après le 31 mars 2027 : prix régulier"); }
+  { const f = CAT.forfaits.find(x => x.id === c.offre.id); assert.deepEqual(c.offre, { id: f.id, nom: f.nom, texte: f.texte }, "offre réelle du catalogue : nom et description, jamais de montant");
+    const refait = NL.nlChoisir(GUIDES, {}, { ...CAT, forfaits: [{ id: "annuel", nom: "Annuel", texte: "Hébergement et domaine." }], solde: undefined }, FID, "2027-05", new Date("2027-05-04T15:00:00Z"));
+    assert.deepEqual(refait.offre, { id: "annuel", nom: "Annuel", texte: "Hébergement et domaine." }, "catalogue refait (autres forfaits, plus de solde) : l'offre suit le catalogue, rien ne casse"); }
   assert.equal(NL.nlChoisir(GUIDES, { [recent.cle]: "2027-01-05T15:00:00.000Z" }, CAT, FID, "2027-02", MARDI).guide.cle !== recent.cle, true, "un guide déjà présenté ne revient pas");
   assert.equal(NL.nlChoisir(GUIDES, Object.fromEntries(GUIDES.map(g => [g.cle, "2027-01-05T15:00:00.000Z"])), CAT, FID, "2027-02", MARDI), null, "tout est présenté : pas de numéro");
   assert.equal(NL.nlChoisir(GUIDES.map(g => (g.cle === recent.cle ? { ...g, maj: "2027-03-01" } : g)), Object.fromEntries(GUIDES.map(g => [g.cle, "2027-01-05T15:00:00.000Z"])), CAT, FID, "2027-04", MARDI).guide.cle, recent.cle, "guide mis à jour depuis : présenté de nouveau");
@@ -7918,7 +7919,8 @@ if (process.env.E2E_DIR) {
   garder("numero.html", num.html); garder("numero.txt", num.texte);
   assert.ok(num.objet.startsWith(c.guide.titre) && num.texte.includes(c.guide.resume) && num.texte.includes("https://lmsdigital.ca/" + c.guide.chemin) && num.texte.includes(c.conseil.conseil.texte));
   assert.ok(num.texte.includes(ST.LMS_IDENT) && num.texte.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5") && /Se désabonner : https/.test(num.texte) && /Choisir ce que vous recevez : https/.test(num.texte) && /inscrit à l'infolettre de LMS Digital le 19 décembre 2026/.test(num.texte));
-  assert.ok(num.texte.replace(/[\u00a0\u202f]/g, " ").includes(`Forfait ${c.offre.nom} : ${c.offre.prix} $ par mois`) && /Prix de lancement jusqu'au 31 mars 2027/.test(num.texte), "prix du catalogue, sans prix barré");
+  assert.ok(num.texte.includes(`Forfait ${c.offre.nom}`) && num.texte.includes(c.offre.texte) && /Son prix du jour est affiché sur le site\. Les forfaits et leurs prix : https:\/\/lmsdigital\.ca\/forfaits\//.test(num.texte), "offre du catalogue");
+  { const sansDesc = (num.texte + num.html).split(c.offre.texte).join(""); assert.ok(!/\d[\d\s\u00a0]*\$/.test(sansDesc) && !/lancement|rabais/i.test(sansDesc), "aucun montant ni solde écrit par le serveur : le prix se lit sur le site"); }
   assert.ok(!/<img|<script|<s>|<del|line-through|http:\/\//i.test(num.html) && !/utm_|track|pixel/i.test(num.html + num.texte), "aucune image, aucun suivi, aucun prix barré");
   assert.ok(num.html.includes("Se désabonner</a>") && num.html.includes("13952983 Canada inc.") && num.html.includes("Lire le guide"));
   { const sans = NL.nlNumero(c, "2027-01", {}, { avecOffre: false }); assert.ok(!/OFFRE DU MOIS/.test(sans.texte) && !/offre du mois/i.test(sans.html) && /répondez « désabonner »/.test(sans.texte), "offres décochées : pas d'offre ; sans lien : la réponse « désabonner »"); }
@@ -8068,7 +8070,7 @@ if (process.env.E2E_DIR) {
   ins("modif_demandes", { id: sAn + "/2027-03-01-1", site_id: sAn, jour: "2027-03-01", n: 1, mois: "2027-03", recue: J(100), statut: "faite", description: "x", maj: J(99) });
   [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 18e6))); assert.deepEqual(bil.envoyes, { bilan: 1 }); m = envoyerZ[0]; garder("bilan-annuel.txt", m.objet + "\n\n" + m.corps);
   assert.equal(m.objet, "Bilan annuel de votre site · exemple-bila.ca · 1 an");
-  assert.ok(/en ligne depuis 1 an \(mise en ligne le 14 juin 2026\)/.test(m.corps) && /Disponibilité : 100,00 %/.test(m.corps) && /Demandes de modifications traitées : 1\./.test(m.corps) && /Forfait mensuel : actif\./.test(m.corps) && /À vérifier une fois par année/.test(m.corps), m.corps);
+  assert.ok(/en ligne depuis 1 an \(mise en ligne le 14 juin 2026\)/.test(m.corps) && /Disponibilité : 100,00 %/.test(m.corps) && /Demandes de modifications traitées : 1\./.test(m.corps) && /Forfait : actif\./.test(m.corps) && /À vérifier une fois par année/.test(m.corps), m.corps);
   assert.equal(un("SELECT cle FROM fd_envois WHERE demande = 'LMS-260601-BILA'").cle, "bilan|LMS-260601-BILA|1");
 
   /* --- 11. Messages promotionnels : jamais par ZeptoMail ; sans fournisseur, ils attendent */
@@ -8077,15 +8079,15 @@ if (process.env.E2E_DIR) {
   [bil] = await silence(() => FD.fdSuivi(eAvis, OF, T2)); assert.equal(bil.attente_fournisseur, 2, "avis et forfait attendent le fournisseur"); assert.deepEqual([promo.length, envoyerZ.length, nb("fd_envois", "type IN ('avis', 'forfait')")], [0, 0, 0]);
   [bil] = await silence(() => FD.fdSuivi({ ...eAvis, INFOLETTRE_FOURNISSEUR: "brevo", INFOLETTRE_CLE: "k" }, OF, T2));
   assert.deepEqual([bil.envoyes, bil.attente_fournisseur, envoyerZ.length, promo.length], [{ avis: 1, forfait: 1 }, 0, 0, 2]);
-  { const av = promo.find(x => /avis/.test(x.b.subject)), fo = promo.find(x => /forfaits mensuels/.test(x.b.subject)); garder("avis.html", av.b.htmlContent); garder("forfait.html", fo.b.htmlContent);
+  { const av = promo.find(x => /avis/.test(x.b.subject)), fo = promo.find(x => /nos forfaits/.test(x.b.subject)); garder("avis.html", av.b.htmlContent); garder("forfait.html", fo.b.htmlContent);
     assert.equal(av.b.to[0].email, "avis@client.exemple.ca"); assert.ok(av.b.textContent.includes("https://g.page/r/abc123/review") && /rien n'est offert en échange/.test(av.b.textContent));
     for (const x of [av, fo]) { assert.ok(x.b.textContent.includes(ST.LMS_IDENT.split("\n")[1].replace(/ ([:;?!])/g, "\u00a0$1")) || x.b.textContent.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5"), "identification de l'expéditeur");
       assert.ok(/Se désabonner\u00a0: https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms/.test(x.b.textContent) && /Choisir ce que vous recevez\u00a0: https/.test(x.b.textContent) && x.b.headers["List-Unsubscribe"]);
       assert.ok(!/<img|<script/i.test(x.b.htmlContent) && x.b.htmlContent.includes("Se désabonner")); }
-    const heb = CAT.forfaits.find(f => f.id === "hebergement"), tr = CAT.forfaits.find(f => f.id === "tranquillite");
-    assert.ok(fo.b.textContent.includes(`- ${heb.nom}\u00a0: ${heb.regulier}\u00a0$ par mois`) && fo.b.textContent.includes(`- ${tr.nom}\u00a0: ${tr.regulier}\u00a0$ par mois`) && !/Prix de lancement/.test(fo.b.textContent), "juin 2027 : prix réguliers du catalogue, sans prix barré");
-    assert.ok(/Sans engagement/.test(fo.b.textContent) && fo.b.textContent.includes("https://lmsdigital.ca/forfaits/")); }
-  assert.match(FD.fdTextePromo("forfait", { id: "X", nom: "A B", domaines: '["x.ca"]', en_ligne: J(70) }, {}, CAT, FID, "", new Date("2027-01-10T15:00:00Z")).lignes.join("\n"), /Hébergement : 19[ \u00a0]\$ par mois[\s\S]*Prix de lancement jusqu'au 31 mars 2027/);
+    for (const f of CAT.forfaits.slice(0, 3)) assert.ok(fo.b.textContent.replace(/\u00a0/g, " ").includes(`- ${f.nom} : ${f.texte}`.replace(/\u00a0/g, " ")), "forfait du catalogue, tel quel : " + f.id);
+    assert.ok(/Sans engagement/.test(fo.b.textContent) && fo.b.textContent.includes("https://lmsdigital.ca/forfaits/") && /Vous n'avez pas de forfait\./.test(fo.b.textContent)); }
+  { const t = FD.fdTextePromo("forfait", { id: "X", nom: "A B", domaines: '["x.ca"]', en_ligne: J(70) }, {}, { forfaits: [{ id: "annuel", nom: "Forfait annuel", texte: "Hébergement, domaine, sécurité, surveillance." }] }, FID).lignes.join("\n");
+    assert.ok(t.includes("- Forfait annuel : Hébergement, domaine, sécurité, surveillance.") && !/\$|par mois|lancement/.test(t), "catalogue refait, sans solde : le message suit, sans montant"); }
 
   /* --- 12. Recommandation : inactive tant que Simon n'a pas décidé ; active : code, attribution, crédit Stripe une seule fois */
   assert.deepEqual([FD.fdProgramme(FID), FD.fdProgramme({ recommandation: { actif: true, credit_cents: 0 } }), FD.fdProgramme({ recommandation: { actif: true, credit_cents: 5000, max_par_an: 2 } })], [null, null, { credit: 5000, max: 2 }]);

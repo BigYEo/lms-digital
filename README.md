@@ -14,6 +14,8 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 | `/soumission/` | Configurateur en 4 étapes et tous les prix (destination de « Obtenir mon prix ») | Votre prix, tout de suite |
 | `/faq/` | Toutes les questions, par sujet | Vos questions, nos réponses |
 | `/guides/` et 11 articles | Guides (prix, Loi 25, construction, Google, Facebook ou site, nom de domaine .ca, restaurants, déneigement, paysagement, plomberie, électricité), avec sources ; lien dans le pied de page et sur `/faq/`, hors navigation principale | Nos guides pour bien choisir |
+| `/apres-la-mise-en-ligne/` | Ce qui est automatique après la livraison (bilan à 30 jours, bilan annuel, rappel du domaine), ce qui vient avec un forfait ; lien dans le pied de page, hors navigation principale | Après la mise en ligne, on ne disparaît pas |
+| `/infolettre/` | Inscription à l'infolettre (aussi dans le pied de chaque page et à la fin des guides), contenu, règles ; voir `worker/README.md`, « Infolettre et fidélisation » | Un guide par mois, pas plus |
 | `/conditions.html`, `/confidentialite.html` | Pages légales (adresses inchangées) | — |
 
 ## Fichiers
