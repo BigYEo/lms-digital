@@ -14,7 +14,7 @@
  * questionnaire.json de type « marque » (ficheMarque) : ce que la production doit livrer et l'échéance promise.
  */
 import { accLegalValider, accLegalManquants, accLegalBesoin, accLegalSection, accBlocAcces } from "./acces.js";
-import { enSolde, optionsDeGamme, inclusRetires, forfaitMarque, livraisonMarque } from "./stripe.js";
+import { optionsDeGamme, inclusRetires, forfaitMarque, livraisonMarque } from "./stripe.js";
 import { TYPO_CLIENT } from "./typo.js";
 import { rvFeriesQuebec } from "./rdv.js";
 import { adressePostaleValide } from "./sites.js";
@@ -578,7 +578,7 @@ export function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   // sans rédaction payée : « Écrivez-les pour moi » n'est pas offert ; l'option et son prix du jour (catalogue) sont dits ;
   // comprise dans la gamme mais retirée par le client : il écrit ses textes, on lui rappelle qu'elle reste comprise s'il change d'idée
   const oR = cat.options.flatMap(g => g.items).find(o => o.id === "redaction");
-  const prixR = oR ? (enSolde(cat) || typeof oR.regulier !== "number" ? oR.prix : oR.regulier) : null;
+  const prixR = oR ? oR.prix : null;
   const qs = questionsDe(p), rep = x.modele && typeof x.modele === "object" ? x.modele : {};
   const dureeC = DUREES_CONSERVATION.includes(Number(x.conservation_mois)) ? Number(x.conservation_mois) : DUREE_CONSERVATION_DEFAUT;
   // rédaction commandée (option ou Haut de gamme) : « Écrivez-les pour moi » est coché d'avance, comme la commande ; la réponse gardée l'emporte

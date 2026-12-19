@@ -13,7 +13,7 @@
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul, soConditions, soDescription, soAnnulation, soAnnulationTexte, adrDe, adrTexte } from "./soumission.js";
-import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, livraisonMarque } from "./stripe.js";
+import { lignesProjet, modeExistant, estParticulier, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, livraisonMarque } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
 import { DSB_LMS } from "./desabo.js";
@@ -36,10 +36,13 @@ export const paPied = (courriels, code) => "\n\n" + paRemplir(courriels.pied, { 
 /** Options « sur étude » du panier (sites seulement : les options d'une marque seule ne sont pas facturées).
  *  « J'ai déjà un site » qu'on ne peut pas chiffrer tout de suite (WordPress, Wix, plateforme inconnue) : l'étude du site actuel. */
 export const PA_EXISTANT = "existant";
+export const PA_PARTICULIER = "particulier";
 export function paEtude(cat, p) {
   if (!p || !p.depart || p.depart === "marque") return [];
   const opt = {}; for (const g of cat.options) for (const o of g.items) opt[o.id] = o;
   const L = [...new Set(Array.isArray(p.options) ? p.options : [])].map(id => opt[id]).filter(o => o && o.etude);
+  // « J'ai un besoin particulier » (assistant du site) : toujours à l'étude, même sans option du catalogue (besoin « autre »)
+  if (estParticulier(p) && !L.length) L.push({ id: PA_PARTICULIER, nom: "Projet sur mesure", prix: null, mensuel: null, desc: (cat.sur_mesure || {}).texte || "" });
   if (modeExistant(p) === "etude") L.unshift({ id: PA_EXISTANT, nom: "Étude de votre site actuel", prix: null, mensuel: null, desc: (cat.existant || {}).etude || "" });
   return L;
 }
@@ -74,7 +77,7 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
   const quatre = site ? "4. Remplir le questionnaire de démarrage : textes, services, photos et domaine (environ 15 minutes)."
     : et[3] === "Télécharger" ? "4. Télécharger votre Trousse de marque, sur la même page, tout de suite après le paiement."
       : et[3] === "Questionnaire" ? (fm => `4. Remplir le questionnaire de marque (environ 5 minutes), juste après le paiement. Puis ${fm.propositions} propositions en ${fm.delai}, vos corrections, et vos fichiers par lien de téléchargement privé.`)(forfaitMarque(cat, d.donnees || {}, true) || { propositions: 3, delai: "quelques jours" })
-      : sa ? `4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (${sa.domaine || "site actuel"}), puis nous le mettons en ligne chez nous. Les mensualités commencent à la mise en ligne.`
+      : sa ? `4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (${sa.domaine || "site actuel"}), puis nous le mettons en ligne chez nous. Le forfait annuel et les mensualités commencent à la mise en ligne.`
         : "4. Démarrage : nous commençons votre projet et vous écrivons pour la suite.";
   const corps = [
     `Bonjour ${paPrenom(d)},`, "",
@@ -154,9 +157,11 @@ export function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
     ...c.lignes.flatMap(l => { const x = soDescription(cat, d, l); return [`- ${l.nom} · ${enDollars(l.cents)}`, ...(x ? [`  ${x}`] : [])]; }),
     `Sous-total : ${enDollars(c.sous)}`, ...taxes(c.tx), `Total : ${enDollars(c.total)}, taxes incluses`,
     site ? `Dépôt de 50 % payé : ${paiement} · Solde, payable à l'approbation du site : ${enDollars(c.reste)}` : `Payé : ${paiement}`,
+    ...(c.annuels && c.annuels.length ? ["", `Chaque année, à partir de la mise en ligne : ${enDollars(c.totalA)} par année, taxes incluses (facture envoyée par courriel, rien n'est prélevé sans vous)`,
+      ...c.annuels.flatMap(m => { const x = soDescription(cat, d, m); return [`- ${m.nom} · ${enDollars(m.cents)} par année`, ...(x ? [`  ${x}`] : [])]; })] : []),
     ...(c.mensuels.length ? ["", `Mensualités, à partir de la mise en ligne, sans engagement : ${enDollars(c.totalM)} par mois, taxes incluses`,
       ...c.mensuels.flatMap(m => { const x = soDescription(cat, d, m); return [`- ${m.nom} · ${enDollars(m.cents)} par mois`, ...(x ? [`  ${x}`] : [])]; })] : []), "",
-    `Paiement : par carte, sur la page sécurisée de Stripe ; facture officielle par courriel. Prix en dollars canadiens${site || c.mensuels.length ? ", garantis jusqu'à la livraison (solde et mensualités compris)" : ""}.`,
+    `Paiement : par carte, sur la page sécurisée de Stripe ; facture officielle par courriel. Prix en dollars canadiens${site || c.mensuels.length || (c.annuels && c.annuels.length) ? ", garantis jusqu'à la livraison (solde, forfait annuel et mensualités de démarrage compris)" : ""}.`,
     ...(delai ? [`Délai : ${delai}.`] : []),
     ...(livr ? [`${site ? "Livraison de votre marque" : "Délai et livraison"} : ${site ? livraisonMarque(fmP, { site }) : livr}`] : []),
     `Annulation et remboursement : ${soAnnulationTexte(soAnnulation(cat, d, c))}`,
@@ -182,7 +187,7 @@ export function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine =
     suite = [`Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
       "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
       "Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25) : nous vous demanderons alors le nom, le titre et le courriel de la personne responsable des renseignements personnels de votre entreprise.", "",
-      "Les mensualités commencent seulement à la mise en ligne."];
+      "Le forfait annuel et les mensualités commencent seulement à la mise en ligne."];
   } else if (site) {
     suite = ["Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
       u + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt."];
@@ -205,7 +210,7 @@ export function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine =
 
 /** Fiche de l'étude pour la production quotidienne de Claude (clients/<demande>/etude.json). */
 export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
-  let calcul = null; try { calcul = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
+  let calcul = null; try { calcul = lignesProjet(cat, d.donnees, { ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
   const { message, ...panier } = d.donnees || {};
   return {
     type: "etude", demande: d.id, recu: d.recu, echeance: new Date(+maintenant + PA_ETUDE_H * 3600e3).toISOString(),
@@ -216,7 +221,8 @@ export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     ...(paSiteActuel(cat, d.donnees) ? { site_actuel: paSiteActuel(cat, d.donnees) } : {}),
     ...((gi => gi ? { gamme: gi } : {})(inclusGamme(cat, d.donnees))),   // comprises dans la gamme, gardées ou retirées (comme dans commande.json)
     a_faire: [
-      ...(etude.some(o => o.id === PA_EXISTANT) ? [`Examiner le site actuel (${(paSiteActuel(cat, d.donnees) || {}).url || "adresse dans panier.existant"}) : plateforme, hébergeur, nombre de pages. Fichiers statiques (HTML) : le déménager tel quel, lignes mel_express et forfait_hebergement (ou forfait_tranquillite ; forfait_seo pour le but « google »), sans gamme. Sinon : le refaire, lignes gamme_…, opt_migration, mel_… et les forfaits voulus. Une conversion sur mesure (ex. WordPress exporté en fichiers statiques) : une ligne sur mesure, avec la mise en ligne et un forfait qui l'héberge.`] : []),
+      ...(etude.some(o => o.id === PA_EXISTANT) ? [`Examiner le site actuel (${(paSiteActuel(cat, d.donnees) || {}).url || "adresse dans panier.existant"}) : plateforme, hébergeur, nombre de pages. Fichiers statiques (HTML) : le déménager tel quel, lignes mel_express (comprise) et forfait_annuel (forfait_seo en plus pour le but « google »), plus une ligne sur mesure pour le déménagement, sans gamme. Sinon : le refaire, lignes gamme_…, opt_migration, mel_… et les forfaits voulus. Une conversion sur mesure (ex. WordPress exporté en fichiers statiques) : une ligne sur mesure, avec la mise en ligne et un forfait qui l'héberge.`] : []),
+      ...(estParticulier(d.donnees) ? [`Projet sur mesure (« J'ai un besoin particulier ») : le besoin structuré est dans panier.sur_mesure (besoins, description, budget, échéance, site actuel). Les options du panier sont au prix de départ : chiffrer le vrai prix avec des lignes sur mesure { "description", "montant" }. Aucun prix n'a été montré au client.`] : []),
       `Rédiger le cadrage dans clients/${d.id}/cadrage.md : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.`,
       `Envoyer la soumission par un fichier retours/<AAAA-MM-JJ>-etude_soumission-${d.id}.json dans le dépôt lms-production (README de lms-production, section Retours ; jamais de route /admin) : { "demande": "${d.id}", "lignes": [articles du catalogue SANS prix, et lignes sur mesure { "description", "montant" } avant taxes], "message" }. Le serveur crée la soumission et envoie le lien au client.`,
       `Échéance promise au client : ${PA_ETUDE_H} h après la demande.`

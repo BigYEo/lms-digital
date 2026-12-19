@@ -2,13 +2,16 @@
  * LMS Digital — Stripe : catalogue, factures, abonnements et webhook.
  *
  * Tout part de data/catalogue.json (la même source que le site) :
- *   - synchroniser()  crée ou met à jour les produits et les prix Stripe (prix de lancement et prix régulier),
- *                     repérés par des clés stables (« lookup keys ») : lms_<article>_lancement / _regulier.
+ *   - synchroniser()  crée ou met à jour les produits et les prix Stripe (un seul prix par article, jamais de solde),
+ *                     repérés par des clés stables (« lookup keys ») : lms_<article>_unique (payé une fois),
+ *                     lms_<article>_mensuel (chaque mois) ou lms_<article>_annuel (chaque année) ; puis retire de la vente
+ *                     les prix que le catalogue ne connaît plus (anciens prix de lancement et réguliers, articles retirés).
  *   - lignesProjet()  recalcule côté serveur les lignes d'une demande (jamais les montants envoyés par le navigateur),
  *                     ou reprend les lignes figées à l'émission de la soumission (option fige, voir figer.js).
  *   - facturer()      crée la facture Stripe (dépôt 50 %, solde ou paiement complet) avec TPS/TVQ ou TVH ;
  *                     Stripe l'envoie par courriel au client avec un lien de paiement.
- *   - abonner()       démarre les forfaits mensuels (facture envoyée chaque mois par Stripe).
+ *   - abonner()       démarre les abonnements : le forfait annuel (facture envoyée chaque année) et les forfaits mensuels
+ *                     (chaque mois), un abonnement Stripe par périodicité.
  *   - verifierSignature() valide les événements reçus de Stripe (webhook).
  *
  * Secrets (jamais dans le code) : STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
@@ -50,49 +53,74 @@ const cents = x => Math.round(Number(x) * 100);
 const nombre = x => typeof x === "number" && isFinite(x) && x >= 0;
 export const idProduit = cle => "lms_" + cle.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
 
-/** Tous les articles vendables du catalogue, avec une clé stable. */
-export function articles(cat) {
+/** Périodicité d'un forfait du catalogue (forfaits[].periode) : « annee » (forfait annuel) ou « mois ». Rend l'intervalle Stripe. */
+export const intervalle = f => (f && f.periode === "annee" ? "year" : "month");
+/** Suffixe de la clé d'un prix récurrent, selon son intervalle Stripe. */
+const SUFFIXE = { month: "_mensuel", year: "_annuel" };
+
+/**
+ * Tous les articles du catalogue, avec une clé stable (gamme_…, opt_…, mel_…, marque_…, forfait_…), y compris ceux qui sont compris
+ * sans frais (prix de 0 $ : mise en ligne, reprise d'un site actuel) : les lignes d'une soumission sur étude les nomment (retours.js).
+ */
+export function articlesCatalogue(cat) {
   const a = [];
-  for (const g of cat.gammes) a.push({ cle: "gamme_" + g.id, nom: "Site " + g.nom, desc: g.pour, prix: g.prix, regulier: g.regulier });
+  for (const g of cat.gammes) a.push({ cle: "gamme_" + g.id, nom: "Site " + g.nom, desc: g.pour, prix: g.prix });
   for (const grp of cat.options) for (const o of grp.items) {
-    a.push({ cle: "opt_" + o.id, nom: o.nom, desc: o.desc, prix: o.prix, regulier: o.regulier, mensuel: o.mensuel, mensuel_regulier: o.mensuel_regulier });
+    a.push({ cle: "opt_" + o.id, nom: o.nom, desc: o.desc, prix: o.prix, mensuel: o.mensuel });
   }
-  for (const m of cat.mise_en_ligne.forfaits) a.push({ cle: "mel_" + m.id, nom: m.nom, desc: m.texte, prix: m.prix, regulier: m.regulier });
-  for (const f of cat.createur_marque.forfaits) if (!f.option) a.push({ cle: "marque_" + f.id, nom: "Marque : " + f.nom, desc: f.texte, prix: f.prix, regulier: f.regulier });
-  for (const f of cat.forfaits) a.push({ cle: "forfait_" + f.id, nom: "Forfait " + f.nom, desc: f.texte, recurrent: true, prix: f.prix, regulier: f.regulier });
+  for (const m of cat.mise_en_ligne.forfaits) a.push({ cle: "mel_" + m.id, nom: m.nom, desc: m.texte, prix: m.prix });
+  for (const f of cat.createur_marque.forfaits) if (!f.option) a.push({ cle: "marque_" + f.id, nom: "Marque : " + f.nom, desc: f.texte, prix: f.prix });
+  for (const f of cat.forfaits) a.push({ cle: "forfait_" + f.id, nom: f.periode === "annee" ? f.nom : "Forfait " + f.nom, desc: f.texte, recurrent: intervalle(f), prix: f.prix });
   return a;
 }
+/** Les articles vendus dans Stripe : un article compris sans frais (0 $) n'y a ni produit ni prix, il n'est jamais facturé. */
+export const articles = cat => articlesCatalogue(cat).filter(x => (nombre(x.prix) && x.prix > 0) || (nombre(x.mensuel) && x.mensuel > 0));
 
-/** Les prix voulus pour un article : lancement et régulier, ponctuels ou mensuels. */
+/** Clé Stripe d'un forfait (annuel ou mensuel) et des frais mensuels d'une option : les seules qu'un abonnement lit. */
+export const cleForfait = f => `lms_forfait_${f.id}${SUFFIXE[intervalle(f)]}`;
+export const cleMensuelOption = o => `lms_opt_${o.id}_mensuel`;
+
+/** Les prix voulus pour un article : un seul prix (payé une fois, ou récurrent pour un forfait), plus les frais mensuels d'une option. */
 export function prixVoulus(a) {
   const p = [];
-  const ajouter = (suffixe, montant, mensuel, libelle) => {
-    if (!nombre(montant)) return;
-    p.push({ cle: `lms_${a.cle}${suffixe}`, montant: cents(montant), mensuel, libelle });
+  const ajouter = (suffixe, montant, inter, libelle) => {
+    if (!nombre(montant) || montant <= 0) return;
+    p.push({ cle: `lms_${a.cle}${suffixe}`, montant: cents(montant), intervalle: inter, mensuel: inter === "month", libelle });
   };
-  ajouter("_lancement", a.prix, !!a.recurrent, "Prix de lancement");
-  ajouter("_regulier", nombre(a.regulier) ? a.regulier : a.prix, !!a.recurrent, "Prix régulier");
-  if (nombre(a.mensuel)) {
-    ajouter("_mensuel_lancement", a.mensuel, true, "Mensuel, prix de lancement");
-    ajouter("_mensuel_regulier", nombre(a.mensuel_regulier) ? a.mensuel_regulier : a.mensuel, true, "Mensuel, prix régulier");
-  }
+  if (a.recurrent) ajouter(SUFFIXE[a.recurrent], a.prix, a.recurrent, a.recurrent === "year" ? "Par année" : "Par mois");
+  else ajouter("_unique", a.prix, null, "Prix");
+  if (nombre(a.mensuel)) ajouter("_mensuel", a.mensuel, "month", "Par mois");
   return p;
 }
 
-/** Date du jour au Québec (AAAA-MM-JJ) : les prix réguliers commencent le lendemain de solde.fin, heure de l'Est. */
+/** Date du jour au Québec (AAAA-MM-JJ). */
 export const dateQc = d => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-export const enSolde = (cat, quand) => dateQc(quand ? new Date(quand) : new Date()) <= cat.solde.fin;
 
+const SYNC_RETRAITS = 30;       // prix retirés de la vente par appel (reste sous la limite de 50 sous-requêtes du plan gratuit)
 /**
  * Synchronise un lot d'articles (4 par appel : reste sous la limite de 50 sous-requêtes du plan gratuit).
  * Retourne { suivant } : rappeler avec depart = suivant jusqu'à ce que suivant soit null.
+ * Après le dernier article (depart ≥ nombre d'articles) : le ménage. Tout prix actif de LMS (clé « lms_… », métadonnée
+ * « catalogue ») que le catalogue ne veut plus est retiré de la vente (active = false), 30 par appel : anciens prix de lancement et
+ * réguliers, articles retirés du catalogue. Rien n'est supprimé : les abonnements déjà vendus gardent leur prix, les factures aussi,
+ * et les produits restent (une soumission figée peut encore démarrer un abonnement à son prix : abonner, price_data).
  */
-export async function synchroniser(env, cat, { depart = 0, taille = 4, maintenant = new Date() } = {}) {
+export async function synchroniser(env, cat, { depart = 0, taille = 4 } = {}) {
   const tous = articles(cat);
   const lot = tous.slice(depart, depart + taille);
-  const solde = enSolde(cat, maintenant.toISOString());
   const bilan = { total: tous.length, traites: lot.map(a => a.cle), produits_crees: 0, produits_maj: 0, prix_crees: 0, prix_retires: 0 };
-  if (!lot.length) return { ...bilan, suivant: null };
+  if (!lot.length) {
+    const voulues = new Set(tous.flatMap(a => prixVoulus(a).map(p => p.cle)));
+    const perimes = [];
+    for (let apres = null, page = 0; page < 3; page++) {
+      const r = await appel(env, "GET", "prices", { active: "true", limit: 100, ...(apres ? { starting_after: apres } : {}) });
+      for (const p of r.data || []) if (typeof p.lookup_key === "string" && p.lookup_key.startsWith("lms_") && p.metadata && p.metadata.catalogue && !voulues.has(p.lookup_key)) perimes.push(p);
+      if (!r.has_more || !(r.data || []).length) break;
+      apres = r.data[r.data.length - 1].id;
+    }
+    for (const p of perimes.slice(0, SYNC_RETRAITS)) { await appel(env, "POST", "prices/" + p.id, { active: "false" }); bilan.prix_retires++; }
+    return { ...bilan, menage: true, suivant: perimes.length > SYNC_RETRAITS ? depart + 1 : null };
+  }
 
   const existants = new Map();
   const l = await appel(env, "GET", "products", { ids: lot.map(a => idProduit(a.cle)), limit: 100 });
@@ -116,33 +144,28 @@ export async function synchroniser(env, cat, { depart = 0, taille = 4, maintenan
       produit = await appel(env, "POST", "products/" + id, { ...champs, active: "true" });
       bilan.produits_maj++;
     }
-    const ids = {};
-    for (const v of prixVoulus(a)) {
+    const ids = {}, vs = prixVoulus(a);
+    for (const v of vs) {
       const e = parCle.get(v.cle);
       const ok = e && e.active && e.product === id && e.currency === "cad" && e.unit_amount === v.montant &&
-        (v.mensuel ? e.recurring && e.recurring.interval === "month" : !e.recurring);
+        (v.intervalle ? e.recurring && e.recurring.interval === v.intervalle : !e.recurring);
       if (ok) { ids[v.cle] = e.id; continue; }
       const n = await appel(env, "POST", "prices", {
         product: id, currency: "cad", unit_amount: v.montant, lookup_key: v.cle, transfer_lookup_key: "true",
-        nickname: v.libelle, tax_behavior: "exclusive", recurring: v.mensuel ? { interval: "month" } : undefined,
+        nickname: v.libelle, tax_behavior: "exclusive", recurring: v.intervalle ? { interval: v.intervalle } : undefined,
         metadata: { catalogue: a.cle }
-      }, { idem: `lms-prix-${v.cle}-${v.montant}-${v.mensuel ? "m" : "u"}-${cat.version}` });
+      }, { idem: `lms-prix-${v.cle}-${v.montant}-${v.intervalle ? v.intervalle[0] : "u"}-${cat.version}` });
       ids[v.cle] = n.id; bilan.prix_crees++;
       if (e && e.active && e.id !== n.id) { await appel(env, "POST", "prices/" + e.id, { active: "false" }); bilan.prix_retires++; }
     }
-    const defaut = ids[`lms_${a.cle}_${solde ? "lancement" : "regulier"}`];
+    const defaut = vs.length ? ids[vs[0].cle] : null;          // le prix de l'article (les frais mensuels d'une option viennent après)
     const actuel = produit.default_price && typeof produit.default_price === "object" ? produit.default_price.id : produit.default_price;
     if (defaut && actuel !== defaut) await appel(env, "POST", "products/" + id, { default_price: defaut });
   }
-  const suivant = depart + taille < tous.length ? depart + taille : null;
-  return { ...bilan, suivant };
+  return { ...bilan, suivant: depart + taille < tous.length ? depart + taille : tous.length };
 }
 
 /* ------------------------------------------------------------------ lignes d'un projet */
-/**
- * Recalcule les lignes d'une demande à partir du catalogue, comme le configurateur du site.
- * prixRegulier : vrai si la demande est arrivée après la fin des prix de lancement.
- */
 /** Ajustements saisis dans /admin (supplément ou rabais) : [{ nom, montant }], montant en dollars, ± 100 000 $. */
 export function validerAjustements(liste) {
   if (!Array.isArray(liste) || liste.length > 10) return null;
@@ -167,16 +190,21 @@ export function urlExistant(v) {
 }
 /**
  * Comment se chiffre une demande « J'ai déjà un site » (null pour les autres points de départ) :
- *  - « refaire »   : une gamme est choisie : un site comme les autres (dépôt de 50 %), avec l'option Migration ;
- *  - « demenager » : site fait de fichiers HTML (ou étude terminée par la production) : mise en ligne + forfait d'hébergement, payés comptant ;
- *  - « etude »     : WordPress, Wix et cie, plateforme inconnue, ou étude demandée : pas de prix tout de suite, soumission en 24 h (parcours.js).
- * Un site WordPress ou Wix ne se déménage jamais tel quel sans étude : le Worker de LMS ne sert que des fichiers statiques.
+ *  - « refaire »   : une gamme est choisie : un site comme les autres (dépôt de 50 %), avec la reprise de ses textes et photos (comprise) ;
+ *  - « etude »     : tout le reste (le déménager chez nous, le faire trouver sur Google) : on regarde d'abord le site, pas de prix tout de
+ *                    suite, soumission en 24 h (parcours.js). Un site WordPress ou Wix ne se déménage jamais tel quel : le Worker de LMS
+ *                    ne sert que des fichiers statiques ;
+ *  - « demenager » : après l'étude de la production (panier_client) : mise en ligne comprise, forfait annuel, et le prix du déménagement
+ *                    en ligne sur mesure, payés comptant.
+ * Demande d'avant la grille 3 (sans projet.grille) : un site fait de fichiers HTML se déménageait sans étude, au prix de la mise en
+ * ligne d'alors ; ces demandes gardent cette règle (prix figés) jusqu'à leur livraison.
  */
 export function modeExistant(p) {
   if (!p || p.depart !== "existant") return null;
   if (p.gamme) return "refaire";
   const e = p.existant && typeof p.existant === "object" ? p.existant : {};
   if (p.panier_client) return p.mise_en_ligne ? "demenager" : "etude";      // après l'étude : les lignes de la production font foi
+  if (p.grille === 3) return "etude";
   return e.plateforme === "html" && e.voie !== "etude" && p.mise_en_ligne ? "demenager" : "etude";
 }
 /** Site actuel valide : adresse, but et plateforme connus du catalogue. Lance une ErreurStripe (400) sinon. */
@@ -189,18 +217,31 @@ export function validerExistant(cat, p) {
   if (e.voie != null && e.voie !== "refaire" && e.voie !== "etude") non("voie inconnue « " + String(e.voie).slice(0, 40) + " »");
 }
 
-/** Options comprises dans une gamme, sans coût (même règle que le site : site.js › INCL_GAMME) : jamais facturées en plus. */
-export const OPTIONS_DE_GAMME = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
 /**
- * Option avancée comprise au choix (décision de Simon du 18 déc. 2026 : Haut de gamme, rendez-vous en ligne ou modèle 3D de base ;
- * le portail reste en option). Même liste que site.js › AVANCEE_GAMME. Le client choisit (projet.avancee) ; absente ou inconnue : la
- * première. Elle se comporte comme les autres options comprises : jamais facturée, retirable (inclus_retires).
+ * Grille de prix d'une demande. 3 (projet.grille, envoyée par l'assistant du site depuis le 19 déc. 2026) : un seul prix par article,
+ * gammes qui comprennent les fonctions du modèle, mise en ligne comprise avec le forfait annuel. Sans ce champ : une demande d'avant
+ * (prix de lancement), dont les règles d'alors restent valides jusqu'à sa livraison (options comprises, option avancée, mise en ligne payée).
  */
+export const GRILLE = 3;
+export const grille3 = p => !!p && p.grille === GRILLE;
+/**
+ * Options comprises dans une gamme, sans coût, jamais facturées en plus (catalogue : gammes[].comprend ; test.mjs vérifie que les
+ * deux disent la même chose ; même règle que le site : site.js › comprisG). Le Minimaliste comprend les fonctions du modèle
+ * (rendez-vous en ligne, soumission avec calcul, paiements et dépôts) ; le Haut de gamme y ajoute la rédaction et la version anglaise.
+ * Le client garde celles dont il a besoin (projet.inclus_retires : les autres), sans changer le prix.
+ */
+export const FONCTIONS = Object.freeze(["rdv", "soumission", "paiements"]);
+export const OPTIONS_DE_GAMME = Object.freeze({ minimaliste: FONCTIONS, haut: Object.freeze(["redaction", "anglais", ...FONCTIONS]) });
+/** Demandes d'avant la grille 3 : Haut de gamme, rédaction et version anglaise comprises, plus 1 option avancée au choix (projet.avancee). */
+export const OPTIONS_DE_GAMME_AVANT = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
 export const AVANCEE_DE_GAMME = Object.freeze({ haut: Object.freeze(["rdv", "modele3d"]) });
 const deTable = (T, g) => (typeof g === "string" && Object.prototype.hasOwnProperty.call(T, g) ? T[g] : null);     // « toString » n'est pas une gamme
-export const avanceeDe = p => { const L = deTable(AVANCEE_DE_GAMME, p && p.gamme); return L ? (L.includes(p.avancee) ? p.avancee : L[0]) : null; };
-/** Options comprises dans la gamme g ; avec le projet p (de cette gamme), son option avancée choisie en plus. */
-export const optionsDeGamme = (g, p) => { const base = deTable(OPTIONS_DE_GAMME, g) || [], a = p && p.gamme === g ? avanceeDe(p) : null; return a ? [...base, a] : base; };
+export const avanceeDe = p => { const L = grille3(p) ? null : deTable(AVANCEE_DE_GAMME, p && p.gamme); return L ? (L.includes(p.avancee) ? p.avancee : L[0]) : null; };
+/** Options comprises dans la gamme g du projet p (grille 3 : celles du catalogue ; avant : celles d'alors, plus l'option avancée choisie). */
+export const optionsDeGamme = (g, p) => {
+  if (grille3(p)) return [...(deTable(OPTIONS_DE_GAMME, g) || [])];
+  const base = deTable(OPTIONS_DE_GAMME_AVANT, g) || [], a = p && p.gamme === g ? avanceeDe(p) : null; return a ? [...base, a] : base;
+};
 /**
  * Options comprises dans la gamme que le client a retirées dans le configurateur (projet.inclus_retires, ex. ["anglais"] : site en
  * français seulement ; ["redaction"] : le client fournit ses textes). Seules comptent celles que sa gamme comprend vraiment ; tout le
@@ -216,8 +257,14 @@ export const OPTIONS_VENTE = Object.freeze(["boutique", "paiements"]);
 const modeleDe = (cat, p) => (p && typeof p.depart === "string" ? (cat.templates || []).find(x => x.id === p.depart) || null : null);
 /** Options sans lesquelles le modèle n'a plus de sens (catalogue : templates[].requises, ex. la Boutique de la boutique en livraison directe). */
 const requisesDe = (cat, p) => { const t = modeleDe(cat, p); return t && t.requises && typeof t.requises === "object" ? Object.keys(t.requises) : []; };
-/** Site produit par LMS (gamme, options, mise en ligne) : ni marque seule, ni site actuel déménagé tel quel ou à l'étude. */
-const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude"); };
+/** Projet sur mesure sans gamme (assistant du site, « J'ai un besoin particulier ») : toujours à l'étude, chiffré par des lignes d'ajustement. */
+export const PARTICULIER = "particulier";
+export const estParticulier = p => !!(p && p.depart === PARTICULIER);
+/** Site produit par LMS (gamme, options, mise en ligne) : ni marque seule, ni projet sur mesure sans gamme, ni site actuel déménagé tel quel ou à l'étude. */
+const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.depart !== "marque" && !(estParticulier(p) && !p.gamme) && ex !== "demenager" && ex !== "etude"); };
+/** Forfaits qui hébergent le site (catalogue : existant.hebergent ; le forfait annuel). */
+const hebergent = cat => (cat.existant || {}).hebergent || ["annuel"];
+const plansDe = p => (Array.isArray(p && p.forfaits_mensuels) ? p.forfaits_mensuels : []);
 
 /**
  * Options facturées d'une demande : exactement celles que le client a gardées, sans doublon. Celles d'un modèle (inclus) sont des
@@ -239,10 +286,12 @@ export function optionsEffectives(cat, p) {
 }
 
 /**
- * Mise en ligne d'un site, selon la même règle que le configurateur (site.js › melCoherente) :
- *  - vente en ligne (option Boutique ou Paiements) : la mise en ligne boutique est nécessaire (conditions de vente, retours,
- *    TPS et TVQ sur les reçus, paiement branché, achat-test), comme quand on coche la Boutique sur le site ;
- *  - mise en ligne boutique sans vente en ligne : rien à brancher, la légale, comme quand on décoche la Boutique.
+ * Mise en ligne d'un site, selon la même règle que l'assistant du site (site.js › melDe).
+ * Grille 3 : elle est comprise avec le forfait annuel (domaine, hébergement), jamais facturée à part :
+ *  - sans forfait annuel : aucune mise en ligne par LMS (null) ; le client reçoit les fichiers de son site (catalogue : forfaits[annuel].sans) ;
+ *  - vente en ligne (option Boutique ou Paiements, payée ou comprise dans la gamme et gardée) : niveau « boutique » (conditions de
+ *    vente, retours, TPS et TVQ sur les reçus, paiement branché, achat-test) ; sinon niveau « legale » (pages légales complètes).
+ * Demandes d'avant : la mise en ligne payée suit la vente en ligne (boutique avec Boutique ou Paiements ; sinon pas de boutique).
  * Hors site (marque, site actuel déménagé ou à l'étude) et après l'étude de la production (panier_client) : inchangée.
  * Une mise en ligne inconnue reste telle quelle (lignesProjet la refuse : 400).
  * Rend { mise_en_ligne, demandee, vente } : demandee = celle de la demande ; vente = options qui vendent.
@@ -250,6 +299,12 @@ export function optionsEffectives(cat, p) {
 export function miseEnLigneCoherente(cat, p) {
   const m = p && p.mise_en_ligne != null ? p.mise_en_ligne : null, MEL = cat.mise_en_ligne.forfaits.map(f => f.id);
   if (!estSite(p) || p.panier_client || (m !== null && !MEL.includes(m))) return { mise_en_ligne: m, demandee: m, vente: [] };
+  if (grille3(p)) {
+    const gardees = optionsDeGamme(p.gamme, p).filter(id => !inclusRetires(p).includes(id));
+    const vente = [...new Set([...optionsEffectives(cat, p).opts, ...gardees])].filter(id => OPTIONS_VENTE.includes(id));
+    const annuel = plansDe(p).some(id => hebergent(cat).includes(id));
+    return { mise_en_ligne: !annuel ? null : vente.length && MEL.includes("boutique") ? "boutique" : "legale", demandee: m, vente, sans_forfait: !annuel };
+  }
   const vente = optionsEffectives(cat, p).opts.filter(id => OPTIONS_VENTE.includes(id));
   if (vente.length && m !== "boutique" && MEL.includes("boutique")) return { mise_en_ligne: "boutique", demandee: m, vente };
   if (!vente.length && m === "boutique" && MEL.includes("legale")) return { mise_en_ligne: "legale", demandee: m, vente };
@@ -257,7 +312,7 @@ export function miseEnLigneCoherente(cat, p) {
 }
 
 /** Forfaits qui travaillent sur le site ou les comptes du client chaque mois (accès requis). */
-const FORFAITS_ACCES = ["seo", "reseaux", "croissance"];
+const FORFAITS_ACCES = ["seo", "reseaux", "croissance"];      // « croissance » : forfait d'avant la grille 3, gardé pour ses abonnés
 /** Provinces et territoires, pour l'alerte d'un client établi hors du Québec (mêmes noms que soumission.js › ADR_NOMS). */
 const ALERTE_PROVINCES = { QC: "Québec", ON: "Ontario", NL: "Terre-Neuve-et-Labrador", NS: "Nouvelle-Écosse", PE: "Île-du-Prince-Édouard", NB: "Nouveau-Brunswick",
   MB: "Manitoba", SK: "Saskatchewan", AB: "Alberta", BC: "Colombie-Britannique", NT: "Territoires du Nord-Ouest", NU: "Nunavut", YT: "Yukon" };
@@ -279,15 +334,19 @@ export function alertesCommande(cat, p, region = null) {
     for (const id of optionsEffectives(cat, p).ajoutees.filter(id => requisesDe(cat, p).includes(id)))
       A.push(`${nomO(id)} ajoutée d'office : elle est nécessaire au modèle « ${t.metier} » (${t.requises[id]}), et la demande ne l'avait pas. Le configurateur la verrouille : demande à vérifier avec le client.`);
     const mc = miseEnLigneCoherente(cat, p);
-    if (mc.mise_en_ligne !== mc.demandee) A.push(mc.mise_en_ligne === "boutique"
+    if (grille3(p)) {
+      // comprise avec le forfait annuel : rien n'est facturé, mais la production doit savoir quel niveau produire
+      if (mc.mise_en_ligne && mc.demandee && mc.mise_en_ligne !== mc.demandee) A.push(`Mise en ligne à produire : ${nomM(mc.mise_en_ligne)} (demandée : ${nomM(mc.demandee)})${mc.vente.length ? `, à cause de la vente en ligne (${mc.vente.map(nomO).join(", ")})` : " : aucune option ne vend en ligne"}. L'assistant du site envoie toujours le bon niveau : demande à vérifier avec le client.`);
+    } else if (mc.mise_en_ligne !== mc.demandee) A.push(mc.mise_en_ligne === "boutique"
       ? `Mise en ligne facturée : ${nomM("boutique")} (demandée : ${nomM(mc.demandee)}). La vente en ligne (${mc.vente.map(nomO).join(", ")}) exige les conditions de vente, les taxes sur les reçus et le paiement branché. Le configurateur ne permet pas cette combinaison : demande à vérifier avec le client.`
       : `Mise en ligne facturée : ${nomM("legale")} (demandée : ${nomM(mc.demandee)}). Aucune option ne vend en ligne (Boutique ou Paiements) : rien à brancher. Le configurateur ne permet pas cette combinaison : demande à vérifier avec le client.`);
   }
   const plans = [...new Set(Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : [])].filter(id => typeof id === "string" && Object.prototype.hasOwnProperty.call(PL, id));
-  const heb = (cat.existant || {}).hebergent || ["hebergement", "tranquillite"], hebNoms = heb.filter(id => PL[id]).map(id => PL[id].nom).join(" ou ");
+  const heb = hebergent(cat), hebNoms = heb.filter(id => PL[id]).map(id => PL[id].nom).join(" ou ");
   const acces = plans.filter(id => FORFAITS_ACCES.includes(id));
   if (!plans.some(id => heb.includes(id))) {
-    if (acces.length) A.push(`Forfait ${acces.map(id => PL[id].nom).join(" et ")} sans forfait qui héberge le site (${hebNoms}) : le site reste chez l'hébergeur du client, ce n'est pas une erreur. Avant le premier mois, demander au client l'accès à son site (publier la page ou l'article du mois, ajouter les liens) et le nom de son hébergeur, ou lui proposer l'Hébergement.`);
+    if (acces.length) A.push(`Forfait ${acces.map(id => PL[id].nom).join(" et ")} sans forfait qui héberge le site (${hebNoms}) : le site reste chez l'hébergeur du client, ce n'est pas une erreur. Avant le premier mois, demander au client l'accès à son site (publier la page ou l'article du mois, ajouter les liens) et le nom de son hébergeur, ou lui proposer le forfait annuel.`);
+    else if (estSite(p) && grille3(p)) A.push(`Sans le ${(hebNoms || "forfait annuel").toLowerCase()} : le client a choisi de ne pas le prendre. Aucune mise en ligne par LMS, aucun nom de domaine, aucune surveillance : après l'approbation et le solde, lui remettre les fichiers de son site (archive de sites/<id>/) et lui rappeler que les fonctions qui passent par notre serveur (formulaire, rendez-vous, soumission, paiements) ne fonctionnent pas ailleurs. Lui proposer une dernière fois le forfait annuel avant.`);
     else if (estSite(p)) A.push(`Aucun forfait qui héberge le site (${hebNoms}) : personne ne paie l'hébergement ni le renouvellement du domaine après la première année. Demander au client où le site sera hébergé, ou lui proposer l'Hébergement, avant la mise en ligne.`);
   }
   // Client établi hors du Québec, mise en ligne légale ou boutique (celle qui est facturée) : les gabarits légaux (lms-sites, annexe A.1 à A.4)
@@ -350,7 +409,8 @@ export const ligneInclusGardes = gi => (gi && gi.inclus_gardes.length
  * Nom court et genre de chaque option comprise dans une gamme (OPTIONS_DE_GAMME, AVANCEE_DE_GAMME), pour dire ce que la ligne de la gamme
  * comprend. Le modèle 3D compris est « de base » (catalogue : gammes[].inclus et desc_inclus), pas l'option payante « Modèle 3D interactif ».
  */
-const NOMS_COMPRIS = Object.freeze({ redaction: ["rédaction des textes", "f"], anglais: ["version anglaise", "f"], rdv: ["rendez-vous en ligne", "m"], modele3d: ["modèle 3D de base", "m"] });
+const NOMS_COMPRIS = Object.freeze({ redaction: ["rédaction des textes", "f"], anglais: ["version anglaise", "f"], rdv: ["rendez-vous en ligne", "m"], soumission: ["soumission avec calcul", "f"],
+  paiements: ["paiements et dépôts", "m"], modele3d: ["modèle 3D de base", "m"] });
 const nomCompris = (id, majuscule = false) => { const n = (NOMS_COMPRIS[id] || [String(id)])[0]; return majuscule ? n.charAt(0).toUpperCase() + n.slice(1) : n; };
 const comprisFem = id => (NOMS_COMPRIS[id] || [])[1] === "f";
 const comprisListe = (L, et = "et") => (L.length > 1 ? L.slice(0, -1).join(", ") + ` ${et} ` + L.at(-1) : L[0] || "");
@@ -364,7 +424,9 @@ const comprisListe = (L, et = "et") => (L.length > 1 ? L.slice(0, -1).join(", ")
 export function nomLigneGamme(cat, g, p) {
   const base = `Design : gamme ${g.nom}`, gi = p && p.gamme === g.id ? inclusGamme(cat, p) : null;
   if (!gi) return base;
-  const G = gi.inclus_gardes, R = gi.inclus_retires;
+  // grille 3 : les fonctions du modèle dont le client n'a pas besoin ne sont pas nommées (il ne les a jamais demandées)
+  const G = gi.inclus_gardes, R = grille3(p) ? gi.inclus_retires.filter(id => !FONCTIONS.includes(id)) : gi.inclus_retires;
+  if (!G.length && !R.length) return base;
   const compris = G.length ? `${comprisListe(G.map(id => nomCompris(id)))} ${G.every(comprisFem) ? (G.length > 1 ? "comprises" : "comprise") : "compris"}` : "";
   return `${base} (${[compris, R.length ? "sans " + comprisListe(R.map(id => nomCompris(id)), "ni") : ""].filter(Boolean).join(", ")})`;
 }
@@ -384,7 +446,7 @@ export function conditionsVersion(cat, d) {
  * (la Trousse avec le nom du logo commandé), forfait mensuel. "" pour un ajustement. p : le projet (d.donnees).
  */
 export function descriptionLigne(cat, cle, p) {
-  const k = String(cle || ""), m = k.match(/^(gamme|opt|mel|marque)_(.+)$/) || k.match(/^lms_(forfait|opt)_(.+?)_(?:mensuel_)?(?:lancement|regulier)$/);
+  const k = String(cle || ""), m = k.match(/^(gamme|opt|mel|marque)_(.+)$/) || k.match(/^lms_(forfait|opt)_(.+?)_(?:(?:mensuel_)?(?:lancement|regulier)|mensuel|annuel)$/);
   if (!m) return "";
   const [, t, id] = m, un = (L, x) => (L || []).find(o => o && o.id === x);
   if (t === "forfait") return (un(cat.forfaits, id) || {}).texte || "";
@@ -393,15 +455,15 @@ export function descriptionLigne(cat, cle, p) {
     // comprises dans la gamme mais retirées par le client (inclusGamme) : la phrase qu'il a lue à la place (« Votre site sera en français seulement. »)
     const gi = p && p.gamme === id ? inclusGamme(cat, p) : null, OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
     const g = un(cat.gammes, id) || {}, ret = gi ? gi.inclus_retires.filter(x => OPT[x]) : [];
-    // l'option avancée au choix (« 1 option avancée au choix : … ») devient celle que le client a choisie, avec ce qu'elle comprend
-    // (gammes[].desc_inclus, le texte lu dans le configurateur) ; retirée, elle disparaît (sa phrase « sans » suit, comme les autres)
-    const av = gi && gi.avancee, di = av && g.desc_inclus && typeof g.desc_inclus[av] === "string" ? g.desc_inclus[av].replace(/\.$/, "") : "";
-    const choisie = av ? `${nomCompris(av, true)} inclus${comprisFem(av) ? "e" : ""} (option avancée choisie)${di ? " : " + di.charAt(0).toLowerCase() + di.slice(1) : ""}` : "";
-    const inc = (g.inclus || []).filter(x => !ret.some(r => x.startsWith(OPT[r].nom)))
-      .flatMap(x => (av && /option avancée/i.test(x) ? (ret.includes(av) ? [] : [choisie]) : [x]));
-    return [...inc, ...ret.map(r => (gi.sans_inclus[r] || "").replace(/\.$/, "")).filter(Boolean)].join(" · ");
+    // Ce que la gamme comprend toujours (gammes[].base), ce que le client garde de ses options comprises, puis la phrase lue à la place
+    // d'une option retirée. Grille 3 : les fonctions du modèle dont il n'a pas besoin ne sont pas nommées (il ne les a jamais demandées).
+    const maj = x => x.charAt(0).toUpperCase() + x.slice(1), gardees = gi ? gi.inclus_gardes : [], muettes = grille3(p) ? FONCTIONS : [];
+    // demande d'avant la grille 3 : l'option avancée choisie, avec ce qu'elle comprend (gammes[].desc_inclus, le texte lu dans le configurateur)
+    const avDesc = x => { const di = g.desc_inclus && typeof g.desc_inclus[x] === "string" ? g.desc_inclus[x].replace(/\.$/, "") : ""; return di ? " : " + di.charAt(0).toLowerCase() + di.slice(1) : ""; };
+    return [...(g.base || g.inclus || []), ...gardees.map(x => `${maj(nomCompris(x))} compris${comprisFem(x) ? "e" : ""}${x === (gi && gi.avancee) ? " (option avancée choisie)" + avDesc(x) : ""}`),
+      ...ret.filter(x => !muettes.includes(x)).map(r => (gi.sans_inclus[r] || "").replace(/\.$/, "")).filter(Boolean)].join(" · ");
   }
-  if (t === "mel") { const f = un(cat.mise_en_ligne.forfaits, id); return f ? `${f.delai} · ${f.texte}` : ""; }
+  if (t === "mel") { const f = un(cat.mise_en_ligne.forfaits, id); return f ? `${f.delai} · ${f.texte}${f.comprise ? " Comprise avec le forfait annuel." : ""}` : ""; }
   const fm = (cat.createur_marque.forfaits || []).find(f => (t === "marque" && f.id === id) || (t === "opt" && !k.startsWith("lms_") && f.option === id));
   if (fm) {
     const ds = p && p.marque && p.marque.forfait === fm.id && p.marque.design && typeof p.marque.design.nom === "string" ? p.marque.design.nom.trim().slice(0, 60) : "";
@@ -437,7 +499,12 @@ export function livraisonMarque(fm, { site = false } = {}) {
     `puis les fichiers finaux ${site ? "après votre approbation et le paiement du solde de votre site" : fm.delai_final + " après votre approbation"}, par ${fm.livraison}${formats ? " : " + formats : ""}.`;
 }
 
-export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
+/**
+ * Recalcule les lignes d'une demande à partir du catalogue, comme l'assistant du site : un seul prix par article.
+ * Rend { lignes, mensuels, annuels, total, site } : lignes payées une fois (un article compris sans frais reste une ligne à 0 $) ;
+ * mensuels : forfaits et frais facturés chaque mois ; annuels : le forfait annuel, facturé chaque année (stripe.js › abonner).
+ */
+export function lignesProjet(cat, projet, { ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements, cat, projet);
   const p = projet || {};
   // dictionnaires sans prototype : « toString » ou « __proto__ » envoyés comme article sont inconnus (400), pas une ligne sans prix
@@ -447,12 +514,13 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
   const MEL = sansProto(Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f])));
   const FM = sansProto(Object.fromEntries(cat.createur_marque.forfaits.map(f => [f.id, f])));
   const PL = sansProto(Object.fromEntries(cat.forfaits.map(f => [f.id, f])));
-  const px = o => (prixRegulier && nombre(o.regulier) ? o.regulier : o.prix);
+  const px = o => o.prix;
   const inconnu = quoi => { throw new ErreurStripe("Article inconnu dans la demande : " + quoi, 400, "article_inconnu"); };
-  const lignes = [], mensuels = [];
+  const lignes = [], mensuels = [], annuels = [];
   const ex = modeExistant(p);
   if (ex) validerExistant(cat, p);
   const site = p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude";
+  const particulier = estParticulier(p) && !p.gamme;          // projet sur mesure sans gamme : ses options (prix de départ), puis les ajustements de l'étude
   // Options : exactement celles que le client a gardées, plus les exceptions du site (optionsEffectives : option requise par le
   // modèle, Migration d'un site actuel refait ; jamais une option comprise dans la gamme). Une option envoyée deux fois compte une fois.
   // Mise en ligne d'un site : celle qui suit la vente en ligne (miseEnLigneCoherente, même règle que le configurateur).
@@ -462,23 +530,24 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
     for (const id of opts) {
       const o = OPT[id] || inconnu("option " + id);
       lignes.push({ cle: "opt_" + o.id, nom: o.nom + (o.des ? " (prix de départ)" : ""), montant: px(o) });
-      if (nombre(o.mensuel)) mensuels.push({ cle: `lms_opt_${o.id}_mensuel_${prixRegulier ? "regulier" : "lancement"}`, nom: o.nom + " (mensuel)", montant: prixRegulier && nombre(o.mensuel_regulier) ? o.mensuel_regulier : o.mensuel });
+      if (nombre(o.mensuel) && o.mensuel > 0) mensuels.push({ cle: cleMensuelOption(o), nom: o.nom + " (mensuel)", montant: o.mensuel });
     }
   };
   const miseEnLigne = () => { if (mel) { const m = MEL[mel] || inconnu("mise en ligne " + mel); lignes.push({ cle: "mel_" + m.id, nom: m.nom, montant: px(m) }); } };
   const forfaits = () => {
-    for (const id of Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : []) {
+    for (const id of [...new Set(plansDe(p))]) {
       const f = PL[id] || inconnu("forfait " + id);
-      mensuels.push({ cle: `lms_forfait_${f.id}_${prixRegulier ? "regulier" : "lancement"}`, nom: "Forfait " + f.nom, montant: px(f) });
+      (f.periode === "annee" ? annuels : mensuels).push({ cle: cleForfait(f), nom: f.periode === "annee" ? f.nom : "Forfait " + f.nom, montant: px(f) });
     }
   };
-  if (site) {
+  if (particulier) { options(); forfaits(); }
+  else if (site) {
     const g = GAM[p.gamme] || inconnu("gamme " + p.gamme);
     lignes.push({ cle: "gamme_" + g.id, nom: nomLigneGamme(cat, g, p), montant: px(g) });      // ce que la gamme comprend, selon les choix du client
     options(); miseEnLigne(); forfaits();
   } else if (ex === "demenager") {
     // Site actuel déménagé tel quel : il reste en ligne chez LMS seulement avec un forfait qui l'héberge.
-    const heb = (cat.existant || {}).hebergent || ["hebergement", "tranquillite"];
+    const heb = hebergent(cat);
     if (!(Array.isArray(p.forfaits_mensuels) && p.forfaits_mensuels.some(id => heb.includes(id))))
       throw new ErreurStripe("Site actuel déménagé : il faut un forfait qui l'héberge (" + heb.join(" ou ") + ").", 400, "existant_hebergement");
     options(); miseEnLigne(); forfaits();
@@ -489,7 +558,7 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
   }
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   const total = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100;
-  return { lignes, mensuels, total, site: !!site };
+  return { lignes, mensuels, annuels, total, site: !!site };
 }
 
 /** Lignes figées à l'émission de la soumission (figer.js), plus les ajustements de /admin : le catalogue du jour ne compte plus.
@@ -500,9 +569,10 @@ function lignesFigees(fige, ajustements, cat, p) {
   const nom = l => { const g = cat && p && typeof l.cle === "string" && l.cle.startsWith("gamme_") ? (cat.gammes || []).find(x => "gamme_" + x.id === l.cle) : null;
     return g && l.nom === `Design : gamme ${g.nom}` ? nomLigneGamme(cat, g, p) : l.nom; };
   const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: nom(l), montant: l.montant, ...desc(l) }));
-  const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true, ...desc(m) }));
+  const rec = m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true, ...desc(m) });
+  const mensuels = (fige.mensuels || []).map(rec), annuels = (fige.annuels || []).map(rec);
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
-  return { lignes, mensuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
+  return { lignes, mensuels, annuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
 }
 
 /** Part d'une ligne, en cents, selon le type de facture. Dépôt + solde = total exact, au cent près. */
@@ -574,7 +644,7 @@ const TITRES = {
  */
 export async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: d.fige });
+  const calc = lignesProjet(cat, d.donnees, { ajustements: d.ajustements, fige: d.fige });
   if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
   if (calc.total <= 0) throw new ErreurStripe("Le total après ajustements doit être positif.", 400, "total");
   if (type !== "complet" && !calc.site) throw new ErreurStripe("Une commande de marque seule se facture en un seul paiement (complet).", 400, "type");
@@ -608,32 +678,42 @@ export async function facturer(env, cat, d, type, { client, note = "" } = {}) {
 }
 
 /**
- * Démarre les forfaits mensuels de la demande (prix repérés par leurs clés).
+ * Démarre les abonnements de la demande (prix repérés par leurs clés) : le forfait annuel (facture envoyée chaque année) et les
+ * forfaits mensuels (chaque mois). Stripe n'accepte qu'une périodicité par abonnement : un abonnement par périodicité, chacun avec
+ * sa clé d'idempotence (lms-abonnement-<demande> pour les mensuels, comme avant ; …-annuel pour l'annuel).
  * Prix figés (d.fige) : le prix Stripe de la clé s'il a encore le montant figé, sinon un prix propre à cet abonnement (price_data).
+ * Rend { abonnement, abonnements, client } : abonnements = [{ periode: "annee" | "mois", abonnement }] ; abonnement = le premier.
  */
 export async function abonner(env, cat, d, { client } = {}) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), fige: d.fige });
-  if (!calc.mensuels.length) throw new ErreurStripe("Aucun forfait mensuel dans cette demande.", 400, "vide");
-  const r = await appel(env, "GET", "prices", { lookup_keys: calc.mensuels.map(m => m.cle), active: "true", limit: 100 });
+  const calc = lignesProjet(cat, d.donnees, { fige: d.fige });
+  const rec = [...(calc.annuels || []).map(m => ({ ...m, inter: "year" })), ...calc.mensuels.map(m => ({ ...m, inter: "month" }))];
+  if (!rec.length) throw new ErreurStripe("Aucun forfait annuel ni mensuel dans cette demande.", 400, "vide");
+  const r = await appel(env, "GET", "prices", { lookup_keys: rec.map(m => m.cle), active: "true", limit: 100 });
   const parCle = new Map((r.data || []).map(p => [p.lookup_key, p]));
   const item = m => {
     const p = parCle.get(m.cle), montant = cents(m.montant);
-    if (p && (!m.fige || p.unit_amount === montant)) return { price: p.id };
-    if (m.fige && m.produit) return { price_data: { currency: "cad", product: m.produit, unit_amount: montant, recurring: { interval: "month" }, tax_behavior: "exclusive" } };
+    if (p && p.recurring && p.recurring.interval === m.inter && (!m.fige || p.unit_amount === montant)) return { price: p.id };
+    if (m.fige && m.produit) return { price_data: { currency: "cad", product: m.produit, unit_amount: montant, recurring: { interval: m.inter }, tax_behavior: "exclusive" } };
     return null;
   };
-  const items = calc.mensuels.map(item);
-  const manquants = calc.mensuels.filter((m, i) => !items[i]).map(m => m.cle);
+  const items = rec.map(item);
+  const manquants = rec.filter((m, i) => !items[i]).map(m => m.cle);
   if (manquants.length) throw new ErreurStripe("Prix introuvables : synchronisez d'abord le catalogue (" + manquants.join(", ") + ").", 409, "sync");
   const taxes = await tauxTaxes(env, d.region);
   const cl = client || (await creerClient(env, d)).id;
-  const s = await appel(env, "POST", "subscriptions", {
-    customer: cl, collection_method: "send_invoice", days_until_due: 7,
-    items,
-    default_tax_rates: taxes, description: `Forfaits mensuels · ${d.entreprise}`,
-    metadata: { demande: d.id, type: "abonnement" }
-  }, { idem: `lms-abonnement-${d.id}` });
-  return { abonnement: s, client: cl };
+  const abonnements = [];
+  for (const [inter, periode, titre, suffixe] of [["year", "annee", "Forfait annuel", "-annuel"], ["month", "mois", "Forfaits mensuels", ""]]) {
+    const its = items.filter((x, i) => rec[i].inter === inter);
+    if (!its.length) continue;
+    const s = await appel(env, "POST", "subscriptions", {
+      customer: cl, collection_method: "send_invoice", days_until_due: 7,
+      items: its,
+      default_tax_rates: taxes, description: `${titre} · ${d.entreprise}`,
+      metadata: { demande: d.id, type: "abonnement", periode }
+    }, { idem: `lms-abonnement-${d.id}${suffixe}` });
+    abonnements.push({ periode, abonnement: s });
+  }
+  return { abonnement: abonnements[0].abonnement, abonnements, client: cl };
 }
 
 /* ------------------------------------------------------------------ webhook */
