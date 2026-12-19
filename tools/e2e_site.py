@@ -32,9 +32,18 @@ def api(route, req):
     else: corps["soumission"] = "https://api.lmsdigital.ca/s/" + "a1" * 20
     route.fulfill(status=201, headers=h, body=json.dumps(corps))
 
+nl_captures = []     # inscriptions à l'infolettre reçues par le serveur simulé (jamais dans « captures » : ce ne sont pas des demandes)
+def api_infolettre(route, req):
+    h = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Content-Type": "application/json"}
+    if req.method == "OPTIONS": return route.fulfill(status=204, headers=h, body="")
+    d = json.loads(req.post_data); nl_captures.append(d)
+    if d.get("courriel", "").startswith("limite@"): return route.fulfill(status=429, headers=h, body=json.dumps({"ok": False, "etat": "limite", "erreur": "Trop de demandes pour le moment. Réessayez dans quelques minutes."}))
+    route.fulfill(status=200, headers=h, body=json.dumps({"ok": True, "message": "Vérifiez vos courriels : un lien de confirmation vous attend. Il est valide 7 jours ; sans confirmation, votre adresse est effacée."}))
+
 def routeur(route):
     u = route.request.url
     if u.startswith("http://127.0.0.1"): return route.continue_()
+    if u.startswith("https://api.lmsdigital.ca/infolettre"): return api_infolettre(route, route.request)
     if u.startswith("https://api.lmsdigital.ca/demande"): return api(route, route.request)
     if "rdap" in u: return route.fulfill(status=404, headers={"Access-Control-Allow-Origin": "*"}, body="")
     return route.abort()
@@ -721,6 +730,70 @@ def coherence(b):
     print(f"--- {nom} (390px) : Boutique requise du dropshipping ({total} $ avec la mise en ligne boutique), boutique locale sans Boutique → légale, Paiements décochée → légale")
     pg.close()
 
+# Infolettre (pied de page, fin d'un guide, /infolettre/) et pages « Après la mise en ligne » : la case n'est jamais cochée d'avance,
+# rien ne part sans courriel valide ni case cochée, l'envoi se fait sur place, le texte de la case est celui de data/fidelite.json.
+# Lien de recommandation ?ref=<code> : gardé pour l'onglet, joint à la demande (projet.parrain) ; cette demande n'entre pas dans les charges.
+def infolettre(b):
+    nom = "infolettre"
+    FID = json.loads((pathlib.Path(__file__).resolve().parent.parent / "data/fidelite.json").read_text(encoding="utf-8"))
+    def ok(cond, msg):
+        if not cond: echecs.append("infolettre : " + msg)
+    for vw, mobile in ((1280, False), (390, True)):
+        pg = b.new_page(viewport={"width": vw, "height": 900}, is_mobile=mobile, has_touch=mobile)
+        pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+        pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "429" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
+        pg.route("**/*", routeur)
+        for chemin, source, sel in (("", "pied", ".pg-pied-nl"), ("guides/nom-de-domaine-ca/", "guide:guide-domaine", ".gd-nl"), ("infolettre/", "page", ".nl-page")):
+            pg.goto(BASE + chemin); pg.wait_for_timeout(700)
+            f = pg.locator(sel + " form[data-nl]"); f.scroll_into_view_if_needed(); pg.wait_for_timeout(300)
+            ok(f.count() == 1, f"{chemin or 'accueil'} : formulaire introuvable ({sel})")
+            case = f.locator("input[name=consentement]")
+            ok(not case.is_checked(), f"{chemin or 'accueil'} : case cochée d'avance")
+            texte = " ".join(f.locator(".nl-ok span").inner_text().replace("\u00a0", " ").split())
+            ok(texte == FID["consentement"]["texte"], f"{chemin or 'accueil'} : texte de la case différent de data/fidelite.json : {texte}")
+            n0 = len(nl_captures)
+            f.locator("button.nl-b").click(); pg.wait_for_timeout(250)
+            ok("adresse courriel valide" in f.locator(".nl-etat").inner_text() and len(nl_captures) == n0, f"{chemin or 'accueil'} : envoi sans courriel")
+            f.locator("input[name=courriel]").fill("lectrice@exemple.ca"); f.locator("button.nl-b").click(); pg.wait_for_timeout(250)
+            ok("Cochez la case" in f.locator(".nl-etat").inner_text() and len(nl_captures) == n0, f"{chemin or 'accueil'} : envoi sans la case cochée")
+            if vw == 390: f.screenshot(path=f"{DOSSIER}/{nom}-{source.replace(':', '-')}-390-erreur.png")
+            case.check(); f.locator("button.nl-b").click(); pg.wait_for_timeout(600)
+            d = nl_captures[-1] if len(nl_captures) == n0 + 1 else {}
+            ok(d == {"courriel": "lectrice@exemple.ca", "consentement": True, "version": FID["consentement"]["version"], "source": source, "site_web": ""}, f"{chemin or 'accueil'} : envoi reçu : {json.dumps(d, ensure_ascii=False)}")
+            ok("Vérifiez vos courriels" in f.locator(".nl-etat").inner_text() and not f.locator("input[name=courriel]").is_visible(), f"{chemin or 'accueil'} : confirmation absente")
+            ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"{chemin or 'accueil'} ({vw}px) : débordement horizontal")
+            f.screenshot(path=f"{DOSSIER}/{nom}-{source.replace(':', '-')}-{vw}.png")
+        # refus du serveur (limite) : message d'erreur, formulaire gardé
+        pg.goto(BASE + "infolettre/"); pg.wait_for_timeout(600); f = pg.locator(".nl-page form[data-nl]")
+        f.locator("input[name=courriel]").fill("limite@exemple.ca"); f.locator("input[name=consentement]").check(); f.locator("button.nl-b").click(); pg.wait_for_timeout(600)
+        ok("Trop de demandes" in f.locator(".nl-etat").inner_text() and f.locator("input[name=courriel]").is_visible(), "refus du serveur : message absent")
+        pg.screenshot(path=f"{DOSSIER}/{nom}-page-{vw}.png", full_page=True)
+        # pages légales : un lien, aucun formulaire
+        pg.goto(BASE + "confidentialite.html"); pg.wait_for_timeout(400)
+        ok(pg.locator("form").count() == 0 and pg.locator(".pg-pied-nl a[href='infolettre/']").count() == 1, "page légale : formulaire présent ou lien absent")
+        # Après la mise en ligne
+        pg.goto(BASE + "apres-la-mise-en-ligne/"); pg.wait_for_timeout(700)
+        ok(pg.locator("h1").inner_text().strip().replace("\u00a0", " ") == "Après la mise en ligne, on ne disparaît pas" and pg.locator(".ap-c").count() >= 6, "Après la mise en ligne : contenu absent")
+        ok(pg.locator(".pg-pied a[href$='apres-la-mise-en-ligne/']").count() == 1, "pied de page : lien « Après la mise en ligne » absent")
+        ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"Après la mise en ligne ({vw}px) : débordement horizontal")
+        ok("crédit" not in pg.locator("main").inner_text(), "programme de recommandation annoncé alors qu'il n'est pas actif (data/fidelite.json)")
+        pg.screenshot(path=f"{DOSSIER}/apres-{vw}.png", full_page=True)
+        pg.close()
+    # lien de recommandation : le code suit jusqu'à la demande
+    pg = b.new_page(viewport={"width": 1280, "height": 900}); pg.route("**/*", routeur)
+    pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+    pg.goto(SOUMISSION); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
+    pg.goto(SOUMISSION + "?ref=abcdefgh"); pg.wait_for_timeout(800)
+    ok(pg.evaluate("sessionStorage.getItem('lms-parrain')") == "ABCDEFGH", "code de recommandation non gardé")
+    pg.goto(BASE + "sites/"); pg.wait_for_timeout(400); pg.goto(SOUMISSION); pg.wait_for_timeout(800)
+    pg.locator("#configurateur").scroll_into_view_if_needed(); n0 = len(captures); site(pg); pg.wait_for_timeout(1200)
+    d = captures.pop() if len(captures) == n0 + 1 else {"projet": {}}
+    ok(d["projet"].get("parrain") == "ABCDEFGH", f"code de recommandation absent de la demande : {json.dumps(d.get('projet', {}))[:200]}")
+    pg.goto(SOUMISSION + "?ref=0O1I"); pg.evaluate("sessionStorage.clear()"); pg.goto(SOUMISSION + "?ref=<script>"); pg.wait_for_timeout(500)
+    ok(pg.evaluate("sessionStorage.getItem('lms-parrain')") is None, "code de recommandation invalide gardé")
+    pg.close()
+    print(f"--- {nom} : {len(nl_captures)} inscriptions (pied, guide, page ; 1280 et 390 px), case jamais cochée d'avance, rien sans la case, refus du serveur affiché, pages légales sans formulaire, code de recommandation joint à la demande")
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     parcours(b, "site-bureau", 1280, "soumission/", site, "Voir ma soumission et payer le dépôt")
@@ -735,6 +808,7 @@ with sync_playwright() as p:
     options_modele(b)
     coherence(b)
     inclus_gamme(b)
+    infolettre(b)
     if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
     if os.environ.get("E2E_DEFILEMENT", "1") != "0": e2e_defilement.verifier(p, errs, echecs)

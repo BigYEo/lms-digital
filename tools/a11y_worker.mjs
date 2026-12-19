@@ -159,6 +159,24 @@ pages["desabo-deja"] = { url: lienDsb2 };
 pages["desabo-invalide"] = { url: lienDsb.replace(/t=([0-9a-f])/, (m, c) => "t=" + (c === "a" ? "b" : "a")) };
 parcours.desabo = { url: (await DS.dsbLien(env, SITE, "robin@exemple.ca")).replace(API, "") };
 
+// Infolettre (worker/src/infolettre.js) : réponse au formulaire sans script, confirmation (avant, après), centre de préférences (inscrit, retiré de tout)
+{
+  const NLM = await import(RACINE + "worker/src/infolettre.js"), { readFileSync } = await import("node:fs");
+  const vCase = JSON.parse(readFileSync(RACINE + "data/fidelite.json", "utf8")).consentement.version, site = { Origin: "https://lmsdigital.ca" };
+  const inscrireNl = (courriel, ip, extra = {}) => formulaire("/infolettre", { courriel, consentement: "1", version: vCase, source: "pied", site_web: "", ...extra }, ip, site);
+  pages["infolettre-envoyee"] = { url: await garder("infolettre-envoyee", await inscrireNl("noa@exemple.ca", "10.9.3.1")) };
+  pages["infolettre-erreur"] = { url: await garder("infolettre-erreur", await inscrireNl("pas-un-courriel", "10.9.3.2")) };
+  const lienNl = dernierLien("noa@exemple.ca", /https:\/\/api\.lmsdigital\.ca\/infolettre\/confirmer\?\S+/).replace(API, "");
+  pages["infolettre-confirmer"] = { url: lienNl };
+  await inscrireNl("lou@exemple.ca", "10.9.3.3");
+  const lienNl2 = dernierLien("lou@exemple.ca", /https:\/\/api\.lmsdigital\.ca\/infolettre\/confirmer\?\S+/).replace(API, "");
+  pages["infolettre-confirmee"] = { url: await garder("infolettre-confirmee", await appel(lienNl2, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "" })) };
+  pages["preferences"] = { url: (await NLM.nlLienPreferences(env, "lou@exemple.ca")).replace(API, "") };
+  const lienTout = (await NLM.nlLienPreferences(env, "max@exemple.ca")).replace(API, "");
+  pages["preferences-retire"] = { url: await garder("preferences-retire", await appel(lienTout, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "geste=tout" })) };
+  pages["preferences-invalide"] = { url: lienTout.replace(/t=([0-9a-f])/, (m, c) => "t=" + (c === "a" ? "b" : "a")) };
+}
+
 // Demandes de modifications (forfait Tranquillité) : une page avec des demandes à chaque statut et des minutes utilisées
 const jM = jeton();
 db.prepare("INSERT INTO modif_liens (site_id, jeton_hash, cree, envoye) VALUES (?, ?, ?, ?)").run(SITE, await sha("modif|" + jM), new Date().toISOString(), new Date().toISOString());

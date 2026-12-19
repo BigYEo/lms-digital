@@ -929,7 +929,7 @@ def rendre(p, contenu, legal=False):
         "CSS": feuilles, "REDIRECTION": REDIRECTION if cle == "accueil" else "",
         "ENTETE": entete(p), "TETE_PAGE": "" if (cle == "accueil" or legal) else tete_page(p),
         "CONTENU": contenu, "FAQ": "" if legal else faq_bloc(p), "SUITE": suite(p),
-        "PIED": pied(legal), "DOCK": menu(p), "EXTRA": "",
+        "PIED": pied(legal or cle == "infolettre"), "DOCK": menu(p), "EXTRA": "",
         "CATALOGUE_BLOC": f'<script type="application/json" id="catalogue">{catjson}</script>' if ("site" in scripts or "marque" in scripts) else "",
         "SCRIPTS": js, "STATS": "" if legal else R["STATS"],
     }
