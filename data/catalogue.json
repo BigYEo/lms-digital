@@ -1,5 +1,6 @@
 {
-  "version": "2026-12-16h",
+  "version": "2026-12-19a",
+  "grille": 3,
   "devise": "CAD",
   "taxes": {
     "QC": [
@@ -36,14 +37,14 @@
     "province_code": "QC",
     "code_postal": "J8Y 1B5",
     "responsable_rp": "Simon Martel",
-    "legal_maj": "2026-12-19",
-    "legal_maj_texte": "19 décembre 2026"
+    "legal_maj": "2026-12-20",
+    "legal_maj_texte": "20 décembre 2026"
   },
   "gammes": [
     {
       "id": "essentiel",
       "nom": "Essentiel",
-      "prix": 129,
+      "prix": 299,
       "delai": "7 jours ouvrables",
       "corrections": 1,
       "pour": "Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.",
@@ -51,291 +52,403 @@
         "1 page complète, en sections",
         "Adapté au cellulaire",
         "Formulaire de contact et carte",
-        "Profil d'entreprise Google optimisé",
-        "Référencement de base"
+        "Fiche Google optimisée et référencement de base",
+        "Politique de confidentialité et mentions légales (Loi 25)"
       ],
-      "regulier": 259
+      "base": [
+        "1 page complète, en sections",
+        "Adapté au cellulaire",
+        "Formulaire de contact et carte",
+        "Profil d'entreprise Google optimisé",
+        "Référencement de base",
+        "Politique de confidentialité et mentions légales (Loi 25)"
+      ],
+      "comprend": []
     },
     {
       "id": "minimaliste",
       "nom": "Minimaliste",
-      "prix": 349,
+      "prix": 799,
       "delai": "10 jours ouvrables",
       "corrections": 2,
-      "pour": "Pour la PME qui veut un site sobre, élégant et rapide.",
+      "pour": "Pour la PME qui veut un site complet, qui travaille pour elle.",
       "inclus": [
-        "Jusqu'à 5 pages",
-        "Design sur mesure, épuré",
+        "Jusqu'à 5 pages, design épuré à vos couleurs",
+        "Les fonctions de votre modèle comprises : rendez-vous en ligne, soumission avec calcul, paiements et dépôts",
         "Référencement local page par page",
         "Statistiques de visite sans témoins",
-        "Liens vers vos réseaux sociaux"
+        "Pages légales complètes (Loi 25)"
       ],
-      "regulier": 699
+      "base": [
+        "Jusqu'à 5 pages",
+        "Design épuré à vos couleurs",
+        "Référencement local page par page",
+        "Statistiques de visite sans témoins",
+        "Liens vers vos réseaux sociaux",
+        "Pages légales complètes (Loi 25)"
+      ],
+      "comprend": [
+        "rdv",
+        "soumission",
+        "paiements"
+      ],
+      "sans_inclus": {
+        "rdv": "Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.",
+        "soumission": "Le site affichera un formulaire « Demander une soumission » : vous répondez avec votre prix.",
+        "paiements": "Aucun paiement en ligne : vous facturez vos clients comme aujourd'hui."
+      },
+      "desc_inclus": {
+        "rdv": "Vos clients réservent en ligne, avec confirmation et rappel par courriel.",
+        "soumission": "Le client entre ses mesures et voit tout de suite une fourchette de prix.",
+        "paiements": "Dépôts et paiements par carte, Apple Pay et Google Pay, versés dans votre compte Stripe."
+      }
     },
     {
       "id": "haut",
       "nom": "Haut de gamme",
-      "prix": 999,
-      "plus": true,
+      "prix": 1999,
       "delai": "3 à 5 semaines",
       "corrections": 3,
       "pour": "Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.",
       "inclus": [
         "8 à 15 pages, design signature",
-        "Animations au défilement (parallaxe, 3D)",
-        "Rédaction des textes incluse",
-        "Version anglaise incluse",
-        "1 option avancée au choix : rendez-vous en ligne ou modèle 3D de base"
+        "Animations au défilement",
+        "Rédaction des textes et version anglaise comprises",
+        "Toutes les fonctions du Minimaliste comprises",
+        "Pages légales complètes (Loi 25)"
+      ],
+      "base": [
+        "8 à 15 pages",
+        "Design signature",
+        "Animations au défilement",
+        "Référencement local page par page",
+        "Statistiques de visite sans témoins",
+        "Pages légales complètes (Loi 25)"
+      ],
+      "comprend": [
+        "redaction",
+        "anglais",
+        "rdv",
+        "soumission",
+        "paiements"
       ],
       "sans_inclus": {
         "redaction": "Vous fournissez vos textes ; on les met en page.",
         "anglais": "Votre site sera en français seulement.",
         "rdv": "Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.",
+        "soumission": "Le site affichera un formulaire « Demander une soumission » : vous répondez avec votre prix.",
+        "paiements": "Aucun paiement en ligne : vous facturez vos clients comme aujourd'hui.",
         "modele3d": "Pas de modèle 3D : vos photos présentent vos produits."
       },
       "desc_inclus": {
         "redaction": "On écrit les textes de toutes vos pages, pensés pour Google.",
         "anglais": "Tout le site traduit en anglais, avec un bouton FR / EN.",
         "rdv": "Vos clients réservent en ligne, avec confirmation et rappel par courriel.",
+        "soumission": "Le client entre ses mesures et voit tout de suite une fourchette de prix.",
+        "paiements": "Dépôts et paiements par carte, Apple Pay et Google Pay, versés dans votre compte Stripe.",
         "modele3d": "Un modèle 3D de base, fait en code à partir de votre fichier 3D ou d'un objet simple. Un modèle plus complexe se fait sur soumission."
-      },
-      "regulier": 1999
+      }
     }
   ],
   "options": [
     {
-      "groupe": "Contenu",
+      "groupe": "Options",
       "items": [
         {
           "id": "page",
           "nom": "Page supplémentaire",
-          "prix": 59,
-          "regulier": 119,
+          "prix": 99,
           "desc": "Une page de plus : un service, un secteur desservi ou un projet."
         },
         {
           "id": "anglais",
           "nom": "Version anglaise",
-          "prix": 119,
-          "regulier": 239,
+          "prix": 249,
           "desc": "Tout le site traduit en anglais, avec un bouton FR / EN."
         },
         {
           "id": "redaction",
           "nom": "Rédaction des textes",
-          "prix": 29,
-          "regulier": 59,
-          "desc": "On écrit les textes d'une page pour vous, pensés pour Google."
+          "prix": 149,
+          "desc": "On écrit les textes de votre site pour vous, pensés pour Google."
         },
-        {
-          "id": "galerie",
-          "nom": "Galerie avant/après",
-          "prix": 79,
-          "regulier": 159,
-          "desc": "Vos réalisations en photos, avec un curseur avant / après."
-        },
-        {
-          "id": "migration",
-          "nom": "Migration d'un ancien site",
-          "prix": 119,
-          "regulier": 239,
-          "desc": "On récupère les textes et les photos de votre ancien site."
-        }
-      ]
-    },
-    {
-      "groupe": "Calendrier et réservation",
-      "items": [
         {
           "id": "rdv",
           "nom": "Rendez-vous en ligne",
-          "prix": 89,
-          "regulier": 179,
+          "prix": 199,
           "desc": "Vos clients réservent un créneau en ligne et reçoivent un rappel."
         },
         {
-          "id": "evenements",
-          "nom": "Calendrier d'événements",
-          "prix": 109,
-          "regulier": 219,
-          "desc": "Un calendrier public de vos activités, cours ou événements."
-        }
-      ]
-    },
-    {
-      "groupe": "Ventes",
-      "items": [
-        {
           "id": "soumission",
           "nom": "Soumission avec calcul",
-          "prix": 149,
-          "regulier": 299,
+          "prix": 299,
           "desc": "Le client entre ses mesures et voit tout de suite une fourchette de prix."
         },
         {
           "id": "paiements",
           "nom": "Paiements et dépôts",
-          "prix": 129,
-          "regulier": 259,
+          "prix": 249,
           "desc": "Dépôts et paiements par carte, Apple Pay et Google Pay."
-        },
+        }
+      ]
+    },
+    {
+      "groupe": "Boutique",
+      "technique": true,
+      "items": [
         {
           "id": "boutique",
           "nom": "Boutique en ligne",
-          "prix": 399,
-          "regulier": 799,
+          "prix": 500,
           "desc": "Catalogue, panier, paiement sécurisé et gestion des commandes."
-        },
-        {
-          "id": "import",
-          "nom": "Importation de produits (jusqu'à 50)",
-          "prix": 79,
-          "regulier": 159,
-          "desc": "On ajoute jusqu'à 50 produits : photos, prix et descriptions."
-        },
-        {
-          "id": "fournisseur",
-          "nom": "Connexion fournisseur en livraison directe",
-          "prix": 149,
-          "regulier": 299,
-          "desc": "Produits, stocks et commandes synchronisés avec votre fournisseur.",
-          "etude": true
-        }
-      ]
-    },
-    {
-      "groupe": "Animations 2D et 3D",
-      "items": [
-        {
-          "id": "anim2d",
-          "nom": "Animations 2D",
-          "prix": 149,
-          "regulier": 299,
-          "desc": "Apparitions et mouvements au défilement, comme sur ce site."
-        },
-        {
-          "id": "modele3d",
-          "nom": "Modèle 3D interactif",
-          "prix": 399,
-          "des": true,
-          "regulier": 799,
-          "desc": "Un objet ou une pièce en 3D que le visiteur fait tourner."
-        },
-        {
-          "id": "config3d",
-          "nom": "Configurateur 3D",
-          "prix": 799,
-          "des": true,
-          "regulier": 1599,
-          "desc": "Le client choisit couleurs et matériaux et voit le résultat en 3D.",
-          "etude": true
-        }
-      ]
-    },
-    {
-      "groupe": "Applications intégrées",
-      "items": [
-        {
-          "id": "chat",
-          "nom": "Assistant de clavardage IA",
-          "prix": 149,
-          "mensuel": 19,
-          "regulier": 299,
-          "mensuel_regulier": 39,
-          "desc": "Un assistant qui répond à vos clients jour et nuit, à votre image."
-        },
-        {
-          "id": "app",
-          "nom": "Intégration d'une application",
-          "prix": 99,
-          "regulier": 199,
-          "desc": "On branche votre outil : agenda, gestion de la relation client, infolettre, comptabilité."
-        },
-        {
-          "id": "portail",
-          "nom": "Portail client",
-          "prix": 599,
-          "des": true,
-          "mensuel": 19,
-          "regulier": 1199,
-          "mensuel_regulier": 39,
-          "desc": "Un espace client sécurisé : factures, historique, documents."
-        },
-        {
-          "id": "gestion",
-          "nom": "Application de gestion sur mesure",
-          "prix": 1299,
-          "des": true,
-          "mensuel": 49,
-          "regulier": 2599,
-          "mensuel_regulier": 99,
-          "desc": "Une application faite pour vos opérations, comme LMStrack pour le déneigement.",
-          "etude": true
         }
       ]
     },
     {
       "groupe": "Marque",
+      "technique": true,
       "items": [
         {
           "id": "logo",
           "nom": "Logo express",
-          "prix": 129,
-          "regulier": 259,
+          "prix": 249,
           "desc": "Nous peaufinons votre logo : 3 propositions, 2 séries de corrections."
         },
         {
           "id": "marque",
           "nom": "Image de marque complète",
-          "prix": 349,
-          "regulier": 699,
+          "prix": 599,
           "desc": "Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."
+        }
+      ]
+    },
+    {
+      "groupe": "Site actuel",
+      "technique": true,
+      "items": [
+        {
+          "id": "migration",
+          "nom": "Reprise de votre site actuel",
+          "prix": 0,
+          "comprise": true,
+          "desc": "On récupère les textes et les photos de votre site actuel. Compris, sans frais."
+        }
+      ]
+    },
+    {
+      "groupe": "Sur mesure",
+      "technique": true,
+      "items": [
+        {
+          "id": "modele3d",
+          "nom": "Modèle 3D interactif",
+          "prix": 799,
+          "des": true,
+          "desc": "Un objet ou une pièce en 3D que le visiteur fait tourner.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "config3d",
+          "nom": "Configurateur 3D",
+          "prix": 1599,
+          "des": true,
+          "desc": "Le client choisit couleurs et matériaux et voit le résultat en 3D.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "portail",
+          "nom": "Portail client",
+          "prix": 1199,
+          "des": true,
+          "mensuel": 39,
+          "desc": "Un espace client sécurisé : factures, historique, documents.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "gestion",
+          "nom": "Application de gestion sur mesure",
+          "prix": 2599,
+          "des": true,
+          "mensuel": 99,
+          "desc": "Une application faite pour vos opérations, comme LMStrack pour le déneigement.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "chat",
+          "nom": "Assistant de clavardage IA",
+          "prix": 299,
+          "des": true,
+          "mensuel": 39,
+          "desc": "Un assistant qui répond à vos clients jour et nuit, à votre image.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "app",
+          "nom": "Intégration d'une application",
+          "prix": 199,
+          "des": true,
+          "desc": "On branche votre outil : agenda, gestion de la relation client, infolettre, comptabilité.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "evenements",
+          "nom": "Calendrier d'événements",
+          "prix": 219,
+          "des": true,
+          "desc": "Un calendrier public de vos activités, cours ou événements.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "anim2d",
+          "nom": "Animations 2D",
+          "prix": 299,
+          "des": true,
+          "desc": "Apparitions et mouvements au défilement, comme sur ce site.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "import",
+          "nom": "Importation de produits (jusqu'à 50)",
+          "prix": 159,
+          "des": true,
+          "desc": "On ajoute jusqu'à 50 produits : photos, prix et descriptions.",
+          "etude": true,
+          "sur_mesure": true
+        },
+        {
+          "id": "fournisseur",
+          "nom": "Connexion fournisseur en livraison directe",
+          "prix": 299,
+          "des": true,
+          "desc": "Produits, stocks et commandes synchronisés avec votre fournisseur.",
+          "etude": true,
+          "sur_mesure": true
         }
       ]
     }
   ],
+  "boutique": {
+    "nom": "Boutique en ligne",
+    "gamme": "minimaliste",
+    "option": "boutique",
+    "texte": "Votre boutique complète, prête à vendre : le site, le catalogue, le panier et le paiement.",
+    "inclus": [
+      "Site Minimaliste de 5 pages compris",
+      "Catalogue, panier et paiement sécurisé (carte, Apple Pay, Google Pay)",
+      "Gestion des commandes et reçus par courriel",
+      "TPS et TVQ configurées, conditions de vente et politique de retours",
+      "Achat-test réel avant l'ouverture"
+    ]
+  },
+  "sur_mesure": {
+    "titre": "J'ai un besoin particulier",
+    "texte": "3D, portail client, application de gestion, configurateur : on étudie votre projet et on vous envoie un prix ferme d'ici 24 h.",
+    "delai": "24 h",
+    "besoins": [
+      {
+        "id": "gestion",
+        "nom": "Application de gestion",
+        "texte": "Un outil fait pour vos opérations : routes, contrats, suivi."
+      },
+      {
+        "id": "portail",
+        "nom": "Portail client",
+        "texte": "Un espace sécurisé : factures, documents, historique."
+      },
+      {
+        "id": "modele3d",
+        "nom": "Modèle 3D",
+        "texte": "Un produit ou une pièce que le visiteur fait tourner."
+      },
+      {
+        "id": "config3d",
+        "nom": "Configurateur",
+        "texte": "Le client choisit couleurs et matériaux et voit le résultat."
+      },
+      {
+        "id": "chat",
+        "nom": "Assistant IA",
+        "texte": "Un assistant qui répond à vos clients jour et nuit."
+      },
+      {
+        "id": "app",
+        "nom": "Brancher un outil",
+        "texte": "Agenda, comptabilité, infolettre, gestion de la relation client."
+      },
+      {
+        "id": "autre",
+        "nom": "Autre chose",
+        "texte": "Décrivez-le en quelques mots : on vous répond."
+      }
+    ],
+    "budgets": [
+      {
+        "id": "moins-2000",
+        "nom": "Moins de 2 000 $"
+      },
+      {
+        "id": "2000-5000",
+        "nom": "De 2 000 $ à 5 000 $"
+      },
+      {
+        "id": "plus-5000",
+        "nom": "Plus de 5 000 $"
+      },
+      {
+        "id": "inconnu",
+        "nom": "Je ne sais pas encore"
+      }
+    ]
+  },
   "forfaits": [
     {
-      "id": "hebergement",
-      "nom": "Hébergement",
-      "prix": 19,
-      "texte": "Hébergement, certificat SSL, renouvellement du domaine .ca (autres extensions au prix coûtant du registraire, ex. .com : environ 11,17 $ US, soit environ 17 $ CA par année), surveillance.",
-      "regulier": 39
-    },
-    {
-      "id": "courriel",
-      "nom": "Courriel pro",
-      "prix": 9,
-      "texte": "Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.",
-      "regulier": 15
-    },
-    {
-      "id": "tranquillite",
-      "nom": "Tranquillité",
-      "prix": 39,
-      "texte": "Hébergement, sauvegardes et 30 minutes de modifications par mois.",
-      "regulier": 79
+      "id": "annuel",
+      "nom": "Forfait annuel",
+      "prix": 149,
+      "periode": "annee",
+      "texte": "Hébergement, nom de domaine .ca (enregistrement et renouvellement), sécurité (certificat SSL, HTTPS) et surveillance aux 5 minutes avec rapport mensuel. Autre extension : au prix coûtant du registraire en plus (ex. .com : environ 11,17 $ US, soit environ 17 $ CA par année).",
+      "inclus": [
+        "Hébergement de votre site",
+        "Nom de domaine .ca, enregistré à votre nom et renouvelé",
+        "Sécurité : certificat SSL (cadenas HTTPS)",
+        "Surveillance aux 5 minutes et rapport mensuel",
+        "Mise en ligne comprise : domaine branché, Google Search Console, fiche Google"
+      ],
+      "sans": "Sans le forfait annuel, nous ne mettons pas le site en ligne : nous vous remettons ses fichiers après le paiement du solde et vous l'hébergez vous-même. Aucun nom de domaine, aucune surveillance ; les fonctions qui passent par notre serveur (formulaire, rendez-vous, soumission avec calcul, paiements) ne fonctionnent pas ailleurs."
     },
     {
       "id": "seo",
       "nom": "Référencement local",
-      "prix": 149,
+      "prix": 199,
+      "periode": "mois",
       "texte": "Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.",
-      "regulier": 299
+      "inclus": [
+        "Fiche Google suivie chaque semaine",
+        "1 publication Google par mois",
+        "1 page ou article ajouté à votre site chaque mois",
+        "Rapport mensuel"
+      ]
     },
     {
       "id": "reseaux",
       "nom": "Réseaux sociaux",
-      "prix": 149,
+      "prix": 199,
+      "periode": "mois",
       "texte": "4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).",
-      "regulier": 299
-    },
-    {
-      "id": "croissance",
-      "nom": "Croissance",
-      "prix": 349,
-      "texte": "Référencement local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.",
-      "regulier": 699
+      "inclus": [
+        "4 publications par mois",
+        "Sur Facebook et Instagram",
+        "Visuels à vos couleurs",
+        "Calendrier approuvé par vous avant publication"
+      ]
     }
   ],
   "createur_marque": {
@@ -344,7 +457,7 @@
       {
         "id": "kit",
         "nom": "Trousse autonome",
-        "prix": 35,
+        "prix": 49,
         "delai": "Téléchargé tout de suite après le paiement",
         "texte": "Les fichiers de la marque que vous avez créée, sans filigrane.",
         "inclus": [
@@ -357,14 +470,13 @@
           "logo en SVG, PNG et PDF, versions claire et foncée",
           "icônes en SVG et PNG (Facebook, Instagram, favicône)",
           "fiche couleurs et polices en PDF"
-        ],
-        "regulier": 79
+        ]
       },
       {
         "id": "logo",
         "option": "logo",
         "nom": "Logo express",
-        "prix": 129,
+        "prix": 249,
         "delai": "5 jours ouvrables",
         "texte": "Nous partons de votre création et la peaufinons.",
         "inclus": [
@@ -381,14 +493,13 @@
           "logo en SVG, PNG et PDF, versions claire et foncée",
           "icônes en SVG et PNG (Facebook, Instagram, favicône)",
           "fiche couleurs et polices en PDF"
-        ],
-        "regulier": 259
+        ]
       },
       {
         "id": "marque",
         "option": "marque",
         "nom": "Image de marque complète",
-        "prix": 349,
+        "prix": 599,
         "delai": "10 jours ouvrables",
         "texte": "Votre identité complète, prête pour le site, le camion et les réseaux.",
         "inclus": [
@@ -410,8 +521,7 @@
           "cartes d'affaires et en-tête de lettre en PDF prêts à imprimer",
           "gabarits de publications en PNG et SVG, carrés et verticaux, pour Facebook et Instagram",
           "lettrage de véhicule : maquette et fichier vectoriel à l'échelle 1:1 en PDF, dimensions à confirmer avec votre lettreur avant l'impression"
-        ],
-        "regulier": 699
+        ]
       }
     ],
     "personnalites": [
@@ -525,17 +635,11 @@
         "Formulaire de soumission"
       ],
       "gamme": "minimaliste",
-      "inclus": [
-        "galerie"
-      ],
+      "inclus": [],
       "recommandees": [
         "page",
-        "modele3d",
         "redaction"
       ],
-      "sans_option": {
-        "galerie": "Vos réalisations s'afficheront en 3 à 6 photos fixes avec une légende, sans filtre ni curseur avant/après."
-      },
       "apercu": {
         "mise": "portfolio",
         "marque": "Charpente Boréal",
@@ -579,12 +683,11 @@
         "Avis Google",
         "Zone desservie"
       ],
-      "gamme": "essentiel",
+      "gamme": "minimaliste",
       "inclus": [
         "soumission"
       ],
       "recommandees": [
-        "galerie",
         "page"
       ],
       "sans_option": {
@@ -635,7 +738,6 @@
       "inclus": [],
       "recommandees": [
         "page",
-        "chat",
         "anglais"
       ],
       "apercu": {
@@ -681,7 +783,6 @@
       "gamme": "essentiel",
       "inclus": [],
       "recommandees": [
-        "chat",
         "page"
       ],
       "apercu": {
@@ -724,13 +825,12 @@
         "Dépôt payable en ligne",
         "Questions fréquentes"
       ],
-      "gamme": "essentiel",
+      "gamme": "minimaliste",
       "inclus": [
         "paiements"
       ],
       "recommandees": [
-        "redaction",
-        "galerie"
+        "redaction"
       ],
       "sans_option": {
         "paiements": "Vos forfaits gardent leur prix affiché : le bouton « Réserver ma date » mène à un formulaire, et le dépôt se paie selon vos modes habituels."
@@ -779,8 +879,6 @@
       "gamme": "haut",
       "inclus": [],
       "recommandees": [
-        "modele3d",
-        "config3d",
         "rdv"
       ],
       "apercu": {
@@ -825,13 +923,12 @@
         "Avis clients",
         "Secteurs desservis"
       ],
-      "gamme": "essentiel",
+      "gamme": "minimaliste",
       "inclus": [
         "rdv"
       ],
       "recommandees": [
-        "paiements",
-        "galerie"
+        "paiements"
       ],
       "sans_option": {
         "rdv": "Le site affichera un formulaire « Demander une visite » : vous confirmez la date au client."
@@ -881,7 +978,6 @@
       "inclus": [],
       "recommandees": [
         "page",
-        "modele3d",
         "anglais"
       ],
       "apercu": {
@@ -926,14 +1022,12 @@
         "Suivi des passages (application)",
         "Rappels automatiques"
       ],
-      "gamme": "essentiel",
+      "gamme": "minimaliste",
       "inclus": [
         "soumission",
         "paiements"
       ],
-      "recommandees": [
-        "gestion"
-      ],
+      "recommandees": [],
       "sans_option": {
         "soumission": "Le site affichera un tableau de vos prix et un formulaire « Réserver ma place ».",
         "paiements": "Vos clients réservent par le formulaire ou au téléphone et vous paient selon vos modes habituels (virement, chèque), sans paiement ni signature en ligne."
@@ -977,14 +1071,11 @@
         "Fil Instagram",
         "Horaires et accès"
       ],
-      "gamme": "essentiel",
+      "gamme": "minimaliste",
       "inclus": [
         "rdv"
       ],
-      "recommandees": [
-        "boutique",
-        "evenements"
-      ],
+      "recommandees": [],
       "sans_option": {
         "rdv": "Le site affichera un bouton « Réserver » qui appelle le restaurant, et un formulaire de demande de réservation si vous le voulez."
       },
@@ -1029,15 +1120,12 @@
         "Rappels par courriel",
         "Avis vérifiés"
       ],
-      "gamme": "essentiel",
+      "gamme": "minimaliste",
       "inclus": [
         "rdv",
         "paiements"
       ],
-      "recommandees": [
-        "portail",
-        "chat"
-      ],
+      "recommandees": [],
       "sans_option": {
         "rdv": "Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.",
         "paiements": "Vos prix par forfait restent affichés : vos clients paient après le service, selon vos modes de paiement."
@@ -1083,15 +1171,11 @@
         "Suggestion d'ajout au panier",
         "Suivi de commande"
       ],
-      "gamme": "essentiel",
+      "gamme": "minimaliste",
       "inclus": [
         "boutique"
       ],
-      "recommandees": [
-        "fournisseur",
-        "import",
-        "anim2d"
-      ],
+      "recommandees": [],
       "requises": {
         "boutique": "c'est la boutique en ligne de ce modèle"
       },
@@ -1141,13 +1225,8 @@
         "boutique"
       ],
       "recommandees": [
-        "import",
-        "anglais",
-        "marque"
+        "anglais"
       ],
-      "sans_option": {
-        "boutique": "Votre catalogue sera une vitrine : réservation par téléphone ou formulaire, paiement en boutique."
-      },
       "apercu": {
         "mise": "boutique",
         "marque": "Maison Grès",
@@ -1170,6 +1249,9 @@
           "1643122966676-29e8597257f7",
           "1595351298020-038700609878"
         ]
+      },
+      "requises": {
+        "boutique": "c'est la boutique en ligne de ce modèle"
       }
     }
   ],
@@ -1178,14 +1260,8 @@
     "outil": "Cloudflare Web Analytics (sans témoins)",
     "jeton_public": "e3af6327ce574f17980ae48ea35b070e"
   },
-  "solde": {
-    "titre": "Prix de lancement",
-    "fin": "2027-03-31",
-    "fin_texte": "31 mars 2027",
-    "texte": "Tout est automatisé : vous payez le résultat, pas nos heures."
-  },
   "domaines": {
-    "note": "Prix coûtants indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026), et taux fixe prudent pour les estimer en $ CA (LPC, art. 54.4) : au-dessus du taux de change du jour et des frais de conversion de la carte. Estimation = prix en $ US x taux, arrondie au dollar supérieur. Changer un prix ou le taux change les conditions (art. 6) : nouvelle version datée (entreprise.legal_maj), et revoir forfaits[hebergement].texte (test.mjs le vérifie).",
+    "note": "Prix coûtants indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026), et taux fixe prudent pour les estimer en $ CA (LPC, art. 54.4) : au-dessus du taux de change du jour et des frais de conversion de la carte. Estimation = prix en $ US x taux, arrondie au dollar supérieur. Changer un prix ou le taux change les conditions (art. 6) : nouvelle version datée (entreprise.legal_maj), et revoir forfaits[annuel].texte (test.mjs le vérifie).",
     "prix_usd": {
       "ca": 9.19,
       "com": 11.17
@@ -1194,100 +1270,85 @@
     "taux_date": "2026-12-17"
   },
   "mise_en_ligne": {
-    "texte": "Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.",
+    "texte": "La mise en ligne est comprise avec le forfait annuel : votre site en ligne, à votre nom et dans les règles.",
     "avertissement": "Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.",
     "forfaits": [
       {
         "id": "express",
         "nom": "Mise en ligne Express",
-        "prix": 149,
-        "regulier": 299,
+        "prix": 0,
         "delai": "En ligne en 24 h",
         "texte": "Votre site en ligne, à votre nom, sécurisé.",
         "inclus": [
-          "Recherche et réservation du domaine (.ca ou .com, 1re année incluse)",
-          "Domaine enregistré à votre nom",
+          "Domaine .ca enregistré à votre nom (compris dans le forfait annuel)",
           "Certificat SSL (cadenas HTTPS)",
           "Hébergement et DNS configurés",
-          "1 adresse courriel pro configurée",
           "Google : Search Console, plan du site, profil d'entreprise Google",
           "Politique de confidentialité de base (Loi 25) et avis sous le formulaire"
-        ]
+        ],
+        "comprise": true
       },
       {
         "id": "legale",
         "nom": "Mise en ligne légale",
-        "prix": 199,
-        "regulier": 399,
+        "prix": 0,
         "delai": "En ligne en 48 h",
-        "pop": true,
-        "texte": "Tout l'Express, plus les pages légales complètes d'un site d'entreprise au Québec.",
+        "texte": "Votre site en ligne, à votre nom, avec les pages légales complètes d'un site d'entreprise au Québec.",
         "inclus": [
-          "Tout le forfait Express",
+          "Domaine .ca enregistré à votre nom (compris dans le forfait annuel)",
+          "Certificat SSL (cadenas HTTPS), hébergement et DNS configurés",
+          "Google : Search Console, plan du site, profil d'entreprise Google",
           "Politique de confidentialité complète (Loi 25) : sécurité, incidents, évaluation des fournisseurs",
           "Sans témoins de suivi ; bandeau de consentement si vous en ajoutez un jour",
           "Site en français (Charte de la langue française)",
           "Mentions légales : nom légal, NEQ, coordonnées",
           "Conditions d'utilisation",
           "Formulaires conformes à la Loi anti-pourriel"
-        ]
+        ],
+        "comprise": true
       },
       {
         "id": "boutique",
         "nom": "Mise en ligne boutique",
-        "prix": 349,
-        "regulier": 699,
+        "prix": 0,
         "delai": "En ligne en 72 h",
-        "texte": "Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.",
+        "texte": "Tout ce que comprend la mise en ligne légale, plus ce qu'il faut pour vendre en ligne.",
         "inclus": [
-          "Tout le forfait légal",
+          "Tout ce que comprend la mise en ligne légale",
           "Conditions de vente et politique de retours et remboursements",
           "Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)",
           "TPS et TVQ configurées, numéros sur les reçus",
           "Paiement sécurisé branché et reçus par courriel",
           "Achat-test réel avant l'ouverture"
-        ]
+        ],
+        "comprise": true
       }
     ]
   },
   "existant": {
     "titre": "J'ai déjà un site",
-    "texte": "Le refaire sur un modèle, le déménager chez nous, le faire trouver sur Google ou le faire entretenir.",
+    "texte": "Le refaire sur un modèle, le déménager chez nous ou le faire trouver sur Google.",
     "buts": [
       {
         "id": "refaire",
         "nom": "Le refaire, plus moderne",
-        "texte": "Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel.",
+        "texte": "Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel, sans frais.",
         "option": "migration"
       },
       {
         "id": "heberger",
         "nom": "Le déménager chez nous",
-        "texte": "Tel quel, à votre nom : hébergement, cadenas HTTPS et surveillance.",
-        "mise_en_ligne": "express",
+        "texte": "Tel quel, à votre nom. On regarde d'abord comment il est fait : prix ferme d'ici 24 h.",
         "forfaits": [
-          "hebergement"
+          "annuel"
         ]
       },
       {
         "id": "google",
         "nom": "Être trouvé sur Google",
-        "texte": "Référencement local : fiche Google suivie, une page ou un article par mois, rapport mensuel.",
-        "mise_en_ligne": "express",
+        "texte": "Référencement local chaque mois. On vérifie d'abord qu'on peut publier dans votre site : réponse d'ici 24 h.",
         "forfaits": [
-          "hebergement",
           "seo"
-        ],
-        "note": "Pour ajouter une page ou un article à votre site chaque mois, on l'héberge chez nous : c'est le forfait Hébergement.",
-        "ailleurs": "Le référencement local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."
-      },
-      {
-        "id": "entretenir",
-        "nom": "Le faire entretenir",
-        "texte": "Tranquillité : hébergement, sauvegardes et 30 minutes de modifications par mois.",
-        "mise_en_ligne": "express",
-        "forfaits": [
-          "tranquillite"
         ]
       }
     ],
@@ -1317,14 +1378,12 @@
       }
     ],
     "hebergent": [
-      "hebergement",
-      "tranquillite"
+      "annuel"
     ],
     "demenagement": [
       "Votre site copié tel quel, plus la politique de confidentialité et l'avis sous le formulaire s'il en a un (Loi 25)",
-      "Votre domaine transféré à votre nom (.ca ou .com : 1re année incluse)",
+      "Votre domaine branché, à votre nom",
       "Cadenas HTTPS (certificat SSL)",
-      "1 adresse courriel pro configurée",
       "Google Search Console et profil d'entreprise Google"
     ],
     "verification": "Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.",

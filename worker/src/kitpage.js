@@ -5,14 +5,13 @@
  * GET /s/<jeton>/kit   kit du client, une fois le paiement reçu.
  * GET /kit/exemple     exemple public avec une marque fictive.
  */
-import { enSolde } from "./stripe.js";
 import { TYPO_CLIENT } from "./typo.js";
 
 export const DESIGN_EXEMPLE = { nom: "Polaire Déneigement", slogan: "Entrées dégagées avant 7 h", perso: "solide", sym: "icone", ico: "flocon", pal: 1, ac: "", lay: "h" };
 
 const escK = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-/** Prix de la Trousse autonome affiché : prix de lancement jusqu'à solde.fin, prix régulier ensuite (comme le site et Stripe). */
-export const kitPrix = (cat, quand) => { const k = cat.createur_marque.forfaits.find(f => f.id === "kit") || {}; return enSolde(cat, quand) ? k.prix : (k.regulier ?? k.prix); };
+/** Prix de la Trousse autonome affiché : celui du catalogue (un seul prix, comme le site et Stripe). */
+export const kitPrix = cat => (cat.createur_marque.forfaits.find(f => f.id === "kit") || {}).prix;
 const enJson = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
 /**

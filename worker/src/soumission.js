@@ -12,7 +12,7 @@
  * Les montants affichés suivent le même calcul que les factures (stripe.js › facturesCents : taxes arrondies ligne par ligne sur
  * chaque facture, comme Stripe ; total = dépôt + solde, au cent près).
  */
-import { lignesProjet, enSolde, modeExistant, urlExistant, conditionsVersion, descriptionLigne, forfaitMarque, marqueAProduire, livraisonMarque, taxesLignes, facturesCents } from "./stripe.js";
+import { lignesProjet, modeExistant, urlExistant, conditionsVersion, descriptionLigne, forfaitMarque, marqueAProduire, livraisonMarque, taxesLignes, facturesCents } from "./stripe.js";
 
 export const VALIDITE_JOURS = 30;
 const escS = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -89,7 +89,7 @@ export function adrNomsTaxes(cat, region) {
  *  facture ; total = premier + reste, et tx = taxes des deux factures additionnées (sous + tx = total), au cent près. */
 export function chiffrer(cat, d) {
   const f = d.fige && Array.isArray(d.fige.lignes) ? d.fige : null;
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: f });
+  const calc = lignesProjet(cat, d.donnees, { ajustements: d.ajustements, fige: f });
   const taux = f && Array.isArray(f.taux) && (f.region === "ON" ? "ON" : "QC") === (d.region === "ON" ? "ON" : "QC") ? f.taux : tauxDe(cat, d.region);
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
@@ -97,7 +97,12 @@ export function chiffrer(cat, d) {
   const mensuels = calc.mensuels.map(m => ({ ...m, cents: Math.round(m.montant * 100) }));
   const sousM = mensuels.reduce((t, m) => t + m.cents, 0);
   const txM = taxesLignes(taux, mensuels.map(m => m.cents));
-  return { calc, type, lignes, sous: fc.sous, tx: fc.tx, total: fc.total, premier: fc.premier.total, reste: fc.solde.total, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
+  // forfait annuel (facturé chaque année à partir de la mise en ligne) : à part des mensualités, mêmes taxes ligne par ligne
+  const annuels = (calc.annuels || []).map(m => ({ ...m, cents: Math.round(m.montant * 100) }));
+  const sousA = annuels.reduce((t, m) => t + m.cents, 0);
+  const txA = taxesLignes(taux, annuels.map(m => m.cents));
+  return { calc, type, lignes, sous: fc.sous, tx: fc.tx, total: fc.total, premier: fc.premier.total, reste: fc.solde.total, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0),
+    annuels, sousA, txA, totalA: sousA + txA.reduce((t, x) => t + x.montant, 0) };
 }
 
 /**
@@ -110,9 +115,10 @@ export function soTexteCalcul(cat, d, acceptee = false) {
   const revoir = `écrivez à ${courriel} (objet : « Revoir ma soumission »)`;
   if (p.panier_client && typeof p.panier_client === "object") return { titre: "Comment cette soumission a été préparée.",
     texte: `Votre projet sur mesure a été étudié et chiffré par notre outil d'intelligence artificielle, à partir de votre message et de votre panier${p.depart === "existant" && p.existant ? " et de votre site actuel" : ""}, sans intervention humaine. Sur demande, on vous dit quels renseignements ont servi et les principaux facteurs du prix, vous pouvez faire corriger ces renseignements, et le président de ${nom} revoit votre soumission : ${revoir}.${acceptee ? "" : " Rien n'est à payer avant votre acceptation."}` };
-  const lancement = d.fige && d.fige.periode ? d.fige.periode === "lancement" : enSolde(cat, d.recu);
+  // soumission figée pendant les prix de lancement (avant le 19 déc. 2026) : elle le dit encore ; depuis, un seul prix par article
+  const lancement = !!(d.fige && d.fige.periode === "lancement");
   return { titre: "Comment ce prix est calculé.",
-    texte: `Ce prix est calculé automatiquement à partir des choix de votre panier${(d.ajustements || []).length ? " et des ajustements indiqués" : ""}, aux ${lancement ? "prix de lancement" : "prix réguliers"} de notre catalogue (selon la date de réception de votre demande), plus les taxes ${d.region === "ON" ? "de l'Ontario" : "du Québec"}. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : ${revoir}.` };
+    texte: `Ce prix est calculé automatiquement à partir des choix de votre panier${(d.ajustements || []).length ? " et des ajustements indiqués" : ""}, aux ${lancement ? "prix de lancement de notre catalogue (selon la date de réception de votre demande)" : "prix de notre catalogue"}, plus les taxes ${d.region === "ON" ? "de l'Ontario" : "du Québec"}. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : ${revoir}.` };
 }
 
 /** Trousse de marque fabriquée dans le navigateur (design enregistré avec la commande). */
@@ -145,6 +151,7 @@ export function soAnnulation(cat, d, c) {
   else if (!soAvecKit(d)) L.push("avant le début du travail, vous pouvez annuler et être remboursé en entier ; ensuite, on garde seulement le prix du travail fait");
   if (soAvecKit(d)) L.push("la Trousse de marque est livrée tout de suite après le paiement, à votre demande : une fois ses fichiers téléchargés, elle n'est ni reprise ni remboursée, sauf si elle est défectueuse ou ne correspond pas à la description");
   if (c.lignes.some(l => /^mel_/.test(l.cle))) L.push("les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables");
+  if (c.annuels && c.annuels.length) L.push("le forfait annuel se résilie en tout temps : on vous rembourse les mois entiers qui restent de l'année payée, moins les frais déjà payés à des tiers en votre nom (nom de domaine)");
   if (c.mensuels.length) L.push("les mensualités se résilient en tout temps, sans frais, pour la fin du mois payé");
   return L;
 }
@@ -268,6 +275,7 @@ function blocChangement(cat, d, c, changement) {
       <p>${escS(nv.charAt(0).toUpperCase() + nv.slice(1))} ${plusieurs ? "remplacent" : "remplace"} ${escS(an)} : pour un service, c'est la province de l'adresse de l'entreprise qui compte (Agence du revenu du Canada).</p>
       <ul><li>Total : <b>${enDollars(c.total)}</b> taxes incluses (au lieu de ${enDollars(av.total)})</li>
       <li>${site ? "Dépôt aujourd'hui" : "À payer aujourd'hui"} : <b>${enDollars(c.premier)}</b> (au lieu de ${enDollars(av.premier)})</li>
+      ${c.annuels && c.annuels.length ? `<li>Par année : ${enDollars(c.totalA)} taxes incluses (au lieu de ${enDollars(av.totalA)})</li>` : ""}
       ${c.mensuels.length ? `<li>Par mois : ${enDollars(c.totalM)} taxes incluses (au lieu de ${enDollars(av.totalM)})</li>` : ""}</ul>
       <p>Vérifiez votre adresse ci-dessous, puis confirmez.</p></div>`;
 }
@@ -289,7 +297,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   const expiree = !acceptee && new Date(s.expire) < new Date();
   // Prix figés (figer.js) : garantis jusqu'à l'échéance de la soumission, puis jusqu'à la livraison une fois acceptée ou facturée.
   const fg = d.fige || null, engage = acceptee || !!(fg && fg.engage_le), garanti = (fg && fg.garanti_jusqu) || s.expire;
-  const lancement = fg ? fg.periode === "lancement" : enSolde(cat, d.recu);
+  const lancement = !!(fg && fg.periode === "lancement");          // soumission figée pendant les prix de lancement (avant le 19 déc. 2026)
   const remplace = fg && fg.remplace && fg.remplace.emise && fg.remplace.expiree && !expiree && !acceptee
     ? `<p class="projet">Cette soumission remplace celle du ${escS(dateLongue(fg.remplace.emise))}, expirée le ${escS(dateLongue(fg.remplace.expiree))} sans avoir été acceptée : elle est calculée aux prix en vigueur le ${escS(dateLongue(fg.emise || s.cree))}.</p>` : "";
   paye = paye || !!(f && f.statut === "paid");
@@ -308,9 +316,14 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   const etapes = ici < 0 ? "" : `<ol class="etapes" aria-label="Étapes">${soEtapes(c, d).map((t, i) =>
     `<li class="${i < ici ? "fait" : i === ici ? "ici" : ""}"${i === ici ? ' aria-current="step"' : ""}><span class="n" aria-hidden="true">${i < ici ? ICO.coche : i + 1}</span>${i < ici ? '<span class="vh">Fait : </span>' : ""}${escS(t)}</li>`).join("")}</ol>`;
 
-  const lignes = c.lignes.map(l => (x => `<tr><td>${escS(l.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(l.cents)}</td></tr>`)(soDescription(cat, d, l))).join("");
+  // un article compris sans frais (mise en ligne avec le forfait annuel, reprise du site actuel) : « Compris », jamais « 0,00 $ »
+  const lignes = c.lignes.map(l => (x => `<tr><td>${escS(l.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${l.cents === 0 && !l.ajustement ? "Compris" : enDollars(l.cents)}</td></tr>`)(soDescription(cat, d, l))).join("");
   const tx = c.tx.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
   const paie = `<div class="paie"><div class="auj"><span>${site ? "Aujourd'hui : dépôt de 50&nbsp;%" : "À payer aujourd'hui"}<small>taxes incluses</small></span><b>${enDollars(c.premier)}</b></div>${site ? `<div><span>Solde, à l'approbation du site<small>avant la mise en ligne, taxes incluses</small></span><span>${enDollars(c.reste)}</span></div>` : ""}</div>`;
+  const ann = c.annuels && c.annuels.length ? `<h2>Chaque année, à part</h2><p class="mut small">Facturé une fois par année à partir de la mise en ligne : la facture arrive par courriel, rien n'est prélevé sans vous. Résiliable en tout temps ; on vous rembourse les mois entiers qui restent, moins les frais payés à des tiers en votre nom (nom de domaine).</p>
+    <table>${c.annuels.map(m => (x => `<tr><td>${escS(m.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(m.cents)} /an</td></tr>`)(soDescription(cat, d, m))).join("")}
+    ${c.txA.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)} /an</td></tr>`).join("")}
+    <tr class="tot"><td>Total par année, taxes incluses</td><td>${enDollars(c.totalA)} /an</td></tr></table>` : "";
   const mens = c.mensuels.length ? `<h2>Mensualités, à part</h2><p class="mut small">Facturées chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
     <table>${c.mensuels.map(m => (x => `<tr><td>${escS(m.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(m.cents)} /mois</td></tr>`)(soDescription(cat, d, m))).join("")}
     ${c.txM.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
@@ -336,7 +349,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
     ${!site && soAvecKit(d) ? `<li>${ICO.horloge}<span>Trousse de marque téléchargeable ici tout de suite après le paiement.</span></li>` : ""}
     ${mq ? `<li>${ICO.horloge}<span>Juste après le paiement, un questionnaire de marque de 5 minutes. Puis ${escS(fm.propositions)} propositions en ${escS(fm.delai)}, ${escS(fm.corrections)} série${sP(fm.corrections)} de corrections, et vos fichiers par lien de téléchargement privé.</span></li>`
       : fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
-    ${melD ? `<li>${ICO.horloge}<span>${escS(melD.delai)} après la réception de vos accès (domaine et fichiers du site). Les mensualités commencent à la mise en ligne.</span></li>` : ""}
+    ${melD ? `<li>${ICO.horloge}<span>${escS(melD.delai)} après la réception de vos accès (domaine et fichiers du site). Le forfait annuel et les mensualités commencent à la mise en ligne.</span></li>` : ""}
     <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
   </ul>`;
   const valide = `<p class="valide">${engage ? "Prix garantis jusqu'à la livraison." : `Prix garantis jusqu'au ${escS(dateLongue(garanti))}.`}</p>`;
@@ -402,7 +415,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
       <li>Nous vous écrivons pour l'accès à votre domaine${exH ? ` (${escS(exH)})` : ""} et aux fichiers de votre site.</li>
       <li>Nous vérifions que votre site est fait de fichiers HTML, puis l'installons chez nous, avec le cadenas HTTPS. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25).</li>
       <li>Nous branchons votre domaine : votre site actuel reste en ligne jusque-là.</li>
-      <li>Les mensualités commencent à la mise en ligne, sans engagement.</li></ol>`
+      <li>Le forfait annuel et les mensualités commencent à la mise en ligne.</li></ol>`
     : "") : "";
 
   return page(`Soumission ${no}`, `<div class="doc">
@@ -416,17 +429,19 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   <h2>${enHaut ? "Détail de la soumission" : "1. Vérifier"}</h2>
   <table>${lignes}<tr class="st st1"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
   ${paie}
+  ${ann}
   ${mens}
   ${calcul}
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
-    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près${site ? " : le dépôt et le solde, chacun avec ses taxes, font exactement le total" : ""}. ${lancement ? "Prix de lancement" : "Prix réguliers"} ${engage ? `garantis jusqu'à la livraison : le solde et les mensualités de démarrage suivent cette soumission, même si nos prix changent${lancement ? ` ou que le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`
+    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près${site ? " : le dépôt et le solde, chacun avec ses taxes, font exactement le total" : ""}. ${lancement ? "Prix de lancement" : "Prix"} ${engage ? `garantis jusqu'à la livraison : le solde, le forfait annuel et les mensualités de démarrage suivent cette soumission, même si nos prix changent.`
       : expiree ? `garantis jusqu'au ${escS(dateLongue(garanti))}, échéance de cette soumission.`
-      : `garantis jusqu'au ${escS(dateLongue(garanti))}. Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison${lancement ? `, même si le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`}</li>
+      : `garantis jusqu'au ${escS(dateLongue(garanti))}. Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison.`}</li>
     ${des}
     ${dem && cat.existant && cat.existant.verification ? `<li>${escS(cat.existant.verification)}</li>` : ""}
-    ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
+    ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre nom de domaine est enregistré à votre nom et reste le vôtre.</li>" : ""}
+    ${site && !(c.annuels && c.annuels.length) && p.grille === 3 && (cat.forfaits.find(x => x.id === "annuel") || {}).sans ? `<li>${escS(cat.forfaits.find(x => x.id === "annuel").sans)}</li>` : ""}
     ${avant ? "" : `${livr ? `<li>Livraison${site ? " de votre marque" : ""} : ${escS(livr)}</li>` : ""}<li>Annulation et remboursement : ${escS(annul)}</li>`}
     <li>Conditions de service et de vente${acceptee ? " acceptées" : ""} : ${lienCond}. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
   </ul>
