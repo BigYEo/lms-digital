@@ -69,7 +69,7 @@ import { csTables, csQuotidien, csRouter } from "./conservation.js";
 import { vpRouter } from "./vieprivee.js";
 import { PT_CHEMINS, ptPartage } from "./partage.js";
 import { dsbRouter, dsbTables, dsbExclu, dsbLienPour, dsbAjouterLien, dsbEntetes, dsbParSite } from "./desabo.js";
-import { NL_CRON, nlRouter, nlTables, nlPurger } from "./infolettre.js";
+import { NL_CRON, nlRouter, nlTables, nlPurger, nlEssai } from "./infolettre.js";
 import { fdRouter, fdTables, fdTache, fdPurger, fdResume } from "./fidelite.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
@@ -1053,6 +1053,7 @@ export default {
     // Infolettre et fidélisation (infolettre.js, fidelite.js) : leur propre tâche horaire, donc leurs propres 50 sous-requêtes ;
     // rien d'autre ne tourne dans ce passage (Stripe, la production et la surveillance gardent les leurs).
     if (evt.cron === NL_CRON) {
+      try { await assurerTables(env); await nlEssai(env, courriels, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Infolettre (essai) :", e && e.message); }
       try { await assurerTables(env); await fdTache(env, OUTILS_FD, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Infolettre et fidélisation :", e && e.message); }
       return;
     }

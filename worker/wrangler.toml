@@ -14,6 +14,8 @@ ZEPTO_API = "https://cpaas.zohocloud.ca/v1.1/email"
 # Plafond commun des courriels (src/envois.js) : 100 par jour tant que la validation ZeptoMail n'est pas faite (tâche s07).
 # Après la validation, monter selon les crédits (ex. "1000"). Seuils facultatifs, en % : COURRIELS_SEUIL_BAS (70), COURRIELS_SEUIL_NORMAL (90), COURRIELS_SEUIL_ALERTE (80).
 COURRIELS_JOUR = "100"
+# Essai unique du fournisseur de l'infolettre (src/infolettre.js › nlEssai) : un courriel à NOTIFIER par jeton. Retirer après l'essai.
+INFOLETTRE_ESSAI = "2026-12-19a"
 # Part des courriels déclenchés par des visiteurs anonymes (formulaires, demandes du site, réservations), en % du plafond :
 # un robot ne peut jamais prendre les places des paiements et des liens privés des vrais clients (défaut 50, src/envois.js).
 # COURRIELS_SEUIL_PUBLIC = "50"

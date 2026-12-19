@@ -345,6 +345,26 @@ const NL_ADAPTATEURS = {
   }
 };
 /**
+ * Essai unique du fournisseur (variable INFOLETTRE_ESSAI = un jeton, ex. « 2026-12-19a ») : UN courriel à NOTIFIER par l'adaptateur Brevo,
+ * même si INFOLETTRE_FOURNISSEUR n'est pas encore posé (rien d'autre ne part). Une seule fois par jeton (nl_envois). Résultat : journal du Worker.
+ */
+export async function nlEssai(env, courriels, maintenant = new Date()) {
+  const jeton = String(env.INFOLETTRE_ESSAI || "").trim(), a = String(env.NOTIFIER || "").trim();
+  if (!jeton || !a || !env.INFOLETTRE_CLE) return null;
+  const pris = await env.DB.prepare(NL_SQL_PRENDRE).bind("essai:" + jeton, "_essai", maintenant.toISOString()).run();
+  if (!pris.meta || !pris.meta.changes) return null;
+  const exp = (courriels && courriels.expediteur) || {}, de = exp.adresse || "info@lmsdigital.ca";
+  const texte = "Ceci est un essai technique de l'envoi de l'infolettre de LMS Digital par Brevo. Aucune action n'est requise.\n\nLMS Digital (13952983 Canada inc.), 1 Lanctot, Gatineau (Québec) J8Y 1B5 · info@lmsdigital.ca";
+  let r;
+  try {
+    r = await NL_ADAPTATEURS.brevo(env, { a, de, deNom: exp.nom || "LMS Digital", repondreA: exp.repondre_a || de, objet: "Essai de l'infolettre LMS Digital (" + jeton + ")", texte,
+      html: "<p>" + texte.replace(/\n\n/g, "</p><p>") + "</p>", entetes: { "List-Unsubscribe": "<mailto:" + de + "?subject=desabonnement>" }, etiquette: "essai" });
+  } catch (e) { r = { ok: false, status: 0, detail: String((e && e.message) || e).slice(0, 200) }; }
+  console.log("Infolettre, essai du fournisseur " + jeton + " :", JSON.stringify(r));
+  await env.DB.prepare("UPDATE nl_envois SET etat = ?1 WHERE numero = ?2 AND abonne = '_essai'").bind(r.ok ? "envoye" : ("echec " + r.status + " " + (r.detail || "")).slice(0, 120), "essai:" + jeton).run();
+  return r;
+}
+/**
  * Le fournisseur des envois promotionnels : { nom, branche, envoyer(m) }. m : { a, objet, texte, html, entetes, etiquette, idem }.
  * Non branché (INFOLETTRE_FOURNISSEUR absent ou inconnu, ou secret INFOLETTRE_CLE absent) : envoyer ne fait AUCUN appel réseau et rend
  * { ok: false, non_branche: true }. Typographie québécoise appliquée ici, comme pour ZeptoMail (index.js › envoyerZepto).
