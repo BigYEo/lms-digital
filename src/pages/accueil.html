@@ -7,50 +7,126 @@ menu: Par où commencer, en un coup d'œil.
 titre: Création de site web à Gatineau, prix affichés | LMS Digital
 og_titre: LMS Digital : le bon site web pour votre métier, à Gatineau
 description: Création de sites web à Gatineau dès {{DES_MIN}} : modèles par métier, boutiques en ligne et logos pour les PME de l'Outaouais. Prix affiché, dépôt payé en ligne.
-scripts: apercus marque site
-css: apercus
+scripts: apercus marque site accueil
+css: apercus accueil
 -->
-<!-- HÉROS COURT : la promesse, le prix « dès », un seul bouton principal -->
-<section class="ac-hero" aria-labelledby="ac-h1">
-  <div class="wrap ac-hero-g">
-    <div class="ac-hero-t">
-      <h1 class="ac-h1" id="ac-h1">Création de sites web à Gatineau</h1>
-      <p class="ac-promesse">Le bon site pour votre métier, en ligne dès 7 jours.</p>
-      <p class="ac-sous">Modèles par métier, boutiques en ligne et logos. Votre prix s'affiche tout de suite, et vous payez le dépôt en ligne.</p>
-      <div class="ac-prix">{{PRIX_ACCUEIL}}<span class="ac-prix-n"><!--lancement-->Prix de lancement jusqu'au {{SOLDE_FIN}}, avant taxes<!--/lancement--><!--regulier-->Design du site, avant taxes<!--/regulier--></span></div>
-      <div class="ac-ctas"><a class="btn" href="{{R}}soumission/">Obtenir mon prix</a><a class="btn btn-o" href="{{R}}sites/">Voir les modèles</a></div>
+<!-- 1. HÉROS : la promesse, le prix « dès », un seul bouton principal, un vrai modèle qui défile avec la page -->
+<section class="av-hero" aria-labelledby="av-h1">
+  <div class="av-hero-in">
+    <div class="av-hero-t">
+      <h1 class="av-h1" id="av-h1"><span>Création de</span> <span>sites web</span> <span>à Gatineau</span></h1>
+      <p class="av-promesse">Le bon site pour votre métier, prêt dès {{DELAI_ESS}}.</p>
+      <p class="av-sous">Modèles par métier, boutiques en ligne et logos. Votre prix s'affiche tout de suite, et vous payez le dépôt en ligne.</p>
+      <div class="av-prix">{{PRIX_ACCUEIL}}<span class="av-prix-n"><!--lancement-->Prix de lancement jusqu'au {{SOLDE_FIN}}, avant taxes<!--/lancement--><!--regulier-->Design du site, avant taxes<!--/regulier--></span></div>
+      <div class="av-ctas"><a class="btn av-btn" href="{{R}}soumission/">Obtenir mon prix</a><a class="av-lien" href="#metiers">Voir les métiers</a></div>
     </div>
-    <div class="ac-hero-v" data-nosnippet>
-      <div class="frame frame-d ac-fd" aria-hidden="true"><div class="bar"><i></i><i></i><i></i><span class="url" id="acUrl">toituresgagnon.ca</span></div><div class="vp" id="acD"></div></div>
-      <div class="frame frame-p ac-fp" aria-hidden="true"><div class="vp" id="acP"></div></div>
-      <p class="ac-leg"><button type="button" class="ac-pause" id="acPause" hidden><svg class="ac-pause-p" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><svg class="ac-pause-j" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg><span class="sr">Arrêter le défilement des modèles</span></button><span class="ac-leg-d" aria-hidden="true"></span><span id="acLeg">Modèle Toiture : générateur de soumissions</span></p>
+    <div class="av-hero-v" data-nosnippet aria-hidden="true">
+      <div class="av-scene">
+        <span class="av-bloc"></span>
+        <div class="frame frame-d av-fd"><div class="bar"><i></i><i></i><i></i><span class="url" id="avHU">charpenteboreal.ca</span></div><div class="vp" id="avHD" data-modele="charpente-portfolio"></div></div>
+        <div class="frame frame-p av-fp"><div class="vp" id="avHP" data-modele="charpente-portfolio"></div></div>
+      </div>
     </div>
   </div>
 </section>
 
-<!-- QUE VOULEZ-VOUS FAIRE ? Une carte par page -->
-<section class="ac-choix" aria-labelledby="choix-t">
-  <div class="wrap">
-    <h2 class="pg-h2" id="choix-t">Que voulez-vous faire ?</h2>
-    {{CARTES}}
+<!-- 2. SÉQUENCE ÉPINGLÉE : en défilant, l'écran et le cellulaire passent d'un métier à l'autre -->
+<section class="av-metiers" id="metiers" aria-labelledby="av-m-t">
+  <div class="av-m-pin">
+    <div class="av-m-g">
+      <div class="av-m-txt">
+        <h2 class="av-m-h" id="av-m-t">Un couvreur n'a pas besoin du même site qu'un restaurant.</h2>
+        <ol class="av-m-l">{{AV_METIERS}}</ol>
+        <p class="av-m-n0" aria-hidden="true"><b id="avMN">1</b> / 6</p>
+      </div>
+      <div class="av-m-v" data-nosnippet aria-hidden="true">
+        <div class="av-scene av-scene-m">
+          <span class="av-bloc" id="avMB"></span>
+          <div class="frame frame-d av-fd"><div class="bar"><i></i><i></i><i></i><span class="url" id="avMU">toiturescapnord.ca</span></div><div class="vp" id="avMD"></div></div>
+          <div class="frame frame-p av-fp"><div class="vp" id="avMP"></div></div>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
-<!-- RÉALISATIONS : aperçu de deux projets -->
-<section class="ac-real" aria-labelledby="real-t">
+<!-- 3. LE CHOIX : tous les modèles, un clic mène au prix -->
+<section class="av-choix" id="modeles" aria-labelledby="av-x-t">
   <div class="wrap">
-    <div class="pg-sh"><h2 class="pg-h2" id="real-t">Des sites qui travaillent déjà</h2><a class="pg-lien" href="{{R}}realisations/">Voir les réalisations</a></div>
-    <ul class="ac-real-l">
-      <li><a href="{{R}}realisations/#jessiclean"><span class="ac-real-i ac-real-jc"><picture><source type="image/webp" srcset="{{R}}assets/img/realisations/jessiclean-accueil-480.webp 480w, {{R}}assets/img/realisations/jessiclean-accueil-800.webp 800w, {{R}}assets/img/realisations/jessiclean-accueil.webp 1200w" sizes="(min-width:1400px) 620px, 45vw"><img src="{{R}}assets/img/realisations/jessiclean-accueil.jpg" srcset="{{R}}assets/img/realisations/jessiclean-accueil-480.jpg 480w, {{R}}assets/img/realisations/jessiclean-accueil-800.jpg 800w, {{R}}assets/img/realisations/jessiclean-accueil.jpg 1200w" sizes="(min-width:1400px) 620px, 45vw" width="1200" height="870" loading="lazy" decoding="async" alt="Page d'accueil du site Jessiclean"></picture></span><b>Jessiclean</b><span>Ménage résidentiel et commercial. Espace client, rappels automatiques et panneau d'administration.</span></a></li>
-      <li><a href="{{R}}realisations/#scellant"><span class="ac-real-i ac-real-xt"><picture><source type="image/webp" srcset="{{R}}assets/img/realisations/scellant-accueil-480.webp 480w, {{R}}assets/img/realisations/scellant-accueil-800.webp 800w, {{R}}assets/img/realisations/scellant-accueil.webp 1200w" sizes="(min-width:1400px) 620px, 45vw"><img src="{{R}}assets/img/realisations/scellant-accueil.jpg" srcset="{{R}}assets/img/realisations/scellant-accueil-480.jpg 480w, {{R}}assets/img/realisations/scellant-accueil-800.jpg 800w, {{R}}assets/img/realisations/scellant-accueil.jpg 1200w" sizes="(min-width:1400px) 620px, 45vw" width="1200" height="870" loading="lazy" decoding="async" alt="Page d'accueil du site Scellant Déneigement XTRA"></picture></span><b>Scellant Déneigement XTRA</b><span>Scellant l'été, déneigement l'hiver. Animations 3D, simulateur et bascule Hiver / Été.</span></a></li>
+    <div class="av-tete">
+      <h2 class="av-h2" id="av-x-t">Quel est votre métier ?</h2>
+      <p class="av-intro">{{N_TEMPLATES}} modèles, chacun bâti autour de ce qui fait sonner votre téléphone : appels, soumissions, réservations ou ventes. Choisissez le vôtre, votre prix s'affiche à l'étape suivante.</p>
+    </div>
+    <div class="av-x">{{AV_MODELES}}</div>
+    <p class="av-x-s">Aucun ne vous ressemble ? <a href="{{R}}soumission/">On part de vos idées, sur mesure</a>, ou <a href="{{R}}sites/">voyez chaque modèle en détail</a>.</p>
+  </div>
+</section>
+
+<!-- 4. LES 3 GAMMES : prix et ce qui est compris -->
+<section class="av-gammes" id="gammes" aria-labelledby="av-g-t">
+  <div class="wrap">
+    <div class="av-tete">
+      <h2 class="av-h2" id="av-g-t">Trois gammes, trois prix affichés.</h2>
+      <p class="av-intro">Le prix du design de votre site, avant taxes. La mise en ligne (domaine à votre nom, HTTPS, Loi 25) est un forfait à part, dès {{MEL_MIN}}.</p>
+    </div>
+    <div class="gammes av-g">{{GAMMES}}</div>
+    <p class="av-suite"><a class="btn av-btn" href="{{R}}soumission/">Obtenir mon prix</a><span>Options, boutique en ligne et forfaits mensuels : tout s'additionne sous vos yeux.</span></p>
+  </div>
+</section>
+
+<!-- 5. COMMENT ÇA MARCHE -->
+<section class="av-etapes" id="etapes" aria-labelledby="av-e-t">
+  <div class="wrap">
+    <div class="av-tete">
+      <h2 class="av-h2" id="av-e-t">Vous payez le solde quand le site vous plaît.</h2>
+    </div>
+    <ol class="av-e">
+      <li><span class="av-e-n" aria-hidden="true">1</span><h3>Votre prix, tout de suite</h3><p>Vous choisissez un modèle, une gamme et vos options : le total s'affiche pendant que vous choisissez. Votre soumission écrite reste valide 30 jours, sans engagement.</p></li>
+      <li><span class="av-e-n" aria-hidden="true">2</span><h3>Le dépôt de 50 %, en ligne</h3><p>Le contrat commence seulement quand vous acceptez la soumission et payez le dépôt par carte. Vous nous envoyez ensuite vos textes et vos photos.</p></li>
+      <li><span class="av-e-n" aria-hidden="true">3</span><h3>Votre aperçu</h3><p>On monte votre site et vous le voyez avant tout le monde. Les corrections sont comprises : de 1 à 3 séries, selon la gamme.</p></li>
+      <li><span class="av-e-n" aria-hidden="true">4</span><h3>Le solde, puis la mise en ligne</h3><p>Le solde se paie quand le site est prêt et qu'il vous plaît, avant sa mise en ligne. Ensuite, le site et son contenu sont à vous.</p></li>
+    </ol>
+    <p class="av-suite"><a class="btn av-btn" href="{{R}}soumission/">Obtenir mon prix</a><a class="av-lien" href="{{R}}faq/">Lire toutes les questions</a></p>
+  </div>
+</section>
+
+<!-- 6. PREUVE : les réalisations réelles -->
+<section class="av-real" id="realisations" aria-labelledby="av-r-t">
+  <div class="wrap">
+    <div class="av-tete av-tete-l">
+      <h2 class="av-h2" id="av-r-t">Des sites qui travaillent déjà.</h2>
+      <a class="pg-lien" href="{{R}}realisations/">Voir les réalisations</a>
+    </div>
+    <ul class="av-r">
+      <li class="av-r-a"><a href="{{R}}realisations/#jessiclean"><span class="av-r-i av-r-jc"><span class="frame"><span class="bar" aria-hidden="true"><i></i><i></i><i></i><span class="url">jessiclean.ca</span></span><picture><source type="image/webp" srcset="{{R}}assets/img/realisations/jessiclean-accueil-480.webp 480w, {{R}}assets/img/realisations/jessiclean-accueil-800.webp 800w, {{R}}assets/img/realisations/jessiclean-accueil.webp 1200w" sizes="(min-width:900px) 52vw, 90vw"><img src="{{R}}assets/img/realisations/jessiclean-accueil.jpg" srcset="{{R}}assets/img/realisations/jessiclean-accueil-480.jpg 480w, {{R}}assets/img/realisations/jessiclean-accueil-800.jpg 800w, {{R}}assets/img/realisations/jessiclean-accueil.jpg 1200w" sizes="(min-width:900px) 52vw, 90vw" width="1200" height="870" loading="lazy" decoding="async" alt="Page d'accueil du site Jessiclean"></picture></span></span><h3>Jessiclean</h3><p>Ménage résidentiel et commercial. Espace client, rappels automatiques et panneau d'administration.</p></a></li>
+      <li class="av-r-b"><a href="{{R}}realisations/#scellant"><span class="av-r-i av-r-xt"><span class="frame"><span class="bar" aria-hidden="true"><i></i><i></i><i></i><span class="url">scellantdeneigementxtra.com</span></span><picture><source type="image/webp" srcset="{{R}}assets/img/realisations/scellant-accueil-480.webp 480w, {{R}}assets/img/realisations/scellant-accueil-800.webp 800w, {{R}}assets/img/realisations/scellant-accueil.webp 1200w" sizes="(min-width:900px) 38vw, 90vw"><img src="{{R}}assets/img/realisations/scellant-accueil.jpg" srcset="{{R}}assets/img/realisations/scellant-accueil-480.jpg 480w, {{R}}assets/img/realisations/scellant-accueil-800.jpg 800w, {{R}}assets/img/realisations/scellant-accueil.jpg 1200w" sizes="(min-width:900px) 38vw, 90vw" width="1200" height="870" loading="lazy" decoding="async" alt="Page d'accueil du site Scellant Déneigement XTRA"></picture></span></span><h3>Scellant Déneigement XTRA</h3><p>Scellant l'été, déneigement l'hiver. Animations 3D, simulateur et bascule Hiver / Été.</p></a></li>
+      <li class="av-r-c"><a href="{{R}}realisations/#lmstrack"><span class="av-r-t" aria-hidden="true"><svg viewBox="0 0 320 150" focusable="false"><path class="av-r-rt" d="M14 128C58 116 46 76 96 70s64 26 106 6 30-58 104-62" pathLength="100"/><g class="av-r-pt"><circle cx="14" cy="128" r="7"/><circle cx="96" cy="70" r="7"/><circle cx="202" cy="76" r="7"/></g><rect class="av-r-ca" x="294" y="2" width="24" height="24" rx="7"/></svg></span><h3>LMStrack</h3><p>L'application de suivi de déneigement, à l'essai à Gatineau cet hiver : chaque opérateur suit sa route sur son téléphone, le bureau voit les passages en temps réel.</p></a></li>
     </ul>
   </div>
 </section>
 
-<!-- APPEL FINAL -->
-<section class="final">
+<!-- 7. LA MARQUE : vers /marque/ -->
+<section class="av-marque" id="logo" aria-labelledby="av-q-t">
+  <div class="wrap av-q-g">
+    <div class="av-q-t">
+      <h2 class="av-h2" id="av-q-t">Pas encore de logo ? Créez-le ici.</h2>
+      <p class="av-intro">Tapez le nom de votre entreprise, choisissez un style, et voyez votre logo sur un site avant de payer quoi que ce soit. La Trousse de marque vous remet tous les fichiers, sans filigrane, pour {{KIT_MIN}}.</p>
+      <p class="av-suite"><a class="btn av-btn-c" href="{{R}}marque/">Créer mon logo</a></p>
+    </div>
+    <ul class="av-q-v" data-nosnippet aria-hidden="true">
+      <li class="av-q-1"><svg viewBox="0 0 40 40" focusable="false"><path d="M4 32L20 8l16 24z"/></svg><span>CAP-NORD</span></li>
+      <li class="av-q-2"><svg viewBox="0 0 40 40" focusable="false"><circle cx="20" cy="20" r="15"/><circle class="t" cx="20" cy="20" r="6"/></svg><span>Maison Grès</span></li>
+      <li class="av-q-3"><svg viewBox="0 0 40 40" focusable="false"><path d="M6 26c6-10 10-10 14 0s8 10 14 0"/></svg><span>onde</span></li>
+      <li class="av-q-4"><svg viewBox="0 0 40 40" focusable="false"><rect x="6" y="6" width="28" height="28" rx="8"/></svg><span>Sel <i>et</i> Braise</span></li>
+    </ul>
+  </div>
+</section>
+
+<!-- 8. APPEL FINAL -->
+<section class="final av-final">
   <div class="wrap">
-    <p class="final-t">Votre site dès {{DES_MIN}}, en ligne dès 7 jours.</p>
+    <p class="final-t">Voyez votre prix. Décidez ensuite.</p>
+    <p class="av-final-n">Votre site dès {{DES_MIN}}, prêt dès {{DELAI_ESS}}. La soumission ne vous engage à rien.</p>
     <div class="final-c"><a class="btn btn-light" href="{{R}}soumission/">Obtenir mon prix</a><a class="link" href="mailto:{{COURRIEL}}">{{COURRIEL}}</a></div>
   </div>
 </section>
