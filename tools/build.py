@@ -826,17 +826,22 @@ _n, _err = TYPO.verifier()
 assert not _err, "data/typo.json : exemples faux " + repr(_err)
 for _f in TYPO.synchroniser(): print(f"{_f} : règles typographiques recopiées de data/typo.json")
 
+# « Retour en haut » des pages légales (aucun script) : un lien vers le haut (<body id="haut">), montré par effets.css après
+# 1,5 écran de défilement (animation liée au défilement, là où le navigateur la connaît). Pages avec script : vrai bouton (effets.js).
+HAUT_LEGAL = ('<a class="ef-haut ef-haut-l" href="#haut"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V5.5M5.5 12 12 5.5l6.5 6.5"/></svg>'
+              '<span class="sr">Retour en haut</span></a>')
+
 def rendre(p, contenu, legal=False):
     cle = p["cle"]
     racine = "../" * p["chemin"].count("/")
     scripts = (p.get("scripts") or "").split()
     css = ["site"] if not legal else ["legal"]
     css += [c for c in (p.get("css") or "").split() if c not in css]
-    css.append("pages")
+    css += ["pages", "effets"]      # effets.css : effets d'interface communs (cartes inclinées, apparitions, sommaire collant, « Retour en haut »)
     feuilles = "\n".join(f'<link rel="stylesheet" href="{RR}assets/css/{c}.css?v={{{{BUILD}}}}">' for c in css)
     # typo.js (espaces insécables du texte écrit par les scripts) : avant apercus.js, marque.js et site.js, là où ils servent
     avant = ["typo"] if {"apercus", "marque", "site"} & set(scripts) else []
-    js = "" if legal else "\n".join(f'<script defer src="{RR}assets/js/{s}.js?v={{{{BUILD}}}}"></script>' for s in ["nav"] + avant + scripts)
+    js = "" if legal else "\n".join(f'<script defer src="{RR}assets/js/{s}.js?v={{{{BUILD}}}}"></script>' for s in ["nav"] + avant + scripts + ["effets"])
     titre = p["titre"]
     img, alt = img_partage(cle)
     og_img = (f'<meta property="og:image" content="{E(img)}">\n<meta property="og:image:secure_url" content="{E(img)}">\n<meta property="og:image:type" content="image/jpeg">\n'
@@ -852,7 +857,7 @@ def rendre(p, contenu, legal=False):
         "CSS": feuilles, "REDIRECTION": REDIRECTION if cle == "accueil" else "",
         "ENTETE": entete(p), "TETE_PAGE": "" if (cle == "accueil" or legal) else tete_page(p),
         "CONTENU": contenu, "FAQ": "" if legal else faq_bloc(p), "SUITE": suite(p),
-        "PIED": pied(legal or cle == "infolettre"), "DOCK": menu(p), "EXTRA": "",
+        "PIED": pied(legal or cle == "infolettre"), "DOCK": menu(p), "EXTRA": HAUT_LEGAL if legal else "",
         "CATALOGUE_BLOC": f'<script type="application/json" id="catalogue">{catjson}</script>' if ("site" in scripts or "marque" in scripts) else "",
         "SCRIPTS": js, "STATS": "" if legal else R["STATS"],
     }
