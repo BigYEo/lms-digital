@@ -701,7 +701,7 @@
         if (L && (!s.metier || L.le > (s.choixLe || 0))) { partir(L.m); s.choixLe = L.le; lienPris = true; }
         else if (!s.metier && s.branche === "site" && !q.toString()) { const mm = MEMO.lire("lms-modele"); if (estModele(mm)) { partir(mm); touche = false; } }
       }
-      if (nomQ || lienPris) { const n = nomQ || texteLibre(MEMO.lire("lms-nom")); if (n) this.contact.entreprise = n; }
+      { const n = nomQ || texteLibre(MEMO.lire("lms-nom")); if (n) this.contact.entreprise = n; }     // nom tapé sur /sites/ ou /marque/, ou venu du lien : repris aux coordonnées
       const ex = q.get("existant"); if (ex !== null && CAT.existant) { s.branche = "existant"; if (EXB[ex]) s.existant.but = ex; touche = true; }
       if (q.get("besoin") === "particulier") { s.branche = "particulier"; touche = true; }
       const g = q.get("gamme"); if (g && GAM[g]) { s.budget = g; s.gamme = null; touche = true; }
@@ -731,7 +731,8 @@
     },
     premiere() { const ch = this.chemin(); return ch.find(e => !this.repondu(e)) || ch[ch.length - 1]; },
     aller(e, focus) { const ch = this.chemin(); this.st.etape = ch.includes(e) ? e : ch[0]; this.rendre(focus !== false); },
-    suivante() { const ch = this.chemin(), i = ch.indexOf(this.st.etape); this.aller(ch[Math.min(ch.length - 1, i + 1)]); },
+    // L'étape suivante : la première qui reste à répondre (une réponse modifiée ramène donc droit à l'offre, sans tout reconfirmer).
+    suivante() { const ch = this.chemin(), i = ch.indexOf(this.st.etape); let j = Math.min(ch.length - 1, i + 1); while (j < ch.length - 1 && this.repondu(ch[j])) j++; this.aller(ch[j]); },
     // Une réponse à une question à boutons (aussi la prise pour l'IA à venir : window.LMSAssistant.repondre).
     repondre(id, v) {
       const s = this.st;
@@ -754,19 +755,31 @@
     /* ---- l'offre : mêmes règles que le serveur (stripe.js) */
     modele(s = this.st) { return estModele(s.metier) ? T[s.metier] : null; },
     vente(s = this.st) { const t = this.modele(s); return s.besoin === "vente" || !!(t && t.inclus.includes(BOUT.option)); },
-    // les fonctions voulues : celles du modèle, celle du besoin, celles ajoutées à la main
-    voulues(s = this.st) {
-      const t = this.modele(s), W = new Set(t ? t.inclus.filter(o => FONCTIONS.includes(o)) : []);
+    // Les fonctions voulues : celles du modèle, celle du besoin, celles ajoutées à la main. « Faire sonner le téléphone » dit que le site
+    // n'a rien d'autre à faire : les fonctions du modèle ne sont alors plus demandées (le client peut les rajouter dans « Ajuster mon offre »).
+    demandees(s = this.st) {
+      const t = this.modele(s), W = new Set(t && s.besoin !== "appels" ? t.inclus.filter(o => FONCTIONS.includes(o)) : []);
       if (s.besoin === "soumissions") W.add("soumission"); if (s.besoin === "rdv") W.add("rdv");
+      return W;
+    },
+    voulues(s = this.st) {
+      const W = this.demandees(s);
       s.opts.filter(o => FONCTIONS.includes(o)).forEach(o => W.add(o));
       return W;
     },
     gammeMin(s = this.st) { return this.vente(s) ? BOUT.gamme : "essentiel"; },
+    // Les gammes à proposer : jamais une gamme qui, avec les fonctions demandées payées à part, coûte autant ou plus qu'une gamme
+    // au-dessus qui les comprend (le client paierait plus pour moins).
+    gammesUtiles(s = this.st) {
+      const m = this.gammeMin(s), L = CAT.gammes.filter(g => RANG[g.id] >= RANG[m]), b = L.map(g => this.panier(g.id, s).base);
+      return L.filter((g, i) => !b.slice(i + 1).some(x => x <= b[i])).map(g => g.id);
+    },
+    utile(g, s = this.st) { const U = this.gammesUtiles(s); return U.includes(g) ? g : U.find(u => RANG[u] >= RANG[g]) || U[U.length - 1]; },
     gammeConseil(s = this.st) { const t = this.modele(s), m = this.gammeMin(s), c = this.voulues(s).size ? "minimaliste" : t ? t.gamme : s.metier === "sur-mesure" ? "minimaliste" : "essentiel"; return RANG[c] < RANG[m] ? m : c; },
     gamme(s = this.st) {
-      if (s.gamme && RANG[s.gamme] >= RANG[this.gammeMin(s)]) return s.gamme;
+      if (s.gamme && RANG[s.gamme] >= RANG[this.gammeMin(s)]) return this.utile(s.gamme, s);
       const b = s.budget && s.budget !== "conseil" ? s.budget : this.gammeConseil(s), m = this.gammeMin(s);
-      return RANG[b] < RANG[m] ? m : b;
+      return this.utile(RANG[b] < RANG[m] ? m : b, s);
     },
     // Le panier d'une gamme : options payées, options comprises gardées ou non, niveau de mise en ligne, lignes et montants (en cents, comme
     // la soumission du serveur : dépôt = moitié de chaque ligne, solde = l'autre moitié, chaque facture avec ses taxes ligne par ligne).
@@ -841,8 +854,8 @@
         + `<div class="as-ch as-ch-2">${QUESTIONS.domaine.choix.map(([v, n, x]) => this.bouton("domaine", v, n, x, s.domaineA === v)).join("")}</div>`;
     },
     v_budget() {
-      const s = this.st, m = this.gammeMin(), c = this.gammeConseil();
-      const L = CAT.gammes.filter(g => RANG[g.id] >= RANG[m]).map(g => this.bouton("budget", g.id, `Autour de ${fmt(this.panier(g.id).base)}`, g.pour, s.budget === g.id, g.id === c && !s.budget));
+      const s = this.st, U = this.gammesUtiles(), c = this.utile(this.gammeConseil());
+      const L = CAT.gammes.filter(g => U.includes(g.id)).map(g => this.bouton("budget", g.id, `Autour de ${fmt(this.panier(g.id).base)}`, g.pour, s.budget === g.id, g.id === c && !s.budget));
       return this.tete("budget") + `<div class="as-ch as-ch-3">${L.join("")}</div><p class="as-autres"><button type="button" data-q="budget" data-v="conseil">Je ne sais pas : conseillez-moi</button></p>`;
     },
     v_offre() {
@@ -852,10 +865,11 @@
         ...p.payees.filter(o => o !== BOUT.option).map(o => `${OPT[o].nom} (${fmt(OPT[o].prix)})`), ...(p.refaire ? ["Reprise des textes et des photos de votre site actuel : comprise"] : []),
         ...(s.marque ? [`${FM[s.marque.forfait].nom} (${fmt(FM[s.marque.forfait].prix)})`] : []), `${p.g.delai} · ${pluriel(p.g.corrections, "série")} de corrections`];
       const alt = (g, sens) => { const q = this.panier(g.id); return `<button type="button" data-g="${g.id}"><span><b>${sens < 0 ? "Plus simple" : "Plus complet"} : ${esc(vente ? "Boutique · " + g.nom : "Site " + g.nom)}</b>${esc(g.inclus[0])}</span><em>${fmt(q.base)}</em></button>`; };
-      const bas = CAT.gammes[i - 1] && RANG[CAT.gammes[i - 1].id] >= RANG[this.gammeMin()] ? alt(CAT.gammes[i - 1], -1) : "", haut = CAT.gammes[i + 1] ? alt(CAT.gammes[i + 1], 1) : "";
-      const comp = comprisG(gid), W = this.voulues();
-      const opt = o => { const c = comp.includes(o), on = c ? (!FONCTIONS.includes(o) || W.has(o)) : (s.opts.includes(o) || W.has(o)), verrou = c && !FONCTIONS.includes(o);
-        return `<label class="as-opt"><input type="checkbox" data-o="${o}"${on ? " checked" : ""}${verrou ? " disabled" : ""}><span>${esc(OPT[o].nom)}<small>${esc(OPT[o].desc)}</small></span><b>${c ? "Compris" : fmt(OPT[o].prix)}</b></label>`; };
+      const U = this.gammesUtiles(), bas = CAT.gammes[i - 1] && U.includes(CAT.gammes[i - 1].id) ? alt(CAT.gammes[i - 1], -1) : "", haut = CAT.gammes[i + 1] ? alt(CAT.gammes[i + 1], 1) : "";
+      const comp = comprisG(gid), W = this.voulues(), D = this.demandees();
+      // verrouillée : comprise d'office dans la gamme (rédaction, version anglaise), ou demandée par une réponse plus haut (elle s'enlève en changeant la réponse)
+      const opt = o => { const c = comp.includes(o), on = c ? (!FONCTIONS.includes(o) || W.has(o)) : (s.opts.includes(o) || W.has(o)), verrou = (c && !FONCTIONS.includes(o)) || D.has(o);
+        return `<label class="as-opt"><input type="checkbox" data-o="${o}"${on ? " checked" : ""}${verrou ? " disabled" : ""}><span>${esc(OPT[o].nom)}<small>${esc(D.has(o) ? "Demandé dans vos réponses : pour l'enlever, changez « Que doit faire votre site en premier ? »." : OPT[o].desc)}</small></span><b>${c ? "Compris" : fmt(OPT[o].prix)}</b></label>`; };
       const plan = id => `<label class="as-opt"><input type="checkbox" data-p="${id}"${s.plans.includes(id) ? " checked" : ""}><span>${esc(PL[id].nom)}<small>${esc(PL[id].texte)} Sans engagement.</small></span><b>${fmt(PL[id].prix)}/mois</b></label>`;
       const mens = p.plans.reduce((a, id) => a + PL[id].prix, 0);
       return `<p class="as-b as-b-l">Voici ce que je vous propose${t ? ` pour ${esc(t.metier.toLowerCase())}` : ""}.</p><h2 tabindex="-1">Votre offre</h2>
@@ -923,7 +937,7 @@ ${champ("entreprise", "Nom de l'entreprise", 'required maxlength="160" autocompl
     /* ---- gestes */
     lireChamps() {
       const f = this.el, s = this.st, v = n => (f.elements[n] ? f.elements[n].value : null);
-      if (v("domaine") !== null) { const d = DOMS.candidats(v("domaine"))[0] || ""; s.domaine = RE_DOM.test(d) ? d : ""; }
+      if (v("domaine") !== null) { const d = DOMS.candidats(v("domaine"))[0] || ""; s.domaine = RE_DOM.test(d) ? d : ""; MEMO.ecrire("lms-domaine", s.domaine); }     // effacé ici : il ne revient pas d'une autre page
       if (v("region") !== null) s.region = v("region") === "ON" ? "ON" : "QC";
       if (v("ex_url") !== null) s.existant.url = v("ex_url").trim();
       if (v("sm_description") !== null) { s.sm.description = v("sm_description"); s.sm.echeance = v("sm_echeance") || ""; s.sm.site = v("sm_site") || ""; }
@@ -949,8 +963,7 @@ ${champ("entreprise", "Nom de l'entreprise", 'required maxlength="160" autocompl
       if (x.id === "asAnnuel") { s.annuel = x.checked; this.rendre(false); const n = $("#asAnnuel"); if (n) n.focus(); this.annoncer(s.annuel ? `Forfait annuel ajouté : ${fmt(PL.annuel.prix)} par année.` : PL.annuel.sans); return; }
       if (x.dataset.o || x.dataset.p || x.name === "region") {
         this.lireChamps();
-        if (x.dataset.o) { const o = x.dataset.o, k = s.opts.indexOf(o), t = this.modele(), duModele = t && t.inclus.includes(o);
-          if (x.checked) { if (k < 0) s.opts.push(o); } else { if (k >= 0) s.opts.splice(k, 1); if (duModele || (s.besoin === "rdv" && o === "rdv") || (s.besoin === "soumissions" && o === "soumission")) { x.checked = true; this.annoncer(`${OPT[o].nom} fait partie de votre ${duModele ? "modèle" : "besoin"} : changez votre réponse plus haut pour l'enlever.`); return; } } }
+        if (x.dataset.o) { const o = x.dataset.o, k = s.opts.indexOf(o); if (x.checked && k < 0) s.opts.push(o); if (!x.checked && k >= 0) s.opts.splice(k, 1); }
         if (x.dataset.p) { const p = x.dataset.p, k = s.plans.indexOf(p); if (x.checked && k < 0) s.plans.push(p); if (!x.checked && k >= 0) s.plans.splice(k, 1); }
         const cle = x.dataset.o ? `[data-o="${x.dataset.o}"]` : x.dataset.p ? `[data-p="${x.dataset.p}"]` : '[name="region"]';
         this.rendre(false); const d = $(".as-plus", this.el); if (d && cle !== '[name="region"]') d.open = true; const n = $(cle, this.el); if (n) n.focus();
