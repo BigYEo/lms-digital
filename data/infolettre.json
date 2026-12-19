@@ -1,0 +1,215 @@
+{
+ "note": "Fichier généré par tools/build.py à partir de src/guides : ne pas modifier à la main. Lu par worker/src/infolettre.js (numéro mensuel).",
+ "guides": [
+  {
+   "cle": "guide-prix",
+   "chemin": "guides/prix-site-web-gatineau/",
+   "titre": "Combien coûte un site web à Gatineau en 2027 ?",
+   "resume": "Les fourchettes publiées par le marché, ce qui fait varier le prix, les frais de chaque année et nos prix affichés.",
+   "sujet": "Prix",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 1,
+   "lecture": 4,
+   "conseil": {
+    "titre": "Le nombre de pages.",
+    "texte": "Une page bien faite suffit souvent à un travailleur autonome. Une PME qui offre plusieurs services a besoin d'une page par service."
+   }
+  },
+  {
+   "cle": "guide-loi-25",
+   "chemin": "guides/loi-25-site-web/",
+   "titre": "Loi 25 : ce que votre site doit avoir",
+   "resume": "Politique de confidentialité, responsable, témoins et formulaires : les règles en clair, avec les sources officielles.",
+   "sujet": "Loi 25",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 2,
+   "lecture": 5,
+   "conseil": null
+  },
+  {
+   "cle": "guide-construction",
+   "chemin": "guides/site-web-construction-renovation/",
+   "titre": "Un site pour votre entreprise de construction ou de rénovation : quoi mettre",
+   "resume": "Licence RBQ, zone desservie, photos de chantiers et soumission en ligne : ce qui pousse un client à vous appeler.",
+   "sujet": "Construction et rénovation",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 3,
+   "lecture": 4,
+   "conseil": null
+  },
+  {
+   "cle": "guide-google",
+   "chemin": "guides/fiche-google-seo-local-gatineau/",
+   "titre": "Être trouvé sur Google à Gatineau : la fiche Google et le référencement local",
+   "resume": "Profil d'entreprise Google, avis, coordonnées identiques partout et une page par service, selon les règles de Google.",
+   "sujet": "Google",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 4,
+   "lecture": 5,
+   "conseil": {
+    "titre": "La pertinence.",
+    "texte": "Votre fiche correspond-elle à ce que la personne cherche ? Une fiche complète aide Google à le comprendre."
+   }
+  },
+  {
+   "cle": "guide-facebook",
+   "chemin": "guides/page-facebook-ou-site-web/",
+   "titre": "Page Facebook ou site web : ce qu'un site ajoute",
+   "resume": "Gardez votre page Facebook. Ce qu'un site ajoute : Google, votre propre adresse, vos formulaires, et comment relier les deux.",
+   "sujet": "Facebook",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 5,
+   "lecture": 5,
+   "conseil": {
+    "titre": "Publiez sur Facebook, détaillez sur le site.",
+    "texte": "Chaque publication peut mener à la bonne page : le service, le formulaire, la réservation."
+   }
+  },
+  {
+   "cle": "guide-domaine",
+   "chemin": "guides/nom-de-domaine-ca/",
+   "titre": "Votre nom de domaine .ca : le choisir et le garder",
+   "resume": "Qui peut avoir un .ca, pourquoi le domaine doit être à votre nom, le renouvellement et le courriel à votre nom.",
+   "sujet": "Nom de domaine",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 6,
+   "lecture": 6,
+   "conseil": {
+    "titre": "Court et facile à dire au téléphone.",
+    "texte": "Si vous devez l'épeler chaque fois, il est trop long."
+   }
+  },
+  {
+   "cle": "guide-resto",
+   "chemin": "guides/site-web-restaurant-gatineau/",
+   "titre": "Un site pour votre restaurant : menu, réservations et horaires",
+   "resume": "Un menu facile à mettre à jour, la réservation en ligne, des horaires exacts et une fiche Google qui mène au site.",
+   "sujet": "Restaurants",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 7,
+   "lecture": 5,
+   "conseil": {
+    "titre": "Les prix à jour.",
+    "texte": "Un prix en ligne qui ne correspond plus à la facture crée un malaise à la table."
+   }
+  },
+  {
+   "cle": "guide-deneigement",
+   "chemin": "guides/deneigement-contrats-saison-en-ligne/",
+   "titre": "Vendre vos contrats de déneigement en ligne",
+   "resume": "Un prix calculé selon l'entrée, un contrat clair signé en ligne, des paiements bien placés et des routes pleines par secteur.",
+   "sujet": "Déneigement",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 8,
+   "lecture": 6,
+   "conseil": null
+  },
+  {
+   "cle": "guide-paysagiste",
+   "chemin": "guides/site-web-paysagiste-gatineau/",
+   "titre": "Un site pour votre entreprise de paysagement : saisons, contrats et réservations",
+   "resume": "Un site qui suit les saisons, des contrats d'entretien clairs, de vraies réalisations et des visites réservées en ligne.",
+   "sujet": "Paysagement",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 9,
+   "lecture": 7,
+   "conseil": {
+    "titre": "Jamais de photos d'une banque d'images présentées comme vos travaux.",
+    "texte": "Une photo d'ambiance peut décorer une page ; elle ne doit pas passer pour votre travail."
+   }
+  },
+  {
+   "cle": "guide-plombier",
+   "chemin": "guides/site-web-plombier-gatineau/",
+   "titre": "Un site pour votre entreprise de plomberie : urgences, appels et licences",
+   "resume": "Un bouton d'appel, des délais honnêtes, vos secteurs, une fiche Google exacte et le logo de la CMMTQ au bon endroit.",
+   "sujet": "Plomberie",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 10,
+   "lecture": 8,
+   "conseil": {
+    "titre": "Le numéro de licence de la RBQ : facultatif.",
+    "texte": "Selon la Régie du bâtiment du Québec (RBQ), les membres de la CMMTQ n'ont pas à l'afficher, parce que le logo de leur corporation les identifie. Si vous l'affichez quand même, suivez le format de la RBQ : « Licence RBQ : XXXX-XXXX-XX »."
+   }
+  },
+  {
+   "cle": "guide-electricien",
+   "chemin": "guides/site-web-electricien-gatineau/",
+   "titre": "Un site pour votre entreprise d'électricité : services, CMEQ et soumissions",
+   "resume": "Une page par service, le nom exact de votre licence et le logo de la CMEQ, des soumissions détaillées et les règles pour Ottawa.",
+   "sujet": "Électricité",
+   "publie": "2026-12-17",
+   "maj": "2026-12-17",
+   "ordre": 11,
+   "lecture": 7,
+   "conseil": {
+    "titre": "Le nom exact de votre licence.",
+    "texte": "Selon la CMEQ, tout document et toute publicité, imprimée ou en ligne, doivent identifier l'entreprise sous le nom exact du titulaire de la licence, tel quel. Cela vaut aussi pour le site de l'entreprise. Un autre nom commercial ? Il faut d'abord le faire ajouter à votre licence."
+   }
+  },
+  {
+   "cle": "guide-entretien",
+   "chemin": "guides/site-web-entretien-menager-gatineau/",
+   "titre": "Un site pour votre entreprise d'entretien ménager : confiance, forfaits et réservations",
+   "resume": "Des forfaits clairs, la réservation en ligne, des visites qui se répètent, les aînés bien informés et des clés bien gardées.",
+   "sujet": "Entretien ménager",
+   "publie": "2026-12-18",
+   "maj": "2026-12-18",
+   "ordre": 12,
+   "lecture": 8,
+   "conseil": {
+    "titre": "Jamais de code d'alarme ou de porte dans un formulaire Web.",
+    "texte": "Prenez-le au téléphone ou en personne, et gardez-le à part, accessible seulement à l'employé qui en a besoin."
+   }
+  },
+  {
+   "cle": "guide-courtier",
+   "chemin": "guides/site-web-courtier-immobilier-gatineau/",
+   "titre": "Un site pour votre pratique de courtier immobilier : propriétés, vendeurs et règles de l'OACIQ",
+   "resume": "Les mentions exigées par l'OACIQ, une page par propriété, le « Vendu » bien affiché et des vendeurs qui vous écrivent.",
+   "sujet": "Courtage immobilier",
+   "publie": "2026-12-18",
+   "maj": "2026-12-18",
+   "ordre": 13,
+   "lecture": 6,
+   "conseil": null
+  },
+  {
+   "cle": "guide-toiture",
+   "chemin": "guides/site-web-couvreur-toiture-gatineau/",
+   "titre": "Un site pour votre entreprise de toiture : soumissions, confiance et contrats clairs",
+   "resume": "Une fourchette de prix en ligne, la licence bien affichée, des extras prévus au contrat et les règles de la vente à domicile.",
+   "sujet": "Toiture",
+   "publie": "2026-12-18",
+   "maj": "2026-12-18",
+   "ordre": 14,
+   "lecture": 6,
+   "conseil": {
+    "titre": "Un prix annoncé est tout inclus.",
+    "texte": "L'OPC le rappelle : un prix annoncé doit comprendre toutes les sommes que le client paiera, sauf certaines, comme les taxes. Les frais de conteneur ou de disposition des débris en font partie."
+   }
+  },
+  {
+   "cle": "guide-boutique",
+   "chemin": "guides/site-web-boutique-commerce-local-gatineau/",
+   "titre": "Une boutique en ligne pour votre commerce : cueillette, livraison et règles à connaître",
+   "resume": "Cueillette en magasin, livraison locale, retours, cartes-cadeaux et taxes selon la province : vendre en ligne dans les règles.",
+   "sujet": "Commerce local",
+   "publie": "2026-12-18",
+   "maj": "2026-12-18",
+   "ordre": 15,
+   "lecture": 6,
+   "conseil": null
+  }
+ ]
+}

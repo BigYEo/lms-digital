@@ -1296,7 +1296,7 @@
           ...(s.depart === "existant" ? { existant: { url: exu, but: s.existant.but, plateforme: s.existant.plateforme,
             voie: s.existant.but !== "refaire" && ["refaire", "etude"].includes(exm) ? exm : null } } : {}),
           gamme: site ? s.gamme : null, options: fact, ...(incG.length ? { inclus_retires: incRet } : {}), ...(site && avanceeG(s) ? { avancee: avanceeG(s) } : {}), mise_en_ligne: site ? s.mel : dem ? dem.mise_en_ligne : null, domaine: site || dem ? s.domaine || null : null,
-          forfaits_mensuels: site ? s.plans : dem ? (dem.forfaits || []) : [], marque: exm && exm !== "refaire" ? null : s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, telephone: tel || null, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: k.txC / 100, total: k.totalC / 100, mensuel: k.mens } }
+          forfaits_mensuels: site ? s.plans : dem ? (dem.forfaits || []) : [], marque: exm && exm !== "refaire" ? null : s.marque, references: refs, aime: { choix: s.likes, texte: v("aime") }, region: s.region, ...(/^[A-HJ-NP-Z2-9]{8}$/.test((window.LMSMemo && window.LMSMemo.lire("lms-parrain")) || "") ? { parrain: window.LMSMemo.lire("lms-parrain") } : {}), telephone: tel || null, totaux: { avant_taxes: k.base, regulier: k.reg, economie: k.eco, taxes: k.txC / 100, total: k.totalC / 100, mensuel: k.mens } }
       };
       const re = this.refEnvoi(donnees), code = re.ref;
       donnees.projet.ref = code; donnees.projet.date = re.date;

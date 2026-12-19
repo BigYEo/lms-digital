@@ -368,7 +368,7 @@ def empreintes_style(page):
 
 def csp_site(page):
     return ("default-src 'self'; script-src 'self'" + STATS_CSP[0] + " " + empreintes(page) + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com; "
-            "font-src 'self'; connect-src 'self' https://rdap.ca.fury.ca https://rdap.verisign.com" + ENDPOINT_CSP + STATS_CSP[1] + "; base-uri 'self'; form-action 'self'; "
+            "font-src 'self'; connect-src 'self' https://rdap.ca.fury.ca https://rdap.verisign.com" + ENDPOINT_CSP + STATS_CSP[1] + "; base-uri 'self'; form-action 'self'" + ENDPOINT_CSP + "; "
             "object-src 'none'; frame-src 'none'; manifest-src 'self'; upgrade-insecure-requests")
 
 def csp_legal(page):
@@ -787,6 +787,91 @@ def pied():
     assert faq in h, "pied de page : lien « Questions » introuvable, impossible d'y ajouter « Guides »"
     return h.replace(faq, faq + f'<li><a href="{lien("guides")}">{E(PAGES["guides"]["nom"])}</a></li>', 1)
 
+# ---------------------------------------------------------------- infolettre et fidélisation (data/fidelite.json, data/infolettre.json)
+# Ajout groupé. Le texte de la case de consentement vient de data/fidelite.json : le serveur (worker/src/infolettre.js) garde ce
+# même texte et sa version comme preuve (Loi canadienne anti-pourriel, Loi 25) ; la case n'est jamais cochée d'avance.
+# Le formulaire marche sans script (envoi classique vers le serveur, qui répond par une page) ; nav.js l'envoie sur place.
+# Pages légales : aucun formulaire (leur CSP interdit tout envoi), un lien vers /infolettre/.
+FID = json.loads((ROOT / "data/fidelite.json").read_text(encoding="utf-8"))
+NLC = FID["consentement"]
+assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", NLC["version"]) and "LMS Digital" in NLC["texte"] and "désabonner" in NLC["texte"], "data/fidelite.json : consentement incomplet"
+assert ENDPOINT_CSP, "infolettre : contact.endpoint (https://…) requis dans data/catalogue.json"
+NL_API = ENDPOINT_CSP.strip() + "/infolettre"
+for _o in FID["infolettre"]["offres"]: assert _o in PLF, f"data/fidelite.json : forfait inconnu dans infolettre.offres ({_o})"
+_RECO = FID["recommandation"]
+RECO_ACTIF = _RECO.get("actif") is True and isinstance(_RECO.get("credit_cents"), int) and _RECO["credit_cents"] > 0
+def nl_formulaire(source, n):
+    """Formulaire d'inscription : courriel, case NON cochée (texte exact de data/fidelite.json), champ piège, état annoncé."""
+    return (f'<form class="nl-f" method="post" action="{NL_API}" data-nl>'
+            f'<input type="hidden" name="version" value="{E(NLC["version"])}"><input type="hidden" name="source" value="{E(source)}">'
+            f'<p class="nl-piege" aria-hidden="true"><label>Ne rien écrire ici <input type="text" name="site_web" tabindex="-1" autocomplete="off"></label></p>'
+            f'<div class="nl-l"><label class="sr" for="nl-c-{n}">Votre courriel</label>'
+            f'<input class="nl-c" id="nl-c-{n}" type="email" name="courriel" required maxlength="160" autocomplete="email" inputmode="email" placeholder="vous@votreentreprise.ca" aria-describedby="nl-n-{n}">'
+            f'<button class="nl-b" type="submit">M\'inscrire</button></div>'
+            f'<label class="nl-ok" for="nl-k-{n}"><input id="nl-k-{n}" type="checkbox" name="consentement" value="1" required><span>{E(NLC["texte"])}</span></label>'
+            f'<p class="nl-n" id="nl-n-{n}">{E(NLC["finalite"])} <a href="{RR}confidentialite.html#infolettre">Politique de confidentialité</a>. {E(NLC["expediteur"])}.</p>'
+            f'<p class="nl-etat" role="status" aria-live="polite"></p></form>')
+def nl_bloc_pied(legal=False):
+    corps = (f'<p class="nl-lien"><a href="{RR}infolettre/">S\'inscrire à l\'infolettre</a></p>' if legal else nl_formulaire("pied", "p"))
+    return (f'<section class="pg-pied-nl" aria-labelledby="nl-t-p"><div class="nl-t"><h2 id="nl-t-p">L\'infolettre</h2>'
+            f'<p>Un guide, un conseil pratique, une offre. {E(FID["infolettre"]["cadence"])}.</p></div>{corps}</section>')
+_pied_guides = pied
+def pied(legal=False):
+    h = _pied_guides()
+    tete = '<div class="wrap pg-pied-in">'
+    assert tete in h, "pied de page : conteneur introuvable, impossible d'y ajouter l'infolettre"
+    h = h.replace(tete, tete + "\n    " + nl_bloc_pied(legal), 1)
+    return h.replace("<li><a href=\"" + RR + "confidentialite.html\">", f'<li><a href="{RR}apres-la-mise-en-ligne/">Après la mise en ligne</a></li><li><a href="{RR}confidentialite.html">', 1)
+# Fin des guides : la même inscription, là où le lecteur vient de finir sa lecture.
+_gd_suite_base = _gd_suite
+def _gd_suite(p):
+    return (f'<section class="gd-nl" aria-labelledby="nl-t-g"><div class="wrap gd-nl-in"><div class="nl-t"><h2 id="nl-t-g">Le prochain guide, par courriel</h2>'
+            f'<p>Un guide comme celui-ci, un conseil pratique, une offre. {E(FID["infolettre"]["cadence"])}.</p></div>{nl_formulaire("guide:" + p["cle"], "g")}</div></section>\n'
+            + _gd_suite_base(p))
+# Pages « infolettre » et « apres » : tête de page sans le ticket de prix (rien à vendre dans la tête de ces pages).
+_tete_page_fid = tete_page
+def tete_page(p):
+    if p["cle"] not in ("infolettre", "apres"): return _tete_page_fid(p)
+    sujets = [x.split("=", 1) for x in (p.get("sujets") or "").split(" ; ") if "=" in x]
+    suj = ('<nav class="pg-sujets" aria-label="Sur cette page"><p>Sur cette page</p><ul>' + "".join(f'<li><a href="#{a.strip()}">{E(t.strip())}</a></li>' for a, t in sujets) + "</ul></nav>") if sujets else ""
+    return f'''<header class="pg-tp">
+  <div class="wrap">
+    <div class="pg-tp-fil">{emb("forfaits" if p["cle"] == "apres" else "guides", "pg-tp-emb")}<nav class="pg-fil" aria-label="Fil d'Ariane"><ol><li><a href="{{{{ACCUEIL}}}}">Accueil</a></li><li><span aria-current="page">{E(p["nom"])}</span></li></ol></nav></div>
+    <h1 class="pg-h1">{E(p["h1"])}</h1>
+    <p class="pg-sous">{E(p["sous"])}</p>
+    {suj}
+  </div>
+</header>'''
+R["NL_FORM_PAGE"] = nl_formulaire("page", "i")
+R["NL_CADENCE"] = E(FID["infolettre"]["cadence"])
+R["NL_CATEGORIES"] = "".join(f'<li><b>{E(c["nom"])}</b><span>{E(c["texte"])}</span></li>' for c in FID["categories"])
+R["TRANQ_MOIS"] = prix(PLF["tranquillite"]["prix"])
+# Programme de recommandation : annoncé seulement si data/fidelite.json › recommandation est actif avec un crédit (décision de Simon).
+R["APRES_RECO"] = (f'<article class="ap-c"><p class="ap-k">Recommandation</p><h3>Un client en amène un autre</h3>'
+                   f'<p>Chaque client reçoit un lien personnel. Quand le projet recommandé est payé au complet, un crédit de {prix(_RECO["credit_cents"] / 100)} est porté à son compte et s\'applique tout seul à sa prochaine facture.</p>'
+                   f'<p class="ap-q">Pour tous les clients · crédit non remboursable en argent</p></article>') if RECO_ACTIF else ""
+# data/infolettre.json : ce que le serveur met dans le numéro mensuel, tiré des guides (jamais inventé). Le conseil d'un guide :
+# sa ligne d'en-tête « conseil: Phrase courte. Explication. » si elle existe ; sinon sa première puce « <li><b>Phrase complète.</b>
+# Explication complète.</li> » (les deux finissent par un point, sans montant variable). Un guide sans l'un ni l'autre n'a pas de conseil.
+def _nl_conseil(g):
+    c = (g.get("conseil") or "").strip()
+    if c:
+        m = re.match(r"(.+?[.?!])\s+(.+)$", c)
+        assert m and len(c) <= 320, f"{g['cle']} : conseil: « Phrase courte. Explication. » (320 caractères au plus)"
+        return {"titre": m.group(1), "texte": m.group(2)}
+    for m in re.finditer(r"<li><b>(.*?)</b>(.*?)</li>", g["corps"], re.S):
+        if "{{" in m.group(0) or "<!--" in m.group(0): continue
+        t, x = _txt(m.group(1)).strip(), _txt(m.group(2)).strip()
+        if re.search(r"[.?!]$", t) and re.match(r"[A-ZÀ-Ý]", x) and re.search(r"[.?!]$", x) and 40 <= len(t) + len(x) <= 320: return {"titre": t, "texte": x}
+    return None
+_NL_GUIDES = [{"cle": g["cle"], "chemin": g["chemin"], "titre": g["h1"], "resume": g["resume"], "sujet": g["sujet"], "publie": g["publie"], "maj": g["maj"],
+               "ordre": int(g.get("ordre") or 99), "lecture": g["lecture"], "conseil": _nl_conseil(g)} for g in GUIDES]
+_nl_json = json.dumps({"note": "Fichier généré par tools/build.py à partir de src/guides : ne pas modifier à la main. Lu par worker/src/infolettre.js (numéro mensuel).",
+                       "guides": _NL_GUIDES}, ensure_ascii=False, indent=1) + "\n"
+_nl_f = ROOT / "data/infolettre.json"
+if not _nl_f.exists() or _nl_f.read_text(encoding="utf-8") != _nl_json:
+    _nl_f.write_text(_nl_json, encoding="utf-8"); print("data/infolettre.json :", len(_NL_GUIDES), "guides,", sum(1 for g in _NL_GUIDES if g["conseil"]), "conseils")
+
 # ---------------------------------------------------------------- images de partage (aperçus de liens : iMessage, Facebook, WhatsApp…)
 # tools/partage.py : une image 1200 × 630 par page, par guide et par modèle (liens de prospection du serveur), faite en code.
 # Refaite seulement si son empreinte (textes, couleurs, script) a changé et si Playwright est là ; sinon l'image en place reste.
@@ -844,7 +929,7 @@ def rendre(p, contenu, legal=False):
         "CSS": feuilles, "REDIRECTION": REDIRECTION if cle == "accueil" else "",
         "ENTETE": entete(p), "TETE_PAGE": "" if (cle == "accueil" or legal) else tete_page(p),
         "CONTENU": contenu, "FAQ": "" if legal else faq_bloc(p), "SUITE": suite(p),
-        "PIED": pied(), "DOCK": menu(p), "EXTRA": "",
+        "PIED": pied(legal), "DOCK": menu(p), "EXTRA": "",
         "CATALOGUE_BLOC": f'<script type="application/json" id="catalogue">{catjson}</script>' if ("site" in scripts or "marque" in scripts) else "",
         "SCRIPTS": js, "STATS": "" if legal else R["STATS"],
     }
