@@ -1,4 +1,4 @@
-/* LMS Digital — générateur du Kit de marque (dans le navigateur du client).
+/* LMS Digital — générateur de la Trousse de marque (dans le navigateur du client).
    Reprend les règles de mise en page du créateur de marque (assets/js/marque.js et .bl dans site.css)
    et convertit les lettres en contours vectoriels avec les polices statiques de assets/fonts/kit :
    les fichiers s'affichent pareil partout, sans installer de police.
@@ -58,7 +58,7 @@
   async function logoSVG(s, v = "clair", o = {}) {
     const N = LMSMarque.noyau, k = LMSMarque.couleurs(s), y = N.STY[s.perso], F = 100;
     const fT = await police(TITRE[s.perso]), f6 = await police("texte-600"), f4 = await police("texte-400");
-    const { n1, n2 } = N.parts(s.nom);
+    const { n1, n2, haut } = N.parts(s.nom, s.inv);
     const lay = s.lay === "v" ? "v" : s.lay === "badge" ? "badge" : "h";
     let symV = v, plaque = null, col = v === "fonce" ? k.paper : k.ink;
     if (lay === "badge") {
@@ -77,7 +77,9 @@
     } }];
     if (n2) {
       const fs2 = .58 * F, l2 = ligne(f6, n2.toLocaleUpperCase("fr-CA"), fs2, .26 * fs2);
-      items.push({ h: fs2, w: l2.largeur, dessiner: (x, haut) => `<path d="${l2.trace(x, base(haut, fs2, l2))}" fill="${col}" fill-opacity=".72"/>` });
+      const petit = { h: fs2, w: l2.largeur, dessiner: (x, haut) => `<path d="${l2.trace(x, base(haut, fs2, l2))}" fill="${col}" fill-opacity=".72"/>` };
+      // « Toitures Gagnon » : le mot du métier, en petit, passe au-dessus du nom propre (même ordre que marque.js › logo)
+      if (haut) items.unshift(petit); else items.push(petit);
     }
     if (o.slogan !== false && s.slogan) {
       const fs3 = .52 * F, l3 = ligne(f4, s.slogan, fs3, 0);
