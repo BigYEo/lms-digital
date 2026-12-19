@@ -244,7 +244,7 @@
 /* ---------------------------------------------------------------- les trois sorties */
 .sor{padding-top:clamp(56px,6.5vw,104px);background:var(--paper2);--wmc:rgba(128,128,128,.26)}
 .sor .bc-buy{padding-block:18px 18px}
-.sor-moi{display:grid;gap:16px;align-items:center}
+.sor-moi{display:grid;gap:16px;align-items:center;margin-bottom:10px}
 .rc-l{display:grid;height:150px;border-radius:18px;overflow:hidden;box-shadow:0 0 0 1px rgba(18,20,23,.1)}
 .rc-l>span{display:grid;place-items:center;padding:20px 24px}
 .rc-t b{font:700 19px/1.2 var(--fd);letter-spacing:-.015em}

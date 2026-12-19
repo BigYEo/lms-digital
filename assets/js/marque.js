@@ -274,7 +274,8 @@
       const duo = s.mo === "duo" && neuf;
       const ini = per === "elegant" || duo ? parts(s.nom).init[0] : parts(s.nom).init;
       const y = STY[per];
-      const fs = duo ? 25 : ini.length === 1 ? 32 : (per === "solide" ? 30 : 24);
+      // Syne est très large : deux initiales du studio y sont plus petites, pour tenir dans le cadre (logos d'avant : inchangés)
+      const fs = duo ? 25 : ini.length === 1 ? 32 : per === "solide" ? 30 : per === "audacieux" && s.metier ? 18 : 24;
       inner = (duo ? place(s.ico, cx, cy - 13, .33) : "")
         + `<text x="${cx}" y="${duo ? cy + 10 : cy + 1}" text-anchor="middle" dominant-baseline="central" font-family="${P[PERS[per].police].replace(/"/g, "'")}" font-weight="${y.w}" font-size="${fs}" letter-spacing="${per === "elegant" ? 0 : -0.5}" fill="${col}" style="font-stretch:${y.st}">${esc(ini)}</text>`;
     }
