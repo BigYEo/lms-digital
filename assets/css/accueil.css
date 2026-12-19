@@ -277,3 +277,6 @@ html:not(.js) .av-m-n button{cursor:default}
 .av-final .btn{height:60px;padding:0 30px;font-size:17px}
 .pg-accueil .final.av-final .final-t{letter-spacing:-.042em;line-height:.93}
 @media (max-width:759px){.pg .gammes.av-g{margin-inline:calc(var(--gut) * -1)}}
+
+/* cellulaire de la scène : assez grand pour se lire sur petit écran */
+@media (max-width:999px){.av-scene .av-fp{width:28%;left:-3%;bottom:-8%}}
