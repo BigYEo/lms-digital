@@ -1005,7 +1005,8 @@
       }
       this.aller(ch[ch.indexOf(k) + 1], { defil: true });
     },
-    // Montants en cents, comme la soumission du serveur : taxes arrondies ligne par ligne, dépôt = moitié de chaque ligne.
+    // Montants en cents, comme la soumission du serveur (stripe.js › facturesCents) : dépôt = moitié de chaque ligne, solde = l'autre
+    // moitié, chaque facture avec ses taxes arrondies ligne par ligne ; total = dépôt + solde, au cent près.
     totaux() {
       const s = this.st, site = this.site(), g = site ? GAM[s.gamme] : null, lignes = [];
       const dem = this.exMode() === "demenager" ? this.exBut() : null;     // site actuel déménagé tel quel : payé comptant
@@ -1018,12 +1019,12 @@
       const base = lignes.reduce((a, l) => a + l[1], 0), reg = lignes.reduce((a, l) => a + (typeof l[2] === "number" ? l[2] : l[1]), 0);
       const taux = (CAT.taxes && CAT.taxes[s.region]) || CAT.taxes.QC;
       const taxer = cs => taux.reduce((t, [, p]) => t + cs.reduce((a, c) => a + Math.round(c * p / 100), 0), 0);
-      const cs = lignes.map(l => Math.round(l[1] * 100)), sous = cs.reduce((a, b) => a + b, 0), txC = taxer(cs);
-      const parts = site ? cs.map(c => Math.round(c / 2)) : cs;
-      const premierC = parts.reduce((a, b) => a + b, 0) + taxer(parts);
+      const cs = lignes.map(l => Math.round(l[1] * 100)), sous = cs.reduce((a, b) => a + b, 0);
+      const parts = site ? cs.map(c => Math.round(c / 2)) : cs, soldes = site ? cs.map((c, i) => c - parts[i]) : [];
+      const premierC = parts.reduce((a, b) => a + b, 0) + taxer(parts), resteC = soldes.reduce((a, b) => a + b, 0) + taxer(soldes), txC = premierC + resteC - sous;
       const mens = site ? s.plans.reduce((a, p) => a + PL[p].prix, 0) + this.optsFact().reduce((a, o) => a + (OPT[o].mensuel || 0), 0)
         : dem ? (dem.forfaits || []).filter(p => PL[p]).reduce((a, p) => a + PL[p].prix, 0) : 0;
-      return { lignes, base, reg, eco: CAT.solde.termine ? 0 : reg - base, txC, totalC: sous + txC, premierC, resteC: sous + txC - premierC, mens, site, des: site && this.optsFact().some(o => OPT[o].des) };
+      return { lignes, base, reg, eco: CAT.solde.termine ? 0 : reg - base, txC, totalC: premierC + resteC, premierC, resteC, mens, site, des: site && this.optsFact().some(o => OPT[o].des) };
     },
     cleFocus() {
       const a = document.activeElement; if (!a || !this.form.contains(a)) return null;

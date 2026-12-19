@@ -34,8 +34,8 @@
  * assurerSoumission, enregistrerFacture, demarrerForfaits, catalogue, courriels.
  * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés rt / RT_.
  */
-import { lignesProjet, enSolde, articles, facturer, part, modeExistant, forfaitMarque } from "./stripe.js";
-import { chiffrer, taxes, enDollars, jetonValide } from "./soumission.js";
+import { lignesProjet, enSolde, articles, facturer, modeExistant, forfaitMarque } from "./stripe.js";
+import { chiffrer, enDollars, jetonValide } from "./soumission.js";
 import { paCourrielSoumission, paPied } from "./parcours.js";
 import { MODIF_STATUTS, MODIF_MAX_NOTE, MODIF_MAX_MINUTES_APPEL, modifMois, modifCourrielSuivi, modifTypeReel, modifNomFichier } from "./modif.js";
 import { APERCU, idSiteDe, ID_SITE } from "./sites.js";
@@ -440,18 +440,16 @@ async function rtEtude(env, o, v, f) {
   return { resume: `soumission ${url} · ${enDollars(c.total)} taxes incluses · courriel ${f.etapes.courriel}` };
 }
 
-/** Rondes de corrections et solde à payer, en cents (0 si payé ou sans solde ; null si incalculable). Calculé comme la facture
- *  Stripe du solde (part « solde » de chaque ligne, taxes arrondies ligne par ligne) : le montant annoncé est celui facturé, au cent près. */
+/** Rondes de corrections et solde à payer, en cents (0 si payé ou sans solde ; null si incalculable). Le solde de la soumission
+ *  (soumission.js › chiffrer, stripe.js › facturesCents) : calculé comme la facture Stripe du solde (part « solde » de chaque ligne,
+ *  taxes arrondies ligne par ligne) ; le montant annoncé est celui facturé et celui du contrat, au cent près. */
 function rtSuite(cat, d, fs, ronde) {
   const g = cat.gammes.find(x => x.id === (d.donnees || {}).gamme);
   const reste = g ? Math.max(0, Number(g.corrections) - ronde) : null;
   const sf = fs.find(x => x.type === "solde" && x.statut !== "void");
   let solde = 0;
   if (!(sf && sf.statut === "paid")) {
-    try {
-      const c = chiffrer(cat, d), parts = c.type === "depot" ? c.lignes.map(l => part(l.montant, "solde")) : [];
-      solde = parts.reduce((a, b) => a + b, 0) + taxes(cat, d.region, parts).reduce((t, x) => t + x.montant, 0);
-    } catch { solde = null; }
+    try { solde = chiffrer(cat, d).reste; } catch { solde = null; }
   }
   return { reste, solde, soldeF: sf || null };
 }

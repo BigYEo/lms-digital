@@ -13,7 +13,7 @@
  * Tous les noms de ce module commencent par « pa » (le Worker est assemblé en un seul fichier).
  */
 import { chiffrer, soEtapes, enDollars, dateLongue, soTexteCalcul, soConditions, soDescription, soAnnulation, soAnnulationTexte, adrDe, adrTexte } from "./soumission.js";
-import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires, forfaitMarque, livraisonMarque } from "./stripe.js";
+import { lignesProjet, enSolde, modeExistant, urlExistant, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, livraisonMarque } from "./stripe.js";
 import { cheminClient, texteBase64 } from "./depart.js";
 import { fgAttacher, fgSoumission } from "./figer.js";
 import { DSB_LMS } from "./desabo.js";
@@ -243,7 +243,8 @@ export async function paMettreAlEtude(env, d, etude, o, ctx) {
   taches.push(o.envoyerCourriel(env, { a: env.NOTIFIER || o.courriels.expediteur.adresse, nom: "LMS Digital", priorite: "normal", public: true, objet: `À l'étude · ${d.id} · ${d.entreprise}`, corps: [
     `Demande sur mesure ${d.id} : à l'étude. Soumission promise au client d'ici ${PA_ETUDE_H} h, soit avant le ${echeance}.`, "",
     `À étudier : ${etude.map(x => x.prix == null ? x.nom : `${x.nom} (dès ${x.prix} $${x.mensuel ? ` + ${x.mensuel} $/mois` : ""})`).join(", ")}`, "",
-    ...(fiche.gamme && fiche.gamme.inclus_retires.length ? [ligneInclusRetires(fiche.gamme), ""] : []),     // comprise dans la gamme, retirée (etude.json › gamme)
+    // comprises dans la gamme : à produire (option avancée choisie comprise), ou retirées (etude.json › gamme)
+    ...((L => (L.length ? [...L, ""] : []))([ligneInclusGardes(fiche.gamme), ligneInclusRetires(fiche.gamme)].filter(Boolean))),
     ...(paSiteActuel(o.catalogue, p) ? (sa => [`Site actuel : ${sa.url || "—"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`, ""])(paSiteActuel(o.catalogue, p)) : []),
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${p.metier || "—"}`, `Total estimé (prix de départ) : ${fiche.calcul ? fiche.calcul.total + " $ avant taxes" : "—"}`, "",

@@ -28,7 +28,7 @@
  *
  * Tous les noms de ce module commencent par « fg » ou « FG_ » (le Worker est assemblé en un seul fichier).
  */
-import { lignesProjet, enSolde, part, validerAjustements, descriptionLigne } from "./stripe.js";
+import { lignesProjet, enSolde, validerAjustements, descriptionLigne, taxesLignes, facturesCents } from "./stripe.js";
 
 const FG_COLS = "cle, demande, emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix";
 export const FG_SQL = [
@@ -79,7 +79,6 @@ const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", 
 export const fgConditions = cat => (cat.entreprise && cat.entreprise.legal_maj) || null;
 const FG_PRODUIT = /_(mensuel_)?(lancement|regulier)$/;               // lms_opt_chat_mensuel_lancement → lms_opt_chat
 const fgSomme = a => a.reduce((t, x) => t + x, 0);
-const fgTaxes = (taux, cents) => taux.map(([nom, pct]) => ({ nom, pct, montant: cents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
 export const fgPeriode = (cat, d) => (enSolde(cat, d.recu) ? "lancement" : "regulier");
 /** Clé des prix d'une soumission : la demande et la date d'émission (jamais le jeton du lien). */
 export const fgCle = (demande, emise) => demande + "|" + emise;
@@ -98,20 +97,19 @@ export function fgCalculer(cat, d, periode) {
   const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant, desc: desc(m.cle) }));
   return fgAvecTaxes(cat, { v: 1, site: calc.site, type, lignes, mensuels }, d.region);
 }
-/** Taux et montants de taxes de la province (QC ou ON) sur des lignes figées : sous-total, taxes, total, premier paiement et solde, en cents. */
+/** Taux et montants de taxes de la province (QC ou ON) sur des lignes figées : sous-total, taxes, total, premier paiement et solde, en cents.
+ *  Même calcul que les factures et la soumission (stripe.js › facturesCents) : total = premier + solde, au cent près. */
 function fgAvecTaxes(cat, prix, region) {
   const r = region === "ON" ? "ON" : "QC", taux = ((cat.taxes && cat.taxes[r]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]), type = prix.type;
-  const c = prix.lignes.map(l => Math.round(l.montant * 100)), p = prix.lignes.map(l => part(l.montant, type)), cm = (prix.mensuels || []).map(m => Math.round(m.montant * 100));
-  const tx = fgTaxes(taux, c), txP = fgTaxes(taux, p), txM = fgTaxes(taux, cm);
-  const sous = fgSomme(c), total = sous + fgSomme(tx.map(t => t.montant)), premier = fgSomme(p) + fgSomme(txP.map(t => t.montant));
+  const fc = facturesCents(taux, prix.lignes.map(l => l.montant), type), cm = (prix.mensuels || []).map(m => Math.round(m.montant * 100)), txM = taxesLignes(taux, cm);
   return { ...prix, region: r, taux,
-    base: { sous_total: sous, taxes: tx, total, premier, solde: total - premier, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) } };
+    base: { sous_total: fc.sous, taxes: fc.tx, total: fc.total, premier: fc.premier.total, solde: fc.solde.total, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) } };
 }
 
 /** Premier paiement (dépôt ou complet), taxes incluses, ajustements compris : comme soumission.js › chiffrer. */
 function fgPremier(prix, ajustements, type) {
-  const m = [...prix.lignes.map(l => l.montant), ...(validerAjustements(ajustements) || []).map(a => a.montant)].map(x => part(x, type));
-  return fgSomme(m) + fgSomme(fgTaxes(prix.taux, m).map(t => t.montant));
+  const m = [...prix.lignes.map(l => l.montant), ...(validerAjustements(ajustements) || []).map(a => a.montant)];
+  return facturesCents(prix.taux, m, type).premier.total;
 }
 
 /** Catalogue d'avant : le catalogue du jour avec les prix d'une grille de FG_HISTORIQUE. */

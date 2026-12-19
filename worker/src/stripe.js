@@ -339,7 +339,35 @@ export function inclusGamme(cat, p) {
 
 /** Ligne de l'avis à LMS (nouvelle demande, demande à l'étude) quand le client a retiré une option comprise dans sa gamme ; "" sinon. */
 export const ligneInclusRetires = gi => (gi && gi.inclus_retires.length
-  ? `Compris dans le ${gi.nom}, retiré par le client (prix inchangé, à ne pas produire) : ${gi.inclus_retires.map((id, i) => gi.inclus_retires_noms[i] + (gi.sans_inclus[id] ? ` (« ${gi.sans_inclus[id]} »)` : "")).join(", ")}` : "");
+  ? `Compris dans le ${gi.nom}, retiré par le client (prix inchangé, à ne pas produire) : ${gi.inclus_retires.map((id, i) => id === gi.avancee
+    ? `${nomCompris(id, true)} (option avancée choisie${gi.sans_inclus[id] ? ` ; « ${gi.sans_inclus[id]} »` : ""})`
+    : gi.inclus_retires_noms[i] + (gi.sans_inclus[id] ? ` (« ${gi.sans_inclus[id]} »)` : "")).join(", ")}` : "");
+/** Ligne de l'avis à LMS (nouvelle demande, demande à l'étude) : ce que la gamme comprend et qui est à produire, avec l'option avancée choisie ; "" sinon. */
+export const ligneInclusGardes = gi => (gi && gi.inclus_gardes.length
+  ? `Compris dans le ${gi.nom} (à produire, sans frais) : ${gi.inclus_gardes.map(id => nomCompris(id, true) + (id === gi.avancee ? " (option avancée choisie)" : "")).join(", ")}` : "");
+
+/**
+ * Nom court et genre de chaque option comprise dans une gamme (OPTIONS_DE_GAMME, AVANCEE_DE_GAMME), pour dire ce que la ligne de la gamme
+ * comprend. Le modèle 3D compris est « de base » (catalogue : gammes[].inclus et desc_inclus), pas l'option payante « Modèle 3D interactif ».
+ */
+const NOMS_COMPRIS = Object.freeze({ redaction: ["rédaction des textes", "f"], anglais: ["version anglaise", "f"], rdv: ["rendez-vous en ligne", "m"], modele3d: ["modèle 3D de base", "m"] });
+const nomCompris = (id, majuscule = false) => { const n = (NOMS_COMPRIS[id] || [String(id)])[0]; return majuscule ? n.charAt(0).toUpperCase() + n.slice(1) : n; };
+const comprisFem = id => (NOMS_COMPRIS[id] || [])[1] === "f";
+const comprisListe = (L, et = "et") => (L.length > 1 ? L.slice(0, -1).join(", ") + ` ${et} ` + L.at(-1) : L[0] || "");
+/**
+ * Libellé de la ligne de la gamme (soumission, exemplaire du contrat, factures Stripe, avis à LMS, commande.json), figé avec elle :
+ * ce que la gamme comprend selon les choix du client (option avancée : projet.avancee) et ce qu'il a retiré (inclusGamme).
+ *   « Design : gamme Haut de gamme (rédaction des textes, version anglaise et rendez-vous en ligne compris) »
+ *   « Design : gamme Haut de gamme (rédaction des textes et modèle 3D de base compris, sans version anglaise) »
+ * Gamme qui ne comprend aucune option : « Design : gamme Essentiel », comme avant.
+ */
+export function nomLigneGamme(cat, g, p) {
+  const base = `Design : gamme ${g.nom}`, gi = p && p.gamme === g.id ? inclusGamme(cat, p) : null;
+  if (!gi) return base;
+  const G = gi.inclus_gardes, R = gi.inclus_retires;
+  const compris = G.length ? `${comprisListe(G.map(id => nomCompris(id)))} ${G.every(comprisFem) ? (G.length > 1 ? "comprises" : "comprise") : "compris"}` : "";
+  return `${base} (${[compris, R.length ? "sans " + comprisListe(R.map(id => nomCompris(id)), "ni") : ""].filter(Boolean).join(", ")})`;
+}
 
 /**
  * Conditions de service et de vente d'une commande (LPC, art. 54.6 et 54.7) : la version notée avec ses prix figés (figer.js),
@@ -364,8 +392,13 @@ export function descriptionLigne(cat, cle, p) {
   if (t === "gamme") {
     // comprises dans la gamme mais retirées par le client (inclusGamme) : la phrase qu'il a lue à la place (« Votre site sera en français seulement. »)
     const gi = p && p.gamme === id ? inclusGamme(cat, p) : null, OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
-    const ret = gi ? gi.inclus_retires.filter(x => OPT[x]) : [];
-    const inc = ((un(cat.gammes, id) || {}).inclus || []).filter(x => !ret.some(r => x.startsWith(OPT[r].nom)));
+    const g = un(cat.gammes, id) || {}, ret = gi ? gi.inclus_retires.filter(x => OPT[x]) : [];
+    // l'option avancée au choix (« 1 option avancée au choix : … ») devient celle que le client a choisie, avec ce qu'elle comprend
+    // (gammes[].desc_inclus, le texte lu dans le configurateur) ; retirée, elle disparaît (sa phrase « sans » suit, comme les autres)
+    const av = gi && gi.avancee, di = av && g.desc_inclus && typeof g.desc_inclus[av] === "string" ? g.desc_inclus[av].replace(/\.$/, "") : "";
+    const choisie = av ? `${nomCompris(av, true)} inclus${comprisFem(av) ? "e" : ""} (option avancée choisie)${di ? " : " + di.charAt(0).toLowerCase() + di.slice(1) : ""}` : "";
+    const inc = (g.inclus || []).filter(x => !ret.some(r => x.startsWith(OPT[r].nom)))
+      .flatMap(x => (av && /option avancée/i.test(x) ? (ret.includes(av) ? [] : [choisie]) : [x]));
     return [...inc, ...ret.map(r => (gi.sans_inclus[r] || "").replace(/\.$/, "")).filter(Boolean)].join(" · ");
   }
   if (t === "mel") { const f = un(cat.mise_en_ligne.forfaits, id); return f ? `${f.delai} · ${f.texte}` : ""; }
@@ -405,7 +438,7 @@ export function livraisonMarque(fm, { site = false } = {}) {
 }
 
 export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
-  if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements);
+  if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements, cat, projet);
   const p = projet || {};
   // dictionnaires sans prototype : « toString » ou « __proto__ » envoyés comme article sont inconnus (400), pas une ligne sans prix
   const sansProto = o => Object.assign(Object.create(null), o);
@@ -441,7 +474,7 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
   };
   if (site) {
     const g = GAM[p.gamme] || inconnu("gamme " + p.gamme);
-    lignes.push({ cle: "gamme_" + g.id, nom: `Design : gamme ${g.nom}`, montant: px(g) });
+    lignes.push({ cle: "gamme_" + g.id, nom: nomLigneGamme(cat, g, p), montant: px(g) });      // ce que la gamme comprend, selon les choix du client
     options(); miseEnLigne(); forfaits();
   } else if (ex === "demenager") {
     // Site actuel déménagé tel quel : il reste en ligne chez LMS seulement avec un forfait qui l'héberge.
@@ -459,10 +492,14 @@ export function lignesProjet(cat, projet, { prixRegulier = false, ajustements = 
   return { lignes, mensuels, total, site: !!site };
 }
 
-/** Lignes figées à l'émission de la soumission (figer.js), plus les ajustements de /admin : le catalogue du jour ne compte plus. */
-function lignesFigees(fige, ajustements) {
+/** Lignes figées à l'émission de la soumission (figer.js), plus les ajustements de /admin : le catalogue du jour ne compte plus.
+ *  Soumission figée avant que le libellé de la gamme dise ce qu'elle comprend (19 déc. 2026) : son libellé nu (« Design : gamme Haut de
+ *  gamme ») devient celui d'aujourd'hui (nomLigneGamme : l'option avancée choisie, les retraits), d'après le projet ; le prix ne bouge pas. */
+function lignesFigees(fige, ajustements, cat, p) {
   const desc = l => (typeof l.desc === "string" ? { desc: l.desc } : {});        // description figée avec la ligne (figer.js), s'il y en a une
-  const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: l.nom, montant: l.montant, ...desc(l) }));
+  const nom = l => { const g = cat && p && typeof l.cle === "string" && l.cle.startsWith("gamme_") ? (cat.gammes || []).find(x => "gamme_" + x.id === l.cle) : null;
+    return g && l.nom === `Design : gamme ${g.nom}` ? nomLigneGamme(cat, g, p) : l.nom; };
+  const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: nom(l), montant: l.montant, ...desc(l) }));
   const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true, ...desc(m) }));
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   return { lignes, mensuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
@@ -472,6 +509,25 @@ function lignesFigees(fige, ajustements) {
 export function part(montant, type) {
   const c = cents(montant), depot = Math.round(c / 2);
   return type === "depot" ? depot : type === "solde" ? c - depot : c;
+}
+
+/** Taxes de montants en cents, arrondies ligne par ligne, comme Stripe (chaque ligne d'une facture a ses taxes). taux : [[nom, pct], …]. */
+export const taxesLignes = (taux, montantsCents) => taux.map(([nom, pct]) => ({ nom, pct, montant: montantsCents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
+/**
+ * Les factures d'une commande, en cents, exactement comme facturer() les crée : un site paie un dépôt puis un solde (type « depot » :
+ * moitié de chaque ligne, part()), une marque ou un site actuel déménagé paie tout d'un coup (« complet »), chaque facture avec ses
+ * taxes arrondies ligne par ligne. SEUL calcul des montants promis au client (soumission.js › chiffrer : page, courriels, contrat,
+ * avis à LMS ; figer.js : prix figés ; retours.js : solde annoncé). Le total du contrat est la SOMME DES FACTURES et ses taxes, celles
+ * des deux factures additionnées : dépôt + solde = total, au cent près. (Taxées une seule fois sur la ligne entière, les taxes
+ * différaient de 1 à 5 ¢ de celles des deux moitiés : le client payait plus que le total écrit dans son contrat.)
+ * montants : montants des lignes en dollars, rabais négatifs compris. Rend { sous, tx, total, premier, solde } ; premier et solde :
+ * { sous, tx, total } de chaque facture (solde à 0 pour un paiement complet).
+ */
+export function facturesCents(taux, montants, type) {
+  const somme = a => a.reduce((t, x) => t + x, 0);
+  const facture = t => { const p = montants.map(m => part(m, t)), tx = taxesLignes(taux, p); return { sous: somme(p), tx, total: somme(p) + somme(tx.map(x => x.montant)) }; };
+  const premier = facture(type === "depot" ? "depot" : "complet"), solde = type === "depot" ? facture("solde") : { sous: 0, tx: taxesLignes(taux, []), total: 0 };
+  return { sous: premier.sous + solde.sous, tx: premier.tx.map((x, i) => ({ ...x, montant: x.montant + solde.tx[i].montant })), total: premier.total + solde.total, premier, solde };
 }
 
 /* ------------------------------------------------------------------ factures */
