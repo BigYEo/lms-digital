@@ -778,7 +778,9 @@
       return L.filter((g, i) => !b.slice(i + 1).some(x => x <= b[i])).map(g => g.id);
     },
     utile(g, s = this.st) { const U = this.gammesUtiles(s); return U.includes(g) ? g : U.find(u => RANG[u] >= RANG[g]) || U[U.length - 1]; },
-    gammeConseil(s = this.st) { const t = this.modele(s), m = this.gammeMin(s), c = this.voulues(s).size ? "minimaliste" : t ? t.gamme : s.metier === "sur-mesure" ? "minimaliste" : "essentiel"; return RANG[c] < RANG[m] ? m : c; },
+    // une fonction voulue demande au moins le Minimaliste, jamais moins que la gamme du modèle (Haut de gamme : design-luxe)
+    gammeConseil(s = this.st) { const t = this.modele(s), m = this.gammeMin(s), b = t ? t.gamme : s.metier === "sur-mesure" ? "minimaliste" : "essentiel";
+      const c = this.voulues(s).size && RANG[b] < RANG.minimaliste ? "minimaliste" : b; return RANG[c] < RANG[m] ? m : c; },
     gamme(s = this.st) {
       if (s.gamme && RANG[s.gamme] >= RANG[this.gammeMin(s)]) return this.utile(s.gamme, s);
       const b = s.budget && s.budget !== "conseil" ? s.budget : this.gammeConseil(s), m = this.gammeMin(s);

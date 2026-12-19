@@ -816,6 +816,12 @@ def coherence(b):
     ok(pj.get("gamme") == "essentiel" and pj.get("mise_en_ligne") is None and pj.get("forfaits_mensuels") == ["reseaux"] and pj.get("totaux", {}).get("annuel") == 0 and pj.get("totaux", {}).get("mensuel") == PL["reseaux"]["prix"],
        f"envoi sans forfait annuel : {json.dumps(pj)[:300]}")
     ok("sans forfait annuel, on vous remet ses fichiers" in txt(pg, "#asFin"), "écran de fin sans forfait annuel : " + txt(pg, "#asFin")[-300:])
+    # 4. modèle Haut de gamme, budget « conseillez-moi » : cocher une fonction comprise ne fait jamais descendre l'offre au Minimaliste
+    pg.goto(SOUMISSION + "?modele=design-luxe"); pg.wait_for_timeout(900)
+    vers_offre(pg, "appels")
+    ok("Haut de gamme" in txt(pg, "#asOffre h3"), "design-luxe : offre " + txt(pg, "#asOffre h3"))
+    ajuster(pg); pg.check('#asQ [data-o="rdv"]'); pg.wait_for_timeout(400)
+    ok("Haut de gamme" in txt(pg, "#asOffre h3") and P(GAM["haut"]["prix"]) in txt(pg, "#asTotal"), "design-luxe : fonction comprise cochée, offre descendue : " + txt(pg, "#asOffre h3") + " " + txt(pg, "#asTotal"))
     ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), "débordement horizontal")
     print(f"--- {nom} (390px) : boutique requise ({P(total)}), niveau de mise en ligne déduit, sans forfait annuel → fichiers remis, Référencement local retiré, Réseaux sociaux suivi")
     pg.close()
