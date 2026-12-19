@@ -7947,7 +7947,10 @@ if (process.env.E2E_DIR) {
     assert.equal(!!jj.etude, etudeE, f + " : sur mesure : à l'étude");
     const dd = (await (await admin("/admin/demandes", null, envS)).json()).demandes.find(x => x.id === d.projet.ref);
     assert.ok(dd && dd.calcul && !dd.calcul.erreur, f + " : calcul serveur impossible : " + JSON.stringify(dd && dd.calcul));
-    assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
+    // Besoin particulier (grille 3) : l'assistant n'affiche aucun prix (totaux à 0) ; le calcul du serveur n'est qu'un point de départ
+    // interne pour l'étude (prix « dès » des articles sur mesure), jamais montré au client : rien à comparer, sauf que le site n'annonce rien.
+    if (d.projet.depart === "particulier") assert.equal(d.projet.totaux.avant_taxes, 0, f + " : besoin particulier : le site ne doit annoncer aucun prix");
+    else assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
     // taxes et total taxes incluses : le configurateur (site.js › totaux) suit la règle du serveur (stripe.js › facturesCents : dépôt + solde)
     if (!etudeE && typeof d.projet.totaux.total === "number") {
       const cS = SO.chiffrer(CAT, { ...dd, ajustements: [] });
