@@ -44,7 +44,7 @@ import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
 // typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
 import { typoTexte, typoHtml } from "./typo.js";
-import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
+import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS, adrValider, adrRegion, adrDe, adrTexte, ADR_NOMS } from "./soumission.js";
 import { pageKit, cspKit, DESIGN_EXEMPLE } from "./kitpage.js";
@@ -195,8 +195,9 @@ async function notifier(env, d, lien = null) {
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
     `Point de départ : ${d.metier || "—"}`, `Options : ${d.options || "—"}`,
     ...((mo => mo && mo.retirees.length ? [`Options du modèle retirées par le client : ${mo.retirees_noms.join(", ")}`] : [])(optionsModele(catalogue, d.projet))),
-    // comprises dans la gamme (Haut de gamme) mais retirées par le client : rien de moins à payer, rien à produire (commande.json › gamme)
-    ...[ligneInclusRetires(inclusGamme(catalogue, d.projet))].filter(Boolean),
+    // comprises dans la gamme (Haut de gamme) : à produire, avec l'option avancée choisie ; retirées par le client : rien de moins à payer,
+    // rien à produire (commande.json › gamme)
+    ...((gi => [ligneInclusGardes(gi), ligneInclusRetires(gi)].filter(Boolean))(inclusGamme(catalogue, d.projet))),
     ...((sa => sa ? [`Site actuel : ${sa.url || "adresse invalide"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`] : [])(paSiteActuel(catalogue, d.projet))),
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     // à vérifier (stripe.js › alertesCommande) : correction d'office du serveur, forfait mensuel sans hébergement chez LMS ; aussi dans commande.json
@@ -310,8 +311,9 @@ async function creerTables(env) {
 // en retard (Stripe ne garantit pas l'ordre : invoice.finalized après invoice.paid remettrait sinon la facture « open »).
 const SQL_FACTURE = "INSERT INTO factures (id, demande, type, statut, montant, url, numero, client, cree) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) " +
   "ON CONFLICT(id) DO UPDATE SET statut = CASE WHEN factures.statut IN ('paid', 'void', 'canceled', 'incomplete_expired') THEN factures.statut ELSE excluded.statut END, montant = COALESCE(excluded.montant, factures.montant), url = COALESCE(excluded.url, factures.url), numero = COALESCE(excluded.numero, factures.numero)";
-/** Adresse d'affaires reçue à l'acceptation (soumission.js › adrValider) : gardée dans donnees, et la province de la demande la suit. */
-const SQL_ADRESSE = "UPDATE demandes SET region = ?1, donnees = json_set(COALESCE(donnees, '{}'), '$.adresse_affaires', json(?2)) WHERE id = ?3";
+/** Adresse d'affaires reçue à l'acceptation (soumission.js › adrValider) : gardée dans donnees, et la province de la demande la suit,
+ *  dans la colonne region ET dans le projet (donnees.region, repris tel quel dans commande.json › projet) : jamais deux provinces. */
+const SQL_ADRESSE = "UPDATE demandes SET region = ?1, donnees = json_set(COALESCE(donnees, '{}'), '$.adresse_affaires', json(?2), '$.region', ?1) WHERE id = ?3";
 const requeteFacture = (env, f) => env.DB.prepare(SQL_FACTURE)
   .bind(f.id, f.demande, f.type, f.statut, f.montant ?? null, f.url || null, f.numero || null, f.client || null, f.cree || new Date().toISOString());
 const enregistrerFacture = (env, f) => requeteFacture(env, f).run();
@@ -757,7 +759,7 @@ async function soumissionPublique(req, env, ctx, jeton) {
     const a = { ...adr, recueillie_le: quand, ...(region !== d.region ? { region_choisie: d.region } : {}) };
     await env.DB.prepare(SQL_ADRESSE).bind(region, JSON.stringify(a), d.id).run();
     if (region !== d.region) { avant = d.region; d.region = region; await fgRegion(env, catalogue, d, region); c = chiffrer(catalogue, d); }
-    d.donnees = { ...d.donnees, adresse_affaires: a };
+    d.donnees = { ...d.donnees, adresse_affaires: a, region };              // projet.region suit la province des taxes (SQL_ADRESSE)
   }
   if (!acceptee) {
     const ipHash = await hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP);
@@ -774,7 +776,8 @@ async function soumissionPublique(req, env, ctx, jeton) {
         a ? `Adresse d'affaires : ${adrTexte(a)}` : "",
         avant ? `Taxes : ${d.region === "ON" ? "TVH (Ontario)" : "TPS et TVQ (Québec)"}, selon l'adresse ; province choisie au départ : ${avant === "ON" ? "Ontario" : "Québec"}. Le client a vu et confirmé le nouveau montant.` : "",
         ailleurs ? `À vérifier : adresse hors Québec et Ontario (${ADR_NOMS[a.province] || a.province}). Taxes de la province choisie au départ (${d.region === "ON" ? "TVH, Ontario" : "TPS et TVQ, Québec"}), comme avant : à valider avec le comptable avant d'encaisser.` : "",
-        `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`].filter(Boolean).join("\n")
+        // les montants des factures (stripe.js › facturesCents) : dépôt + solde = total du contrat, au cent près
+        `Total : ${argent(c.total / 100)} taxes incluses.`, `Premier paiement demandé : ${argent(c.premier / 100)}.`, c.type === "depot" ? `Solde, à l'approbation du site : ${argent(c.reste / 100)}.` : ""].filter(Boolean).join("\n")
     }).catch(() => {}));
   }
   if (!f && env.STRIPE_KEY) {

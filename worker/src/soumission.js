@@ -9,9 +9,10 @@
  * POST /s/<jeton>   acceptation (case « J'accepte » obligatoire) : enregistre l'acceptation, crée la facture
  *                   de dépôt (ou de paiement complet) dans Stripe et renvoie le client vers la page de paiement.
  *                   Soumission déjà acceptée : renvoie vers la page de paiement (la facture est créée au besoin).
- * Les montants affichés suivent le même calcul que la facture (taxes arrondies ligne par ligne, comme Stripe).
+ * Les montants affichés suivent le même calcul que les factures (stripe.js › facturesCents : taxes arrondies ligne par ligne sur
+ * chaque facture, comme Stripe ; total = dépôt + solde, au cent près).
  */
-import { lignesProjet, part, enSolde, modeExistant, urlExistant, conditionsVersion, descriptionLigne, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
+import { lignesProjet, enSolde, modeExistant, urlExistant, conditionsVersion, descriptionLigne, forfaitMarque, marqueAProduire, livraisonMarque, taxesLignes, facturesCents } from "./stripe.js";
 
 export const VALIDITE_JOURS = 30;
 const escS = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -23,11 +24,10 @@ export function nouveauJeton() {
 }
 export const jetonValide = j => typeof j === "string" && /^[0-9a-f]{40}$/.test(j);
 
-/** Taxes d'une liste de montants en cents, arrondies ligne par ligne. */
-export function taxes(cat, region, montantsCents) {
-  const taux = (cat.taxes && cat.taxes[region]) || cat.taxes.QC;
-  return taux.map(([nom, pct]) => ({ nom, pct, montant: montantsCents.reduce((t, m) => t + Math.round(m * pct / 100), 0) }));
-}
+/** Taux de taxes d'une province : [[nom, pct], …] (Québec par défaut). */
+export const tauxDe = (cat, region) => (cat.taxes && cat.taxes[region]) || cat.taxes.QC;
+/** Taxes d'une liste de montants en cents, arrondies ligne par ligne (stripe.js › taxesLignes). */
+export const taxes = (cat, region, montantsCents) => taxesLignes(tauxDe(cat, region), montantsCents);
 
 /* ------------------------------------------------------------------ adresse d'affaires : elle décide des taxes */
 /**
@@ -84,23 +84,20 @@ export function adrNomsTaxes(cat, region) {
 }
 
 /** Tout ce qu'affiche la soumission, en cents. Prix figés (d.fige, figer.js) : leurs lignes et leurs taux, plus les ajustements.
- *  Les taux figés valent pour la province où ils ont été figés ; si l'adresse d'affaires mène à une autre province, ceux de cette province. */
+ *  Les taux figés valent pour la province où ils ont été figés ; si l'adresse d'affaires mène à une autre province, ceux de cette province.
+ *  Montants des factures (stripe.js › facturesCents) : premier = dépôt (ou paiement complet), reste = solde, chacun tel que Stripe le
+ *  facture ; total = premier + reste, et tx = taxes des deux factures additionnées (sous + tx = total), au cent près. */
 export function chiffrer(cat, d) {
   const f = d.fige && Array.isArray(d.fige.lignes) ? d.fige : null;
   const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: f });
-  const T = f && Array.isArray(f.taux) && (f.region === "ON" ? "ON" : "QC") === (d.region === "ON" ? "ON" : "QC") ? { taxes: { [d.region]: f.taux, QC: f.taux } } : cat;
+  const taux = f && Array.isArray(f.taux) && (f.region === "ON" ? "ON" : "QC") === (d.region === "ON" ? "ON" : "QC") ? f.taux : tauxDe(cat, d.region);
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
-  const sous = lignes.reduce((t, l) => t + l.cents, 0);
-  const tx = taxes(T, d.region, lignes.map(l => l.cents));
-  const total = sous + tx.reduce((t, x) => t + x.montant, 0);
-  const premiers = lignes.map(l => part(l.montant, type));
-  const txP = taxes(T, d.region, premiers);
-  const premier = premiers.reduce((a, b) => a + b, 0) + txP.reduce((t, x) => t + x.montant, 0);
+  const fc = facturesCents(taux, calc.lignes.map(l => l.montant), type);
   const mensuels = calc.mensuels.map(m => ({ ...m, cents: Math.round(m.montant * 100) }));
   const sousM = mensuels.reduce((t, m) => t + m.cents, 0);
-  const txM = taxes(T, d.region, mensuels.map(m => m.cents));
-  return { calc, type, lignes, sous, tx, total, premier, reste: total - premier, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
+  const txM = taxesLignes(taux, mensuels.map(m => m.cents));
+  return { calc, type, lignes, sous: fc.sous, tx: fc.tx, total: fc.total, premier: fc.premier.total, reste: fc.solde.total, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
 }
 
 /**
@@ -424,7 +421,7 @@ export function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
-    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près. ${lancement ? "Prix de lancement" : "Prix réguliers"} ${engage ? `garantis jusqu'à la livraison : le solde et les mensualités de démarrage suivent cette soumission, même si nos prix changent${lancement ? ` ou que le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`
+    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près${site ? " : le dépôt et le solde, chacun avec ses taxes, font exactement le total" : ""}. ${lancement ? "Prix de lancement" : "Prix réguliers"} ${engage ? `garantis jusqu'à la livraison : le solde et les mensualités de démarrage suivent cette soumission, même si nos prix changent${lancement ? ` ou que le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`
       : expiree ? `garantis jusqu'au ${escS(dateLongue(garanti))}, échéance de cette soumission.`
       : `garantis jusqu'au ${escS(dateLongue(garanti))}. Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison${lancement ? `, même si le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`}</li>
     ${des}

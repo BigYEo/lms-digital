@@ -46,6 +46,17 @@ Un panier standard reçoit sa soumission dès la demande (voir « Parcours d'ach
 donne aussi un lien privé (valide 30 jours), par exemple après une soumission expirée.
 La page montre les lignes figées à l'émission (voir « Prix figés »), les taxes, le dépôt, les forfaits mensuels, les conditions
 et « Prix garantis jusqu'au <échéance> » (« jusqu'à la livraison » une fois acceptée).
+
+**Montants : les factures font foi, un seul calcul** (`stripe.js › facturesCents`). Un site se paie en deux factures Stripe (dépôt : la
+moitié de chaque ligne, `part` ; solde : l'autre moitié), une marque ou un site déménagé en une (complet) ; Stripe taxe chaque ligne de
+chaque facture et arrondit au cent. Le total du contrat est donc la **somme des factures** et ses taxes, celles des deux factures
+additionnées : **dépôt + solde = total, au cent près**. Avant le 19 décembre, le total taxait les lignes entières et le solde était
+« total moins dépôt » : la facture du solde dépassait le contrat de 1 à 5 ¢ (159,82 $ au lieu de 159,81 $ ; TVH : 698,36 $ au lieu
+de 698,32 $). Mêmes montants partout : page `/s/<jeton>` et courriels (`soumission.js › chiffrer` : `premier`, `reste`, `total`, `tx`),
+exemplaire du contrat (`parcours.js › paContrat`), avis « Soumission acceptée » (total, premier paiement, solde), prix figés
+(`figer.js › fgAvecTaxes` : `base`), solde annoncé avec l'aperçu (`retours.js › rtSuite`) et configurateur (`site.js › totaux`, même règle).
+Les mensualités : une facture par mois, taxes par ligne, comme avant. Test : « Argent » de `test.mjs` (1 500 paniers QC et ON, demi-cents,
+rabais, lignes figées ; puis 5 commandes de bout en bout jusqu'aux deux factures).
 Le client donne l'adresse de son entreprise et coche « J'accepte » : l'acceptation est enregistrée (date, empreinte d'IP), la facture du dépôt
 (ou du paiement complet pour une marque seule) est créée dans Stripe et il arrive sur la page de paiement.
 
@@ -70,7 +81,8 @@ adresse IP ne compte pas. Le configurateur ne demande que la province (« Provin
   taxes de la province choisie au départ, aucune étape de plus ; l'adresse est gardée telle quelle (province BC, AB…) et l'avis
   « Soumission acceptée » à `NOTIFIER` dit « À vérifier : adresse hors Québec et Ontario… à valider avec le comptable avant d'encaisser ».
 - **Où elle est gardée** : `demandes.donnees.adresse_affaires` = `{ rue, ville, code_postal, province, recueillie_le, region_choisie? }`
-  (`region_choisie` seulement si la province a changé), et `demandes.region` suit l'adresse (`SQL_ADRESSE`, `json_set`). Même conservation,
+  (`region_choisie` seulement si la province a changé), et la province de la demande suit l'adresse : la colonne `demandes.region` **et**
+  le projet (`donnees.region`, repris tel quel dans `commande.json › projet`), dans la même écriture (`SQL_ADRESSE`, `json_set`). Même conservation,
   même exportation (`/admin/export`, ligne `demande`) et même destruction que le reste de la demande. Les prix figés gardent leurs lignes ;
   seules leurs taxes passent à la province de l'adresse (`figer.js › fgRegion`, une écriture, seulement si la province change). Pas dans
   `commande.json` (la production n'en a pas besoin) ; l'archive comptable garde la province seulement.
@@ -204,6 +216,17 @@ donne `gamme: { id, nom, inclus, inclus_gardes, inclus_retires, inclus_retires_n
 le client (prix inchangé, à ne pas produire) » de l'avis à `NOTIFIER`. `sans_inclus` : la phrase que le client a lue
 (`catalogue.json › gammes[].sans_inclus`). La production ne fait pas ce qui est retiré : `anglais`, aucune version anglaise ni bouton FR / EN ;
 `redaction`, les textes du client, corrigés et mis en page, sans réécriture (le questionnaire ne lui offre pas « Écrivez-les pour moi »).
+
+**Ce que la ligne de la gamme comprend** (option avancée au choix du Haut de gamme : `projet.avancee`, `AVANCEE_DE_GAMME`, `avanceeDe`) :
+le libellé de la ligne (`stripe.js › nomLigneGamme`, figé avec les prix) dit ce qui est compris selon les choix du client et ce qu'il a
+retiré, par exemple « Design : gamme Haut de gamme (rédaction des textes, version anglaise et rendez-vous en ligne compris) » ou
+« … (rédaction des textes et modèle 3D de base compris, sans version anglaise) » (le 3D compris est « de base », jamais l'option payante
+« interactif ») ; une gamme qui ne comprend rien garde « Design : gamme Essentiel ». Il paraît sur la page de la soumission, dans
+l'exemplaire du contrat, sur les factures Stripe (dépôt et solde), dans `commande.json › calcul` et /admin. Une soumission figée avant le
+19 décembre (libellé nu « Design : gamme Haut de gamme ») reçoit ce libellé à la lecture (`lignesFigees`, d'après le projet), prix inchangé. La description de la ligne
+(`descriptionLigne`) remplace « 1 option avancée au choix : … » par l'option choisie et son texte du configurateur (`gammes[].desc_inclus`) ;
+retirée, elle disparaît (sa phrase « sans » suit). Avis « Nouvelle demande » et « À l'étude » : « Compris dans le Haut de gamme (à produire,
+sans frais) : …, Rendez-vous en ligne (option avancée choisie) » (`ligneInclusGardes`), puis les retraits (`ligneInclusRetires`).
 
 **Mise en ligne qui suit la vente en ligne** (`stripe.js › miseEnLigneCoherente`, même règle que `site.js › melCoherente`) : avec l'option
 Boutique ou Paiements, la mise en ligne facturée est la **boutique** (conditions de vente, taxes sur les reçus, paiement branché) ; la boutique

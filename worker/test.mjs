@@ -102,8 +102,8 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("INSERT INTO soumissions")) { soums.push({ jeton: this._a[0], demande: this._a[1], cree: this._a[2], expire: this._a[3], statut: "envoyee", accepte_le: null }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("UPDATE soumissions")) { const x = soums.find(y => y.jeton === this._a[2] && y.statut !== "acceptee"); if (x) Object.assign(x, { statut: "acceptee", accepte_le: this._a[0], accepte_ip: this._a[1] }); return { meta: { changes: x ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO etat")) { etat.set(this._a[0], this._a[1]); return { meta: { changes: 1 } }; }
-    if (sql.startsWith("UPDATE demandes SET region = ?1, donnees = json_set(COALESCE(donnees, '{}'), '$.adresse_affaires', json(?2)) WHERE id = ?3")) {   // adresse d'affaires (acceptation)
-      const r = rows.find(x => x.id === this._a[2]); if (r) { r.region = this._a[0]; r.donnees = JSON.stringify({ ...JSON.parse(r.donnees || "{}"), adresse_affaires: JSON.parse(this._a[1]) }); } return { meta: { changes: r ? 1 : 0 } };
+    if (sql.startsWith("UPDATE demandes SET region = ?1, donnees = json_set(COALESCE(donnees, '{}'), '$.adresse_affaires', json(?2), '$.region', ?1) WHERE id = ?3")) {   // adresse d'affaires (acceptation) : projet.region suit
+      const r = rows.find(x => x.id === this._a[2]); if (r) { r.region = this._a[0]; r.donnees = JSON.stringify({ ...JSON.parse(r.donnees || "{}"), adresse_affaires: JSON.parse(this._a[1]), region: this._a[0] }); } return { meta: { changes: r ? 1 : 0 } };
     }
     if (sql.startsWith("UPDATE demandes")) { const r = rows.find(x => x.id === this._a[1]); if (r) r.statut = this._a[0]; return { meta: { changes: r ? 1 : 0 } }; }
     if (sql.startsWith("INSERT INTO departs")) { const [demande, donnees, quand, soumis] = this._a; const x = departsT.get(demande); departsT.set(demande, { demande, donnees, cree: x ? x.cree : quand, maj: quand, soumis: soumis || (x && x.soumis) || null }); return { meta: { changes: 1 } }; }
@@ -6954,7 +6954,7 @@ function csRequete(sql) {
   r = await poster(jB, { accepte: "1", ...ON, taxes: "ON" });
   assert.equal(r.status, 303); const fB = derniere();
   assert.deepEqual(fB.default_tax_rates, ["txr_tvh"], "facture à la TVH"); assert.equal(fB.total, cON.premier, "la facture = le dépôt montré au client");
-  const dB = demande("LMS-261217-ADR2"); assert.equal(dB.region, "ON");
+  const dB = demande("LMS-261217-ADR2"); assert.equal(dB.region, "ON"); assert.equal(dB.donnees.region, "ON", "projet.region suit la province (json_set, vraie base SQLite)");
   assert.deepEqual([dB.donnees.adresse_affaires.province, dB.donnees.adresse_affaires.region_choisie, dB.donnees.adresse_affaires.code_postal], ["ON", "QC", "K2P 0A1"]);
   const fgB = un("SELECT prix, engage_le FROM prix_figes WHERE demande = ?", "LMS-261217-ADR2"), pB = JSON.parse(fgB.prix);
   assert.deepEqual([pB.region, pB.taux, pB.base.total, pB.base.premier], ["ON", [["TVH", 13]], cON.total, cON.premier], "prix figés : mêmes lignes, taxes de l'Ontario");
@@ -6979,7 +6979,7 @@ function csRequete(sql) {
   assert.equal((await poster(jD, { accepte: "1", ...QC })).status, 200);
   r = await poster(jD, { accepte: "1", ...QC, taxes: "QC" }); assert.equal(r.status, 303);
   assert.deepEqual(derniere().default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(derniere().total, cD.premier);
-  assert.equal(demande("LMS-261217-ADR4").region, "QC"); await vider();
+  assert.deepEqual([demande("LMS-261217-ADR4").region, demande("LMS-261217-ADR4").donnees.region], ["QC", "QC"], "Ontario → Québec : projet.region suit aussi"); await vider();
 
   // 9. Hors Québec et Ontario : comportement d'avant (taxes de la province choisie au départ), adresse gardée telle quelle, LMS avisé.
   const jE = await demander("LMS-261217-ADR5", "QC");
@@ -7008,7 +7008,7 @@ function csRequete(sql) {
   const corpsP = JSON.stringify(evtP);
   r = await W2.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corpsP) }, body: corpsP }), e, ctx); assert.equal(r.status, 200);
   const cmd = JSON.parse(Buffer.from(un("SELECT contenu FROM sortie WHERE chemin = ?", "clients/LMS-261217-ADR2/commande.json").contenu, "base64").toString("utf8"));
-  assert.equal(cmd.region, "ON"); assert.ok(!("adresse_affaires" in cmd.projet) && !JSON.stringify(cmd).includes("K2P 0A1"), "l'adresse reste avec la demande, pas au dépôt de production");
+  assert.equal(cmd.region, "ON"); assert.equal(cmd.projet.region, "ON", "commande.json : projet.region = region"); assert.ok(!("adresse_affaires" in cmd.projet) && !JSON.stringify(cmd).includes("K2P 0A1"), "l'adresse reste avec la demande, pas au dépôt de production");
   m = await vider(); const merciB = m.find(x => /^Merci ! Prochaine étape/.test(x.subject));
   assert.match(merciB.textbody, /\n—\nLMS Digital · nom utilisé par 13952983 Canada inc\. \(NEQ 1177624757\)\n1 Lanctot, Gatineau \(Québec\) J8Y 1B5 · 819 921-2085 · info@lmsdigital\.ca\nVous recevez ce courriel à cause de votre demande LMS-261217-ADR2\. Pour ne plus recevoir de courriels de notre part, utilisez le lien ci-dessous ou répondez « désabonner »\.\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms&e=[0-9a-f]{32}&x=\d+&t=[0-9a-f]{32}\n/, "LCAP : identification et désabonnement (lien de LMS et réponse « désabonner »)");
   assert.equal(merciB.textbody.split("1 Lanctot, Gatineau").length, 3, "le vendeur (contrat) et le pied, une fois chacun : pas de second pied ajouté par le filet");
@@ -7363,8 +7363,202 @@ function csRequete(sql) {
 
   console.log("Désabonnement (LCAP) : lien signé de 400 jours (empreinte, jamais l'adresse), page sans script ni témoin, GET sans effet, POST et un clic (RFC 8058) enregistrent, lien falsifié ou expiré refusé ; non essentiels retenus (rappel, avis, file d'attente : une lecture D1), essentiels envoyés avec le lien ; List-Unsubscribe (repli sans en-têtes) ; /admin par site ; exportation par courriel ou demande ; destruction qui garde l'empreinte");
 }
+/* ------------------------------------------------------------------ argent : dépôt + solde = total du contrat au cent près ; option avancée du Haut de gamme dite partout ; projet.region suit l'adresse */
+/* Répétition de production du 19 déc. : les taxes du solde étaient arrondies par demi-ligne (facture Stripe) alors que le contrat écrivait
+   « total moins dépôt » (taxes de la ligne entière) : le client payait 1 à 5 ¢ de plus que son contrat. Un seul calcul maintenant
+   (stripe.js › facturesCents) : total = dépôt + solde, chaque facture taxée ligne par ligne comme Stripe. Les factures font foi : la page,
+   le courriel de la soumission, l'avis à LMS, l'exemplaire du contrat et les deux factures Stripe donnent les mêmes montants. */
+{
+  const PAr = await import(new URL("./src/parcours.js", import.meta.url).href), FGr = await import(new URL("./src/figer.js", import.meta.url).href);
+  const API = "https://api.lmsdigital.ca", envAr = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" }, haut = CAT.gammes.find(g => g.id === "haut");
+  const somme = a => a.reduce((t, x) => t + x, 0);
+  // Stripe : chaque ligne d'une facture porte ses taxes (une par taux), arrondies au cent : calcul indépendant du serveur, comme totalFacture
+  const arFacture = (cents, taux) => somme(cents.map(c => c + somme(taux.map(([, p]) => Math.round(c * p / 100)))));
+  const arTaxesFacture = (cents, taux) => taux.map(([, p]) => somme(cents.map(c => Math.round(c * p / 100))));
+  const arMoities = cents => { const dep = cents.map(c => Math.round(c / 2)); return [dep, cents.map((c, i) => c - dep[i])]; };
+  const arAncien = (cents, taux) => somme(cents) + somme(taux.map(([, p]) => somme(cents.map(c => Math.round(c * p / 100)))));   // ancien total (taxes de la ligne entière)
+
+  // 1. Beaucoup de paniers (fonctions pures) : QC et ON, sites (dépôt et solde) et paiements complets, avec et sans forfaits mensuels,
+  //    lignes du catalogue + ajustements (cents impairs : demi-cents à l'arrondi), ou lignes figées de montants quelconques (rabais compris).
+  let graine = 20261219; const alea = () => { graine = (graine * 1103515245 + 12345) % 2147483648; return graine / 2147483648; };
+  const un = L => L[Math.floor(alea() * L.length)], certains = (L, p) => L.filter(() => alea() < p), centsAlea = (max, impair = true) => { const c = 1 + Math.floor(alea() * max); return impair && c % 2 === 0 ? c + 1 : c; };
+  const OPTS = CAT.options.flatMap(g => g.items).filter(o => !o.etude).map(o => o.id), MELS = CAT.mise_en_ligne.forfaits.map(m => m.id), PLANS = CAT.forfaits.map(f => f.id);
+  const N = 1500, vus = { QC: 0, ON: 0, depot: 0, complet: 0, mensuels: 0, figes: 0, ecarts: { QC: 0, ON: 0 }, maxEcart: 0 };
+  for (let i = 0; i < N; i++) {
+    const region = i % 2 ? "ON" : "QC", taux = CAT.taxes[region], sorte = i % 4;
+    const d = { id: "LMS-000000-AR" + String(i).padStart(2, "0"), recu: "2026-12-19T12:00:00Z", entreprise: "Argent Exemple", nom: "Alex Argent", contact: "alex@exemple.ca", region, ajustements: [], donnees: {} };
+    if (sorte === 0 || sorte === 1) {          // site du catalogue (option avancée et retraits au hasard), parfois des ajustements de cents impairs
+      d.donnees = { depart: "toiture-soumission", gamme: un(CAT.gammes).id, options: certains(OPTS, 0.2), mise_en_ligne: un(MELS), forfaits_mensuels: alea() < 0.5 ? certains(PLANS, 0.4) : [], region,
+        avancee: un(["rdv", "modele3d"]), inclus_retires: certains(["redaction", "anglais", "rdv", "modele3d"], 0.3) };
+      if (sorte === 1) d.ajustements = [{ nom: "Supplément", montant: centsAlea(50000) / 100 }, ...(alea() < 0.5 ? [{ nom: "Rabais", montant: -centsAlea(5000) / 100 }] : [])];
+    } else if (sorte === 2) {                  // marque seule : un seul paiement
+      d.donnees = { depart: "marque", marque: { forfait: un(CAT.createur_marque.forfaits.filter(f => !f.option)).id }, region };
+      if (alea() < 0.5) d.ajustements = [{ nom: "Supplément", montant: centsAlea(9999) / 100 }];
+    } else {                                   // lignes figées de montants quelconques (site ou paiement complet), mensualités aussi
+      const site = alea() < 0.7;
+      d.fige = { site, type: site ? "depot" : "complet", region, taux, lignes: Array.from({ length: 1 + Math.floor(alea() * 6) }, (_, k) => ({ cle: "x" + k, nom: "Ligne " + k, montant: centsAlea(200000, alea() < 0.8) / 100 })),
+        mensuels: alea() < 0.5 ? Array.from({ length: 1 + Math.floor(alea() * 3) }, (_, k) => ({ cle: "lms_forfait_m" + k + "_lancement", nom: "Mensuel " + k, montant: centsAlea(30000) / 100 })) : [] };
+      if (alea() < 0.3) d.fige.lignes.push({ cle: "rabais", nom: "Rabais", montant: -centsAlea(5000) / 100 });
+      if (somme(d.fige.lignes.map(l => l.montant)) <= 0) d.fige.lignes.push({ cle: "y", nom: "Ligne y", montant: 100.01 });
+      vus.figes++;
+    }
+    const c = SO.chiffrer(CAT, d), cents = c.lignes.map(l => l.cents), quoi = `${d.id} (${region}, ${c.type}) ${JSON.stringify(cents)}`;
+    const [dep, sol] = c.type === "depot" ? arMoities(cents) : [cents, []];
+    const fD = arFacture(dep, taux), fS = arFacture(sol, taux);
+    assert.equal(c.premier, fD, quoi + " : dépôt (ou paiement complet) = la facture Stripe");
+    assert.equal(c.reste, fS, quoi + " : solde du contrat = la facture Stripe du solde");
+    assert.equal(c.total, fD + fS, quoi + " : dépôt + solde = total du contrat, au cent près");
+    assert.equal(c.sous, somme(cents), quoi + " : sous-total");
+    assert.deepEqual(c.tx.map(t => t.montant), arTaxesFacture(dep, taux).map((x, k) => x + arTaxesFacture(sol, taux)[k]), quoi + " : chaque taxe du contrat = la somme de celles des deux factures");
+    assert.equal(c.sous + somme(c.tx.map(t => t.montant)), c.total, quoi + " : sous-total + taxes = total");
+    assert.equal(c.totalM, arFacture(c.mensuels.map(m => m.cents), taux), quoi + " : mensualité = la facture mensuelle");
+    // l'exemplaire du contrat (parcours.js) écrit ces montants
+    const contrat = PAr.paContrat(CAT, d, null, c, { paye: c.premier }).join("\n").replace(/\u00a0/g, " ");
+    assert.ok(contrat.includes(`Total : ${fmtC(c.total)}, taxes incluses`), quoi + " : total du contrat");
+    if (c.type === "depot") assert.ok(contrat.includes(`Dépôt de 50 % payé : ${fmtC(fD)} · Solde, payable à l'approbation du site : ${fmtC(fS)}`), quoi + " : dépôt et solde du contrat\n" + contrat);
+    for (const t of c.tx) assert.ok(contrat.includes(`${t.nom} (${String(t.pct).replace(".", ",")} %) : ${fmtC(t.montant)}`), quoi + " : taxe " + t.nom);
+    // prix figés à l'émission (figer.js) : même calcul
+    if (!d.fige && !d.ajustements.length) { const b = FGr.fgCalculer(CAT, d, "lancement").base; assert.deepEqual([b.total, b.premier, b.solde, b.taxes], [c.total, c.premier, c.reste, c.tx], quoi + " : prix figés = soumission"); }
+    vus[region]++; vus[c.type]++; if (c.mensuels.length) vus.mensuels++;
+    const ecart = Math.abs(arAncien(cents, taux) - c.total); if (ecart) { vus.ecarts[region]++; vus.maxEcart = Math.max(vus.maxEcart, ecart); }
+  }
+  assert.ok(vus.QC > 500 && vus.ON > 500 && vus.depot > 500 && vus.complet > 200 && vus.mensuels > 300 && vus.figes > 300, "paniers variés : " + JSON.stringify(vus));
+  assert.ok(vus.ecarts.QC > 100 && vus.ecarts.ON > 100, "assez de demi-cents pour que l'ancien calcul se trompe : " + JSON.stringify(vus.ecarts));
+
+  // 2. Les trois cas de la répétition (soldes écrits dans le contrat, puis facturés) : maintenant, le contrat dit ce que Stripe facture.
+  const arD = (projet, region) => ({ id: "LMS-000000-ARRP", recu: "2026-12-19T12:00:00Z", entreprise: "Argent Exemple", nom: "Alex Argent", contact: "alex@exemple.ca", region, ajustements: [], donnees: { depart: "toiture-soumission", options: [], forfaits_mensuels: [], region, ...projet } });
+  const CAS = {
+    A: { projet: { gamme: "essentiel", mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] }, region: "QC", ancien: 15981, solde: 15982 },
+    B: { projet: { gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique" }, region: "QC", ancien: 63061, solde: 63066 },
+    C: { projet: { gamme: "minimaliste", options: ["rdv", "portail"], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"] }, region: "ON", ancien: 69832, solde: 69836 }
+  };
+  for (const [k, x] of Object.entries(CAS)) {
+    const c = SO.chiffrer(CAT, arD(x.projet, x.region)), cents = c.lignes.map(l => l.cents);
+    assert.equal(arAncien(cents, CAT.taxes[x.region]) - c.premier, x.ancien, `cas ${k} : l'ancien contrat écrivait ce solde`);
+    assert.deepEqual([c.reste, arFacture(arMoities(cents)[1], CAT.taxes[x.region]), c.total], [x.solde, x.solde, c.premier + x.solde], `cas ${k} : contrat = facture du solde (${fmtC(x.solde)})`);
+  }
+
+  // 3. Bout en bout : la page, le courriel de la soumission, les avis à LMS, l'exemplaire du contrat et les deux factures Stripe (et la
+  //    mensualité) donnent les mêmes montants, au Québec et en Ontario, avec et sans forfait mensuel ; un client qui passe à l'Ontario.
+  let ipAr = 0, r, j;
+  const arVider = async () => { await Promise.all(waits); waits.length = 0; const m = [...sent]; sent.length = 0; return m; };
+  const arPoster = (jt, corps) => W.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "4.9.9.9" }, body: new URLSearchParams(corps).toString() }), envAr, ctx);
+  const arChiffre = (ref, jt) => { const row = rows.find(x => x.id === ref), so = soums.find(x => x.jeton === jt), fx = fgT.get(so.demande + "|" + so.cree);
+    return SO.chiffrer(CAT, { ...row, donnees: JSON.parse(row.donnees), fige: fx ? { ...fx, ...JSON.parse(fx.prix) } : null, ajustements: [] }); };
+  const ADR = { QC: { rue: "12, rue Exemple", ville: "Gatineau", code_postal: "J8Y 1A1" }, ON: { rue: "250, rue Exemple", ville: "Ottawa", code_postal: "K2P 0A1" } };
+  const parcours = async ({ ref, projet, region, adresse = region }) => {
+    const contact = ref.toLowerCase() + "@exemple.ca", aLms = m => m.to[0].email_address.address === "info@lmsdigital.ca", texte = h => h.replace(/&#39;/g, "'");
+    await arVider();
+    r = await W.fetch(req({ ...bonne, entreprise: "Argent Exemple", nom: "Alex Argent", contact, options: "", projet: { ref, depart: "toiture-soumission", forfaits_mensuels: [], ...projet, region, totaux: { avant_taxes: 0 } } }, { h: { "CF-Connecting-IP": "4.9.0." + (++ipAr) } }), envAr, ctx);
+    j = await r.json(); assert.equal(r.status, 201, JSON.stringify(j));
+    const jt = j.soumission.split("/s/")[1], m0 = await arVider();
+    const vu = { courrielSo: m0.find(m => m.to[0].email_address.address === contact).textbody, nouvelle: m0.find(m => aLms(m) && m.subject.startsWith("Nouvelle demande")).textbody };
+    vu.page0 = texte(await (await W.fetch(new Request(API + "/s/" + jt), envAr, ctx)).text());
+    const c0 = arChiffre(ref, jt);
+    // acceptation (adresse de l'entreprise) ; province différente : nouveau montant montré, puis confirmé
+    r = await arPoster(jt, { accepte: "1", ...ADR[adresse] });
+    if (adresse !== region) { assert.equal(r.status, 200, ref + " : taxes changées, à confirmer"); r = await arPoster(jt, { accepte: "1", ...ADR[adresse], taxes: adresse }); }
+    assert.equal(r.status, 303, ref + " : accepté, vers Stripe");
+    const fDep = [...st.invoices.values()].at(-1), m1 = await arVider();
+    vu.acceptee = m1.find(m => aLms(m) && m.subject.startsWith("Soumission acceptée")).textbody;
+    // dépôt payé : l'exemplaire du contrat part au client
+    const corps = JSON.stringify({ id: "evt_ar_" + fDep.id, type: "invoice.paid", data: { object: { id: fDep.id, total: fDep.total, number: fDep.number, customer: fDep.customer, metadata: fDep.metadata } } });
+    r = await W.fetch(new Request(API + "/stripe/webhook", { method: "POST", headers: { "Stripe-Signature": await signer(corps) }, body: corps }), envAr, ctx); assert.equal(r.status, 200);
+    vu.contrat = (await arVider()).find(m => m.to[0].email_address.address === contact && m.subject.startsWith("Merci !")).textbody;
+    vu.page = texte(await (await W.fetch(new Request(API + "/s/" + jt), envAr, ctx)).text());
+    // solde à l'approbation : la deuxième facture
+    j = await (await admin("/admin/facturer", { id: ref, type: "solde" }, envAr)).json(); assert.equal(j.ok, true, j.erreur);
+    const fSol = st.invoices.get(j.facture.id), c = arChiffre(ref, jt), Q = ref + " (" + adresse + ")";
+    assert.deepEqual([fDep.metadata.type, fSol.metadata.type], ["depot", "solde"]);
+    assert.deepEqual(fDep.default_tax_rates, adresse === "ON" ? ["txr_tvh"] : ["txr_tps", "txr_tvq"], Q + " : taxes de la province de l'adresse");
+    // LA règle : les deux factures font le total du contrat, au cent près
+    assert.equal(fDep.total + fSol.total, c.total, Q + " : dépôt + solde facturés = total du contrat");
+    assert.deepEqual([fDep.total, fSol.total], [c.premier, c.reste], Q + " : chaque facture = le montant écrit");
+    assert.equal(fDep.sous_total + fSol.sous_total, c.sous, Q + " : sous-total");
+    const T = fmtC(c.total), P = fmtC(c.premier), R = fmtC(c.reste);
+    assert.ok(vu.page.includes(`<td>Total</td><td>${T}</td>`) && vu.page.includes(P) && vu.page.includes(`<span>${R}</span>`), Q + " : page de la soumission");
+    for (const t of c.tx) assert.ok(vu.page.includes(fmtC(t.montant)) && vu.contrat.includes(`${t.nom} (${String(t.pct).replace(".", ",")} %) : ${fmtC(t.montant)}`), Q + " : taxe " + t.nom);
+    for (const t of [`Total : ${T} taxes incluses.`, `Premier paiement demandé : ${P}.`, `Solde, à l'approbation du site : ${R}.`]) assert.ok(vu.acceptee.includes(t), Q + " : avis « Soumission acceptée » : " + t + "\n" + vu.acceptee);
+    for (const t of [`Total : ${T}, taxes incluses`, `Dépôt de 50 % payé : ${P} (facture ${fDep.number}) · Solde, payable à l'approbation du site : ${R}`]) assert.ok(vu.contrat.includes(t), Q + " : exemplaire du contrat : " + t + "\n" + vu.contrat);
+    if (adresse === region) {                  // même province du début à la fin : la soumission envoyée disait déjà ces montants
+      assert.equal(c0.total, c.total);
+      assert.ok(vu.courrielSo.includes(`est prête : ${T} taxes incluses.`) && vu.courrielSo.includes(`Le solde (${R}) est payable seulement quand vous approuvez le site`), Q + " : courriel de la soumission\n" + vu.courrielSo);
+      assert.ok(vu.page0.includes(`<td>Total</td><td>${T}</td>`) && vu.page0.includes(`Le solde (${R}) seulement quand vous approuvez le site.`), Q + " : page avant l'acceptation");
+    }
+    // mensualités : la facture mensuelle de Stripe (une ligne par forfait, taxes par ligne) = la mensualité du contrat
+    if (c.mensuels.length) {
+      j = await (await admin("/admin/abonner", { id: ref }, envAr)).json(); assert.equal(j.ok, true, j.erreur);
+      const ab = st.subs.at(-1), tx = ab.default_tax_rates.map(id => st.taxes.find(t => t.id === id));
+      const mois = somme(ab.items.data.map(i => i.price.unit_amount + somme(tx.map(t => Math.round(i.price.unit_amount * t.percentage / 100)))));
+      assert.equal(mois, c.totalM, Q + " : mensualité facturée = mensualité du contrat");
+      assert.ok(vu.contrat.includes(`sans engagement : ${fmtC(c.totalM)} par mois, taxes incluses`), Q + " : mensualité dans le contrat");
+    }
+    return { ...vu, c, jt, fDep, fSol };
+  };
+  const vA = await parcours({ ref: "LMS-261219-ARA1", projet: CAS.A.projet, region: "QC" });
+  assert.equal(vA.fSol.total, CAS.A.solde, "Québec, avec forfait : le solde facturé est celui du contrat (159,82 $)");
+  const vB = await parcours({ ref: "LMS-261219-ARB1", projet: CAS.B.projet, region: "QC" });
+  assert.equal(vB.fSol.total, CAS.B.solde, "Québec, sans forfait (boutique) : 630,66 $");
+  const vC = await parcours({ ref: "LMS-261219-ARC1", projet: CAS.C.projet, region: "ON" });
+  assert.equal(vC.fSol.total, CAS.C.solde, "Ontario (TVH), avec forfait et portail mensuel : 698,36 $");
+
+  // 4. Haut de gamme : l'option avancée comprise (projet.avancee) et ce que le client a retiré sont dits dans le libellé de la ligne de la gamme,
+  //    sur la page, dans l'exemplaire du contrat, sur les factures Stripe et dans l'avis « Nouvelle demande ».
+  const pH = (o = {}) => ({ depart: "electricite-local", gamme: "haut", options: [], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", ...o });
+  const nomH = p => S.lignesProjet(CAT, p).lignes[0].nom, descH = p => S.descriptionLigne(CAT, "gamme_haut", p);
+  assert.equal(nomH(pH()), "Design : gamme Haut de gamme (rédaction des textes, version anglaise et rendez-vous en ligne compris)", "rendez-vous (choisi d'avance)");
+  assert.equal(nomH(pH({ avancee: "rdv" })), nomH(pH()), "rendez-vous choisi");
+  assert.equal(nomH(pH({ avancee: "modele3d" })), "Design : gamme Haut de gamme (rédaction des textes, version anglaise et modèle 3D de base compris)", "modèle 3D choisi : « de base », jamais l'option payante « interactif »");
+  assert.equal(nomH(pH({ inclus_retires: ["anglais"] })), "Design : gamme Haut de gamme (rédaction des textes et rendez-vous en ligne compris, sans version anglaise)", "retrait : dit dans le libellé");
+  assert.equal(nomH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] })), "Design : gamme Haut de gamme (rédaction des textes et version anglaise comprises, sans modèle 3D de base)", "option avancée retirée");
+  assert.equal(nomH(pH({ inclus_retires: ["redaction", "anglais", "rdv"] })), "Design : gamme Haut de gamme (sans rédaction des textes, version anglaise ni rendez-vous en ligne)", "tout retiré");
+  assert.equal(nomH(pH({ inclus_retires: ["redaction"], avancee: "toString" })), "Design : gamme Haut de gamme (version anglaise et rendez-vous en ligne compris, sans rédaction des textes)", "valeur forgée : le rendez-vous, par défaut");
+  for (const g of ["essentiel", "minimaliste"]) assert.equal(nomH(pH({ gamme: g, avancee: "modele3d", inclus_retires: ["anglais"] })), "Design : gamme " + CAT.gammes.find(x => x.id === g).nom, g + " : rien de compris, libellé inchangé");
+  assert.equal(S.lignesProjet(CAT, pH({ avancee: "modele3d", inclus_retires: ["anglais"] })).total, haut.prix + 199, "le libellé ne change pas le prix");
+  // ce que la ligne comprend (LPC, art. 54.4 d) : l'option choisie, avec le texte lu dans le configurateur (desc_inclus), plus « au choix »
+  assert.ok(descH(pH()).includes("Rendez-vous en ligne inclus (option avancée choisie) : " + haut.desc_inclus.rdv.charAt(0).toLowerCase() + haut.desc_inclus.rdv.slice(1, -1)) && !descH(pH()).includes("au choix"), descH(pH()));
+  assert.ok(descH(pH({ avancee: "modele3d" })).includes("Modèle 3D de base inclus (option avancée choisie) : un modèle 3D de base, fait en code") && !/rendez-vous/i.test(descH(pH({ avancee: "modele3d" }))), descH(pH({ avancee: "modele3d" })));
+  assert.ok(!/option avancée/.test(descH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] }))) && descH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] })).includes(haut.sans_inclus.modele3d.replace(/\.$/, "")), "option avancée retirée : la phrase lue par le client, plus l'option");
+  assert.equal(S.ligneInclusGardes(S.inclusGamme(CAT, pH({ avancee: "modele3d", inclus_retires: ["anglais"] }))), "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Modèle 3D de base (option avancée choisie)");
+  assert.equal(S.ligneInclusRetires(S.inclusGamme(CAT, pH({ avancee: "modele3d", inclus_retires: ["modele3d"] }))), `Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Modèle 3D de base (option avancée choisie ; « ${haut.sans_inclus.modele3d} »)`);
+  assert.equal(S.ligneInclusGardes(null) + S.ligneInclusGardes(S.inclusGamme(CAT, pH({ gamme: "essentiel" }))), "", "hors Haut de gamme : rien");
+
+  // 4 bis. Bout en bout. D : modèle 3D choisi, Version anglaise retirée, Québec choisi mais adresse en Ontario (S9 : projet.region suit).
+  //        E : rendez-vous choisi d'avance, Ontario du début à la fin, sans forfait mensuel.
+  const vD = await parcours({ ref: "LMS-261219-ARD1", projet: pH({ avancee: "modele3d", inclus_retires: ["anglais"], options: ["page"], forfaits_mensuels: ["hebergement"] }), region: "QC", adresse: "ON" });
+  const vE = await parcours({ ref: "LMS-261219-ARE1", projet: pH({ mise_en_ligne: "express" }), region: "ON" });
+  for (const [v, nom, desc, garde] of [
+    [vD, "Design : gamme Haut de gamme (rédaction des textes et modèle 3D de base compris, sans version anglaise)", "Modèle 3D de base inclus (option avancée choisie)", "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Modèle 3D de base (option avancée choisie)"],
+    [vE, "Design : gamme Haut de gamme (rédaction des textes, version anglaise et rendez-vous en ligne compris)", "Rendez-vous en ligne inclus (option avancée choisie)", "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Version anglaise, Rendez-vous en ligne (option avancée choisie)"]]) {
+    assert.ok(v.page.includes(`<td>${nom}<small class="desc">`) && v.page.includes(desc), "page de la soumission : " + nom);
+    assert.ok(v.contrat.includes(`- ${nom} · ${fmtC(haut.prix * 100)}`) && v.contrat.includes(desc), "exemplaire du contrat : " + nom + "\n" + v.contrat);
+    assert.ok(v.nouvelle.includes(garde), "avis « Nouvelle demande » : " + garde + "\n" + v.nouvelle);
+    for (const [f, suffixe] of [[v.fDep, " · dépôt 50 %"], [v.fSol, " · solde 50 %"]]) assert.ok(st.items.some(i => i.invoice === f.id && i.description === nom + suffixe), "facture Stripe : " + nom + suffixe);
+  }
+  assert.ok(vD.nouvelle.includes(`Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Version anglaise (« ${haut.sans_inclus.anglais} »)`), "avis : le retrait");
+  assert.ok(!vE.nouvelle.includes("retiré par le client"), "rien de retiré : rien de plus");
+  const fgD = fgT.get(soums.find(x => x.jeton === vD.jt).demande + "|" + soums.find(x => x.jeton === vD.jt).cree);
+  assert.equal(JSON.parse(fgD.prix).lignes[0].nom, "Design : gamme Haut de gamme (rédaction des textes et modèle 3D de base compris, sans version anglaise)", "libellé figé avec la soumission (prix figés)");
+  // soumission figée avant ce libellé (« Design : gamme Haut de gamme », nu) : le libellé d'aujourd'hui, d'après le projet ; prix inchangé
+  { const pV = pH({ avancee: "modele3d" }), fV = FGr.fgCalculer(CAT, { id: "LMS-000000-ARV1", recu: "2026-12-18T12:00:00Z", region: "QC", donnees: pV }, "lancement");
+    fV.lignes[0].nom = "Design : gamme Haut de gamme";
+    const lV = S.lignesProjet(CAT, pV, { fige: fV });
+    assert.deepEqual([lV.lignes[0].nom, lV.lignes[0].montant, lV.total], ["Design : gamme Haut de gamme (rédaction des textes, version anglaise et modèle 3D de base compris)", haut.prix, fV.lignes.reduce((t, l) => t + l.montant, 0)], "ancien libellé figé : complété");
+    fV.lignes[0].nom = "Design : gamme Haut de gamme (autre texte figé)";
+    assert.equal(S.lignesProjet(CAT, pV, { fige: fV }).lignes[0].nom, "Design : gamme Haut de gamme (autre texte figé)", "un libellé figé complet ne bouge jamais"); }
+
+  // 5. S9 : la province des taxes est la même partout ; projet.region (donnees) suit la colonne region quand l'adresse est en Ontario.
+  const rowD = rows.find(x => x.id === "LMS-261219-ARD1"), dD = JSON.parse(rowD.donnees);
+  assert.deepEqual([rowD.region, dD.region, dD.adresse_affaires.province, dD.adresse_affaires.region_choisie], ["ON", "ON", "ON", "QC"], "projet.region suit l'adresse (la province choisie au départ reste notée)");
+  const cmdD = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261219-ARD1/commande.json").at(-1).contenu, "base64").toString());
+  assert.deepEqual([cmdD.region, cmdD.projet.region], ["ON", "ON"], "commande.json : une seule province");
+  assert.deepEqual([JSON.parse(rows.find(x => x.id === "LMS-261219-ARA1").donnees).region, rows.find(x => x.id === "LMS-261219-ARA1").region], ["QC", "QC"], "même province : rien ne change");
+  await arVider();
+  console.log(`Argent : dépôt + solde = total du contrat au cent près sur ${N} paniers (QC ${vus.QC}, ON ${vus.ON} ; ${vus.depot} sites, ${vus.complet} paiements complets, ${vus.mensuels} avec mensualités ; l'ancien calcul se trompait sur ${vus.ecarts.QC + vus.ecarts.ON}, jusqu'à ${vus.maxEcart} ¢) ; bout en bout (5 commandes, QC et ON, avec et sans forfait) : page, courriel, avis, contrat, factures du dépôt et du solde, mensualité ; option avancée du Haut de gamme dans le libellé, la description, l'avis et les factures ; projet.region suit l'adresse`);
+}
+
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
-let nbE2E = 0, nbInclE2E = 0;
+let nbE2E = 0, nbInclE2E = 0, nbTotE2E = 0;
 if (process.env.E2E_DIR) {
   const { readdirSync } = await import("node:fs");
   for (const f of readdirSync(process.env.E2E_DIR).filter(n => /^charge-\d+\.json$/.test(n))) {
@@ -7378,6 +7572,12 @@ if (process.env.E2E_DIR) {
     const dd = (await (await admin("/admin/demandes", null, envS)).json()).demandes.find(x => x.id === d.projet.ref);
     assert.ok(dd && dd.calcul && !dd.calcul.erreur, f + " : calcul serveur impossible : " + JSON.stringify(dd && dd.calcul));
     assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
+    // taxes et total taxes incluses : le configurateur (site.js › totaux) suit la règle du serveur (stripe.js › facturesCents : dépôt + solde)
+    if (!etudeE && typeof d.projet.totaux.total === "number") {
+      const cS = SO.chiffrer(CAT, { ...dd, ajustements: [] });
+      assert.deepEqual([Math.round(d.projet.totaux.total * 100), Math.round(d.projet.totaux.taxes * 100)], [cS.total, cS.total - cS.sous], f + " : le site et le serveur ne donnent pas le même total taxes incluses");
+      nbTotE2E++;
+    }
     // option comprise dans la gamme retirée dans le configurateur (Haut de gamme) : jamais facturée, gardée par le serveur pour la production
     const inc = S.OPTIONS_DE_GAMME[d.projet.gamme] || [];
     assert.ok(!dd.calcul.lignes.some(l => inc.some(o => l.cle === "opt_" + o)), f + " : option comprise dans la gamme facturée");
@@ -7468,4 +7668,4 @@ if (process.env.E2E_DIR) {
   console.log(`Typographie (data/typo.json) : build.py, navigateur et serveur d'accord sur ${echantillons.length} textes (dont ${Math.min(4, brutes.length)} pages entières) ; ${PAGES_BRUTES.length} pages et ${COURRIELS_BRUTS.length} courriels sans espace sécable avant : ; ? ! » $ % ni entité HTML ; ${(ms * 1000).toFixed(0)} µs pour une page de ${Math.round(grosse.length / 1000)} ko`);
 }
 
-console.log(`Tous les tests passent${nbE2E ? ` (dont ${nbE2E} vraies demandes du navigateur, ${nbInclE2E} avec une option du Haut de gamme retirée)` : ""} : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);
+console.log(`Tous les tests passent${nbE2E ? ` (dont ${nbE2E} vraies demandes du navigateur, ${nbInclE2E} avec une option du Haut de gamme retirée, ${nbTotE2E} au même total taxes incluses que le site)` : ""} : ${rows.length} demandes, ${arts.length} articles et ${nbPrix} prix synchronisés en ${tours} lots, ${st.invoices.size} factures, ${st.subs.length} abonnement, ${st.appels} appels Stripe simulés.`);
