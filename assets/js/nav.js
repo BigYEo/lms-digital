@@ -2,8 +2,7 @@
    - Mémoire de l'onglet (LMSMemo) : nom de l'entreprise, logo créé, domaine vérifié suivent d'une page à l'autre
      (sessionStorage, ou en mémoire si le navigateur le refuse).
    - Menu cellulaire : popover natif (fonctionne sans script) ; repli pour les navigateurs qui ne le connaissent pas.
-   - Barre du bas : cachée sur /soumission/ quand le configurateur et sa propre barre sont à l'écran.
-   - Accueil : aperçu des modèles qui change tout seul (moteur LMSCore de site.js).
+   - Barre du bas : cachée sur /soumission/ quand l'assistant est à l'écran.
    - Rechargement et retour : la page revient où le visiteur était (position gardée dans l'onglet, « lms-defil »).
    Chargé en premier (defer) ; le reste attend DOMContentLoaded, quand site.js a déjà tourné. */
 (function () {
@@ -97,64 +96,10 @@
     $$(".pg-carte, .pg-suite-a").forEach(c => io.observe(c));
   }
 
-  /* ------------------------------------------------------------ accueil : un modèle après l'autre dans le cadre du héros */
-  function accueil() {
-    const D = $("#acD"), P = $("#acP"), C = window.LMSCore, cat = $("#catalogue");
-    if (!D || !P || !C || !cat) return;
-    let CAT; try { CAT = JSON.parse(cat.textContent); } catch (e) { return; }
-    const T = Object.fromEntries(CAT.templates.map(t => [t.id, t]));
-    const SEQ = ["toiture-soumission", "resto-reservation", "electricite-local", "boutique-locale", "deneigement-saison", "design-luxe"].filter(id => T[id]);
-    if (!SEQ.length) return;
-    const url = $("#acUrl"), leg = $("#acLeg");
-    const slug = n => window.LMSMarque ? LMSMarque.slug(n) : n.toLowerCase().replace(/[^a-z0-9]+/g, "") + ".ca";
-    let nom = LMSMemo.lire("lms-nom") || "";
-    const L = {}; let i = 0, ecoule = 0, z = 1, vu = true;
-    const idle = f => (window.requestIdleCallback || (cb => setTimeout(cb, 400)))(f);
-    const monter = id => L[id] || (L[id] = { d: C.monter(D, T[id], "d"), p: C.monter(P, T[id], "p") });
-    const cacher = m => { m.d.layer.style.visibility = m.p.layer.style.visibility = "hidden"; };
-    function legende() {
-      const t = T[SEQ[i]];
-      if (leg) leg.textContent = `Modèle ${t.metier} : ${t.type.charAt(0).toLowerCase() + t.type.slice(1)}`;
-      if (url) url.textContent = nom ? slug(nom) : slug(t.apercu.marque);
-    }
-    function montrer(k, anim) {
-      const id = SEQ[k], m = monter(id); z++;
-      [m.d, m.p].forEach(x => {
-        x.layer.style.zIndex = z; x.layer.style.visibility = "visible";
-        x.layer.classList.remove("enter"); if (anim) { void x.layer.offsetWidth; x.layer.classList.add("enter"); }
-        C.defiler(x, 0);
-      });
-      setTimeout(() => Object.keys(L).forEach(o => { if (o !== SEQ[i]) cacher(L[o]); }), 1150);
-      i = k; ecoule = 0; legende();
-      idle(() => { const n = SEQ[(k + 1) % SEQ.length]; if (!L[n]) cacher(monter(n)); });   // le suivant, prêt d'avance
-    }
-    montrer(0, false);
-    document.addEventListener("lms:nom", e => { nom = e.detail || ""; legende(); });
-    if (RM) return;                              // mouvement réduit : un seul modèle, immobile
-    if ("IntersectionObserver" in window) new IntersectionObserver(es => { vu = es[0].isIntersecting; }).observe(D);
-    // bouton pour arrêter ou relancer le défilement (WCAG 2.2.2 : tout mouvement de plus de 5 s peut être arrêté)
-    let arret = false; const pb = $("#acPause");
-    if (pb) {
-      pb.hidden = false;
-      pb.addEventListener("click", () => {
-        arret = !arret; pb.classList.toggle("arret", arret);
-        $(".sr", pb).textContent = arret ? "Relancer le défilement des modèles" : "Arrêter le défilement des modèles";
-      });
-    }
-    const doux = p => p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-    C.ajouter(S => {
-      if (!vu || document.hidden || arret) return;
-      ecoule += S.dt;
-      const m = L[SEQ[i]], p = Math.min(1, ecoule / 4600), y = .34 * doux(Math.min(1, p / .85));
-      C.defiler(m.d, y); C.defiler(m.p, y);
-      if (p >= 1) montrer((i + 1) % SEQ.length, true);
-    });
-  }
-
   /* ------------------------------------------------------------ position de défilement : rechargement et historique
      Rechargement (F5, bouton, glisser vers le bas sur cellulaire) ou retour sans cache : la page revient où le visiteur était.
      Nouvelle visite ou lien vers une autre page : en haut, ou à l'ancre du lien, comme d'habitude (le navigateur s'en charge).
-     Le navigateur le faisait seul, mais trop tôt et mal : avant que site.js monte le configurateur ou le bandeau d'un lien d'aperçu
+     Le navigateur le faisait seul, mais trop tôt et mal : avant que site.js monte l'assistant ou le bandeau d'un lien d'aperçu
      (sur /soumission/ au cellulaire, le visiteur retombait dans les questions, 2 000 px plus bas), avant les polices (15 à 35 px
      de décalage) et en défilant doucement depuis le haut (scroll-behavior: smooth). Ici, mode manuel :
      - chaque entrée de l'historique a un identifiant (history.state.lmsDefil, gardé au rechargement et au retour) ; sa position
@@ -372,5 +317,5 @@
   })();
 
   defilement(); menu(); entete();
-  document.addEventListener("DOMContentLoaded", () => { dock(); apparitions(); vignettes(); accueil(); infolettre(); });
+  document.addEventListener("DOMContentLoaded", () => { dock(); apparitions(); vignettes(); infolettre(); });
 })();

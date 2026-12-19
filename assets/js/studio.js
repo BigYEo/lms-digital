@@ -200,16 +200,23 @@
   function monterSite() {
     const C = window.LMSCore, vp = $("#bcVp"); if (!C || !vp) return;
     const s = st(), k = s.couleurs, per = N.PERS[s.perso];
-    if (!ui.tplChoisi) ui.tpl = (N.MET[s.metier] || N.MET.autre).tpl;
-    const T = CAT.templates.find(x => x.id === ui.tpl) || CAT.templates[0];
+    const T = modele(s) || CAT.templates[0];
     $("#bcTpl").value = T.id; $("#bcUrl").textContent = s.domaine;
     if (vpM) C.demonter(vpM);
     vpM = C.monter(vp, T, "d", { marque: { nom: s.nom, pal: [k.paper, k.ink, k.ac, k.mid], polices: [per.police, per.texte_police], logo: M.logo(s, "clair", { slogan: false }) } });
     vpM.layer.classList.add("fade");
     liens(s);
   }
+  // modèle du futur site : celui du métier, tant que le visiteur n'en a pas choisi un autre
+  function modele(s) {
+    if (!ui.tplChoisi) ui.tpl = (N.MET[s.metier] || N.MET.autre).tpl;
+    return CAT.templates.find(x => x.id === ui.tpl);
+  }
+  /* Lien et note sous « Et sur votre futur site » : remplis dès le premier rendu (rendre), pas seulement quand le mini-site est
+     monté (monterSite, 260 ms plus tard). Sur ordinateur, la colonne de texte est centrée à côté de l'aperçu : une note ajoutée
+     après coup la faisait grandir et remontait le titre au-dessus d'elle pendant que nav.js rétablissait la position. */
   function liens(s) {
-    const T = CAT.templates.find(x => x.id === ui.tpl);
+    const T = modele(s);
     const a = $("#stSite");
     if (T) {
       a.href = `${RACINE}soumission/?modele=${encodeURIComponent(T.id)}&marque=kit`;
@@ -373,7 +380,8 @@
       const t = (S.t / 9000) % 2, p = t < 1 ? t : 2 - t;
       window.LMSCore.defiler(vpM, .5 - .5 * Math.cos(Math.PI * p));
     });
-    planifier(true);
+    // premier rendu tout de suite (avant DOMContentLoaded) : le studio a sa hauteur finale quand nav.js rétablit la position
+    rendre(); planifier(true);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();
