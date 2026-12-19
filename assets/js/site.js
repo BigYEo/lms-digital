@@ -691,8 +691,9 @@
       const s = this.st; let q, touche = false;
       try { q = new URLSearchParams(location.search); } catch (e) { q = new URLSearchParams(""); }
       const md = q.get("modele"), nomQ = texteLibre(q.get("nom")); let lienPris = false;
-      const partir = id => { if (s.metier !== id || s.branche !== "site") { Object.assign(s, { branche: "site", metier: id, besoin: null, budget: null, gamme: null, opts: [] }); } s.choixLe = Date.now(); touche = true; };
-      if (md && (estModele(md) || md === "sur-mesure")) { partir(md); if (nomQ && estModele(md)) LIEN.noter(md, nomQ, s.choixLe); }
+      let autre = false;      // le lien ouvre un autre projet que celui gardé
+      const partir = id => { if (s.metier !== id || s.branche !== "site") { autre = !!s.metier; Object.assign(s, { branche: "site", metier: id, besoin: null, budget: null, gamme: null, opts: [] }); } s.choixLe = Date.now(); touche = true; };
+      if (md && (estModele(md) || md === "sur-mesure")) { partir(md); if (nomQ && estModele(md)) LIEN.noter(md, nomQ, s.choixLe); else autre = false; }
       else if (md === "marque") { s.branche = "marque"; touche = true; }
       else if (q.get("existant") === null && !q.get("marque") && !q.get("besoin")) {
         // Arrivée par un autre bouton (« Obtenir mon prix » du menu…) : le lien d'aperçu ouvert dans cet onglet gagne s'il est plus
@@ -702,6 +703,8 @@
         else if (!s.metier && s.branche === "site" && !q.toString()) { const mm = MEMO.lire("lms-modele"); if (estModele(mm)) { partir(mm); touche = false; } }
       }
       { const n = nomQ || texteLibre(MEMO.lire("lms-nom")); if (n) this.contact.entreprise = n; }     // nom tapé sur /sites/ ou /marque/, ou venu du lien : repris aux coordonnées
+      // lien d'aperçu d'une autre entreprise : le nom de domaine choisi pour la précédente ne suit pas
+      if (autre && (nomQ || lienPris)) { s.domaine = ""; s.domaineA = null; if (!q.get("domaine")) MEMO.ecrire("lms-domaine", ""); }
       const ex = q.get("existant"); if (ex !== null && CAT.existant) { s.branche = "existant"; if (EXB[ex]) s.existant.but = ex; touche = true; }
       if (q.get("besoin") === "particulier") { s.branche = "particulier"; touche = true; }
       const g = q.get("gamme"); if (g && GAM[g]) { s.budget = g; s.gamme = null; touche = true; }

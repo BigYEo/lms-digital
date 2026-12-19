@@ -10,7 +10,7 @@
   "modeles": [
     {
       "id": "accuse_reception",
-      "declencheur": "Demande reçue par le configurateur",
+      "declencheur": "Demande reçue par l'assistant de /soumission/",
       "delai": "Immédiat",
       "objet": "Demande {code} reçue : votre soumission arrive d'ici 24 h",
       "texte": "Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (le prix exact est celui de votre soumission)\n\nLa suite :\n1. On vérifie votre projet.\n2. Vous recevez votre soumission écrite d'ici 24 h, avec un lien pour l'accepter.\n3. Vous l'acceptez et payez en ligne le dépôt de 50 % (le montant complet pour une commande de marque seule). Pour un site, vous remplissez ensuite le questionnaire de démarrage : la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"

@@ -213,7 +213,7 @@
     const a = $("#stSite");
     if (T) {
       a.href = `${RACINE}soumission/?modele=${encodeURIComponent(T.id)}&marque=kit`;
-      $("#stSiteN").textContent = `Modèle «${NB}${T.type}${NB}» (${T.metier}). Le configurateur affiche le total du site et du logo avant tout paiement${NB}; vous y choisissez aussi votre forfait de marque.`;
+      $("#stSiteN").textContent = `Modèle «${NB}${T.type}${NB}» (${T.metier}). L'assistant affiche le total du site et du logo avant tout paiement${NB}; vous y choisissez aussi votre forfait de marque.`;
     }
   }
   function recap(s) {

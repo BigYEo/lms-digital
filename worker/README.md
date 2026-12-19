@@ -1,6 +1,35 @@
 # Réception des demandes et paiements — Cloudflare Worker
 
-Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site envoie la demande en JSON à `https://api.lmsdigital.ca/demande`.
+Reçoit les demandes de l'assistant de `/soumission/`. Le site envoie la demande en JSON à `https://api.lmsdigital.ca/demande`.
+
+## Grille 3 (19 décembre 2026) : un seul prix, forfait annuel, offre courte
+
+Décisions de Simon : plus aucun solde (ni prix de lancement, ni prix régulier) ; sites à 299 $, 799 $ et 1 999 $ ; l'hébergement se
+paie **par année**, dans un seul forfait annuel de 149 $ (hébergement, nom de domaine .ca, sécurité, surveillance) ; le client ne voit
+qu'une offre courte ; le reste est « sur mesure », chiffré à la demande.
+
+- **Demandes de l'assistant** : `projet.grille === 3`. Sans ce champ (demande reçue avant, vieille page ouverte), les règles d'avant
+  s'appliquent telles quelles (option avancée au choix, mise en ligne payante, déménagement d'un site en fichiers HTML) : les sections
+  plus bas qui parlent de prix de lancement, d'Hébergement, de Courriel pro, de Tranquillité, de Croissance ou du configurateur
+  décrivent ce comportement gardé pour les demandes en cours. Une soumission figée (`figer.js`) garde ses prix, quels qu'ils soient.
+- **Gammes** (`gammes[].comprend`, `stripe.js › OPTIONS_DE_GAMME`) : Minimaliste = rendez-vous, soumission avec calcul, paiements ;
+  Haut de gamme = les mêmes, plus rédaction et version anglaise. Une fonction comprise que le client n'a pas demandée arrive dans
+  `projet.inclus_retires` : jamais facturée, pas produite.
+- **Forfait annuel** (`forfaits[annuel]`, `periode: "annee"`) : abonnement Stripe **annuel**, à part des forfaits mensuels (clé
+  d'idempotence `lms-abonnement-<id>-annuel` ; les mensuels gardent `lms-abonnement-<id>`), démarré à la mise en ligne
+  (`index.js › demarrerForfaits`, une ligne `factures` par abonnement). La soumission, le contrat et les courriels le montrent dans
+  « Chaque année, à part ». Rappel de renouvellement : `domaines.js` (objet « Votre domaine … et votre forfait annuel se renouvellent bientôt »).
+- **Mise en ligne** : comprise dans le forfait annuel (ligne à 0 $, « Compris »), niveau déduit par le serveur (`boutique` si le site
+  vend, sinon `legale`) ; sans forfait annuel : aucune, les fichiers du site sont remis (`alertesCommande` le dit à la production).
+- **Boutique** : gamme Minimaliste au moins, option `boutique` requise (1 299 $ en tout).
+- **Sur mesure** (`options` des groupes `technique`, `etude: true`) : jamais de prix affiché ; l'assistant envoie
+  `depart: "particulier"` et `sur_mesure: { besoins, description, budget, echeance, site_actuel }` (`parcours.js › paSurMesure`) ;
+  la demande part à l'étude, la production répond par un retour `etude_soumission` (prix ferme en 24 h). Les montants du catalogue
+  pour ces articles sont des prix de départ internes, retirés du catalogue servi au navigateur (`tools/build.py › catalogue_public`).
+- **Site actuel** : « le refaire » = un site normal, reprise comprise (`migration`, 0 $) ; tout autre but : étude.
+- **Retirés de la vente** : Hébergement mensuel, Courriel pro, Tranquillité, Croissance, option Galerie, mises en ligne payantes,
+  prix réguliers. Les abonnements déjà vendus ne sont pas touchés (aucun n'est modifié ni annulé par la synchronisation).
+
 
 - **Enregistre** chaque demande dans une base D1 (gratuite) ;
 - **Limite les abus** : 5 demandes par 10 minutes par visiteur, champ piège pour les robots, origines autorisées seulement ;
@@ -13,8 +42,8 @@ Remplace l'envoi par courriel (mailto) de l'étape 6 du configurateur. Le site e
 - **Surveille les sites clients** en ligne (aux 5 minutes), avise LMS d'une panne et envoie chaque mois un rapport au client (voir plus bas).
 - **Typographie québécoise** (`src/typo.js`, mêmes règles que le site : `data/typo.json`) : espace insécable avant « : ; ? ! » et « » », après « « », entre un nombre et « $ », « % », « h » ou « min », dans les milliers (1 299 $) et dans « 9 h 30 ». Appliquée à la sortie : toute page `text/html` (texte entre les balises seulement, dans `fetch`) et chaque courriel (objet et corps, dans `envoyerZepto`, en vrais caractères, jamais d'entité HTML). Le texte que les scripts des pages écrivent dans le navigateur (widget de clavardage, panier, questionnaire, accès, Trousse) passe par `lmsFr()` (`TYPO_CLIENT`). Quelques dizaines de microsecondes par page.
 - **Stripe** (dès que le secret `STRIPE_KEY` existe) :
-  - bouton « Synchroniser le catalogue Stripe » : crée les produits et les prix depuis `data/catalogue.json` (prix de lancement et prix régulier, clés `lms_<article>_lancement` / `_regulier`) ;
-  - changement de prix (nouvelle `version` du catalogue) : la synchronisation automatique (aux 5 minutes) crée un nouveau prix Stripe pour chaque montant changé, lui transfère la clé et retire l'ancien prix ; les abonnements déjà vendus gardent leur prix. Le 1er avril 2027, le prix par défaut de chaque produit passe au prix régulier sans créer de prix ;
+  - bouton « Synchroniser le catalogue Stripe » : crée les produits et les prix depuis `data/catalogue.json` (un seul prix par article : clés `lms_<article>_unique`, `_mensuel` pour un forfait mensuel ou la mensualité d'une option, `_annuel` pour le forfait annuel) ; une passe de ménage, après le dernier article, retire de la vente (`active: false`, 30 par appel) les prix dont la clé n'est plus voulue (`_lancement`, `_regulier`, articles retirés) ; les produits ne sont jamais archivés ;
+  - changement de prix (nouvelle `version` du catalogue) : la synchronisation automatique (aux 5 minutes) crée un nouveau prix Stripe pour chaque montant changé, lui transfère la clé et retire l'ancien prix ; les abonnements déjà vendus gardent leur prix. Aucun prix ne change à une date ;
   - boutons « Facturer le dépôt (50 %) », « Facturer le solde », « Facturer la commande » (marque seule) : le serveur reprend les lignes **figées à la soumission** (voir « Prix figés » ; à défaut, le catalogue du jour, alors figé à cette facture), ajoute les ajustements, TPS + TVQ (QC) ou TVH (ON), et Stripe envoie la facture au client avec un lien de paiement ;
   - bouton « Démarrer les forfaits mensuels » (ou retour `mise_en_ligne_faite` de la production, même fonction) : abonnement Stripe aux montants figés, facture envoyée chaque mois ;
   - `/stripe/webhook` : une facture payée met à jour la page /admin, la demande passe à « client » après le dépôt, et un avis part vers info@ (si ZeptoMail est configuré).
@@ -337,7 +366,7 @@ Déployé automatiquement par Cloudflare (Workers Builds) à chaque poussée sur
 2. Stripe › Workbench › Webhooks › **Ajouter une destination** : `https://api.lmsdigital.ca/stripe/webhook`, événements `invoice.finalized`, `invoice.sent`, `invoice.paid`, `invoice.payment_failed`, `invoice.voided`, `invoice.marked_uncollectible`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`. Copier le secret de signature `whsec_…` dans le secret `STRIPE_WEBHOOK_SECRET`.
 3. Les taux de taxes doivent exister dans Stripe avec les noms affichés `TPS`, `TVQ` et `TVH` (non inclus dans le prix).
 4. Facultatif : variables `TPS_NO` et `TVQ_NO` pour imprimer les numéros de taxes au bas des factures.
-5. Rien d'autre : le serveur synchronise le catalogue tout seul aux 5 minutes (un lot à la fois, environ 45 minutes la première fois), puis seulement quand `data/catalogue.json` change ou à la fin des prix de lancement. Le bouton « Synchroniser le catalogue Stripe » de /admin le fait tout de suite.
+5. Rien d'autre : le serveur synchronise le catalogue tout seul aux 5 minutes (un lot à la fois, environ 45 minutes la première fois), puis seulement quand `data/catalogue.json` change. Le bouton « Synchroniser le catalogue Stripe » de /admin le fait tout de suite.
 
 ## Déployer (tableau de bord Cloudflare)
 1. Stockage et bases de données › D1 › créer la base `lms-demandes`, puis exécuter `schema.sql` dans sa console.
