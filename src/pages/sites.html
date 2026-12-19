@@ -40,42 +40,42 @@ css: apercus
 <!-- MODÈLE OU SUR MESURE, ET L'ÉCHÉANCIER -->
 <section class="paths" id="processus" aria-labelledby="processus-t">
   <header class="sec-head wrap">
-    <h2 id="processus-t" data-rv="words">Un modèle éprouvé, ou du sur mesure à partir de vos références.</h2>
+    <h2 id="processus-t" data-rv="words">Un modèle éprouvé, ou un besoin particulier.</h2>
   </header>
   <div class="paths-grid wrap">
     <article class="path" data-rv="clip">
       <span class="path-n">A</span>
       <h3>Partir d'un modèle</h3>
       <p>La structure est déjà optimisée pour votre métier. On l'habille à vos couleurs, avec vos textes et vos photos.</p>
-      <ol class="path-steps"><li><b>Choisissez</b> un modèle et vos options, prix affiché</li><li><b>Payez</b> le dépôt de 50&nbsp;% sur votre soumission</li><li><b>Envoyez</b> vos textes et photos, recevez l'aperçu</li><li><b>Approuvez</b> l'aperçu, on met votre site en ligne</li></ol>
+      <ol class="path-steps"><li><b>Choisissez</b> votre modèle et votre gamme, prix affiché</li><li><b>Payez</b> le dépôt de 50&nbsp;% sur votre soumission</li><li><b>Envoyez</b> vos textes et photos, recevez l'aperçu</li><li><b>Approuvez</b> l'aperçu, on met votre site en ligne</li></ol>
       <a class="btn" href="#modeles">Voir les modèles</a>
     </article>
     <article class="path path-dark" data-rv="clip">
       <span class="path-n">B</span>
-      <h3>Sur mesure, à partir de vos références</h3>
-      <p>Collez jusqu'à trois sites que vous aimez. On garde ce qui vous plaît et on le traduit pour votre marque.</p>
+      <h3>Un besoin particulier ?</h3>
+      <p>{{SM_TEXTE}} Rien à payer d'ici là.</p>
       <div class="refs" aria-hidden="true">
-        <div class="ref"><span class="ref-i">1</span><span class="ref-u">un-site-que-jaime.com</span><span class="ref-t">Couleurs</span></div>
-        <div class="ref"><span class="ref-i">2</span><span class="ref-u">autre-reference.ca</span><span class="ref-t">Animations</span></div>
-        <div class="ref"><span class="ref-i">3</span><span class="ref-u">concurrent-a-battre.ca</span><span class="ref-t">Mise en page</span></div>
+        <div class="ref"><span class="ref-i">1</span><span class="ref-u">Votre besoin, en quelques mots</span><span class="ref-t">2 minutes</span></div>
+        <div class="ref"><span class="ref-i">2</span><span class="ref-u">On étudie ce qu'il faut bâtir</span><span class="ref-t">{{SM_DELAI}}</span></div>
+        <div class="ref"><span class="ref-i">3</span><span class="ref-u">Votre soumission, prix ferme</span><span class="ref-t">Par courriel</span></div>
       </div>
-      <a class="btn btn-light" href="{{R}}soumission/?modele=sur-mesure" data-pick="sur-mesure">Démarrer en sur mesure</a>
+      <a class="btn btn-light" href="{{R}}soumission/?besoin=particulier">Décrire mon besoin</a>
     </article>
   </div>
   <div class="tl wrap" aria-label="Échéancier">
     <svg class="tl-line" viewBox="0 0 1000 4" preserveAspectRatio="none" aria-hidden="true"><path d="M0 2H1000"/></svg>
-    <div class="tl-steps"><div><b>Jour 0</b><span>Vous composez votre site et payez le dépôt</span></div><div><b>Jour 1</b><span>Vos textes et photos, en un questionnaire</span></div><div><b>Jours 1 à 7</b><span>Production et corrections</span></div><div><b>Mise en ligne</b><span>À votre approbation, domaine à votre nom</span></div></div>
+    <div class="tl-steps"><div><b>Jour 0</b><span>Vous choisissez votre offre et payez le dépôt</span></div><div><b>Jour 1</b><span>Vos textes et photos, en un questionnaire</span></div><div><b>Jours 1 à 7</b><span>Production et corrections</span></div><div><b>Mise en ligne</b><span>À votre approbation, domaine à votre nom</span></div></div>
   </div>
 </section>
 
 <!-- LES 3 GAMMES -->
 <section class="prix pg-gammes" id="gammes" aria-labelledby="gammes-t">
   <header class="sec-head wrap">
-    <h2 id="gammes-t">Trois gammes, un prix affiché.</h2>
-    <p class="sec-sub">{{SOLDE_TEXTE}} Le design du site et la mise en ligne se paient séparément : vous voyez chaque montant avant de commander.</p>
+    <h2 id="gammes-t">Trois gammes, trois prix.</h2>
+    <p class="sec-sub">Un seul prix par gamme, payé une fois : le design, les fonctions de votre modèle et les pages légales sont compris. Pas de solde, pas de liste d'options à déchiffrer.</p>
   </header>
   <div class="gammes wrap">{{GAMMES}}</div>
-  <p class="taxes wrap">Prix avant taxes. TPS et TVQ au Québec, TVH en Ontario. <a href="{{R}}soumission/#prix">Voir toutes les options et leurs prix</a></p>
+  <p class="taxes wrap">Prix avant taxes (TPS et TVQ au Québec, TVH en Ontario). Ensuite, le <a href="{{R}}forfaits/">forfait annuel</a> garde votre site en ligne : {{ANNUEL}} par année, mise en ligne comprise. <a href="{{R}}soumission/#prix">Voir tous les prix</a></p>
 </section>
 
 <dialog class="modal" id="modal" aria-label="Aperçu du modèle">

@@ -3,19 +3,19 @@ cle: mise-en-ligne
 chemin: mise-en-ligne/
 nom: Mise en ligne
 nav: Mise en ligne
-menu: Domaine à votre nom, HTTPS et Loi 25.
+menu: Domaine à votre nom, HTTPS et Loi 25, compris.
 carte: Mettre mon site en ligne, à mon nom et dans les règles.
 titre: Mise en ligne de site web : domaine, HTTPS, Loi 25 | LMS Digital
 og_titre: Votre site en ligne, à votre nom, dans les règles
-description: Vérifiez si votre domaine est libre, puis mettez votre site en ligne : domaine à votre nom, HTTPS, Loi 25 et fiche Google. Dès {{MEL_MIN}}.
+description: Vérifiez si votre domaine est libre. La mise en ligne est comprise avec le forfait annuel de {{ANNUEL}} par année : domaine .ca à votre nom, HTTPS, hébergement, fiche Google.
 h1: Mise en ligne de votre site
-sous: Vérifiez si votre nom de domaine est libre, puis choisissez votre forfait : domaine à votre nom, cadenas HTTPS et Loi 25, en ligne en 24 à 72 h.
-sujets: domaine=Votre nom de domaine ; forfaits-mel=Les 3 forfaits ; questions=Questions
+sous: Vérifiez si votre nom de domaine est libre. La mise en ligne est comprise avec le forfait annuel : domaine à votre nom, cadenas HTTPS, hébergement et surveillance.
+sujets: domaine=Votre nom de domaine ; compris=Ce qui est compris ; questions=Questions
 suite: forfaits
 faq_titre: Questions sur la mise en ligne
 scripts: apercus marque site
 -->
-<!-- MISE EN LIGNE -->
+<!-- MISE EN LIGNE : comprise avec le forfait annuel -->
 <section class="mel" aria-label="Mise en ligne">
   <div class="mel-grid wrap" id="domaine">
     <div class="dom">
@@ -25,18 +25,25 @@ scripts: apercus marque site
       <p class="dom-n">Vérification en direct auprès des registres officiels du .ca et du .com.</p>
     </div>
     <ul class="mel-check">
-      <li><b>Domaine à votre nom</b><span>.ca ou .com, 1re année incluse. Avec l'hébergement, le .ca est renouvelé sans frais ; le .com, au prix coûtant (environ {{DOM_COM_CAD}} par année)</span></li>
+      <li><b>Domaine à votre nom</b><span>Le .ca est compris dans le forfait annuel, enregistrement et renouvellement. Autre extension : au prix coûtant en plus (.com : environ {{DOM_COM_CAD}} par année)</span></li>
       <li><b>Cadenas HTTPS</b><span>Certificat SSL installé et renouvelé automatiquement</span></li>
-      <li><b>Loi 25</b><span>Politique de confidentialité, responsable désigné, témoins désactivés par défaut</span></li>
+      <li><b>Loi 25</b><span>Politique de confidentialité, responsable désigné, statistiques sans témoins : compris dans votre site</span></li>
       <li><b>Site en français</b><span>Conforme à la Charte de la langue française</span></li>
-      <li><b>Vente en ligne</b><span>Mentions obligatoires, retours, TPS et TVQ sur les reçus</span></li>
+      <li><b>Vente en ligne</b><span>Avec une boutique : mentions obligatoires, retours, TPS et TVQ sur les reçus</span></li>
       <li><b>Trouvé sur Google</b><span>Search Console, plan du site et profil d'entreprise Google</span></li>
     </ul>
   </div>
-  <header class="pg-sh wrap" id="forfaits-mel"><h2 class="pg-h2">Trois forfaits, payés une seule fois</h2><p class="pg-sh-n">{{MEL_TEXTE}}</p></header>
-  <div class="mel-tiers wrap">{{MISE_EN_LIGNE}}</div>
+  <header class="pg-sh wrap" id="compris"><h2 class="pg-h2">Un seul forfait, payé une fois par année</h2><p class="pg-sh-n">{{MEL_TEXTE}}</p></header>
+  <div class="mel-tiers mel-un wrap">
+    <article class="tier pop"><span class="tier-pop">Avec chaque site</span>
+      <h3>Forfait annuel</h3><span class="px tier-px"><b>{{ANNUEL}}/an</b></span><span class="tier-d">En ligne en 24 à 72 h après votre approbation</span>
+      <ul>{{ANNUEL_INCLUS}}</ul>
+      <a class="btn" href="{{R}}soumission/">Commencer mon site</a>
+    </article>
+    <div class="mel-sans"><h3>Et sans le forfait annuel ?</h3><p>{{ANNUEL_SANS}}</p><h3>Comment il se renouvelle</h3><p>Une fois par année, la facture arrive par courriel : rien n'est prélevé sans vous. On vous écrit environ deux mois avant. Vous pouvez résilier en tout temps ; votre domaine reste à votre nom.</p></div>
+  </div>
   <div class="wrap"><aside class="ex-lien" aria-labelledby="ex-lien-t">
-    <p><b id="ex-lien-t">Vous avez déjà un site ?</b> On peut le déménager chez nous, à votre nom, s'il est fait de fichiers HTML. WordPress, Wix et les autres : on vous dit ce qui est possible, et à quel prix.</p>
+    <p><b id="ex-lien-t">Vous avez déjà un site ?</b> On peut le refaire sur un modèle en reprenant vos textes et vos photos, ou le déménager chez nous. On le regarde d'abord : prix ferme en 24 h.</p>
     <a class="btn btn-o" href="{{R}}soumission/?existant=heberger">J'ai déjà un site</a>
   </aside></div>
   <p class="mel-note wrap">{{MEL_AVERT}}</p>

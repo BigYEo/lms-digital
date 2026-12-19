@@ -71,18 +71,9 @@
     f();
   }
 
-  /* ------------------------------------------------------------ prix de lancement : jours restants */
-  function promo() {
-    $$(".pg-promo[data-fin]").forEach(p => {
-      const j = Math.ceil((new Date(p.dataset.fin + "T23:59:59") - new Date()) / 864e5);
-      if (!(j > 0)) { p.hidden = true; return; }
-      const b = $(".pg-promo-j", p); if (b) b.textContent = j > 1 ? `${j} jours` : "dernier jour";
-    });
-  }
-
-  /* ------------------------------------------------------------ /soumission/ : la barre du bas laisse la place à celle du configurateur */
+  /* ------------------------------------------------------------ /soumission/ : la barre du bas s'efface devant l'assistant */
   function dock() {
-    const d = $(".pg-dock"), f = $("#cfgForm"); if (!d || !f || !("IntersectionObserver" in window)) return;
+    const d = $(".pg-dock"), f = $("#asPanneau"); if (!d || !f || !("IntersectionObserver" in window)) return;
     new IntersectionObserver(es => es.forEach(e => d.classList.toggle("cache", e.isIntersecting)), { rootMargin: "0px 0px -30% 0px" }).observe(f);
   }
 
@@ -346,6 +337,6 @@
     addEventListener("hashchange", changement);
   }
 
-  defilement(); menu(); entete(); promo();
+  defilement(); menu(); entete();
   document.addEventListener("DOMContentLoaded", () => { dock(); apparitions(); vignettes(); accueil(); });
 })();

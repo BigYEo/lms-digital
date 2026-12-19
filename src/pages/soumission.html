@@ -3,107 +3,45 @@ cle: soumission
 chemin: soumission/
 nom: Votre prix
 nav:
-menu: Composez votre projet, le total s'affiche en direct.
-carte: Voir mon total en direct, puis payer le dépôt en ligne.
+menu: Quelques questions, une seule offre, son prix en clair.
+carte: Répondre à quelques questions, puis payer le dépôt en ligne.
 carte_nom: Obtenir mon prix
-titre: Votre prix en ligne : soumission instantanée | LMS Digital
-og_titre: Composez votre site et voyez votre prix tout de suite
-description: Composez votre site en 4 étapes : le total s'affiche en direct, la soumission tout de suite, et vous payez le dépôt en ligne. Sur mesure : soumission en 24 h.
-h1: Votre prix, tout de suite
-sous: Composez votre projet en 4 étapes. Le total s'affiche en direct, votre soumission dès l'envoi, et vous payez le dépôt en ligne.
-sujets: configurateur=Composer mon projet ; etapes=Les 4 étapes ; prix=Tous les prix ; questions=Questions
+titre: Votre prix en ligne : une offre claire en 2 minutes | LMS Digital
+og_titre: Quelques questions, une seule offre, son prix en clair
+description: Répondez à quelques questions : l'assistant vous propose une seule offre, avec son prix. Votre soumission s'affiche tout de suite et vous payez le dépôt en ligne. Besoin particulier : prix ferme en 24 h.
+h1: Votre prix, en quelques questions
+sous: Une question à la fois. À la fin, une seule offre, avec son prix : ce que vous payez aujourd'hui, et ce que vous payez par année.
+sujets: assistant=Répondre aux questions ; etapes=Les 4 étapes ; prix=Tous les prix ; questions=Questions
 suite: faq
 faq_titre: Questions sur le prix et le paiement
 scripts: apercus marque site
+css: assistant
 -->
-<!-- CONFIGURATEUR : 4 étapes, total en direct, soumission à payer en ligne.
-     L'étape 1 est écrite ici telle que site.js l'affiche à une première visite (titre, recommandation, étapes, boutons) : elle
-     s'affiche dès le premier rendu, sans attendre site.js (LCP), et sans fondu (classe « ini », retirée par site.js au premier
-     changement d'étape). Arrivée qui ouvrira une autre étape ou un autre texte (?modele=, ?gamme=, ?existant=, ?marque=, ?mel=,
-     ?forfait=, projet gardé plus loin que l'étape 1, soumission déjà envoyée dans l'onglet) : le contenu du formulaire
-     et le résumé restent invisibles (classe « cfg-att ») jusqu'à DOMContentLoaded, quand site.js a affiché la bonne étape. Aucun texte faux à l'écran. -->
-<script>(function(){var h=document.documentElement,a=false;try{var q=new URLSearchParams(location.search);a=["modele","existant","gamme","marque","mel","forfait"].some(function(k){return q.has(k)});if(!a){var s=JSON.parse(localStorage.getItem("lms-projet")||"null");a=!!(s&&s.st&&s.st.depart&&s.st.step&&s.st.step!=="depart")}if(!a)a=!!sessionStorage.getItem("lms-envoi")}catch(e){}if(a){h.classList.add("cfg-att");document.addEventListener("DOMContentLoaded",function(){h.classList.remove("cfg-att")})}})()</script>
-<section class="cfg" id="configurateur" aria-labelledby="configurateur-t">
-  <h2 class="sr" id="configurateur-t">Composer mon projet</h2>
-  <div class="cfg-grid wrap">
-    <noscript><p class="nojs">Le configurateur a besoin de JavaScript. Écrivez-nous à <a href="mailto:{{COURRIEL}}">{{COURRIEL}}</a> : on vous répond en moins de 24 h.</p></noscript>
-    <form class="cfg-form" id="cfgForm" novalidate>
-      <div class="cfg-top" id="cfgTop">
-        <div class="cfg-top-r"><button type="button" class="cfg-back" id="cfgPrev" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Retour</button><p class="cfg-prog" id="cfgProg">Étape 1 sur 4 · Point de départ</p></div>
-        <div class="cfg-bar" aria-hidden="true"><i id="cfgBar"></i></div>
-        <ol class="cfg-steps" id="cfgSteps" aria-label="Étapes"><li class="on" aria-current="step"><span><em>1</em>Point de départ</span></li><li><span><em>2</em>Design et options</span></li><li><span><em>3</em>Mise en ligne</span></li><li><span><em>4</em>Coordonnées</span></li></ol>
+<!-- L'ASSISTANT : une question à la fois, à gros boutons, dans un panneau qui se lit comme une conversation. Sans IA : les réponses
+     mènent à UNE offre du catalogue (ou, pour un besoin particulier, à une demande à l'étude). site.js › AS le dessine dans #asQ ;
+     la première question est écrite ici telle quelle, pour s'afficher dès le premier rendu. Sans JavaScript : de quoi nous joindre. -->
+<section class="as" id="assistant" aria-labelledby="assistant-t">
+  <div class="as-in">
+    <div class="as-panneau" id="asPanneau">
+      <div class="as-tete">
+        <p class="as-qui"><svg viewBox="0 0 96 96" aria-hidden="true" focusable="false"><rect width="96" height="96" rx="22" fill="#14161A"/><g transform="translate(12 12) scale(0.75)"><path d="M19 10h16a9 9 0 0 1 9 9v33h33a9 9 0 0 1 9 9v16a9 9 0 0 1-9 9H19a9 9 0 0 1-9-9V19a9 9 0 0 1 9-9z" fill="#F6F3EC"/><rect x="54" y="8" width="34" height="34" rx="9" fill="#FF5B23"/></g></svg><span id="assistant-t">L'assistant de LMS Digital<small>Des questions à boutons. Aucun compte à créer.</small></span></p>
+        <button type="button" class="as-re" id="asRe" hidden>Recommencer</button>
       </div>
-      <div class="cfg-pane on ini" data-k="depart">
-        <h3 class="cfg-q" tabindex="-1">Par quoi commence-t-on ?</h3>
-        <p class="cfg-reco"><b>Recommandé : le modèle de votre métier.</b> Sa structure est déjà pensée pour faire sonner votre téléphone, et c'est la façon la plus rapide et la moins chère d'être en ligne.</p>
-        <div id="cfgExBloc">{{CFG_EX}}</div>
-        <div class="cfg-filters" id="cfgFilters"></div><div class="cfg-tpls" id="cfgTpls"></div>
-      </div>
-      <div class="cfg-pane" data-k="existant">
-        <h3 class="cfg-q" tabindex="-1">Votre site actuel</h3>
-        <p class="hint">Son adresse, puis ce que vous voulez en faire : on vous dit tout de suite ce qu'on peut faire, et à quel prix.</p>
-        <label class="cfg-f cfg-ex-url"><span>Adresse de votre site *</span><input type="url" name="ex_url" inputmode="url" autocomplete="url" spellcheck="false" autocapitalize="off" maxlength="300" placeholder="Ex. : monentreprise.ca" aria-describedby="cfE-ex_url"><small class="cfg-fe" id="cfE-ex_url"></small></label>
-        <h3>Que voulez-vous faire ?</h3>
-        <div class="cfg-gammes cfg-ex-buts" id="cfgExButs" role="group" aria-label="Que voulez-vous faire ?"></div>
-        <div id="cfgExPlatZone" hidden>
-          <h3>Votre site est fait avec…</h3>
-          <p class="hint">C'est souvent écrit en bas de page. Sinon, demandez à la personne qui l'a fait, ou choisissez « Je ne sais pas ».</p>
-          <div class="cfg-ex-plats" id="cfgExPlats" role="group" aria-label="Votre site est fait avec"></div>
-        </div>
-      </div>
-      <div class="cfg-pane" data-k="reco">
-        <h3 class="cfg-q" tabindex="-1" id="cfgRecoH">Notre recommandation</h3>
-        <div id="cfgReco"></div>
-      </div>
-      <div class="cfg-pane" data-k="refs">
-        <h3 class="cfg-q" tabindex="-1">Les sites que vous aimez</h3><p class="hint" id="refHint">Collez l'adresse d'au moins un site dont vous aimez le style : on part de là pour dessiner le vôtre.</p>
-        <div class="cfg-refs-bloc" id="cfgRefsBloc">
-          <div class="cfg-refs">{{REFS}}</div>
-          <h4 class="cfg-h4">Ce que vous aimez</h4><div class="cfg-likes" id="cfgLikes"></div>
-          <label class="cfg-f"><span>Précisions</span><textarea name="aime" rows="3" maxlength="800" placeholder="Ex. : les grandes photos, le bouton d'appel toujours visible, les couleurs sobres."></textarea></label>
-        </div>
-      </div>
-      <div class="cfg-pane" data-k="design">
-        <h3 class="cfg-q" tabindex="-1" id="cfgGamH">Choisissez la gamme de votre site</h3>
-        <p class="cfg-reco" id="cfgGamReco"></p>
-        <div class="cfg-gammes" id="cfgGammes"></div>
-        <div id="cfgOptsZone"><h3 id="cfgOptH">Ajoutez des options <span>(facultatif)</span></h3><p class="hint" id="cfgOptHint"></p><div id="cfgOpts"></div></div>
-        <div class="cfg-brand" id="cfgBrand"></div>
-      </div>
-      <div class="cfg-pane" data-k="mel">
-        <h3 class="cfg-q" tabindex="-1">Choisissez votre mise en ligne</h3>
-        <p class="cfg-reco" id="cfgMelReco"></p>
-        <div class="cfg-gammes" id="cfgMel"></div>
-        <div id="cfgDomZone"><h3>Votre nom de domaine <span>(facultatif)</span></h3><p class="hint">Tapez le nom voulu : on vérifie s'il est libre. Vous pourrez le changer avant la mise en ligne.</p>
-        <div class="dom dom-in"><div class="dom-f"><input id="cfgDomIn" name="domaine" placeholder="Ex. : toituresgagnon" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="60" aria-label="Nom de domaine souhaité"><button class="btn btn-sm" type="button" id="cfgDomBtn">Vérifier</button></div><ul class="dom-r" id="cfgDomR" aria-live="polite"></ul></div></div>
-        <div id="cfgDomEx" hidden><h3>Votre nom de domaine</h3><p class="hint" id="cfgDomExT"></p></div>
-        <h3>Après la mise en ligne <span>(par mois, facultatif)</span></h3>
-        <p class="hint" id="cfgPlansHint">Rien n'est coché d'avance. Votre site doit être hébergé pour rester en ligne : le forfait Hébergement s'en occupe. Vous avez déjà un hébergeur ? Laissez vide et précisez-le dans votre message. Tous les forfaits sont sans engagement : annulables en tout temps, sans frais.</p>
-        <div class="cfg-plans" id="cfgPlans"></div>
-      </div>
-      <div class="cfg-pane" data-k="coords">
-        <h3 class="cfg-q" tabindex="-1">Où vous envoyer votre soumission ?</h3>
-        <p class="hint">Trois champs obligatoires, marqués d'un astérisque.</p>
-        <div class="cfg-cols">
-          <label class="cfg-f"><span>Votre nom *</span><input name="nom" required maxlength="120" autocomplete="name" aria-describedby="cfE-nom"><small class="cfg-fe" id="cfE-nom"></small></label>
-          <label class="cfg-f"><span>Courriel *</span><input type="email" name="courriel" required maxlength="160" autocomplete="email" inputmode="email" spellcheck="false" autocapitalize="off" aria-describedby="cfE-courriel"><small class="cfg-fe" id="cfE-courriel"></small></label>
-          <label class="cfg-f"><span>Nom de l'entreprise *</span><input name="entreprise" required maxlength="160" autocomplete="organization" aria-describedby="cfE-entreprise"><small class="cfg-fe" id="cfE-entreprise"></small></label>
-          <label class="cfg-f"><span>Téléphone <i>(facultatif)</i></span><input type="tel" name="telephone" maxlength="40" autocomplete="tel" inputmode="tel" aria-describedby="cfE-telephone"><small class="cfg-fe" id="cfE-telephone"></small></label>
-          <label class="cfg-f"><span>Province de l'entreprise</span><select name="region" autocomplete="address-level1"><option value="QC">Québec (TPS + TVQ)</option><option value="ON">Ontario (TVH)</option></select></label>
-        </div>
-        <label class="hp" aria-hidden="true">Ne pas remplir<input name="site_web" tabindex="-1" autocomplete="off"></label>
-        <details class="cfg-plus" id="cfgPlus"><summary>Ajouter un message<span id="cfgPlusRefs"> ou des sites que vous aimez</span><i>(facultatif)</i></summary>
-          <label class="cfg-f"><span>Votre projet en quelques mots</span><textarea name="message" rows="3" maxlength="2000"></textarea></label>
-          <div id="cfgRefsSlot"></div>
-        </details>
-        <div class="cfg-rass" id="cfgRass"></div>
-        <p class="legal">Vos renseignements servent seulement à préparer votre projet et votre soumission. Ils ne sont jamais vendus. Détails dans notre <a href="{{R}}confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a> ; responsable : {{RESPONSABLE}}. Si vous acceptez la soumission, nos <a href="{{R}}conditions.html" target="_blank" rel="noopener">conditions de service</a> s'appliquent, et on vous demande alors l'adresse de votre entreprise, seulement pour la facture et les taxes.</p>
-      </div>
-      <div class="cfg-nav" id="cfgNav"><a class="cfg-mini" id="cfgMini" href="#cfgSum"><small>Votre total s'affiche ici</small></a><span class="cfg-err" id="cfgErr" role="alert"></span><button type="button" class="btn" id="cfgNext"><span class="l-l">Continuer vers le design</span><span class="l-c">Continuer</span><svg class="ar" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
-      <div class="cfg-done" id="cfgDone" hidden tabindex="-1"></div>
-    </form>
-    <aside class="cfg-sum" id="cfgSum" aria-label="Résumé de votre projet" tabindex="-1"><span class="kicker">Votre projet</span><p class="sum-vide">Choisissez un modèle, le sur mesure, votre site actuel ou seulement votre marque : <!--lancement-->le prix de lancement<!--/lancement--><!--regulier-->le prix<!--/regulier--> s'affiche ici, en direct.</p></aside>
-    <p class="sr" id="cfgLive" aria-live="polite"></p>
+      <ol class="as-fil" id="asFil" aria-label="Vos réponses"></ol>
+      <form class="as-q" id="asQ" novalidate>
+        <p class="as-b as-b-l">Bonjour ! Quelques questions, et je vous propose une seule offre, avec son prix.</p>
+        <h2 tabindex="-1">Quel est votre métier ?</h2>
+        <noscript>
+          <div class="as-nojs">
+            <p><b>L'assistant a besoin de JavaScript.</b> Sans lui, écrivez-nous ou appelez-nous : dites-nous votre métier et ce que votre site doit faire, on vous répond avec un prix en moins de 24 h.</p>
+            <p><a class="btn" href="mailto:{{COURRIEL}}?subject=Demande%20de%20prix">Écrire à {{COURRIEL}}</a> <a class="btn btn-o" href="tel:{{TEL_LIEN}}">{{TEL}}</a></p>
+            <p>Tous nos prix sont <a href="#prix">plus bas sur cette page</a>.</p>
+          </div>
+        </noscript>
+      </form>
+      <div class="cfg-done" id="asFin" hidden tabindex="-1"></div>
+      <p class="sr" id="asLive" role="status" aria-live="polite"></p>
+    </div>
   </div>
 </section>
 
@@ -112,29 +50,30 @@ scripts: apercus marque site
   <div class="ccm wrap" id="etapes">
     <h2 class="pg-h2 ccm-t" id="etapes-t">Votre projet en 4 étapes</h2>
     <ol class="ccm-l">
-      <li><b>Composez votre site</b><span>Modèle, options et mise en ligne. Le total se met à jour à chaque choix.</span></li>
+      <li><b>Répondez aux questions</b><span>Votre métier, ce que le site doit faire, votre budget : une seule offre, avec son prix.</span></li>
       <li><b>Payez le dépôt de 50&nbsp;%</b><span>Votre soumission s'affiche dès l'envoi. Paiement sécurisé par Stripe.</span></li>
       <li><b>Envoyez textes et photos</b><span>Un court questionnaire, puis on produit votre site et vous en recevez l'aperçu.</span></li>
-      <li><b>Approuvez, on met en ligne</b><span>Vous payez le solde seulement quand le site vous plaît.</span></li>
+      <li><b>Approuvez, on met en ligne</b><span>Vous payez le solde seulement quand le site vous plaît. Le forfait annuel commence à la mise en ligne.</span></li>
     </ol>
-    <p class="ccm-n">Certaines options avancées sont sur étude : vous recevez alors votre soumission en 24&nbsp;h, avant tout paiement.</p>
+    <p class="ccm-n">Un besoin particulier (3D, portail client, application) : vous recevez un prix ferme en 24&nbsp;h, avant tout paiement.</p>
   </div>
 </section>
 
-<!-- PRIX -->
+<!-- TOUS LES PRIX : 3 sites, 1 boutique, 3 logos, 1 forfait annuel, 2 forfaits mensuels. Rien d'autre. -->
 <section class="prix" id="prix">
   <header class="sec-head wrap">
-    <h2><!--lancement-->Prix de lancement : −{{RABAIS}} sur presque tout.<!--/lancement--><!--regulier-->Le prix d'un site web, affiché et sans surprise.<!--/regulier--></h2>
-    <p class="sec-sub">{{SOLDE_TEXTE}}<!--lancement--> Prix de lancement en vigueur jusqu'au {{SOLDE_FIN}}.<!--/lancement--></p>
+    <h2>Tous nos prix tiennent sur cette page.</h2>
+    <p class="sec-sub">Un seul prix par chose, le même pour tout le monde : pas de solde, pas de prix barré. Avant taxes (TPS et TVQ au Québec, TVH en Ontario).</p>
   </header>
   <div class="gammes wrap">{{GAMMES}}</div>
-  <p class="taxes wrap">Prix avant taxes. TPS et TVQ au Québec, TVH en Ontario. Le design du site et la mise en ligne se paient séparément : vous voyez chaque montant avant de commander.</p>
-  <div class="wrap">
-    <details class="pg-volet"><summary>Voir toutes les options, la mise en ligne et les forfaits mensuels<span>Chaque prix, ligne par ligne</span></summary>
-    <div class="prix-cols">
-      <div><h3>Options à la carte</h3>{{OPTIONS}}</div>
-      <div><h3>Mise en ligne</h3><p class="sub">Une seule fois, au lancement du site.</p>{{MEL_LISTE}}<h3 class="h3-2">Forfaits mensuels</h3><p class="sub">Sans contrat à long terme. Votre domaine reste à votre nom.</p>{{FORFAITS}}</div>
-    </div>
-    </details>
+  <div class="wrap prix-liste">
+    <div><h3>Boutique en ligne</h3><p class="sub">Le site et la boutique, payés une fois.</p>
+      <ul class="ol-l"><li><span>Boutique complète<small>Site de 5 pages, catalogue, panier, paiement, taxes et conditions de vente.</small></span><span class="ol-p"><b>{{BOUTIQUE_PRIX}}</b></span></li></ul>
+      <h3 class="h3-2">Logo et marque</h3><p class="sub">Créez votre logo gratuitement dans le <a href="{{R}}marque/">studio</a>.</p>
+      <ul class="ol-l"><li><span>Trousse autonome<small>Les fichiers de votre logo, à télécharger.</small></span><span class="ol-p"><b>{{KIT_MIN}}</b></span></li><li><span>Logo express<small>3 propositions, 2 séries de corrections.</small></span><span class="ol-p"><b>{{LOGO_PRIX}}</b></span></li><li><span>Image de marque complète<small>Logo, guide, cartes d'affaires, gabarits, lettrage.</small></span><span class="ol-p"><b>{{MARQUE_PRIX}}</b></span></li></ul></div>
+    <div><h3>Ensuite</h3><p class="sub">À partir de la mise en ligne. Votre domaine reste à votre nom.</p>
+      <ul class="ol-l"><li><span>Forfait annuel<small>Hébergement, nom de domaine .ca, sécurité, surveillance. Mise en ligne comprise.</small></span><span class="ol-p"><b>{{ANNUEL}}/an</b></span></li><li><span>Référencement local<small>Sans engagement.</small></span><span class="ol-p"><b>{{SEO_MOIS}}/mois</b></span></li><li><span>Réseaux sociaux<small>Sans engagement.</small></span><span class="ol-p"><b>{{RESEAUX_MOIS}}/mois</b></span></li></ul></div>
+    <div><h3>Options</h3><p class="sub">Comprises dans les gammes Minimaliste ou Haut de gamme, selon le cas. Sinon :</p>{{OPTIONS}}
+      <p class="sub" style="margin-top:14px"><b>Un besoin particulier ?</b> {{SM_TEXTE}}</p></div>
   </div>
 </section>
