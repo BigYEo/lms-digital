@@ -83,6 +83,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (/FROM soumissions WHERE demande/.test(sql)) return [...soums].filter(x => x.demande === this._a[0]).sort((a, b) => b.cree.localeCompare(a.cree))[0] || null;
     if (/FROM soumissions WHERE jeton/.test(sql)) return soums.find(x => x.jeton === this._a[0]) || null;
     if (sql.startsWith("INSERT INTO sites") && / RETURNING domaines$/.test(sql)) { await this.run(); return { domaines: sitesT.get(this._a[0]).domaines }; }   // questionnaire : la fiche telle qu'enregistrée
+    if (sql.startsWith("INSERT INTO sites") && / RETURNING id, nom, domaines, courriel, adresse, actif$/.test(sql)) { await this.run(); const x = sitesT.get(this._a[0]); return { id: x.id, nom: x.nom, domaines: x.domaines, courriel: x.courriel, adresse: x.adresse ?? null, actif: x.actif }; }   // /admin/sites : la fiche telle qu'enregistrée (S8)
     throw new Error("SQL non simulé (first) : " + sql);
   },
   async run() {
@@ -117,7 +118,7 @@ const DB = { prepare(sql) { return { _a: [], bind(...a) { this._a = a; return th
     if (sql.startsWith("UPDATE sortie SET essais")) { const x = sortieT.find(y => y.id === this._a[1]); x.essais++; x.erreur = this._a[0]; return { meta: {} }; }
     if (sql.startsWith("INSERT OR IGNORE INTO sites")) { const [id, nom, domaines, courriel, cree] = this._a; if (!sitesT.has(id)) sitesT.set(id, { id, nom, domaines, courriel, actif: 1, cree }); return { meta: { changes: 1 } }; }
     if (sql.startsWith("INSERT INTO sites")) {   // fiche d'un site : /admin/sites (actif ?5, adresse ?7) ou questionnaire (actif 1, adresse ?6) ; adresse gardée si absente (COALESCE)
-      assert.match(sql, /adresse = COALESCE\(excluded\.adresse, sites\.adresse\)( RETURNING domaines)?$/, "une adresse postale déjà connue n'est jamais effacée");
+      assert.match(sql, /adresse = COALESCE\(excluded\.adresse, sites\.adresse\)( RETURNING domaines| RETURNING id, nom, domaines, courriel, adresse, actif)?$/, "une adresse postale déjà connue n'est jamais effacée");
       const q = /VALUES \(\?1, \?2, \?3, \?4, 1, \?5, \?5, \?6\)/.test(sql), [id, nom, domaines0, courriel] = this._a, x = sitesT.get(id) || {};
       if (q) assert.match(sql, /domaines = CASE WHEN excluded\.domaines = '\[\]' THEN sites\.domaines ELSE excluded\.domaines END/, "un questionnaire sans domaine n'efface jamais le domaine déjà inscrit");
       const domaines = q && domaines0 === "[]" && x.domaines ? x.domaines : domaines0;
@@ -3069,7 +3070,8 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.equal(m.length, 5, m.join(" | ")); for (const x of [/nom légal/, /NEQ/, /responsable des renseignements personnels \(Loi 25\)/, /adresse publique .* territoire desservi/, /heures d'ouverture/]) assert.ok(m.some(y => x.test(y)), "manque : " + x);
   m = DP.manquants(base, 1, dem({ mise_en_ligne: "boutique" }));
   assert.ok(m.some(y => /adresse d'affaires/.test(y)) && m.some(y => /inscrit ou non aux fichiers de la TPS et de la TVQ/.test(y)), m.join(" | "));
-  const plein = { ...base, heures: "7 h à 17 h", adresse: "1 rue Principale, Gatineau", afficher_adresse: true, legal: { nom_legal: "9999-9999 Québec inc.", neq: "1171234567", rp_nom: "Léa Roy", rp_titre: "Présidente", rp_courriel: "lea@exemple.ca", taxes: "inscrit" } };
+  const plein = { ...base, heures: "7 h à 17 h", adresse: "1 rue Principale, Gatineau", afficher_adresse: true, legal: { nom_legal: "9999-9999 Québec inc.", neq: "1171234567", rp_nom: "Léa Roy", rp_titre: "Présidente", rp_courriel: "lea@exemple.ca", taxes: "inscrit" },
+    vente: { execution: "Dans les 2 semaines qui suivent le dépôt", annulation: "Dépôt remboursé jusqu'à 48 h avant les travaux" } };   // adapté : la vente en ligne exige aussi les renseignements de la LPC, art. 54.4 (section « vente en ligne »)
   assert.deepEqual(DP.manquants(plein, 1, dem({ mise_en_ligne: "boutique" })), ["votre numéro de TPS", "votre numéro de TVQ"], "inscrit : numéros requis pour vendre");
   assert.deepEqual(DP.manquants(plein, 1, dem({ mise_en_ligne: "boutique" }, "ON")), ["votre numéro de TPS/TVH"], "Ontario : TPS/TVH seulement");
   assert.deepEqual(DP.manquants(plein, 1, dem({ mise_en_ligne: "legale" })), [], "légale : numéros de taxes facultatifs");
@@ -3139,7 +3141,9 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   const legalA = { nom_legal: "9999-9999 Québec inc.", neq: "1171 234 567", rp_nom: "Léa Roy", rp_titre: "Présidente", rp_courriel: "lea@exemple.ca", taxes: "inscrit" };
   r = await depA({ donnees: { ...repA, heures: "Mardi au samedi, 10 h à 17 h", adresse: "12 rue Principale, Gatineau", afficher_adresse: true, legal: legalA }, final: true }); j = await r.json();
   assert.equal(r.status, 400); assert.match(j.erreur, /votre numéro de TPS, votre numéro de TVQ/, "inscrit : numéros requis");
-  r = await depA({ donnees: { ...repA, heures: "Mardi au samedi, 10 h à 17 h", adresse: "12 rue Principale, Gatineau", afficher_adresse: true, legal: { ...legalA, tps: "123456789rt0001", tvq: "1234567890TQ0001" } }, final: true }); j = await r.json();
+  // adapté : une boutique donne aussi les renseignements de la vente en ligne (LPC, art. 54.4 : réception des achats, stock, échanges et remboursements)
+  const venteA = { mode: "cueillette", cueillette: "À l'atelier, du mardi au samedi, de 10 h à 17 h", stock: "compte", retours: "Échange ou remboursement dans les 15 jours, article non utilisé, avec la facture." };
+  r = await depA({ donnees: { ...repA, heures: "Mardi au samedi, 10 h à 17 h", adresse: "12 rue Principale, Gatineau", afficher_adresse: true, legal: { ...legalA, tps: "123456789rt0001", tvq: "1234567890TQ0001" }, vente: venteA }, final: true }); j = await r.json();
   assert.ok(j.ok && j.final, JSON.stringify(j));
   const qA = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/" + ID + "/questionnaire.json").contenu, "base64").toString()).questionnaire;
   assert.deepEqual(qA.legal, { nom_legal: "9999-9999 Québec inc.", neq: "1171234567", sans_neq: false, rp_nom: "Léa Roy", rp_titre: "Présidente", rp_courriel: "lea@exemple.ca", taxes: "inscrit", tps: "123456789 RT0001", tvq: "1234567890 TQ0001" }, "champs légaux dans la file de production");
@@ -5577,7 +5581,8 @@ function csRequete(sql) {
   assert.equal(DPQ.validerDepart(base).donnees.redaction, "nous", "sans la demande : comme avant");
   const rpQ = { rp_nom: "Ana Polaire", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" };     // Express : le responsable de la politique est exigé (tâche f41)
   assert.deepEqual(DPQ.manquants(DPQ.validerDepart({ ...base, legal: rpQ }, demQ({})).donnees, 1, demQ({ mise_en_ligne: "express" })), ["une courte description de l'entreprise"], "description demandée, sans renvoyer à un choix absent");
-  assert.deepEqual(DPQ.manquants(DPQ.validerDepart({ ...base, legal: rpQ }, demQ({ gamme: "haut" })).donnees, 1, demQ({ gamme: "haut", mise_en_ligne: "express" })), [], "Haut de gamme : on écrit les textes");
+  // adapté : le Haut de gamme comprend le rendez-vous en ligne (option avancée par défaut) → adresse postale complète exigée (pied des courriels, LCAP)
+  assert.deepEqual(DPQ.manquants(DPQ.validerDepart({ ...base, legal: rpQ, adresse: "12, rue Principale, Gatineau (Québec) J8Y 1A1" }, demQ({ gamme: "haut" })).donnees, 1, demQ({ gamme: "haut", mise_en_ligne: "express" })), [], "Haut de gamme : on écrit les textes");
   // b) questions propres au modèle : chaque modèle du catalogue en a, facultatives, validées et bornées
   for (const t of CAT.templates) assert.ok((DPQ.QUESTIONS_MODELE[t.id] || []).length >= 2, t.id + " : questions du modèle");
   assert.deepEqual(Object.keys(DPQ.QUESTIONS_MODELE).filter(id => !CAT.templates.some(t => t.id === id)), [], "aucune question pour un modèle disparu");
@@ -5618,11 +5623,14 @@ function csRequete(sql) {
   j = await (await depQ("POST", new Uint8Array([0xFF, 0xD8, 0xFF, 1, 2, 3]), "/fichier?role=photo&nom=tasse.jpg", { "Content-Type": "image/jpeg" })).json(); assert.ok(j.ok); const idPhoto = j.id;
   const legal = { nom_legal: "Grès Démo inc.", neq: "1171234567", rp_nom: "Ana Grès", rp_titre: "Présidente", rp_courriel: "ana@exemple.ca", taxes: "non_inscrit" };
   const repQ = { ...base, nom_affiche: "Grès Démo", description: "Céramique.", heures: "Mardi au samedi", adresse: "1 rue du Grès, Gatineau", afficher_adresse: true, legal, conservation_mois: 6,
-    services: [{ nom: "Atelier", texte: "Cours", prix: "45 $" }], legendes: { [idPhoto]: "Tasse en grès" }, modele: { produits: [["Tasse en grès", "Tasses", "32 $"]], cueillette: "Cueillette en boutique" } };
+    services: [{ nom: "Atelier", texte: "Cours", prix: "45 $" }], legendes: { [idPhoto]: "Tasse en grès" }, modele: { produits: [["Tasse en grès", "Tasses", "32 $"]], cueillette: "Cueillette en boutique" },
+    vente: { mode: "cueillette", cueillette: "En boutique, du mardi au samedi", stock: "manuel", retours: "Échange dans les 15 jours, avec la facture." } };   // adapté : vente en ligne (LPC, art. 54.4)
   j = await (await depQ("POST", JSON.stringify({ donnees: repQ, final: true }), "", { "Content-Type": "application/json" })).json(); assert.ok(j.ok && j.final, JSON.stringify(j));
   const qq = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/LMS-261217-QQ02/questionnaire.json").contenu, "base64").toString());
   assert.equal(qq.questionnaire.redaction, "moi"); assert.equal(qq.questionnaire.conservation_mois, 6); assert.equal(qq.questionnaire.services[0].prix, "45 $");
-  assert.deepEqual(qq.questions_modele.reponses.map(x => [x.id, x.reponse]), [["produits", [{ Produit: "Tasse en grès", "Catégorie": "Tasses", Prix: "32 $" }]], ["categories", null], ["cueillette", "Cueillette en boutique"]]);
+  // adapté : la boutique vend en ligne, la cueillette est demandée (obligatoire) dans la section « Vente en ligne » ; la question du modèle n'est plus posée
+  assert.deepEqual(qq.questions_modele.reponses.map(x => [x.id, x.reponse]), [["produits", [{ Produit: "Tasse en grès", "Catégorie": "Tasses", Prix: "32 $" }]], ["categories", null]]);
+  assert.equal(qq.vente.reponses.find(x => x.id === "cueillette").reponse, "En boutique, du mardi au samedi");
   assert.equal(qq.fichiers.find(f => f.role === "photo").legende, "Tasse en grès", "légende de la photo du produit");
   assert.match(qq.consigne, /questions_modele/); assert.match(qq.consigne, /conservation_mois/); assert.match(qq.consigne, /annexe D\.2/);
   html = await (await depQ()).text(); assert.ok(html.includes('"Tasse en grès"') && /name="conservation_mois" value="6" checked/.test(html), "réponses réaffichées");
@@ -5791,7 +5799,8 @@ function csRequete(sql) {
   assert.match(html, /Décrivez votre entreprise en quelques phrases \*/, "rédaction retirée : la description est obligatoire");
   for (const o of [{}, { inclus_retires: ["anglais"] }, { inclus_retires: ["anglais", "redaction"] }]) assert.ok(!/anglais|english|FR \/ EN/i.test(pageI(dI(o))), "rien n'est demandé en anglais : " + JSON.stringify(o));
   const repI = { nom_affiche: "Ampère", telephone: "819 555-0100", services: [{ nom: "Urgence", texte: "Jour et nuit" }], courriel_formulaire: "a@b.ca", redaction: "nous",
-    legal: { rp_nom: "Lou Ampère", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" } };     // responsable de la politique : exigé à toute commande de site (tâche f41)
+    legal: { rp_nom: "Lou Ampère", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" },      // responsable de la politique : exigé à toute commande de site (tâche f41)
+    adresse: "12, rue Principale, Gatineau (Québec) J8Y 1A1" };     // adapté : rendez-vous compris dans le Haut de gamme → adresse postale complète exigée (LCAP)
   assert.equal(DPI.validerDepart(repI, dI({ inclus_retires: ["redaction"] })).donnees.redaction, "moi", "« nous » forgé alors que la rédaction est retirée : les textes du client");
   assert.equal(DPI.validerDepart(repI, dI({ inclus_retires: ["anglais"] })).donnees.redaction, "nous");
   assert.equal(DPI.validerDepart(repI, dI({ options: ["redaction"], inclus_retires: ["redaction"] })).donnees.redaction, "moi", "forgée (retirée et envoyée) : retirée");
@@ -7052,6 +7061,7 @@ function csRequete(sql) {
   j = await (await adm("/admin/sites", { ...ficheS, adresse: "45, rue Exemple\nGatineau (Québec) J8T 1A1" })).json(); assert.equal(j.site.adresse, "45, rue Exemple, Gatineau (Québec) J8T 1A1");
   j = await (await adm("/admin/sites", ficheS)).json(); assert.ok(j.ok);
   assert.equal(un("SELECT adresse FROM sites WHERE id = ?", SITE).adresse, "45, rue Exemple, Gatineau (Québec) J8T 1A1", "une mise à jour sans adresse ne l'efface pas");
+  assert.equal(j.site.adresse, "45, rue Exemple, Gatineau (Québec) J8T 1A1", "la réponse donne la fiche enregistrée (RETURNING), plus adresse: null");
   assert.equal((await adm("/admin/rdv-reglages", regl)).status, 200); assert.equal((await adm("/admin/portail", { site_id: SITE, actif: true })).status, 200);
   j = await (await adm("/admin/rdv")).json(); assert.ok(!("avertissement" in j.sites.find(s => s.id === SITE)));
   assert.equal(j.sites.find(s => s.id === "demo-toiture").avertissement, RV.RV_SANS_ADRESSE, "démo active sans adresse : signalée");
@@ -7363,6 +7373,169 @@ function csRequete(sql) {
 
   console.log("Désabonnement (LCAP) : lien signé de 400 jours (empreinte, jamais l'adresse), page sans script ni témoin, GET sans effet, POST et un clic (RFC 8058) enregistrent, lien falsifié ou expiré refusé ; non essentiels retenus (rappel, avis, file d'attente : une lecture D1), essentiels envoyés avec le lien ; List-Unsubscribe (repli sans en-têtes) ; /admin par site ; exportation par courriel ou demande ; destruction qui garde l'empreinte");
 }
+/* ------------------------------------------------------------------ répétition de production (srv-quest) : vente en ligne (LPC 54.4), adresse des rendez-vous et de l'espace client, échéance de l'aperçu, client hors Québec, site déménagé, /admin/sites */
+{
+  const DPV = await import(new URL("./src/depart.js", import.meta.url).href), SIV = await import(new URL("./src/sites.js", import.meta.url).href);
+  let r, j, html, m, v;
+  const API = "https://api.lmsdigital.ca", envV = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
+  const dV = (o, region = "QC", extra = {}) => ({ id: "LMS-261219-VQ01", entreprise: "Grès Exemple", nom: "Ana Exemple", contact: "ana@exemple.ca", region, donnees: { depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", ...o }, ...extra });
+  const pageV = (d, dep = null) => DPV.pageDepart(CAT, d, "f6".repeat(20), dep, []);
+  const legalV = { nom_legal: "Grès Exemple inc.", neq: "1171234567", rp_nom: "Ana Exemple", rp_titre: "Présidente", rp_courriel: "ana@exemple.ca", taxes: "non_inscrit" };
+  const baseV = { nom_affiche: "Grès Exemple", telephone: "819 555-0100", services: [{ nom: "Céramique", texte: "Pièces faites à la main" }], courriel_formulaire: "ana@exemple.ca", description: "Céramique.",
+    heures: "Mardi au samedi", adresse: "12, rue Exemple, Gatineau (Québec) J8Y 1A1", afficher_adresse: true, legal: legalV, remarques: "Photos sous licence, svp." };
+  const mq = (rep, d) => DPV.manquants(DPV.validerDepart(rep, d).donnees, 1, d);
+
+  // S2. Vente en ligne : seulement pour une commande qui vend (Boutique, Paiements, mise en ligne boutique) ; biens ou services
+  assert.deepEqual(DPV.venteDe(dV({})), { produits: true }, "boutique locale avec la Boutique : des produits");
+  assert.deepEqual(DPV.venteDe(dV({ depart: "deneigement-saison", gamme: "essentiel", options: ["paiements"] })), { produits: false }, "Paiements et dépôts : des services");
+  assert.deepEqual(DPV.venteDe(dV({ options: ["paiements"] })), { produits: true }, "modèle boutique-… : des produits");
+  for (const o of [{ options: [], mise_en_ligne: "legale" }, { depart: "toiture-soumission", options: ["soumission"], mise_en_ligne: "legale" }, { depart: "marque", options: [], mise_en_ligne: null }]) assert.equal(DPV.venteDe(dV(o)), null, "ne vend pas : " + JSON.stringify(o));
+  // la page : section « Vente en ligne » accessible (étiquettes, groupes de boutons nommés), sans doublon des questions du modèle
+  html = pageV(dV({}));
+  assert.ok(html.includes("<h2>Vente en ligne</h2>") && html.includes("Loi sur la protection du consommateur, art. 54.4"), "section Vente en ligne");
+  for (const id of ["mode", "stock"]) assert.ok(new RegExp(`<p class="qm-q" id="vt_${id}">[^<]+ \\*</p>(<p[^>]*>[^<]*</p>)?<div class="choix" role="radiogroup" aria-labelledby="vt_${id}">`).test(html), id + " : groupe nommé, obligatoire");
+  assert.equal((html.match(/<label><input type="radio" name="vente_mode" data-v="mode" value="(livraison|cueillette|les_deux)"> [^<]+<\/label>/g) || []).length, 3, "trois choix, chacun dans son étiquette");
+  for (const [id, etiq] of [["livraison_delai", "Livraison : délai \\*"], ["livraison_zones", "Livraison : où livrez-vous \\? \\*"], ["livraison_frais", "Livraison : frais \\*"], ["transporteur", "Livraison : transporteur<span>Facultatif"], ["cueillette", "Cueillette en magasin : où et quand \\*"]])
+    assert.match(html, new RegExp(`<label>${etiq}[^]*?<input type="text" data-v="${id}" maxlength="\\d+" value=""></label>`), id + " : champ dans son étiquette");
+  assert.match(html, /<label>Échanges et remboursements \*<span>[^<]+<\/span><textarea data-v="retours" maxlength="1500"/);
+  assert.ok(!html.includes('data-v="execution"') && !html.includes('data-q="cueillette"'), "produits : ni l'exécution d'un service, ni la question « Cueillette et livraison locale » du modèle");
+  assert.ok(pageV(dV({ options: [], mise_en_ligne: "legale" })).includes('data-q="cueillette"') && !pageV(dV({ options: [], mise_en_ligne: "legale" })).includes("Vente en ligne"), "sans vente en ligne : la question du modèle reste, pas de section");
+  html = pageV(dV({ depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements"] }));
+  assert.ok(html.includes('data-v="execution"') && html.includes('data-v="annulation"') && !html.includes('data-v="mode"') && !html.includes('data-v="stock"') && !html.includes('data-v="livraison_delai"'), "services : quand le service est rendu, annulation ; ni livraison ni stock");
+  for (const s of pageV(dV({})).match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));
+  assert.ok(pageV(dV({})).includes('var vt = F.querySelectorAll("[data-v]")'), "le script envoie les réponses de vente");
+  // validation : seulement les questions de la commande, choix de la liste, longueurs bornées
+  v = DPV.validerDepart({ ...baseV, vente: { mode: "fusée", stock: "compte", retours: "  15 jours  ", execution: "x", livraison_zones: "z".repeat(900), inconnue: "x" } }, dV({})).donnees.vente;
+  assert.deepEqual(Object.keys(v).sort(), ["livraison_zones", "retours", "stock"], "choix hors liste et question d'une autre commande ignorés");
+  assert.equal(v.retours, "15 jours"); assert.equal(v.livraison_zones.length, 300);
+  assert.equal(DPV.validerDepart({ ...baseV, vente: { retours: "x" } }, dV({ options: [], mise_en_ligne: "legale" })).donnees.vente, undefined, "commande qui ne vend pas : rien de gardé");
+  assert.equal(DPV.validerDepart({ ...baseV, vente: "x" }, dV({})).donnees.vente, undefined);
+  // ce qui manque (envoi final) : seulement pour ces commandes ; livraison ou cueillette selon le mode choisi
+  const V = DPV.QUESTIONS_VENTE.reduce((a, q) => ({ ...a, [q.id]: q.requis }), {});
+  assert.deepEqual(mq(baseV, dV({})), [V.mode, V.stock, V.retours], "boutique sans renseignements de vente : refusée");
+  const vP = { stock: "manuel", retours: "Échange dans les 15 jours." };
+  assert.deepEqual(mq({ ...baseV, vente: { ...vP, mode: "livraison" } }, dV({})), [V.livraison_delai, V.livraison_zones, V.livraison_frais], "livraison : délai, zones et frais");
+  assert.deepEqual(mq({ ...baseV, vente: { ...vP, mode: "cueillette" } }, dV({})), [V.cueillette], "cueillette : où et quand");
+  assert.deepEqual(mq({ ...baseV, vente: { ...vP, mode: "les_deux", livraison_delai: "3 jours ouvrables", livraison_zones: "Gatineau", livraison_frais: "10 $" } }, dV({})), [V.cueillette], "les deux : livraison et cueillette");
+  assert.deepEqual(mq({ ...baseV, vente: { ...vP, mode: "livraison", livraison_delai: "3 à 5 jours ouvrables", livraison_zones: "Gatineau et Ottawa", livraison_frais: "Gratuite" } }, dV({})), [], "complet : transporteur facultatif");
+  assert.deepEqual(mq(baseV, dV({ depart: "deneigement-saison", gamme: "essentiel", options: ["paiements"] })), [V.execution, V.annulation], "services : quand et annulation");
+  assert.deepEqual(mq(baseV, dV({ options: [], mise_en_ligne: "legale" })), [], "légale sans vente : rien de plus qu'avant");
+  // livraison directe : la question « retours » du modèle n'est plus posée ; un brouillon d'avant la propose d'avance dans la section
+  html = pageV(dV({ depart: "boutique-dropshipping", gamme: "essentiel" }), { donnees: { modele: { retours: "Retours acceptés 30 jours" } } });
+  assert.ok(!html.includes('data-q="retours"') && /<textarea data-v="retours" maxlength="1500" style="min-height:96px">Retours acceptés 30 jours<\/textarea>/.test(html), "dropshipping : retours dans la section Vente en ligne");
+  assert.ok(DPV.QUESTIONS_MODELE["boutique-dropshipping"].filter(q => !q.horsVente).length >= 2, "le modèle garde ses propres questions");
+
+  // S5. Adresse postale complète : rendez-vous ou espace client commandés, ou compris (Haut de gamme : option avancée choisie, pas retirée)
+  const pS = o => ({ depart: "electricite-local", gamme: "essentiel", options: [], mise_en_ligne: "express", ...o });
+  for (const [o, attendu] of [[{}, []], [{ options: ["rdv"] }, ["rdv"]], [{ options: ["portail"] }, ["portail"]], [{ options: ["rdv", "portail"] }, ["rdv", "portail"]], [{ gamme: "haut" }, ["rdv"]],
+    [{ gamme: "haut", avancee: "rdv" }, ["rdv"]], [{ gamme: "haut", avancee: "modele3d" }, []], [{ gamme: "haut", inclus_retires: ["rdv"] }, []], [{ gamme: "haut", avancee: "modele3d", options: ["portail"] }, ["portail"]], [{ gamme: "essentiel", avancee: "rdv" }, []]])
+    assert.deepEqual(DPV.adresseExigee(pS(o)), attendu, "adresse exigée : " + JSON.stringify(o));
+  const rpS = { rp_nom: "Lou Exemple", rp_titre: "Propriétaire", rp_courriel: "lou@exemple.ca" };
+  const repS = { ...baseV, legal: rpS, adresse: "" }, dS = o => ({ ...dV({}), donnees: pS(o) });
+  const ADR_RDV = "votre adresse postale complète, avec le code postal (elle paraît au bas des courriels de vos rendez-vous en ligne : Loi anti-pourriel)";
+  assert.deepEqual(mq(repS, dS({ options: ["rdv"] })), [ADR_RDV], "rendez-vous sans adresse : refusé");
+  assert.deepEqual(mq({ ...repS, adresse: "12, rue Exemple, Gatineau" }, dS({ options: ["rdv"] })), [ADR_RDV], "adresse sans code postal : refusée");
+  assert.deepEqual(mq({ ...repS, adresse: "12, rue Exemple, Gatineau (Québec) J8Y 1A1" }, dS({ options: ["rdv"] })), [], "adresse complète : acceptée");
+  assert.deepEqual(mq(repS, dS({ gamme: "haut" })), [ADR_RDV], "rendez-vous compris dans le Haut de gamme : exigée aussi");
+  assert.deepEqual(mq(repS, dS({ gamme: "haut", avancee: "modele3d" })), [], "Haut de gamme avec le modèle 3D : pas exigée");
+  assert.deepEqual(mq(repS, dS({ options: ["rdv", "portail"] })), ["votre adresse postale complète, avec le code postal (elle paraît au bas des courriels de vos rendez-vous en ligne et de votre espace client : Loi anti-pourriel)"]);
+  assert.deepEqual(mq(repS, dS({})), [], "sans rendez-vous ni espace client : facultative, comme avant");
+  m = mq({ ...baseV, adresse: "", vente: { mode: "cueillette", cueillette: "À la boutique", stock: "manuel", retours: "15 jours" } }, dV({ options: ["boutique", "rdv"] }));
+  assert.deepEqual(m.filter(x => /adresse d'affaires|adresse postale/.test(x)), [ADR_RDV], "vente et rendez-vous : un seul message, le plus exigeant");
+  // proposée d'avance d'après l'adresse de l'acceptation (adresse_affaires), seulement quand elle est exigée et tant qu'aucune n'est gardée
+  const aff = { adresse_affaires: { rue: "45, rue Exemple", ville: "Gatineau", code_postal: "j8t1a1", province: "QC", recueillie_le: "2026-12-19T15:00:00Z" } };
+  html = pageV(dS({ options: ["rdv"], ...aff }));
+  assert.match(html, /<label>Adresse \*<span>Adresse postale complète, avec le code postal : obligatoire, elle paraît au bas des courriels de vos rendez-vous en ligne \(Loi anti-pourriel\), même si vous ne l'affichez pas sur le site\. Proposée d'après l'adresse donnée à l'acceptation de votre soumission : corrigez-la au besoin\.<\/span><input type="text" name="adresse" maxlength="300" autocomplete="street-address" value="45, rue Exemple, Gatineau \(Québec\) J8T 1A1"><\/label>/);
+  assert.ok(SIV.adressePostaleValide(/name="adresse" maxlength="300" autocomplete="street-address" value="([^"]*)"/.exec(html)[1]), "l'adresse proposée est une adresse postale valide (fiche du site)");
+  assert.match(pageV(dS({ options: ["rdv"], ...aff }), { donnees: { adresse: "" } }), /name="adresse" maxlength="300" autocomplete="street-address" value=""/, "vidée par le client : jamais remise");
+  assert.match(pageV(dS({ options: ["rdv"], ...aff }), { donnees: { adresse: "1, rue Autre, Gatineau (Québec) J8Y 1A1" } }), /value="1, rue Autre, Gatineau \(Québec\) J8Y 1A1"/, "l'adresse gardée l'emporte");
+  assert.match(pageV(dS({ ...aff })), /<label>Adresse<span>Facultatif<\/span><input type="text" name="adresse" maxlength="300" autocomplete="street-address" value=""><\/label>/, "pas exigée : rien de proposé (Loi 25 : rien de plus que nécessaire)");
+  assert.match(pageV(dV({ options: ["boutique", "rdv"], ...aff })), /Adresse d'affaires complète, avec le code postal : obligatoire pour vendre en ligne, et elle paraît au bas des courriels de vos rendez-vous en ligne/);
+  assert.match(pageV(dS({ options: ["rdv"] })), /<label>Adresse \*<span>Adresse postale complète[^<]*sur le site\.<\/span><input[^>]*value=""><\/label>/, "sans adresse d'affaires : champ vide, sans la phrase « Proposée »");
+
+  // S6. Échéance de l'aperçu : délai de la gamme après la réception du questionnaire, jours ouvrables sans les fériés du Québec
+  assert.equal(DPV.echeanceDelai("2026-12-18T15:00:00Z", "7 jours ouvrables"), "2026-12-30", "Noël et le jour de l'An retirés (fonction des marques)");
+  assert.equal(DPV.echeanceDelai("2026-12-18T15:00:00Z", "7 jours ouvrables"), DPV.joursOuvrables("2026-12-18T15:00:00Z", 7));
+  assert.equal(DPV.echeanceDelai("2026-12-19T04:30:00Z", "10 jours ouvrables"), DPV.joursOuvrables("2026-12-18T12:00:00Z", 10), "heure du Québec : le 18 au soir compte pour le 18");
+  assert.equal(DPV.echeanceDelai("2026-12-18T15:00:00Z", "3 à 5 semaines"), "2027-01-22", "Haut de gamme : 5 semaines au plus");
+  assert.equal(DPV.echeanceDelai("2026-11-27T15:00:00Z", "3 à 5 semaines"), "2026-12-31", "5 semaines tombe le 1er janvier : le dernier jour ouvrable avant, jamais plus tard");
+  assert.equal(DPV.echeanceDelai("2026-12-18T15:00:00Z", "En ligne en 24 h"), null);
+  for (const g of CAT.gammes) assert.ok(DPV.echeanceDelai("2026-12-18T15:00:00Z", g.delai), g.id + " : délai du catalogue compté (« " + g.delai + " »)");
+
+  // S7. Client établi hors du Québec, mise en ligne légale ou boutique : alerte (avis à LMS, commande.json, etude.json)
+  const prA = (mel, o = {}) => ({ depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: mel, forfaits_mensuels: ["hebergement"], ...o });
+  const hors = (p, reg) => S.alertesCommande(CAT, p, reg).filter(a => a.startsWith("Client établi hors du Québec"));
+  assert.match(hors(prA("legale"), "ON")[0] || "", /^Client établi hors du Québec \(Ontario\) avec la mise en ligne légale : les gabarits légaux \(politique de confidentialité, mentions légales\) sont écrits pour le Québec \(Loi 25\)\. Décision humaine : hors gabarit/);
+  assert.match(hors(prA("legale", { options: ["paiements"] }), "ON")[0] || "", /avec la mise en ligne boutique : .*conditions de vente.*Loi sur la protection du consommateur/, "boutique : conditions de vente aussi (mise en ligne facturée)");
+  assert.deepEqual([hors(prA("legale"), "QC"), hors(prA("express"), "ON"), hors(prA("boutique"), "QC")], [[], [], []], "Québec, ou Express : rien");
+  assert.equal(hors(prA("legale", { region: "ON" })).length, 1, "sans région donnée : celle du configurateur");
+  assert.match(hors(prA("legale", { adresse_affaires: { rue: "1, rue X", ville: "Vancouver", code_postal: "V5K 0A1", province: "BC" } }), "QC")[0] || "", /\(Colombie-Britannique, selon son adresse d'affaires\)/, "adresse hors QC et ON : la région reste QC, l'alerte part quand même");
+  assert.deepEqual(S.alertesCommande(CAT, prA("legale"), "ON").filter(a => !a.startsWith("Client établi")), S.alertesCommande(CAT, prA("legale"), "QC"), "les autres alertes ne changent pas");
+
+  // Bout en bout (S2, S5, S6, S7) : boutique de l'Ontario avec rendez-vous ; avis à LMS, questionnaire refusé puis reçu, fiche du site avec l'adresse
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
+  const pB = { ref: "LMS-261219-VQ02", depart: "boutique-locale", gamme: "minimaliste", options: ["boutique", "rdv"], mise_en_ligne: "boutique", domaine: "gresontario.ca", forfaits_mensuels: ["hebergement"], region: "ON" };
+  r = await W.fetch(req({ ...bonne, entreprise: "Grès Ontario", nom: "Ana Ontario", contact: "ana.on@exemple.ca", projet: { ...pB, totaux: { avant_taxes: S.lignesProjet(CAT, pB).total } } }, { h: { "CF-Connecting-IP": "4.9.1.1" } }), envV, ctx);
+  j = await r.json(); await Promise.all(waits); assert.equal(r.status, 201, JSON.stringify(j));
+  const avisB = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca" && /Nouvelle demande/.test(m.subject));
+  assert.ok(avisB && /À vérifier :\n- Client établi hors du Québec \(Ontario\) avec la mise en ligne boutique/.test(avisB.textbody), "avis à LMS : client de l'Ontario");
+  const jB = j.soumission.split("/s/")[1];
+  r = await pub("POST", "accepte=1&" + new URLSearchParams({ rue: "250, rue Exemple", ville: "Ottawa", code_postal: "K1P 1A1" }), envV, jB); assert.equal(r.status, 303, "adresse en Ontario, région de l'Ontario : acceptée");
+  const fB = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_vq2", type: "invoice.paid", data: { object: { id: fB.id, total: fB.total, metadata: { demande: "LMS-261219-VQ02", type: "depot" } } } }); await Promise.all(waits);
+  const cmdB = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/LMS-261219-VQ02/commande.json").contenu, "base64").toString());
+  assert.ok(cmdB.alertes.some(a => a.startsWith("Client établi hors du Québec (Ontario, selon son adresse d'affaires) avec la mise en ligne boutique")), "commande.json : alerte " + JSON.stringify(cmdB.alertes));
+  assert.ok(!("adresse_affaires" in cmdB.projet), "l'adresse d'affaires reste hors de la production");
+  const depB = (o = null) => W.fetch(new Request(API + "/s/" + jB + "/depart", o ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) } : {}), envV, ctx);
+  html = await (await depB()).text();
+  assert.ok(html.includes("<h2>Vente en ligne</h2>") && html.includes('value="250, rue Exemple, Ottawa (Ontario) K1P 1A1"'), "page : vente en ligne et adresse proposée");
+  j = await (await depB({ donnees: { ...baseV, adresse: "" }, final: false })).json(); assert.ok(j.ok && !j.final, "brouillon : rien d'exigé");
+  r = await depB({ donnees: { ...baseV, adresse: "250, rue Exemple, Ottawa", legal: { ...legalV, taxes: "non_inscrit" } }, final: true }); j = await r.json();
+  assert.equal(r.status, 400); assert.deepEqual(j.manquants, [V.mode, V.stock, V.retours, "votre adresse postale complète, avec le code postal (elle paraît au bas des courriels de vos rendez-vous en ligne : Loi anti-pourriel)"], "refusé : vente et adresse complète");
+  assert.ok(!sortieT.some(x => x.chemin === "clients/LMS-261219-VQ02/questionnaire.json"), "rien envoyé à la production");
+  const venteB = { mode: "les_deux", livraison_delai: "3 à 5 jours ouvrables", livraison_zones: "Ottawa et Gatineau", livraison_frais: "12 $ ; gratuite dès 100 $", cueillette: "À l'atelier, le samedi, de 10 h à 16 h", stock: "compte", retours: "Remboursement dans les 15 jours, article non utilisé." };
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
+  const avantB = Date.now();
+  j = await (await depB({ donnees: { ...baseV, adresse: "250, rue Exemple, Ottawa (Ontario) K1P 1A1", vente: venteB }, final: true })).json(); await Promise.all(waits); assert.ok(j.ok && j.final, JSON.stringify(j));
+  const qB = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/LMS-261219-VQ02/questionnaire.json").contenu, "base64").toString());
+  assert.deepEqual(qB.questionnaire.vente, venteB, "questionnaire.vente : réponses telles quelles");
+  assert.equal(qB.vente.vend, "produits"); assert.match(qB.vente.loi, /art\. 54\.4/);
+  assert.deepEqual(qB.vente.reponses.map(x => [x.id, x.reponse]), [["mode", "Les deux, au choix du client"], ["livraison_delai", "3 à 5 jours ouvrables"], ["livraison_zones", "Ottawa et Gatineau"], ["livraison_frais", "12 $ ; gratuite dès 100 $"], ["transporteur", null],
+    ["cueillette", "À l'atelier, le samedi, de 10 h à 16 h"], ["stock", "Le site compte mes quantités : un produit épuisé ne se vend plus"], ["retours", "Remboursement dans les 15 jours, article non utilisé."]], "questionnaire.json › vente : questions et réponses lisibles");
+  assert.match(qB.consigne, /Loi sur la protection du consommateur \(art\. 54\.4\)/); assert.match(qB.consigne, /site\.echeance_apercu/);
+  assert.equal(sitesT.get("lms-261219-vq02").adresse, "250, rue Exemple, Ottawa (Ontario) K1P 1A1", "fiche du site : adresse postale (activation des rendez-vous possible)");
+  const gB = CAT.gammes.find(g => g.id === "minimaliste");
+  assert.deepEqual([qB.site.delai_apercu, qB.site.echeance_apercu], [gB.delai, DPV.joursOuvrables(qB.soumis, DPV.joursDe(gB.delai))], "questionnaire.json › site : échéance de l'aperçu");
+  assert.ok(qB.site.echeance_apercu > new Date(avantB).toISOString().slice(0, 10));
+  const avisQ = sent.find(m => /Questionnaire reçu/.test(m.subject));
+  assert.ok(avisQ && avisQ.textbody.includes(`Aperçu promis au client : ${gB.nom}, ${gB.delai} après ce questionnaire, au plus tard le ${qB.site.echeance_apercu} (jours fériés du Québec retirés).`), "avis à LMS : échéance de l'aperçu");
+  // étude (sur mesure) d'un client de l'Ontario : etude.json › alertes aussi
+  const PXV = await import(new URL("./src/parcours.js", import.meta.url).href);
+  const ficheE = PXV.paFicheEtude(CAT, { id: "LMS-261219-VQ03", recu: "2026-12-19T15:00:00Z", entreprise: "X", nom: "Y", contact: "y@exemple.ca", region: "ON", donnees: prA("legale", { options: ["gestion"] }), ajustements: [] }, []);
+  assert.ok(ficheE.alertes.some(a => a.startsWith("Client établi hors du Québec (Ontario)")), "etude.json : alerte");
+
+  // S3. Site actuel déménagé : la production sait que Simon crée la fiche, avec son identifiant exact ; le serveur ne la crée pas
+  await Promise.all(waits); sent.length = 0; waits.length = 0;
+  const pD = { ref: "LMS-261219-DMG1", depart: "existant", existant: { url: "boulangerie-exemple.ca", but: "heberger", plateforme: "html", voie: null }, gamme: null, options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], region: "QC" };
+  r = await W.fetch(req({ ...bonne, entreprise: "Boulangerie Exemple", nom: "Paul Exemple", contact: "paul@exemple.ca", metier: "Site actuel", options: "", projet: { ...pD, totaux: { avant_taxes: S.lignesProjet(CAT, pD).total } } }, { h: { "CF-Connecting-IP": "4.9.1.2" } }), envV, ctx);
+  j = await r.json(); await Promise.all(waits); const jD = j.soumission.split("/s/")[1];
+  await pub("POST", ACCEPTE, envV, jD); const fD = [...st.invoices.values()].at(-1);
+  await hook({ id: "evt_dmg1", type: "invoice.paid", data: { object: { id: fD.id, total: fD.total, metadata: { demande: "LMS-261219-DMG1", type: "complet" } } } }); await Promise.all(waits);
+  const cmdD = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/LMS-261219-DMG1/commande.json").contenu, "base64").toString());
+  const faireD = cmdD.a_faire.find(x => x.startsWith("Fiche du site"));
+  assert.ok(faireD && faireD.includes("identifiant exact « lms-261219-dmg1 »") && faireD.includes("C'est Simon qui la crée") && /0\.7/.test(faireD) && faireD.includes("/admin › Sites"), "a_faire : identifiant exact, Simon, PROCEDURES 0.7 : " + faireD);
+  assert.ok(faireD.includes('{"id":"lms-261219-dmg1","nom":"Boulangerie Exemple","domaines":["boulangerie-exemple.ca"],"courriel":"paul@exemple.ca"}'), "le JSON exact de la fiche");
+  assert.ok(!cmdD.a_faire.some(x => /(GET|POST) [^ ]*\/admin/.test(x)) && !cmdD.a_faire.some(x => /créer la fiche du site \(\/admin\/sites\)/.test(x)), "jamais de route /admin pour la production");
+  assert.ok(!sitesT.has("lms-261219-dmg1"), "la fiche n'est pas créée automatiquement");
+
+  // S8. POST /admin/sites : la réponse donne la fiche enregistrée (adresse gardée par une mise à jour qui ne la donne pas)
+  const ficheA = { id: "adresse-gardee", nom: "Adresse Gardée", domaines: ["adressegardee.ca"], courriel: "info@adressegardee.ca" };
+  j = await (await admin("/admin/sites", { ...ficheA, adresse: "7, rue Exemple, Gatineau (Québec) J8Y 1A1" }, envV)).json(); assert.equal(j.site.adresse, "7, rue Exemple, Gatineau (Québec) J8Y 1A1");
+  j = await (await admin("/admin/sites", { ...ficheA, nom: "Adresse Gardée inc." }, envV)).json();
+  assert.ok(j.ok); assert.deepEqual(j.site, { id: "adresse-gardee", nom: "Adresse Gardée inc.", domaines: ["adressegardee.ca"], courriel: "info@adressegardee.ca", adresse: "7, rue Exemple, Gatineau (Québec) J8Y 1A1", actif: 1 }, "réponse = ligne enregistrée");
+  console.log("Répétition de production : vente en ligne (LPC 54.4 : livraison ou cueillette, stock, échanges et remboursements ; services : exécution et annulation) exigée pour ces commandes seulement, adresse postale complète pour les rendez-vous et l'espace client (commandés ou compris, proposée d'après l'acceptation), échéance de l'aperçu, alerte client hors Québec, fiche du site déménagé par Simon, /admin/sites renvoie la fiche enregistrée");
+}
+
 /* ------------------------------------------------------------------ bout en bout : vraies demandes capturées dans le navigateur (E2E_DIR) */
 let nbE2E = 0, nbInclE2E = 0;
 if (process.env.E2E_DIR) {

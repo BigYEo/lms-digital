@@ -171,8 +171,11 @@ et le courriel du questionnaire envoyé par le webhook.
    réponse du client en attente (série reçue, hors forfait ; approuvée et fichiers finaux au plus tard le …).
 
 **Jours ouvrables** (`depart.js › joursOuvrables`, seul calcul des délais promis aux clients en jours ouvrables : échéance des propositions,
-fichiers finaux après l'approbation) : du lundi au vendredi, heure du Québec, **sans les jours fériés du Québec** (la liste des rendez-vous,
+fichiers finaux après l'approbation, échéance de l'aperçu d'un site) : du lundi au vendredi, heure du Québec, **sans les jours fériés du Québec** (la liste des rendez-vous,
 `rdv.js › rvFeriesQuebec`, CNESST : jamais une échéance le 25 décembre ou le 1er janvier ; le 26 décembre n'en est pas un).
+`depart.js › echeanceDelai` lit le délai du catalogue : « 7 jours ouvrables » → `joursOuvrables` ; « 3 à 5 semaines » (Haut de gamme) → la borne
+haute en semaines du calendrier (5 × 7 jours), ramenée au dernier jour ouvrable qui ne la dépasse pas (même `jourOuvrable`) : jamais plus tard que
+ce que le client a lu.
 
 **Rappel doux** (tâche aux 5 minutes, de 9 h à 19 h, heure du Québec, 3 par passage) : un seul courriel, 48 h après la création d'une
 soumission ni payée ni expirée (acceptée sans paiement : « Dernière étape : le dépôt »), si la demande n'est ni « client » ni « fermée ».
@@ -213,7 +216,10 @@ est corrigée (jamais refusée : la demande n'est pas perdue) et signalée. Pas 
 **Alertes** (`stripe.js › alertesCommande`) : bloc « À vérifier » de l'avis à `NOTIFIER`, `alertes: [...]` dans `commande.json` et `etude.json`
 (liste vide : rien à signaler) : option requise ou mise en ligne corrigée d'office ; forfait Référencement local, Réseaux sociaux ou Croissance sans
 forfait qui héberge le site (Hébergement ou Tranquillité) : pas une erreur, le client garde son hébergeur, mais la production lui demande
-l'accès à son site ; site sans aucun forfait qui l'héberge (qui paiera l'hébergement et le domaine ?).
+l'accès à son site ; site sans aucun forfait qui l'héberge (qui paiera l'hébergement et le domaine ?) ; **client établi hors du Québec** avec la
+mise en ligne légale ou boutique (celle qui est facturée) : `alertesCommande(cat, p, region)`, region = `demandes.region` (ou `p.region` du
+configurateur), et la province de `p.adresse_affaires` compte aussi (une adresse hors QC et ON garde la région choisie). Les gabarits légaux sont
+écrits pour le Québec (Loi 25, LPC) : décision humaine, « hors gabarit » (annexe A.1 de lms-sites), Simon décide.
 
 **« J'ai déjà un site »** (`depart: "existant"`, `donnees.existant = { url, but, plateforme, voie }`, textes dans `catalogue.json › existant`).
 Le serveur chiffre seulement avec des articles existants, selon `stripe.js › modeExistant` (même règle dans `site.js`) :
@@ -221,7 +227,7 @@ Le serveur chiffre seulement avec des articles existants, selon `stripe.js › m
 | Mode | Quand | Lignes | Paiement |
 |---|---|---|---|
 | `refaire` | une gamme est choisie (but « refaire », ou « le refaire » proposé à la recommandation) | gamme + option **Migration** (ajoutée par le serveur si elle manque, jamais deux fois) + mise en ligne ; forfaits choisis | dépôt de 50 %, questionnaire (textes et photos facultatifs : repris de l'ancien site) |
-| `demenager` | site en **fichiers HTML**, sans gamme, avec une mise en ligne | mise en ligne (Express) ; par mois : Hébergement, ou Hébergement + Référencement local, ou Tranquillité (un forfait qui héberge est **obligatoire**, sinon 400) | complet ; pas de questionnaire : `commande.json` (avec `site_actuel` et `a_faire`) part à la production et le client reçoit « Prochaine étape » (accès au domaine et aux fichiers) |
+| `demenager` | site en **fichiers HTML**, sans gamme, avec une mise en ligne | mise en ligne (Express) ; par mois : Hébergement, ou Hébergement + Référencement local, ou Tranquillité (un forfait qui héberge est **obligatoire**, sinon 400) | complet ; pas de questionnaire : `commande.json` (avec `site_actuel` et `a_faire`) part à la production et le client reçoit « Prochaine étape » (accès au domaine et aux fichiers). Pas de fiche du site non plus : `a_faire` donne son identifiant exact (`idSiteDe`, ex. `lms-261219-dmg1`) et le JSON de la fiche, que **Simon** crée dans /admin › Sites (PROCEDURES de lms-sites, 0.7 et 1.12) ; le serveur ne la crée jamais tout seul |
 | `etude` | WordPress, Wix/Squarespace/GoDaddy/Shopify, « je ne sais pas », ou étude demandée | aucune | aucun : « Étude de votre site actuel » (`paEtude`), soumission en 24 h ; `etude.json` contient `site_actuel` |
 
 Jamais de promesse impossible : le Worker ne sert que des fichiers statiques, donc un WordPress ou un Wix n'est jamais « déménagé tel quel »
@@ -355,6 +361,22 @@ clients/<demande>/
 - **Questions du modèle** (`QUESTIONS_MODELE`, une liste par modèle du catalogue, courtes et facultatives : prix par taille d'entrée et secteurs du déneigement, 10 meilleurs produits des boutiques, menu du restaurant, inscriptions du courtier, projets par type…) : `donnees.modele`, puis `questionnaire.json › questions_modele` (`{ modele, reponses: [{ id, question, reponse }] }`, `reponse: null` = rien donné : annexe D.2 de lms-sites, rien d'inventé).
 - **Prix d'un service** (facultatif, `services[].prix`) et **légende de chaque photo** (`donnees.legendes`, puis `fichiers[].legende` : nom du produit, type de travaux, saison, « menu »).
 - **Durée de conservation des demandes** reçues par le site du client : `conservation_mois` 6, 12 (par défaut) ou 24, pour sa politique de confidentialité (annexe A.1, `{{DUREE}}`).
+- **Vente en ligne** (commande qui vend : options Boutique ou Paiements, mise en ligne boutique ; `depart.js › venteDe`, `QUESTIONS_VENTE`) : section « Vente en ligne »,
+  ce que la Loi sur la protection du consommateur (art. 54.4) exige de dire avant une vente en ligne, repris dans les conditions de vente du site. Des **produits**
+  (option Boutique, ou modèle `boutique-…`) : comment le client reçoit ses achats (livraison, cueillette en magasin ou les deux), livraison (délai, zones, frais ;
+  transporteur facultatif), cueillette (lieu et heures), suivi du stock (le site compte les quantités, retrait à la main, fait sur commande), échanges et remboursements.
+  Des **services** (Paiements et dépôts seulement) : quand le service est rendu, annulation et remboursement. Exigés à l'envoi final (`manquantsVente`, livraison et
+  cueillette selon le mode choisi), seulement pour ces commandes. `donnees.vente`, puis `questionnaire.json › questionnaire.vente` (réponses) et `› vente`
+  (`{ loi, vend, reponses: [{ id, question, reponse }] }`, choix en clair, `null` = sans objet ou rien donné). Les questions du modèle que la section pose déjà
+  (`horsVente` : « Cueillette et livraison locale » de `boutique-locale`, « Votre politique de retours » de `boutique-dropshipping`) ne sont plus posées à une commande
+  qui vend ; une réponse d'un brouillon d'avant à « retours » est proposée d'avance dans la section.
+- **Adresse postale du commerce** (`adresseExigee`) : rendez-vous ou espace client **commandés** (options `rdv`, `portail`) ou **compris** (Haut de gamme : l'option
+  avancée choisie, `stripe.js › optionsDeGamme`, pas retirée) : le champ « Adresse » devient obligatoire, une adresse postale complète avec le code postal
+  (`sites.js › adressePostaleValide`), parce qu'elle paraît au bas des courriels envoyés aux clients du commerce (LCAP) et que l'activation l'exige. Quand l'adresse est
+  exigée (aussi pour vendre en ligne) et qu'aucune n'est gardée, la page propose celle de l'acceptation (`donnees.adresse_affaires`, « 12, rue Exemple, Gatineau
+  (Québec) J8Y 1A1 ») et le dit ; jamais pour une commande qui n'en a pas besoin (Loi 25). Reçue, elle va dans la fiche du site (`sites.adresse`).
+- **Échéance de l'aperçu** : `questionnaire.json › site.delai_apercu` (délai de la gamme, `gammes[].delai`) et `site.echeance_apercu` (AAAA-MM-JJ : à partir de la
+  réception du questionnaire, conditions art. 4, par `echeanceDelai`, comme `echeance_propositions` d'une marque) ; l'avis « Questionnaire reçu » à LMS la dit aussi.
 - `questionnaire.json › consigne` : ces règles en une phrase, pour la production.
 
 **Gros fichiers.** Dans le navigateur, une photo de plus de 400 Ko est réduite à 2000 px en JPEG (qualité 0,85, puis 0,75, puis 1600 px…) jusqu'à tenir dans 900 Ko : une photo = un seul fichier, dans le cas normal. Le logo n'est jamais converti en JPEG (transparence) : il part tel quel, ou réduit en PNG s'il dépasse 2,5 Mo. Côté serveur, en filet de sécurité, un fichier de plus de `PARTIE_OCTETS` (900 000 octets) est mis en file en parties `nom.partie-1`, `nom.partie-2`… ; la ligne `fichiers` (colonne `parties`) et toutes les parties sont écrites en un seul lot D1 (tout ou rien). Même règle pour les pièces jointes des modifications (`modif.js`).
@@ -488,7 +510,8 @@ Un seul relais pour tous les sites livrés. Le formulaire du site client envoie 
    `adresse` : adresse postale du commerce, une ligne avec le code postal (une case postale convient) ; facultative pour le formulaire, **exigée pour
    activer la prise de rendez-vous ou l'espace client** (voir « Courriels envoyés pour les clients »). Une mise à jour sans `adresse` garde celle
    qui est connue. Le questionnaire de démarrage la remplit aussi (champ « Adresse », s'il contient un code postal).
-   `GET /admin/sites` liste les fiches (adresse comprise) et le nombre de messages des 30 derniers jours.
+   `GET /admin/sites` liste les fiches (adresse comprise) et le nombre de messages des 30 derniers jours. `POST` répond la fiche **telle qu'enregistrée**
+   (`RETURNING`) : une mise à jour sans `adresse` montre l'adresse gardée, jamais `adresse: null`.
 2. Dans le site client, sans JavaScript :
 
 ```html
