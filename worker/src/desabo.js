@@ -61,7 +61,9 @@ export const DSB_TYPES = {
   // Courriels de LMS Digital à ses propres clients (site « _lms »). Sans msg.desabo, un courriel de LMS est essentiel (accusé de
   // réception, soumission, factures, paiements, questionnaire, liens privés, avis de destruction, rappels de domaine) : il garde le lien.
   lms_rapport_mensuel: false,    // rapport mensuel du site (surveillance.js)
-  lms_rappel_soumission: false   // rappel doux d'une soumission ni payée ni expirée, 48 h après (parcours.js › paRappels)
+  lms_rappel_soumission: false,  // rappel doux d'une soumission ni payée ni expirée, 48 h après (parcours.js › paRappels)
+  lms_infolettre_confirmation: true,   // courriel de confirmation de l'inscription à l'infolettre, demandé à l'instant (infolettre.js)
+  lms_suivi_site: false          // « votre site a 30 jours », bilan annuel du site livré (fidelite.js)
 };
 export const dsbEssentiel = type => DSB_TYPES[type] === true;
 
@@ -197,7 +199,7 @@ function dsbPage(titre, corps, status = 200) {
 /** Ce qui s'arrête et ce qui continue, selon qui envoie. */
 function dsbQui(site, nom) {
   if (site === DSB_LMS) return { nom: "LMS Digital",
-    arret: "les courriels non essentiels de LMS Digital, comme le rappel d'une soumission ou le rapport mensuel de votre site",
+    arret: "les courriels non essentiels de LMS Digital : l'infolettre, le suivi et le bilan annuel de votre site, les offres, le rappel d'une soumission et le rapport mensuel de votre site",
     continue: "Les messages nécessaires à un service en cours continuent : factures, paiements, liens que vous demandez et avis exigés par la loi." };
   const n = nom || "ce commerce";
   return { nom: n,

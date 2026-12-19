@@ -498,3 +498,80 @@ html.menu-ouvert{overflow:hidden}
 .prix-liste h3{margin:0 0 4px;font:600 20px/1.2 var(--fd)}
 .prix-liste .sub{margin:0 0 8px;color:var(--mut);font-size:14.5px}
 @media (min-width:900px){.prix-liste{grid-template-columns:repeat(3,minmax(0,1fr));gap:40px}}
+
+/* ------------------------------------------------------------ infolettre (pied de page, fin des guides, /infolettre/) */
+/* Formulaire produit par tools/build.py › nl_formulaire ; envoyé sur place par nav.js, ou tel quel sans script. */
+.pg-pied-nl{grid-column:1/-1;display:grid;gap:18px 48px;padding-bottom:30px;margin-bottom:6px;border-bottom:1px solid var(--pg-nline)}
+.nl-t h2{margin:0;font:700 clamp(30px,3.6vw,52px)/.98 var(--pg-fd);letter-spacing:-.035em;color:#fff}
+.nl-t p{margin:10px 0 0;max-width:26em;font-size:15.5px;line-height:1.45;color:var(--pg-nmut)}
+.nl-f{display:grid;gap:12px;min-width:0;max-width:560px}
+.nl-piege{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.nl-l{display:flex;flex-wrap:wrap;gap:10px}
+.nl-c{flex:1 1 220px;min-width:0;height:54px;padding:0 18px;border:1.5px solid #7A828F;border-radius:999px;background:var(--pg-night2);color:#fff;font:500 16px var(--pg-fs)}
+.nl-c::placeholder{color:#8D939C}
+.nl-b{flex:0 0 auto;height:54px;padding:0 26px;border:0;border-radius:999px;background:var(--pg-sig);color:var(--pg-ink);font:600 16px var(--pg-fs);cursor:pointer;transition:background-color .2s}
+.nl-b:hover{background:#fff}
+.nl-b[disabled]{opacity:.6;cursor:default}
+.nl-ok{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;align-items:start;font-size:14.5px;line-height:1.45;color:#ECE8E0;cursor:pointer}
+.nl-ok input{width:22px;height:22px;margin:0;accent-color:var(--pg-sig)}
+.nl-n{margin:0;font-size:13px;line-height:1.45;color:#8D939C}
+.pg-pied .nl-n a{font-size:inherit;text-decoration:underline;text-underline-offset:3px}
+.nl-etat{margin:0;font:600 15px/1.4 var(--pg-fs);color:#fff}
+.nl-etat:empty{display:none}
+.nl-etat.err{color:#FFB199}
+.nl-f.fait .nl-l,.nl-f.fait .nl-ok,.nl-f.fait .nl-n{display:none}
+.nl-c:focus-visible,.nl-b:focus-visible,.nl-ok input:focus-visible{outline:3px solid var(--pg-sig);outline-offset:2px}
+.nl-lien{margin:0}
+.pg-pied .nl-lien a{display:inline-flex;align-items:center;min-height:54px;padding:0 26px;border-radius:999px;background:var(--pg-sig);color:var(--pg-ink)!important;font:600 16px var(--pg-fs)}
+@media (min-width:860px){.pg-pied-nl{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);align-items:start}}
+/* sur fond clair : fin des guides et page /infolettre/ */
+.gd-nl{padding-block:clamp(36px,4.6vw,72px);border-top:1px solid var(--pg-line)}
+.gd-nl-in,.nl-page{display:grid;gap:22px 56px}
+.gd-nl .nl-t h2,.nl-page .nl-t h2{color:var(--pg-ink)}
+.gd-nl .nl-t p,.nl-page .nl-t p{color:var(--pg-ink2)}
+.gd-nl .nl-c,.nl-page .nl-c{background:#fff;border-color:#8A857B;color:var(--pg-ink)}
+.gd-nl .nl-c::placeholder,.nl-page .nl-c::placeholder{color:#7A766C}
+.gd-nl .nl-b:hover,.nl-page .nl-b:hover{background:var(--pg-ink);color:#fff}
+.gd-nl .nl-ok,.nl-page .nl-ok{color:var(--pg-ink)}
+.gd-nl .nl-ok input,.nl-page .nl-ok input{accent-color:var(--pg-sigd)}
+.gd-nl .nl-n,.nl-page .nl-n{color:var(--pg-mut)}
+.gd-nl .nl-n a,.nl-page .nl-n a{color:var(--pg-sigd)}
+.gd-nl .nl-etat,.nl-page .nl-etat{color:var(--pg-ink)}
+.gd-nl .nl-etat.err,.nl-page .nl-etat.err{color:#A11A1F}
+.gd-nl .nl-c:focus-visible,.gd-nl .nl-b:focus-visible,.gd-nl .nl-ok input:focus-visible,.nl-page .nl-c:focus-visible,.nl-page .nl-b:focus-visible,.nl-page .nl-ok input:focus-visible{outline-color:var(--pg-sigd)}
+@media (min-width:860px){.gd-nl-in,.nl-page{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);align-items:start}}
+
+/* ------------------------------------------------------------ pages « Après la mise en ligne » et « Infolettre » */
+.ap-s{padding-block:clamp(40px,5vw,84px)}
+.ap-s+.ap-s:not(.ap-nuit){border-top:1px solid var(--pg-line)}
+.ap-s .pg-sh{margin-bottom:clamp(22px,2.6vw,40px)}
+.ap-g{display:grid;gap:14px}
+.ap-c{display:grid;align-content:start;gap:10px;padding:26px 24px 28px;border-radius:22px;background:var(--pg-card);box-shadow:inset 0 0 0 1px var(--pg-line)}
+.ap-k{margin:0;font:600 13.5px var(--pg-fs);letter-spacing:.01em;color:var(--pg-sigd)}
+.ap-c h3{margin:0;font:700 clamp(24px,2.2vw,32px)/1.05 var(--pg-fd);letter-spacing:-.03em}
+.ap-c p{margin:0;font-size:16px;line-height:1.5;color:var(--pg-ink2)}
+.ap-c .ap-q{margin-top:4px;font-size:13.5px;color:var(--pg-mut)}
+.ap-n{margin:22px 0 0;max-width:46em;font-size:15.5px;line-height:1.5;color:var(--pg-mut)}
+.ap-nuit{background:var(--pg-ink);color:#fff}
+.ap-nuit .pg-h2{color:#fff}
+.ap-nuit .pg-sh-n{color:var(--pg-nmut)}
+.ap-nuit .ap-c{background:var(--pg-night2);box-shadow:inset 0 0 0 1px var(--pg-nline)}
+.ap-nuit .ap-c h3{color:#fff}
+.ap-nuit .ap-c p{color:#CFCAC0}
+.ap-nuit .ap-c .ap-k{color:var(--pg-sig)}
+.ap-a{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;margin:clamp(26px,3vw,44px) 0 0}
+.ap-a span{font-size:14.5px;color:var(--pg-nmut)}
+.ap-a .btn-big{display:inline-flex;align-items:center;justify-content:center;height:60px;padding:0 30px;border-radius:999px;background:var(--pg-sig);color:var(--pg-ink)!important;font:600 17px var(--pg-fs);text-decoration:none;transition:background-color .2s}
+.ap-a .btn-big:hover{background:#fff}
+.ap-a .btn-big:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.ap-l{list-style:none;margin:0;padding:0;display:grid;max-width:60em}
+.ap-l>li{display:grid;gap:4px 28px;padding:20px 0;border-top:1px solid var(--pg-line)}
+.ap-l>li:last-child{border-bottom:1px solid var(--pg-line)}
+.ap-l b{font:700 clamp(19px,1.6vw,23px)/1.2 var(--pg-fd);letter-spacing:-.02em}
+.ap-l span{font-size:16px;line-height:1.5;color:var(--pg-ink2)}
+.ap-l a{color:var(--pg-sigd)}
+.ap-cat{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.ap-cat li{display:grid;gap:2px;padding-left:14px;border-left:2px solid var(--pg-line)}
+.ap-cat b{font:600 16px var(--pg-fs);letter-spacing:0}
+.ap-cat span{font-size:15px;color:var(--pg-mut)}
+@media (min-width:760px){.ap-g3{grid-template-columns:repeat(3,minmax(0,1fr))}.ap-l>li{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);align-items:baseline}.ap-l>li>.ap-cat{grid-column:2}}

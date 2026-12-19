@@ -42,6 +42,8 @@
  */
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
+import fidelite from "../../data/fidelite.json";
+import infolettre from "../../data/infolettre.json";
 // typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
 import { typoTexte, typoHtml } from "./typo.js";
 import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
@@ -67,6 +69,8 @@ import { csTables, csQuotidien, csRouter } from "./conservation.js";
 import { vpRouter } from "./vieprivee.js";
 import { PT_CHEMINS, ptPartage } from "./partage.js";
 import { dsbRouter, dsbTables, dsbExclu, dsbLienPour, dsbAjouterLien, dsbEntetes, dsbParSite } from "./desabo.js";
+import { NL_CRON, nlRouter, nlTables, nlPurger } from "./infolettre.js";
+import { fdRouter, fdTables, fdTache, fdPurger, fdResume } from "./fidelite.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -305,6 +309,7 @@ async function creerTables(env) {
   await fgTables(env);                                   // prix figés à l'émission de la soumission (figer.js)
   await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
   await dsbTables(env);                                  // désabonnements (desabo.js) : empreintes des adresses exclues, par site
+  await nlTables(env); await fdTables(env);              // infolettre (infolettre.js) et fidélisation (fidelite.js) : un aller-retour chacune
   tablesPretes = true;
 }
 // Statut définitif (facture payée ou annulée, abonnement terminé) : jamais remplacé, même par un événement Stripe plus vieux arrivé
@@ -362,7 +367,8 @@ async function liste(req, env) {
   const cv = (et || []).find(x => x.cle === "courriel_verif");
   const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
   const desabonnements = await dsbParSite(env);          // nombre d'exclusions par site (desabo.js), jamais les adresses
-  return json({ ok: true, courriels: courrielsJour, desabonnements, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const fideliteResume = await fdResume(env, OUTILS_FD); // infolettre et fidélisation : compteurs seulement (infolettre.js, fidelite.js)
+  return json({ ok: true, courriels: courrielsJour, desabonnements, infolettre: fideliteResume.infolettre, fidelite: fideliteResume.fidelite, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
     try { serveur = lignesProjet(catalogue, donnees, { ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
@@ -972,6 +978,9 @@ const OUTILS_ACC = { envoyerCourriel, autorise, assurerTables, lireDemande, fact
 /** Ce dont les retours de la production (retours.js) et les rappels de domaines (domaines.js) ont besoin. */
 const OUTILS_RT = { envoyerCourriel, assurerTables, autorise, hacher, lireDemande, facturesDe, assurerSoumission, enregistrerFacture, demarrerForfaits, catalogue, courriels };
 
+/** Ce dont l'infolettre (infolettre.js) et la fidélisation (fidelite.js) ont besoin. guides : data/infolettre.json, fait par tools/build.py. */
+const OUTILS_FD = { envoyerCourriel, hacher, autorise, assurerTables, catalogue, courriels, fidelite, guides: infolettre.guides };
+
 async function router(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS" && url.pathname === "/demande") {
@@ -1009,6 +1018,8 @@ async function router(req, env, ctx) {
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables, envoyerCourriel }); if (cs) return cs; }
     if (url.pathname === "/desabonnement" || url.pathname === "/admin/desabonnements") { const ds = await dsbRouter(req, env, ctx, { autorise, assurerTables }); if (ds) return ds; }
+    if (url.pathname === "/infolettre" || url.pathname === "/infolettre/confirmer" || url.pathname === "/preferences" || url.pathname === "/admin/infolettre") { const nl = await nlRouter(req, env, ctx, OUTILS_FD); if (nl) return nl; }
+    if (url.pathname === "/admin/fidelite") { const fd = await fdRouter(req, env, ctx, OUTILS_FD); if (fd) return fd; }
     if (url.pathname === "/admin/export" || url.pathname === "/admin/detruire") { const vp = await vpRouter(req, env, ctx, { autorise, assurerTables }); if (vp) return vp; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
@@ -1037,8 +1048,14 @@ export default {
   async scheduled(evt, env) {
     // Garde du schéma (fiabilite.js) en premier : après un déploiement, c'est la tâche qui fait la migration, pas une vraie demande.
     // Une migration prend une quarantaine de requêtes : aux 5 minutes, le reste attend le passage suivant (plafond de 50 sous-requêtes).
-    try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *") return; } }
+    try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *" || evt.cron === NL_CRON) return; } }
     catch (e) { console.log("Schéma D1 :", e && e.message); }
+    // Infolettre et fidélisation (infolettre.js, fidelite.js) : leur propre tâche horaire, donc leurs propres 50 sous-requêtes ;
+    // rien d'autre ne tourne dans ce passage (Stripe, la production et la surveillance gardent les leurs).
+    if (evt.cron === NL_CRON) {
+      try { await assurerTables(env); await fdTache(env, OUTILS_FD, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Infolettre et fidélisation :", e && e.message); }
+      return;
+    }
     if (evt.cron === "17 7 * * *") {
       await assurerTables(env);
       // Conservation (conservation.js) : chaque durée de la politique, tables liées et dépôt de production compris, en lots bornés.
@@ -1052,6 +1069,7 @@ export default {
       try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
       try { await fiPurgerEvenements(env, Date.now()); } catch (e) { console.log("Événements Stripe (purge) :", e && e.message); }   // ids des événements déjà traités, 35 jours
+      try { await nlPurger(env, new Date(evt.scheduledTime || Date.now())); await fdPurger(env); } catch (e) { console.log("Infolettre et fidélisation (purge) :", e && e.message); }   // inscriptions jamais confirmées (7 jours), preuves échues, traces des dossiers détruits
       try { await fgPurger(env); } catch (e) { console.log("Prix figés (purge) :", e && e.message); }   // lignes figées des demandes détruites
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }

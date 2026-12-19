@@ -102,7 +102,7 @@ def pages_worker():
 # Prise de rendez-vous, espace client, panier des boutiques (sur une page d'exemple d'un site client), désabonnement, demandes de
 # modifications, /admin : le vrai Worker sur une base SQLite avec des données fictives ; formulaires envoyés pour vrai, au clavier.
 API = "https://api.lmsdigital.ca"
-VIVANT_CHEMINS = ("/a11y-v/", "/r/", "/p/", "/m/", "/s/", "/desabonnement", "/boutique.js", "/boutique/", "/admin")
+VIVANT_CHEMINS = ("/a11y-v/", "/r/", "/p/", "/m/", "/s/", "/desabonnement", "/infolettre", "/preferences", "/boutique.js", "/boutique/", "/admin")
 HOTE_BOUTIQUE = "https://poterieexemple.ca/"
 # élément qui a vraiment le focus, même dans un Shadow DOM (tiroir du panier)
 ACTIF = "(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; })()"
@@ -692,7 +692,7 @@ def verifier(p, errs, echecs, pages=None, rapide=False, base=None, dossier=None,
             for pg in liste[:3]: a.tab_complet(b, pg)
         if clavier:
             # formulaires au Tab de bout en bout (aucun piège, rien d'oublié), puis chaque formulaire envoyé au clavier seulement
-            for w in ("v:rdv", "v:portail-connexion", "v:portail-espace", "v:portail-admin", "v:portail-admin-client", "v:desabo", "v:modif", "v:boutique", "v:admin", "v:marque-propositions", "v:marque-hors-forfait"): a.tab_complet(b, w)
+            for w in ("v:rdv", "v:portail-connexion", "v:portail-espace", "v:portail-admin", "v:portail-admin-client", "v:desabo", "v:preferences", "v:infolettre-confirmer", "v:modif", "v:boutique", "v:admin", "v:marque-propositions", "v:marque-hors-forfait"): a.tab_complet(b, w)
             a.tab_complet(b, "v:rdv", "cell")
             a.vivants(b)
     finally:

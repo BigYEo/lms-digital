@@ -62,6 +62,10 @@ export const CS_MODIF_JOURS = MODIF_RETENTION_JOURS;   // dossier GitHub d'une d
 const CS_MODIF_AVANCE_JOURS = 7;             // notée dans cs_github 7 jours avant que modif.js n'efface la demande (passages manqués)
 export const CS_FISCAL_ANS = 6;              // factures et pièces comptables, après la fin de l'exercice
 export const CS_FIN_EXERCICE = "12-31";
+export const CS_INFOLETTRE_ATTENTE_JOURS = 7;   // infolettre (infolettre.js) : inscription jamais confirmée, effacée
+export const CS_INFOLETTRE_PREUVE_ANS = 3;     // infolettre : preuve du consentement (et empreinte de l'adresse) gardée après le retrait
+export const CS_INFOLETTRE_ENVOIS_JOURS = 400; // infolettre : trace « numéro envoyé à tel inscrit » (jamais deux fois le même numéro)
+export const CS_FIDELITE_RELATION_JOURS = 730; // fidélisation (fidelite.js) : relation d'affaires en cours, 2 ans après le dernier paiement (LCAP, art. 10(10))
 export const CS_LOT = 10;                    // demandes détruites, fermées ou archives échues, par passage et par règle
 export const CS_GH_LOT = 20;                 // dossiers retirés du dépôt par commit
 export const CS_GH_GARDE = 25;               // garde-fou du dépôt (voir plus haut)
@@ -243,7 +247,8 @@ export function csLimiteFiscale(maintenant, fin = CS_FIN_EXERCICE) {
 export function csRegles(env, maintenant = new Date()) {
   const fin = csFinExercice(env);
   return { demande_jours: CS_DEMANDE_JOURS, fermeture_jours: CS_FERMETURE_JOURS, abandon_jours: CS_ABANDON_JOURS, destruction_jours: CS_DESTRUCTION_JOURS, avis_jours: CS_AVIS_JOURS,
-    modification_jours: CS_MODIF_JOURS, fiscal_ans: CS_FISCAL_ANS, fin_exercice: fin, limite_fiscale: csLimiteFiscale(maintenant, fin), lot: CS_LOT, lot_github: CS_GH_LOT };
+    modification_jours: CS_MODIF_JOURS, infolettre_attente_jours: CS_INFOLETTRE_ATTENTE_JOURS, infolettre_preuve_ans: CS_INFOLETTRE_PREUVE_ANS,
+    infolettre_envois_jours: CS_INFOLETTRE_ENVOIS_JOURS, fidelite_relation_jours: CS_FIDELITE_RELATION_JOURS, fiscal_ans: CS_FISCAL_ANS, fin_exercice: fin, limite_fiscale: csLimiteFiscale(maintenant, fin), lot: CS_LOT, lot_github: CS_GH_LOT };
 }
 
 /* ------------------------------------------------------------------ passage quotidien */

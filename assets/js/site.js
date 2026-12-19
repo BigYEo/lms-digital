@@ -1033,7 +1033,7 @@ ${champ("entreprise", "Nom de l'entreprise", 'required maxlength="160" autocompl
       const mens = k && k.plans ? k.plans.reduce((a, id) => a + PL[id].prix, 0) : 0;
       const donnees = { entreprise: c.entreprise || "", nom: c.nom || "", contact: c.courriel || "", telephone: tel, site_web: (this.el.elements.site_web || {}).value || "", metier: depart, message,
         options: (projet.options || []).map(o => (OPT[o] ? OPT[o].nom : o)).join(", "),
-        projet: { ref: "", grille: 3, version: CAT.version, date: "", ...projet, assistant: rep, region: s.region, telephone: tel || null,
+        projet: { ref: "", grille: 3, version: CAT.version, date: "", ...projet, assistant: rep, region: s.region, ...(/^[A-HJ-NP-Z2-9]{8}$/.test((window.LMSMemo && window.LMSMemo.lire("lms-parrain")) || "") ? { parrain: window.LMSMemo.lire("lms-parrain") } : {}), telephone: tel || null,
           totaux: k ? { avant_taxes: k.base, taxes: k.txC / 100, total: k.totalC / 100, mensuel: mens, annuel: k.annuel || 0 } : { avant_taxes: 0, mensuel: 0 } } };
       return { donnees, depart, k, kind, exu };
     },

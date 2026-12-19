@@ -1114,3 +1114,100 @@ Dossier de conformité, pièce 06, section 3. Chaque décision prise sans interv
 - **Modifications** (`modif.js`) : courriel « hors forfait » et page `/m/<jeton>` : le temps est estimé par l'outil de production ; en désaccord avec l'estimation ou le classement « hors forfait », répondre au courriel : le président la revoit.
 - **Fermeture automatique** : avis 14 jours avant la destruction (plus haut).
 - **Limites anti-abus** : chaque refus donne un autre moyen de joindre une personne : `/demande` (info@lmsdigital.ca), formulaire, rendez-vous et portail des sites clients (« communiquez directement avec <commerce> »), assistant (formulaire), boutique (commerce ; lien d'inscription Stripe : info@), modifications (info@).
+
+## Infolettre et fidélisation (`src/infolettre.js`, `src/fidelite.js`, `data/fidelite.json`)
+
+Information juridique, pas un avis : les textes (case de consentement, courriels, politique) sont des gabarits à faire relire par un juriste.
+
+### Deux canaux, jamais mêlés
+ZeptoMail est un service de courriels **transactionnels**. Zoho : son service « is not intended for sending bulk marketing or promotional emails » et
+recommande Zoho Campaigns pour ça ([FAQ ZeptoMail](https://help.zoho.com/portal/en/kb/zeptomail/faqs/sending-emails/articles/can-i-send-marketing-emails-newsletter-promotional-emails-with-zeptomail)) ;
+son article [marketing vs transactional](https://www.zoho.com/zeptomail/articles/marketing-vs-transactional-emails.html) classe dans le marketing les
+infolettres, les promotions et les demandes d'avis (« feedback and survey requests »). Donc :
+
+| Message | Classement | Canal | Part aujourd'hui ? |
+|---|---|---|---|
+| Confirmation de l'inscription à l'infolettre | transactionnel (demandé à l'instant) | ZeptoMail | oui, dès que `ZEPTO_TOKEN` existe |
+| « Votre site a 30 jours », bilan annuel | suivi du service acheté (non essentiel : type `lms_suivi_site`) | ZeptoMail | oui |
+| Avis de crédit de recommandation | avis sur le compte (essentiel) | ZeptoMail | seulement si le programme est activé |
+| Infolettre mensuelle | promotionnel | fournisseur promo | non : attend le fournisseur |
+| Demande d'avis, offre de forfait, invitation à recommander | promotionnel | fournisseur promo | non : attend le fournisseur |
+
+Fournisseur promo (`infolettre.js › nlFournisseur`) : variable `INFOLETTRE_FOURNISSEUR` (`brevo` ou `resend`) et secret `INFOLETTRE_CLE`.
+Sans les deux : **mode non branché** : aucun appel réseau, le numéro du mois est noté `non_branche` dans `nl_numeros` (guide choisi, nombre de
+destinataires), les messages promotionnels aux clients sont comptés `attente_fournisseur`, et le journal le dit une fois par mois. Le jour où le
+fournisseur est branché, le numéro du mois en cours part au passage suivant. Les adaptateurs suivent la documentation publique des deux API
+([Brevo](https://developers.brevo.com/reference/sendtransacemail), [Resend](https://resend.com/docs/api-reference/emails/send-email)) et sont testés
+contre un serveur simulé seulement : **jamais contre le vrai service** (aucun compte). Premier envoi réel : à surveiller.
+
+### Inscription (LCAP et Loi 25)
+- `POST /infolettre` (JSON du script du site, ou formulaire HTML sans script) : origine permise seulement, champ piège `site_web`, 5 inscriptions par
+  appareil par 10 minutes et 20 par jour, au plus 3 courriels de confirmation par adresse et jamais deux en 10 minutes. Même réponse que l'adresse
+  soit nouvelle, en attente ou déjà inscrite.
+- Case **jamais cochée d'avance** ; son texte exact et sa version viennent de `data/fidelite.json › consentement` (le site et le serveur lisent le
+  même fichier ; une version différente est refusée, 409). Changer le texte = nouvelle `version`.
+- Preuve (`nl_preuves`) : date et heure, geste (demande, confirmation, preferences, retrait), source (pied, guide:<clé>, page), version et texte exact
+  de la case, empreinte d'IP salée (jamais l'IP).
+- Double confirmation : `GET /infolettre/confirmer?…` montre un bouton (le GET ne change rien : les antivirus ouvrent les liens) ; le `POST` confirme.
+  Lien signé (HMAC, `SEL_IP`), valide 7 jours.
+- Centre de préférences `GET/POST /preferences?e=<empreinte>&x=&t=` : lien signé de 400 jours, sans mot de passe ; conseils mensuels, suivi du site,
+  offres et invitations ; « Me retirer de tout » écrit l'exclusion de `desabo.js` (site `_lms`).
+- Désabonnement : le lien « Se désabonner » de chaque envoi est celui de `desabo.js` (en un clic, RFC 8058). Effet immédiat : chaque passage commence
+  par retirer les inscrits exclus (`NL_SQL_RETIRER`) et la prise du lot relit `desabonnements`. Au retrait, l'adresse est effacée tout de suite.
+- Conservation (`conservation.js`) : inscription jamais confirmée 7 jours (`CS_INFOLETTRE_ATTENTE_JOURS`) ; preuve et empreinte 3 ans après le retrait
+  (`CS_INFOLETTRE_PREUVE_ANS`) ; trace des envois 400 jours. Purge dans la tâche quotidienne (`nlPurger`, un aller-retour).
+
+### Numéro mensuel (aucun travail manuel)
+Tâche horaire `43 * * * *` (ses propres 50 sous-requêtes). Au plus un numéro par mois, à partir du premier mardi, de 9 h à 16 h (heure du Québec),
+20 destinataires par passage. Contenu : `data/infolettre.json`, **fait par `tools/build.py` à partir de `src/guides`** (ne pas modifier à la main) :
+- le guide du mois : jamais présenté, ou mis à jour (`maj`) depuis ; le plus récent d'abord. Aucun : pas de numéro ce mois-là (`sans_contenu`) ;
+- le conseil : celui d'un autre guide, à tour de rôle : sa ligne d'en-tête `conseil: Phrase courte. Explication.`, sinon sa première puce
+  « **Phrase complète.** Explication. » ;
+- l'offre : un forfait du catalogue (`fidelite.json › infolettre.offres` ; un forfait retiré du catalogue est ignoré), son nom et sa description,
+  **jamais de montant** dans le courriel : le prix se lit sur `/forfaits/`, toujours à jour ; retirée pour qui a décoché « Offres ».
+Aucune image, aucun pixel, aucun lien de suivi. Chaque destinataire est pris (`nl_envois`) avant l'envoi : jamais deux fois le même numéro ; un refus du
+fournisseur n'est pas repris.
+
+### Fidélisation des clients (`fidelite.js`)
+Source : `demandes` (statut `client`), `sites`, `surveillance.en_ligne` (date de mise en ligne), `factures`, `surveillance_jours`, `messages`,
+`modif_demandes`. FD_LOT = 2 messages par heure, de 9 h à 17 h.
+
+| Type | Déclencheur | Données du message | Fréquence | Arrêt |
+|---|---|---|---|---|
+| `j30` | 30 à 45 jours après la mise en ligne | disponibilité mesurée (si surveillé), messages du formulaire, renouvellement du domaine | une fois | voir plus bas |
+| `bilan` | chaque anniversaire, jusqu'à 30 jours après | 12 mois de disponibilité, messages des 90 jours, modifications faites, forfait actif ou non | une fois par année | idem |
+| `avis` | 10 à 30 jours, si `AVIS_GOOGLE` existe | le lien d'avis Google ; rien n'est offert en échange | une fois | idem |
+| `recommandation` | 45 à 90 jours, si le programme est actif | le lien personnel `…/soumission/?ref=<code>` | une fois | idem |
+| `forfait` | 60 à 120 jours, sans abonnement actif | les forfaits du catalogue (nom et description, sans montant), lien vers `/forfaits/` | une fois | idem |
+
+Arrêt, pour tous : personne désabonnée de LMS ; catégorie décochée au centre de préférences ; dossier qui n'est plus `client` ; site inactif ; contact
+par téléphone ; plus d'abonnement actif ni de paiement depuis 730 jours et pas d'inscription à l'infolettre (LCAP, art. 10(10) : relation d'affaires
+en cours). Jamais plus d'un message par 14 jours. Une fenêtre passée n'est jamais rattrapée (un site en ligne depuis 200 jours ne reçoit pas « 30 jours »).
+Déjà faits ailleurs et non refaits : rapport mensuel des sites hébergés (`surveillance.js`), rappels du domaine à 60 et 45 jours (`domaines.js`),
+lien d'avis dans « votre site est en ligne » (`retours.js`). Un forfait mensuel n'a pas d'échéance.
+
+### Programme de recommandation (décision de Simon : `data/fidelite.json › recommandation`)
+`actif: true` et `credit_cents` supérieur à 0 l'activent partout (page « Après la mise en ligne », invitation, crédit). Mécanisme : le code du lien est
+gardé pour l'onglet (`nav.js`), joint à la demande (`projet.parrain`, `site.js`) ; `fd_recommandations` l'inscrit si la demande vient d'une autre
+personne, après la création du code ; quand le projet recommandé a une facture `solde` ou `complet` payée, `POST customers/<id>/balance_transactions`
+(montant négatif, clé d'idempotence par projet) porte le crédit au solde Stripe du client : Stripe l'applique à sa prochaine facture. `max_par_an`
+crédits par client. À vérifier avant d'activer : la clé restreinte `STRIPE_KEY` doit permettre d'écrire les « customer balance transactions » ; le
+traitement comptable et fiscal du crédit, avec le comptable ; un article dans les conditions de vente (nouvelle version datée).
+
+### Compteurs (`GET /admin/fidelite`, `GET /admin/infolettre`, et dans `GET /admin/demandes`)
+Inscrits confirmés, en attente, retirés, envois des 30 jours, préférences décochées, numéros (état, guide, destinataires, envoyés, refus), messages de
+fidélisation par type et par état, recommandations par état et total des crédits, dernier passage. Aucune adresse, aucune empreinte, aucun nom.
+
+### Comparaison des fournisseurs d'envoi promotionnel (vérifiée le 19 décembre 2026)
+| | Brevo | Resend | Zoho Campaigns |
+|---|---|---|---|
+| Palier gratuit | 300 courriels par jour | 3 000 par mois, 100 par jour | 500 contacts et 2 000 courriels par mois selon la page des prix (une page d'aide de Zoho dit 2 000 contacts : à confirmer) |
+| Premier palier payant | 9 $ US par mois (5 000 courriels) | 20 $ US par mois (50 000 courriels) | non affiché dans la page lue |
+| API | une clé, un appel par destinataire : adaptateur codé | une clé, un appel par destinataire, clé d'idempotence : adaptateur codé | OAuth 2.0 (jeton d'une heure à renouveler), listes et campagnes : **pas d'adaptateur** |
+| Hébergement des données | Union européenne (France et Allemagne) | États-Unis (régions d'envoi : Virginie, Irlande, São Paulo, Tokyo) | centres É.-U., UE, Inde, Australie, Japon, Chine ; le Canada n'est pas dans la liste de l'API |
+| Sources | [brevo.com/features/email-api](https://www.brevo.com/features/email-api/) | [resend.com/pricing](https://resend.com/pricing), [régions](https://resend.com/docs/dashboard/domains/regions) | [prix](https://www.zoho.com/campaigns/pricing.html), [API](https://www.zoho.com/campaigns/help/developers/access-token.html), [centres de données](https://www.zoho.com/campaigns/help/developers/data-centers.html) |
+
+Quel que soit le choix : authentifier `lmsdigital.ca` chez le fournisseur (enregistrements DNS SPF et DKIM dans Cloudflare), désactiver son suivi des
+ouvertures et des clics, faire l'évaluation des facteurs relatifs à la vie privée (Loi 25, art. 17 : données hors Québec) et inscrire son nom et son
+pays dans la politique de confidentialité (section 6) **avant** le premier envoi. Non vérifié : que Brevo accepte l'en-tête `List-Unsubscribe` par son
+API (sa page dit que les en-têtes standards ne sont pas pris en charge) ; le lien de désabonnement est de toute façon dans le corps de chaque message.

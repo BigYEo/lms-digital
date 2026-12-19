@@ -1,0 +1,26 @@
+{
+  "version": "2026-12-19",
+  "note": "Infolettre et fidélisation : textes et réglages partagés par le site (tools/build.py) et par le serveur (worker/src/infolettre.js, worker/src/fidelite.js). Le texte de la case de consentement est une preuve (Loi canadienne anti-pourriel, Loi 25) : le changer exige une nouvelle « version », jamais une retouche de l'ancienne. Gabarits à faire relire par un juriste.",
+  "consentement": {
+    "version": "2026-12-19",
+    "texte": "J'accepte de recevoir par courriel l'infolettre de LMS Digital : au plus un envoi par mois, avec un guide, un conseil pratique et une offre de LMS Digital. Je peux me désabonner en tout temps.",
+    "finalite": "Votre adresse sert seulement à vous envoyer l'infolettre. Sans confirmation de votre part, elle est effacée après 7 jours.",
+    "expediteur": "LMS Digital (13952983 Canada inc.), 1 Lanctot, Gatineau (Québec) J8Y 1B5 · info@lmsdigital.ca"
+  },
+  "infolettre": {
+    "nom": "L'infolettre de LMS Digital",
+    "cadence": "Au plus un envoi par mois",
+    "offres": ["annuel", "seo", "reseaux"]
+  },
+  "categories": [
+    { "id": "conseils", "nom": "Conseils mensuels", "texte": "L'infolettre : un guide, un conseil pratique, au plus une fois par mois." },
+    { "id": "site", "nom": "Suivi de votre site", "texte": "Le bilan des 30 premiers jours et le bilan annuel du site que nous avons livré." },
+    { "id": "offres", "nom": "Offres et invitations", "texte": "L'offre du mois dans l'infolettre, la demande d'avis, le programme de recommandation et les forfaits." }
+  ],
+  "recommandation": {
+    "actif": false,
+    "credit_cents": 0,
+    "max_par_an": 6,
+    "note": "Décision de Simon. « actif » à true ET « credit_cents » supérieur à 0 : le programme est annoncé (page Après la mise en ligne, invitation aux clients) et le crédit est porté automatiquement au solde Stripe du client qui recommande, quand le projet recommandé est payé au complet. Tant que c'est false ou 0 : aucun code, aucune invitation, aucune mention d'un montant."
+  }
+}
