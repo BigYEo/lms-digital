@@ -357,6 +357,13 @@
     // un seul panneau ouvert à la fois sur cellulaire : l'aperçu reste à l'écran
     $$("#stCtrl details").forEach(d => d.addEventListener("toggle", () => { if (d.open && matchMedia("(max-width: 1023px)").matches) $$("#stCtrl details").forEach(o => { if (o !== d) o.open = false; }); }));
 
+    // lien de brouillon ouvert dans un onglet où le studio est déjà affiché
+    addEventListener("hashchange", () => {
+      const m = /^#b=([A-Za-z0-9_-]+)$/.exec(location.hash), d = m && M.decoder(m[1]); if (!d) return;
+      ajuste = true; nomTouche = true; ui.metierChoisi = !!d.metier; M.definir(d);
+      $("#bcNom").value = d.nom; $("#bcSlogan").value = d.slogan; $("#stMetier").value = d.metier || "autre";
+      history.replaceState(null, "", location.pathname + location.search); planifier(true); dire("Brouillon du lien affiché.");
+    });
     document.fonts && document.fonts.ready.then(() => planifier(true));
     let rt = 0; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => ajuster(), 120); });
     window.LMSCore && window.LMSCore.ajouter(S => {
