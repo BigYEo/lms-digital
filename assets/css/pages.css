@@ -494,3 +494,6 @@ html.menu-ouvert{overflow:hidden}
   .cfg-mini{min-height:44px;align-content:center}
   .final .link{display:inline-flex;align-items:center;min-height:44px}
 }
+
+/* le bandeau de lancement débordait sur le logo au cellulaire (Safari) : masqué sous 760 px en attendant son retrait */
+@media (max-width:759px){.pg-promo{display:none!important}}
