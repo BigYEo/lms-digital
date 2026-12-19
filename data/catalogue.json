@@ -76,14 +76,13 @@
         "Jusqu'à 5 pages, design épuré à vos couleurs",
         "Les fonctions de votre modèle comprises : rendez-vous en ligne, soumission avec calcul, paiements et dépôts",
         "Référencement local page par page",
-        "Statistiques de visite sans témoins",
+        "Liens vers vos réseaux sociaux",
         "Pages légales complètes (Loi 25)"
       ],
       "base": [
         "Jusqu'à 5 pages",
         "Design épuré à vos couleurs",
         "Référencement local page par page",
-        "Statistiques de visite sans témoins",
         "Liens vers vos réseaux sociaux",
         "Pages légales complètes (Loi 25)"
       ],
@@ -122,7 +121,6 @@
         "Design signature",
         "Animations au défilement",
         "Référencement local page par page",
-        "Statistiques de visite sans témoins",
         "Pages légales complètes (Loi 25)"
       ],
       "comprend": [
@@ -137,16 +135,14 @@
         "anglais": "Votre site sera en français seulement.",
         "rdv": "Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.",
         "soumission": "Le site affichera un formulaire « Demander une soumission » : vous répondez avec votre prix.",
-        "paiements": "Aucun paiement en ligne : vous facturez vos clients comme aujourd'hui.",
-        "modele3d": "Pas de modèle 3D : vos photos présentent vos produits."
+        "paiements": "Aucun paiement en ligne : vous facturez vos clients comme aujourd'hui."
       },
       "desc_inclus": {
         "redaction": "On écrit les textes de toutes vos pages, pensés pour Google.",
         "anglais": "Tout le site traduit en anglais, avec un bouton FR / EN.",
         "rdv": "Vos clients réservent en ligne, avec confirmation et rappel par courriel.",
         "soumission": "Le client entre ses mesures et voit tout de suite une fourchette de prix.",
-        "paiements": "Dépôts et paiements par carte, Apple Pay et Google Pay, versés dans votre compte Stripe.",
-        "modele3d": "Un modèle 3D de base, fait en code à partir de votre fichier 3D ou d'un objet simple. Un modèle plus complexe se fait sur soumission."
+        "paiements": "Dépôts et paiements par carte, Apple Pay et Google Pay, versés dans votre compte Stripe."
       }
     }
   ],
@@ -414,15 +410,16 @@
       "nom": "Forfait annuel",
       "prix": 149,
       "periode": "annee",
-      "texte": "Hébergement, nom de domaine .ca (enregistrement et renouvellement), sécurité (certificat SSL, HTTPS) et surveillance aux 5 minutes avec rapport mensuel. Autre extension : au prix coûtant du registraire en plus (ex. .com : environ 11,17 $ US, soit environ 17 $ CA par année).",
+      "texte": "Hébergement, nom de domaine .ca (enregistrement et renouvellement), sécurité (certificat SSL, HTTPS), surveillance aux 5 minutes avec rapport mensuel et statistiques de visite sans témoins. Autre extension : au prix coûtant du registraire en plus (ex. .com : environ 11,17 $ US, soit environ 17 $ CA par année).",
       "inclus": [
         "Hébergement de votre site",
         "Nom de domaine .ca, enregistré à votre nom et renouvelé",
         "Sécurité : certificat SSL (cadenas HTTPS)",
         "Surveillance aux 5 minutes et rapport mensuel",
+        "Statistiques de visite sans témoins",
         "Mise en ligne comprise : domaine branché, Google Search Console, fiche Google"
       ],
-      "sans": "Sans le forfait annuel, nous ne mettons pas le site en ligne : nous vous remettons ses fichiers après le paiement du solde et vous l'hébergez vous-même. Aucun nom de domaine, aucune surveillance ; les fonctions qui passent par notre serveur (formulaire, rendez-vous, soumission avec calcul, paiements) ne fonctionnent pas ailleurs."
+      "sans": "Sans le forfait annuel, nous ne mettons pas le site en ligne : vous recevez ses fichiers, à télécharger sur votre page de suivi après le paiement du solde, et vous l'hébergez vous-même. Aucun nom de domaine, aucune surveillance, aucune statistique de visite. Ce qui passe par notre serveur ne fonctionne pas ailleurs : l'envoi des formulaires (contact, demande de soumission), les rendez-vous en ligne, les paiements et la boutique. Le calcul de soumission, lui, est dans la page : il fonctionne partout. Le Référencement local n'est pas offert sans le forfait annuel."
     },
     {
       "id": "seo",
@@ -434,8 +431,11 @@
         "Fiche Google suivie chaque semaine",
         "1 publication Google par mois",
         "1 page ou article ajouté à votre site chaque mois",
-        "Rapport mensuel"
-      ]
+        "Rapport mensuel",
+        "Avec le forfait annuel (votre site hébergé chez nous)"
+      ],
+      "exige_annuel": true,
+      "sans_annuel": "Offert avec le forfait annuel seulement : chaque mois, on ajoute une page ou un article à votre site, hébergé chez nous."
     },
     {
       "id": "reseaux",
@@ -620,7 +620,7 @@
       "metier": "Construction et charpente",
       "type": "Portfolio de chantiers",
       "accroche": "Vos chantiers parlent pour vous.",
-      "texte": "Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.",
+      "texte": "Vos projets en photos, avant et après, avec le type de travaux et le secteur. Le client voit votre qualité avant même d'appeler.",
       "objectifs": [
         "Demandes de soumission qualifiées",
         "Confiance avant le premier appel",
@@ -628,8 +628,8 @@
       ],
       "sections": [
         "Accueil plein écran avec vos meilleurs projets",
-        "Galerie filtrée par type de travaux",
-        "Fiche projet avant/après",
+        "Galerie de vos chantiers, avec légendes",
+        "Photos avant et après d'un projet",
         "Processus en 4 étapes",
         "Licence RBQ, assurances et avis",
         "Formulaire de soumission"
@@ -766,18 +766,18 @@
       "metier": "Plomberie",
       "type": "Page d'urgence pour vos annonces",
       "accroche": "Une fuite à 22 h ? On vous appelle en un clic.",
-      "texte": "Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.",
+      "texte": "Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un formulaire « on vous rappelle » pour la nuit.",
       "objectifs": [
         "Appels en moins de 10 secondes",
         "Coût par appel plus bas en publicité",
-        "Réponse même la nuit"
+        "Demandes reçues même la nuit"
       ],
       "sections": [
         "Gros bouton d'appel",
         "Délai d'arrivée affiché",
         "Zone desservie",
         "Prix du déplacement affiché",
-        "Assistant qui répond la nuit",
+        "Formulaire « On vous rappelle »",
         "Conçue pour les annonces Google"
       ],
       "gamme": "essentiel",
@@ -821,7 +821,7 @@
         "Forfaits avec prix affichés",
         "Étapes du chantier",
         "Garantie écrite",
-        "Galerie avant/après",
+        "Photos avant et après",
         "Dépôt payable en ligne",
         "Questions fréquentes"
       ],
@@ -861,8 +861,8 @@
       "categorie": "services",
       "metier": "Design intérieur",
       "type": "Portfolio haut de gamme",
-      "accroche": "Vos clients se promènent dans vos projets.",
-      "texte": "Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.",
+      "accroche": "Vos projets, pièce par pièce.",
+      "texte": "Vos projets racontés en images, pièce par pièce, vos planches d'ambiance et la réservation de consultation, pour une clientèle qui achète le beau.",
       "objectifs": [
         "Clientèle haut de gamme",
         "Consultations réservées en ligne",
@@ -872,7 +872,7 @@
         "Accueil éditorial plein écran",
         "Projets racontés en images",
         "Planches d'ambiance",
-        "Visite 3D d'une pièce",
+        "Visite en images, pièce par pièce",
         "Réservation de consultation",
         "Presse et distinctions"
       ],
@@ -909,7 +909,7 @@
       "metier": "Paysagement",
       "type": "Site de réservation",
       "accroche": "Un calendrier plein dès le printemps.",
-      "texte": "Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.",
+      "texte": "Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations en photos, saison par saison.",
       "objectifs": [
         "Saison réservée d'avance",
         "Dépôts à la réservation",
@@ -960,7 +960,7 @@
       "metier": "Courtier immobilier",
       "type": "Pages de propriétés",
       "accroche": "Une page qui vend chaque inscription.",
-      "texte": "Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.",
+      "texte": "Chaque propriété a sa page : photos, lien vers sa visite virtuelle, le quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.",
       "objectifs": [
         "Plus de mandats vendeurs",
         "Visites mieux qualifiées",
@@ -968,8 +968,8 @@
       ],
       "sections": [
         "Fiche propriété avec galerie",
-        "Visite 3D",
-        "Carte du quartier",
+        "Lien vers la visite virtuelle",
+        "Le quartier et ses services",
         "Calculatrice hypothécaire",
         "Évaluation gratuite pour vendeurs",
         "Profil et témoignages"
@@ -1008,18 +1008,18 @@
       "metier": "Déneigement",
       "type": "Contrats de saison en ligne",
       "accroche": "Vos contrats signés avant la première neige.",
-      "texte": "Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.",
+      "texte": "Vos clients achètent leur saison en ligne, au prix de leur entrée, et réservent leur place dans leur secteur.",
       "objectifs": [
         "Contrats signés en ligne",
         "Paiements en versements",
-        "Routes remplies par secteur"
+        "Saison vendue avant la première neige"
       ],
       "sections": [
         "Prix selon la taille de l'entrée",
         "Contrat signé en ligne",
         "Paiement en 1, 2 ou 3 versements",
         "Places limitées par secteur",
-        "Suivi des passages (application)",
+        "Secteurs desservis",
         "Rappels automatiques"
       ],
       "gamme": "minimaliste",
@@ -1057,18 +1057,18 @@
       "metier": "Restaurant et café",
       "type": "Réservations et commandes",
       "accroche": "Des tables réservées pendant que vous cuisinez.",
-      "texte": "Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.",
+      "texte": "Votre menu en ligne, la réservation de tables, vos horaires et un lien vers votre Instagram. Les groupes vous écrivent directement.",
       "objectifs": [
         "Tables réservées sans téléphone",
-        "Ventes de cartes-cadeaux",
+        "Moins d'appels pour l'horaire et le menu",
         "Clients qui reviennent"
       ],
       "sections": [
-        "Menu toujours à jour",
+        "Menu en ligne",
         "Réservation de tables",
-        "Commande pour emporter",
-        "Cartes-cadeaux",
-        "Fil Instagram",
+        "Demandes de groupe et d'événement privé",
+        "Photos du restaurant",
+        "Lien vers votre Instagram",
         "Horaires et accès"
       ],
       "gamme": "minimaliste",
@@ -1104,9 +1104,9 @@
       "id": "services-portail",
       "categorie": "services",
       "metier": "Services à domicile",
-      "type": "Réservation et portail client",
+      "type": "Réservation et paiement en ligne",
       "accroche": "Vos clients réservent, vous roulez.",
-      "texte": "Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.",
+      "texte": "Rendez-vous en ligne par service, prix par forfait et paiement en ligne, avec confirmation et rappel par courriel.",
       "objectifs": [
         "Agenda rempli en ligne",
         "Paiements sans relance",
@@ -1116,7 +1116,7 @@
         "Réservation par service",
         "Prix par forfait",
         "Paiement en ligne",
-        "Portail client : factures et historique",
+        "Reçu de paiement par courriel",
         "Rappels par courriel",
         "Avis vérifiés"
       ],
@@ -1168,8 +1168,8 @@
         "Offres groupées (1, 2 ou 3)",
         "Avis clients avec photos",
         "Paiement Apple Pay et Google Pay",
-        "Suggestion d'ajout au panier",
-        "Suivi de commande"
+        "Questions fréquentes",
+        "Reçu de commande par courriel"
       ],
       "gamme": "minimaliste",
       "inclus": [
@@ -1206,7 +1206,7 @@
       "vedette": true,
       "type": "Boutique en ligne et cueillette",
       "accroche": "Votre boutique, ouverte 24 h sur 24.",
-      "texte": "Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.",
+      "texte": "Votre catalogue en ligne, avec cueillette en magasin ou livraison locale et l'inventaire à jour. Votre pignon sur web.",
       "objectifs": [
         "Ventes en dehors des heures d'ouverture",
         "Cueillette en magasin",
@@ -1215,9 +1215,9 @@
       "sections": [
         "Catalogue par catégories",
         "Cueillette en magasin ou livraison locale",
-        "Cartes-cadeaux",
+        "Photos de vos produits",
         "Inventaire à jour",
-        "Infolettre et promotions",
+        "Paiement sécurisé en ligne",
         "Horaires et itinéraire"
       ],
       "gamme": "minimaliste",
@@ -1380,13 +1380,20 @@
     "hebergent": [
       "annuel"
     ],
-    "demenagement": [
-      "Votre site copié tel quel, plus la politique de confidentialité et l'avis sous le formulaire s'il en a un (Loi 25)",
-      "Votre domaine branché, à votre nom",
-      "Cadenas HTTPS (certificat SSL)",
-      "Google Search Console et profil d'entreprise Google"
-    ],
     "verification": "Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.",
     "etude": "On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."
+  },
+  "avant_grille3": {
+    "note": "Textes gardés seulement pour les demandes d'avant la grille 3 (sans projet.grille) : le modèle 3D de base, « option avancée » du Haut de gamme d'alors (stripe.js › AVANCEE_DE_GAMME). Jamais montrés aux nouveaux clients ; retirés du catalogue servi au navigateur (tools/build.py › catalogue_public).",
+    "gammes": {
+      "haut": {
+        "sans_inclus": {
+          "modele3d": "Pas de modèle 3D : vos photos présentent vos produits."
+        },
+        "desc_inclus": {
+          "modele3d": "Un modèle 3D de base, fait en code à partir de votre fichier 3D ou d'un objet simple. Un modèle plus complexe se fait sur soumission."
+        }
+      }
+    }
   }
 }

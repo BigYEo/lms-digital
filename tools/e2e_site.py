@@ -795,22 +795,29 @@ def coherence(b):
     vers_offre(pg, "soumissions")
     pj = envoi("Neige Test", "neige@exemple.ca")
     ok(pj.get("gamme") == "minimaliste" and pj.get("options") == [] and pj.get("inclus_retires") == ["rdv"] and pj.get("mise_en_ligne") == "boutique", f"envoi du déneigement : {json.dumps(pj)[:300]}")
-    # 3. plomberie sans forfait annuel, avec le référencement local : avertissement, plus de « chaque année », rien à mettre en ligne
+    # 3. plomberie sans forfait annuel : avertissement, plus de « chaque année », rien à mettre en ligne ; le Référencement local (il publie
+    #    dans le site) n'est pas offert sans le forfait annuel ; les Réseaux sociaux (qui ne dépendent pas du site) le sont
     pg.goto(SOUMISSION + "?modele=plomberie-urgence"); pg.wait_for_timeout(900)
     vers_offre(pg, "appels")
     ok("Site Essentiel" in txt(pg, "#asOffre h3") and pg.locator("#asAn").count() == 1 and pg.is_checked("#asAnnuel"), "plomberie : forfait annuel pas compris d'avance dans l'offre")
     pg.uncheck("#asAnnuel"); pg.wait_for_timeout(400)
     ok(pg.locator("#asAn").count() == 0 and txt(pg, "#asQ .as-sans") == ESP(PL["annuel"]["sans"]) and pg.evaluate("document.activeElement && document.activeElement.id") == "asAnnuel",
        f"sans forfait annuel : avertissement absent ou « chaque année » encore affiché : {txt(pg, '#asQ .as-sans')}")
-    ajuster(pg); pg.check('#asQ [data-p="seo"]'); pg.wait_for_timeout(400)
-    ok(f'{P(PL["seo"]["prix"])}/mois' in txt(pg, "#asOffre"), "forfait mensuel coché absent de l'offre : " + txt(pg, "#asOffre")[-200:])
+    ajuster(pg)
+    seo = pg.locator('#asQ [data-p="seo"]')
+    ok(seo.is_disabled() and not seo.is_checked() and ESP(PL["seo"]["sans_annuel"]) in txt(pg, "#asQ .as-plus"), "sans forfait annuel : Référencement local encore offert : " + txt(pg, "#asQ .as-plus")[-300:])
+    pg.check('#asQ [data-p="reseaux"]'); pg.wait_for_timeout(400)
+    ok(f'{P(PL["reseaux"]["prix"])}/mois' in txt(pg, "#asOffre"), "forfait mensuel coché absent de l'offre : " + txt(pg, "#asOffre")[-200:])
+    # coché avec le forfait annuel, puis forfait annuel retiré : le Référencement local sort de l'offre et de l'envoi (gardé si le forfait revient)
+    pg.check("#asAnnuel"); pg.wait_for_timeout(300); ajuster(pg); pg.check('#asQ [data-p="seo"]'); pg.wait_for_timeout(300); pg.uncheck("#asAnnuel"); pg.wait_for_timeout(400)
+    ok(f'{P(PL["reseaux"]["prix"])}/mois' in txt(pg, "#asOffre") and PL["seo"]["nom"] not in txt(pg, "#asOffre"), "Référencement local encore dans l'offre sans forfait annuel : " + txt(pg, "#asOffre")[-200:])
     pg.locator("#asPanneau").screenshot(path=f"{DOSSIER}/{nom}-sans-annuel-390.png")
     pj = envoi("Tuyau Test", "tuyau@exemple.ca")
-    ok(pj.get("gamme") == "essentiel" and pj.get("mise_en_ligne") is None and pj.get("forfaits_mensuels") == ["seo"] and pj.get("totaux", {}).get("annuel") == 0 and pj.get("totaux", {}).get("mensuel") == PL["seo"]["prix"],
+    ok(pj.get("gamme") == "essentiel" and pj.get("mise_en_ligne") is None and pj.get("forfaits_mensuels") == ["reseaux"] and pj.get("totaux", {}).get("annuel") == 0 and pj.get("totaux", {}).get("mensuel") == PL["reseaux"]["prix"],
        f"envoi sans forfait annuel : {json.dumps(pj)[:300]}")
     ok("sans forfait annuel, on vous remet ses fichiers" in txt(pg, "#asFin"), "écran de fin sans forfait annuel : " + txt(pg, "#asFin")[-300:])
     ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), "débordement horizontal")
-    print(f"--- {nom} (390px) : boutique requise ({P(total)}), niveau de mise en ligne déduit, sans forfait annuel → fichiers remis, forfait mensuel suivi")
+    print(f"--- {nom} (390px) : boutique requise ({P(total)}), niveau de mise en ligne déduit, sans forfait annuel → fichiers remis, Référencement local retiré, Réseaux sociaux suivi")
     pg.close()
 
 # Infolettre (pied de page, fin d'un guide, /infolettre/) et pages « Après la mise en ligne » : la case n'est jamais cochée d'avance,

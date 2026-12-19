@@ -51,6 +51,13 @@
       "texte": "Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"
     },
     {
+      "id": "fichiers_remis",
+      "declencheur": "Retour fichiers_remis de la production (grille 3 sans forfait annuel)",
+      "delai": "Immédiat",
+      "objet": "Les fichiers de votre site · {entreprise}",
+      "texte": "Bonjour {prenom},\n\nMerci pour votre approbation et votre paiement. Comme prévu dans votre soumission, sans le forfait annuel, nous ne mettons pas votre site en ligne : ses fichiers sont prêts, à télécharger sur votre page de suivi.\n{lien_suivi}\n\nCe qu'il faut savoir :\n- Déposez-les tels quels chez l'hébergeur de votre choix. Le site comprend sa politique de confidentialité, ses mentions légales et ses conditions d'utilisation (Loi 25) : gardez-les à jour si vos renseignements changent.\n- Ce qui passe par notre serveur ne fonctionnera pas ailleurs : {fonctions}. Votre hébergeur ou votre programmeur pourra les remplacer.\n- Nous n'enregistrons aucun nom de domaine et ne surveillons pas le site.\n- Abonnements : {abonnements}\n\nTéléchargez l'archive et gardez-en une copie. Ce lien est personnel : ne le partagez pas.\n\nVous changez d'idée ? Le forfait annuel ({prix_annuel} par année, avant taxes : hébergement, nom de domaine .ca, sécurité, surveillance, statistiques, mise en ligne comprise) peut s'ajouter en tout temps : répondez à ce courriel.\n\nL'équipe LMS Digital"
+    },
+    {
       "id": "kit_marque_livre",
       "declencheur": "Achat de la Trousse de marque payé",
       "delai": "Immédiat",

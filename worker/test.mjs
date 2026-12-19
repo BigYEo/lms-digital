@@ -665,7 +665,44 @@ assert.deepEqual(S.lignesProjet(CAT, { ...projet, options: ["chat"] }).mensuels.
 assert.match(S.lignesProjet(CAT, { ...projet, options: ["chat"] }).lignes[1].nom, /\(prix de départ\)$/);
 // sans forfait annuel : aucune mise en ligne par LMS, et la production le sait
 assert.deepEqual(S.lignesProjet(CAT, { ...projet, forfaits_mensuels: [] }).lignes.map(l => l.cle), ["gamme_essentiel", "opt_page", "opt_soumission"]);
-assert.match(S.alertesCommande(CAT, { ...projet, forfaits_mensuels: [] }).join(" "), /Sans le forfait annuel .* remettre les fichiers de son site/);
+assert.match(S.alertesCommande(CAT, { ...projet, forfaits_mensuels: [] }).join(" "), /Sans le forfait annuel .*\/remise\.json \(jamais mise_en_ligne\.json\).* retour fichiers_remis/);
+{ // Cohérence de la commande SANS forfait annuel (grille 3) : remise des fichiers, jamais de mise en ligne, jamais de Référencement local
+  const sans = { ...projet, gamme: "minimaliste", options: [], forfaits_mensuels: [] };
+  assert.equal(S.remiseDesFichiers(CAT, sans), true); assert.equal(S.remiseDesFichiers(CAT, projet), false, "avec le forfait annuel : mise en ligne");
+  assert.equal(S.remiseDesFichiers(CAT, { ...sans, grille: undefined }), false, "demande d'avant : ses règles d'alors");
+  assert.equal(S.remiseDesFichiers(CAT, { ...sans, depart: "marque", gamme: null }), false, "marque seule : rien à remettre");
+  assert.equal(S.miseEnLigneCoherente(CAT, sans).mise_en_ligne, null, "aucune mise en ligne demandée");
+  assert.ok(!S.lignesProjet(CAT, sans).lignes.some(l => /^mel_/.test(l.cle)) && !S.lignesProjet(CAT, sans).annuels.length);
+  // Référencement local : il publie dans le site ; sans forfait annuel, refusé (l'assistant ne le propose pas) ; Réseaux sociaux : permis
+  assert.ok(CAT.forfaits.find(f => f.id === "seo").exige_annuel && !CAT.forfaits.find(f => f.id === "reseaux").exige_annuel);
+  assert.throws(() => S.lignesProjet(CAT, { ...sans, forfaits_mensuels: ["seo"] }), e => e.code === "forfait_sans_annuel" && e.status === 400 && /Référencement local : offert avec le forfait annuel seulement/.test(e.message));
+  assert.deepEqual(S.lignesProjet(CAT, { ...sans, forfaits_mensuels: ["reseaux"] }).mensuels.map(m => m.cle), ["lms_forfait_reseaux_mensuel"], "Réseaux sociaux : ne dépend pas du site");
+  assert.deepEqual(S.lignesProjet(CAT, { ...sans, forfaits_mensuels: ["annuel", "seo"] }).mensuels.map(m => m.cle), ["lms_forfait_seo_mensuel"], "avec le forfait annuel : permis");
+  const alR = S.alertesCommande(CAT, { ...sans, forfaits_mensuels: ["reseaux"] });
+  assert.equal(alR.length, 1, "une seule alerte : la remise (plus l'ancienne « demander l'accès à son site »)"); assert.match(alR[0], /Forfaits mensuels \(Réseaux sociaux\) : démarrés par le retour fichiers_remis/);
+  // ce qui passe vraiment par le serveur : formulaires, rendez-vous, paiements, boutique ; jamais le calcul de soumission (code dans la page)
+  assert.deepEqual(S.fonctionsServeur(CAT, sans), ["l'envoi des formulaires (contact, demande de soumission)", "les rendez-vous en ligne", "les paiements en ligne"]);
+  assert.deepEqual(S.fonctionsServeur(CAT, { ...sans, inclus_retires: ["rdv", "paiements"] }), ["l'envoi des formulaires (contact, demande de soumission)"]);
+  assert.deepEqual(S.fonctionsServeur(CAT, { ...sans, depart: "boutique-locale", options: ["boutique"] }).at(-1), "la boutique et ses paiements");
+  assert.ok(!S.fonctionsServeur(CAT, { ...projet, gamme: "essentiel", options: ["soumission"] }).some(x => /calcul/.test(x)), "soumission avec calcul : dans la page");
+  const AN = CAT.forfaits.find(f => f.id === "annuel");
+  assert.ok(!/serveur[^.]*soumission avec calcul/.test(AN.sans) && /calcul de soumission, lui, est dans la page/.test(AN.sans) && /Référencement local n'est pas offert sans le forfait annuel/.test(AN.sans), "forfaits[annuel].sans : la liste juste");
+  // statistiques sans témoins : avec le forfait annuel (LMS héberge), jamais promises par une gamme
+  assert.ok(CAT.gammes.every(g => ![...(g.inclus || []), ...(g.base || [])].some(x => /statistiques/i.test(x))), "aucune gamme ne promet les statistiques");
+  assert.ok(AN.inclus.includes("Statistiques de visite sans témoins") && /statistiques de visite sans témoins/.test(AN.texte));
+  // reste de l'ancienne offre : à part (avant_grille3), lu seulement pour une demande d'avant
+  const H = CAT.gammes.find(g => g.id === "haut");
+  assert.ok(!("modele3d" in H.sans_inclus) && !("modele3d" in H.desc_inclus), "modele3d : plus dans la gamme");
+  assert.match(S.textesGamme(CAT, H, { gamme: "haut" }, "sans_inclus").modele3d, /Pas de modèle 3D/, "demande d'avant : le texte d'alors");
+  assert.equal(S.textesGamme(CAT, H, { gamme: "haut", grille: 3 }, "sans_inclus").modele3d, undefined, "grille 3 : rien de l'ancienne offre");
+  assert.ok(!("demenagement" in CAT.existant), "existant.demenagement : clé morte retirée");
+  // modèles : l'aperçu, la fiche et le prix racontent la même chose ; rien de « sur mesure » montré comme compris (galerie simple : comprise)
+  const SM = /3D|portail client|assistant|cartes?-cadeaux|emporter|suivi des passages|GPS|filtr|infolettre|suivi de commande|suggestion d'ajout/i;
+  for (const t of CAT.templates) for (const x of [t.accroche, t.texte, t.type, ...t.sections, ...t.objectifs]) assert.ok(!SM.test(x), `${t.id} : « ${x} » est du sur mesure`);
+  const ap = readFileSync(new URL("../assets/js/apercus.js", import.meta.url), "utf8"), mises = ap.slice(ap.indexOf("const MISES"), ap.indexOf("function rendre"));
+  for (const mot of ["Visite 3D", "Explorer en 3D", "Assistant · répond", "Portail client", "Mon compte", "Cartes-cadeaux", "Carte-cadeau", "Suivi de commande", "Suivi en temps réel", "suivis par GPS", "Infolettre", 'class="ba-h"', 'class="insta"', "Carte interactive", "places restantes"])
+    assert.ok(!mises.includes(mot), "aperçus des modèles : « " + mot + " » est du sur mesure");
+}
 assert.deepEqual(S.alertesCommande(CAT, projet), [], "demande type : rien à signaler");
 // vente en ligne (option Paiements, ou Boutique) : niveau « boutique » de la mise en ligne, toujours comprise
 assert.deepEqual(S.lignesProjet(CAT, { ...projet, options: ["paiements"], mise_en_ligne: "boutique" }).lignes.map(l => [l.cle, l.montant]), [["gamme_essentiel", 299], ["opt_paiements", 249], ["mel_boutique", 0]]);
@@ -3038,7 +3075,7 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   // fonctions dont le client n'a pas besoin : retirées sans bruit (ni dans le libellé ni dans la description) ; rédaction ou anglais retirés : dit
   const pH = P3({ gamme: "haut", inclus_retires: ["anglais", "soumission", "paiements"] });
   assert.equal(S.lignesProjet(CAT, pH).lignes[0].nom, "Design : gamme Haut de gamme (rédaction des textes et rendez-vous en ligne compris, sans version anglaise)");
-  assert.equal(S.descriptionLigne(CAT, "gamme_haut", pH), "8 à 15 pages · Design signature · Animations au défilement · Référencement local page par page · Statistiques de visite sans témoins · Pages légales complètes (Loi 25) · Rédaction des textes comprise · Rendez-vous en ligne compris · Votre site sera en français seulement");
+  assert.equal(S.descriptionLigne(CAT, "gamme_haut", pH), "8 à 15 pages · Design signature · Animations au défilement · Référencement local page par page · Pages légales complètes (Loi 25) · Rédaction des textes comprise · Rendez-vous en ligne compris · Votre site sera en français seulement");
   assert.equal(S.lignesProjet(CAT, P3({ inclus_retires: ["rdv", "soumission", "paiements"] })).lignes[0].nom, "Design : gamme Minimaliste", "aucune fonction gardée : libellé nu");
   const giH = S.inclusGamme(CAT, pH);
   assert.deepEqual([giH.inclus_gardes, giH.inclus_retires], [["redaction", "rdv"], ["anglais", "soumission", "paiements"]], "production : ce qui est à produire, ce qui ne l'est pas"); assert.ok(!("avancee" in giH));
@@ -3181,6 +3218,15 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "boutique" })), { legal: true, vente: true, on: false, responsable: true });
   assert.deepEqual(AC.accLegalBesoin(dem({ mise_en_ligne: "express", options: ["paiements"] }, "ON")), { legal: true, vente: true, on: true, responsable: true }, "paiements en ligne : légal et vente, même en Express");
   assert.equal(AC.accLegalBesoin({ donnees: { depart: "marque" } }).responsable, false, "marque seule : pas de site, pas de politique");
+  // grille 3 SANS forfait annuel (aucune mise en ligne envoyée) : les pages légales complètes de la gamme vont dans les fichiers remis ;
+  // le questionnaire demande donc nom légal, NEQ, adresse ou territoire et heures, comme avec la mise en ligne légale
+  assert.deepEqual(AC.accLegalBesoin(dem({ grille: 3, gamme: "essentiel", mise_en_ligne: null, forfaits_mensuels: [] })), { legal: true, vente: false, on: false, responsable: true }, "grille 3 sans forfait annuel : pages légales complètes");
+  assert.equal(AC.accLegalBesoin({ donnees: { grille: 3, depart: "marque", gamme: null } }).legal, false, "grille 3, marque seule : rien");
+  { const q0 = { legal: { rp_nom: "Marc", rp_titre: "Président", rp_courriel: "marc@exemple.ca" } };
+    const m0 = AC.accLegalManquants(q0, AC.accLegalBesoin(dem({ grille: 3, gamme: "minimaliste", mise_en_ligne: null })));
+    assert.ok(m0.includes("le nom légal de l'entreprise") && m0.some(x => /NEQ/.test(x)), "nom légal et NEQ demandés sans forfait annuel");
+    const sec = AC.accLegalSection({ ...dem({ grille: 3, gamme: "minimaliste", mise_en_ligne: null }), nom: "Marc", contact: "marc@exemple.ca" }, {}, 7);
+    assert.match(sec, /Renseignements légaux/); assert.match(sec, /data-legal="neq"/); assert.match(sec, /Votre site comprend ses pages légales/); }
   assert.equal(AC.accLegalBesoin(null).responsable, false, "sans la demande : rien d'exigé (comme avant)");
   assert.equal(AC.accLegalBesoin(dem({ options: ["boutique"] })).vente, true);
   assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["annuel", "seo"] }), ["google"]);
@@ -3874,8 +3920,9 @@ function rtExec(sql, a) {
   if (S("UPDATE rt_traces SET etat = 'feu_vert'")) { const t = B.traces.get(a[0]); if (!t || t.etat !== "attente_solde") return ok(0); Object.assign(t, { etat: "feu_vert", maj: a[1] }); return ok(); }
   if (S("SELECT id, type, service, mois, donnees, etat, cree, maj FROM rt_traces WHERE demande = ?1")) return [...B.traces.values()].filter(t => t.demande === a[0]).sort((x, y) => y.maj.localeCompare(x.maj)).slice(0, 40);
   if (S("SELECT id, type, demande, site_id, service, mois, etat, donnees, cree, maj FROM rt_traces ORDER BY maj DESC")) return [...B.traces.values()].sort((x, y) => y.maj.localeCompare(x.maj)).slice(0, 60);
-  if (S("SELECT t.id, t.demande, t.donnees FROM rt_traces t WHERE t.type = 'approbation' AND t.etat = 'attente_solde' AND EXISTS (SELECT 1 FROM factures f WHERE f.demande = t.demande AND f.type = 'solde' AND f.statut = 'paid')"))
-    return [...B.traces.values()].filter(t => t.type === "approbation" && t.etat === "attente_solde" && factures.some(x => x.demande === t.demande && x.type === "solde" && x.statut === "paid")).slice(0, 5);
+  if (S("SELECT t.id, t.demande, t.donnees, (SELECT d.donnees FROM demandes d WHERE d.id = t.demande) AS projet FROM rt_traces t WHERE t.type = 'approbation' AND t.etat = 'attente_solde' AND EXISTS (SELECT 1 FROM factures f WHERE f.demande = t.demande AND f.type = 'solde' AND f.statut = 'paid')"))
+    return [...B.traces.values()].filter(t => t.type === "approbation" && t.etat === "attente_solde" && factures.some(x => x.demande === t.demande && x.type === "solde" && x.statut === "paid")).slice(0, 5)
+      .map(t => ({ ...t, projet: (rows.find(r => r.id === t.demande) || {}).donnees ?? null }));
   if (S("INSERT INTO sortie (chemin, contenu, message, cree) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM rt_traces WHERE id = ?5 AND etat = 'attente_solde')")) {
     const t = B.traces.get(a[4]); if (!t || t.etat !== "attente_solde") return ok(0);
     sortieT.push({ id: (sortieT.idSuivant = (sortieT.idSuivant || 0) + 1), chemin: a[0], contenu: a[1], message: a[2], cree: a[3], pousse: 0, essais: 0, erreur: null }); return ok();
@@ -3886,8 +3933,8 @@ function rtExec(sql, a) {
     sortieT.push({ id: (sortieT.idSuivant = (sortieT.idSuivant || 0) + 1), chemin: a[0], contenu: a[1], message: a[2], cree: a[3], pousse: 0, essais: 0, erreur: null }); return ok();
   }
   if (S("DELETE FROM rt_traces WHERE maj < ?1")) { let n = 0; for (const [k, t] of B.traces) if (t.maj < a[0]) { B.traces.delete(k); n++; } return ok(n); }
-  if (S("DELETE FROM sortie WHERE (chemin LIKE 'retours/rejets/%' OR chemin LIKE 'clients/%/approbation.json' OR chemin LIKE 'clients/%/mise_en_ligne.json' OR chemin LIKE 'clients/%/marque/reponses/%') AND (pousse = 1 OR cree < ?1)")) {
-    let n = 0; for (let i = sortieT.length - 1; i >= 0; i--) { const x = sortieT[i]; if (/^retours\/rejets\/|^clients\/[^/]+\/(approbation|mise_en_ligne)\.json$|^clients\/[^/]+\/marque\/reponses\//.test(x.chemin) && (x.pousse || x.cree < a[0])) { sortieT.splice(i, 1); n++; } } return ok(n);
+  if (S("DELETE FROM sortie WHERE (chemin LIKE 'retours/rejets/%' OR chemin LIKE 'clients/%/approbation.json' OR chemin LIKE 'clients/%/mise_en_ligne.json' OR chemin LIKE 'clients/%/remise.json' OR chemin LIKE 'clients/%/marque/reponses/%') AND (pousse = 1 OR cree < ?1)")) {
+    let n = 0; for (let i = sortieT.length - 1; i >= 0; i--) { const x = sortieT[i]; if (/^retours\/rejets\/|^clients\/[^/]+\/(approbation|mise_en_ligne|remise)\.json$|^clients\/[^/]+\/marque\/reponses\//.test(x.chemin) && (x.pousse || x.cree < a[0])) { sortieT.splice(i, 1); n++; } } return ok(n);
   }
   if (S("UPDATE demandes SET donnees = ?1 WHERE id = ?2")) { const r = rows.find(x => x.id === a[1]); if (r) r.donnees = a[0]; return ok(r ? 1 : 0); }
   if (S("DELETE FROM ajustements WHERE demande = ?1")) { const n = ajusts.delete(a[0]) ? 1 : 0; return ok(n); }
@@ -4329,6 +4376,89 @@ function rtExec(sql, a) {
     assert.deepEqual([lD.domaine, lD.expire, lD.statut, lD.source_date], ["paysagementretour.ca", ech2, "actif", "manuel"], "rappels J-60 et J-45 : domaine, échéance, hébergement actif");
     // j. Demande inconnue, demande de marque seule : refusées
     deposer("2026-12-24-mise_en_ligne_faite-LMS-261221-NOPE.json", { ...mel1, demande: "LMS-261221-NOPE" }); b = await traiter(); assert.match(fichier("2026-12-24-mise_en_ligne_faite-LMS-261221-NOPE.json").detail, /demande introuvable/);
+
+    // j2. Grille 3 SANS forfait annuel : rien ne se met en ligne ; remise.json (jamais mise_en_ligne.json), retour fichiers_remis, archive
+    //     téléchargée sur la page de suivi, courriel de remise, forfaits mensuels (Réseaux sociaux) démarrés ; Référencement local refusé
+    {
+      const remises = new Map(), f0 = globalThis.fetch;            // clients/<demande>/remise/ du dépôt de production simulé
+      globalThis.fetch = async (u, o = {}) => {
+        const m = String(u).match(/^https:\/\/api\.github\.com\/repos\/BigYEo\/lms-production\/contents\/clients\/(LMS-[0-9A-Z-]+)\/remise(?:\/([^?/]+))?$/);
+        if (!m) return f0(u, o);
+        assert.equal(o.headers.Authorization, "Bearer gh_test");
+        const L = remises.get(m[1]);
+        if (!m[2]) return L ? Response.json([...L.entries()].map(([name, t]) => ({ name, type: "file", size: t.length, sha: "d".repeat(40) }))) : new Response("{}", { status: 404 });
+        assert.equal(o.headers.Accept, "application/vnd.github.raw+json", "archive : contenu brut");
+        const t = L && L.get(decodeURIComponent(m[2])); return t ? new Response(t) : new Response("{}", { status: 404 });
+      };
+      try {
+        const g3 = (ref, ip, forfaits) => ({ ...std, contact: "remise-" + ref.slice(-4).toLowerCase() + "@retour.ca", entreprise: "Remise " + ref.slice(-4), projet: { ...std.projet, ref, grille: 3, options: [], mise_en_ligne: null, forfaits_mensuels: forfaits } });
+        // Référencement local sans forfait annuel : aucune soumission (lignesProjet refuse) ; Réseaux sociaux : permis
+        j = await (await W.fetch(req(g3("LMS-261221-RRS0", "9.2.3.0", ["seo"]), { h: { "CF-Connecting-IP": "9.2.3.0" } }), envR, ctx)).json(); await Promise.all(waits);
+        assert.ok(j.ok && !j.soumission, "Référencement local sans forfait annuel : pas de soumission");
+        const ref = "LMS-261221-RRM1", cl = "remise-rrm1@retour.ca", nomZ = "site-lms-261221-rrm1.zip", dossier = "clients/" + ref + "/remise";
+        j = await (await W.fetch(req(g3(ref, "9.2.3.1", ["reseaux"]), { h: { "CF-Connecting-IP": "9.2.3.1" } }), envR, ctx)).json(); await Promise.all(waits);
+        assert.ok(j.soumission, "Réseaux sociaux sans forfait annuel : soumission"); const jR = j.soumission.split("/s/")[1];
+        factures.push({ id: "in_dep_" + ref, demande: ref, type: "depot", statut: "paid", montant: 100, client: "cus_" + ref, cree: iso }, { id: "in_sol_" + ref, demande: ref, type: "solde", statut: "paid", montant: 100, client: "cus_" + ref, cree: iso });
+        // aperçu : le courriel dit « vous recevez les fichiers », jamais « nous mettons votre site en ligne »
+        deposer("2026-12-24-site_pret-" + ref + ".json", { type: "site_pret", demande: ref, apercu: "https://apercu.lmsdigital.ca/" + ref.toLowerCase() + "/", ronde: 0 }); sent.length = 0;
+        b = await traiter(); assert.equal(b.traites, 1);
+        const mA = pour(cl)[0].textbody; assert.match(mA, /vous recevez les fichiers de votre site, à télécharger sur votre page de suivi/); assert.ok(!/mettons votre site en ligne/.test(mA)); assert.match(mA, /avant la remise de ses fichiers/);
+        const suiviR = (m = "GET", corps) => W.fetch(new Request(API + "/s/" + jR + "/suivi", m === "POST" ? { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: API }, body: corps } : {}), envR, ctx);
+        html = await (await suiviR()).text(); assert.match(html, /j&#39;approuve mon site : je recevrai ses fichiers|j'approuve mon site : je recevrai ses fichiers/); assert.ok(!/pour la mise en ligne/.test(html));
+        // approbation, rien à payer : remise.json tout de suite (feu vert), jamais mise_en_ligne.json
+        r = await suiviR("POST", "approuve=1"); assert.equal(r.status, 200); await Promise.all(waits);
+        assert.ok(!sortieT.some(x => x.chemin === "clients/" + ref + "/mise_en_ligne.json"), "jamais de mise en ligne demandée");
+        const fR = sortieT.filter(x => x.chemin === "clients/" + ref + "/remise.json"); assert.equal(fR.length, 1, "feu vert : remise des fichiers");
+        const ficheR = lireB64(fR[0]); assert.equal(ficheR.type, "remise_des_fichiers"); assert.match(ficheR.consigne, /ne mets RIEN en ligne/); assert.match(ficheR.consigne, /retour fichiers_remis/);
+        assert.deepEqual(ficheR.ne_fonctionnera_pas_ailleurs, ["l'envoi des formulaires (contact, demande de soumission)", "les rendez-vous en ligne", "les paiements en ligne"]);
+        assert.match(lireB64(sortieT.find(x => x.chemin === "clients/" + ref + "/approbation.json")).consigne, /voir remise\.json/);
+        html = await (await suiviR()).text(); assert.match(html, /Nous préparons les fichiers de votre site/);
+        // le feu vert de l'heure (solde payé plus tard) : remise.json aussi
+        const ref2 = "LMS-261221-RRM2"; j = await (await W.fetch(req(g3(ref2, "9.2.3.2", []), { h: { "CF-Connecting-IP": "9.2.3.2" } }), envR, ctx)).json(); await Promise.all(waits);
+        factures.push({ id: "in_sol_" + ref2, demande: ref2, type: "solde", statut: "paid", montant: 100, client: "cus_" + ref2, cree: iso });
+        B.traces.set("approbation|" + ref2, { id: "approbation|" + ref2, type: "approbation", demande: ref2, site_id: ref2.toLowerCase(), service: null, mois: null, donnees: "{}", etat: "attente_solde", cree: iso, maj: iso });
+        await W.scheduled({ cron: "*/5 * * * *", scheduledTime: Date.UTC(2026, 11, 24, 18, 0) }, envR);
+        assert.equal(sortieT.filter(x => x.chemin === "clients/" + ref2 + "/remise.json").length, 1); assert.ok(!sortieT.some(x => x.chemin === "clients/" + ref2 + "/mise_en_ligne.json"));
+        // mise_en_ligne_faite : refusé (rien ne se met en ligne sans le forfait annuel)
+        deposer("2026-12-24-mise_en_ligne_faite-" + ref + ".json", { type: "mise_en_ligne_faite", demande: ref, url: "https://rrm1retour.ca/", domaine: "rrm1retour.ca", domaine_expire_le: ech });
+        b = await traiter(); assert.equal(b.rejetes, 1); assert.match(fichier("2026-12-24-mise_en_ligne_faite-" + ref + ".json").detail, /n'a pas le forfait annuel : rien ne se met en ligne chez LMS/);
+        // validation stricte
+        const nR = "2026-12-25-fichiers_remis-" + ref + ".json", okR = { type: "fichiers_remis", demande: ref, archive: nomZ };
+        assert.deepEqual(RT.rtValider(okR, CAT, nR).v, { type: "fichiers_remis", demande: ref, archive: nomZ, message: null });
+        assert.match((RT.rtValider({ ...okR, archive: "remise/" + nomZ }, CAT, nR).erreurs || []).join(" "), /« archive » : nom du \.zip/);
+        assert.match((RT.rtValider({ ...okR, archive: "site.tar.gz" }, CAT, nR).erreurs || []).join(" "), /« archive »/);
+        assert.match((RT.rtValider({ ...okR, extra: 1 }, CAT, nR).erreurs || []).join(" "), /champ inconnu « extra »/);
+        // archive pas encore déposée : rejet clair
+        deposer(nR, okR); b = await traiter(); assert.equal(b.rejetes, 1); assert.match(fichier(nR).detail, /dossier clients\/LMS-261221-RRM1\/remise\/ introuvable/);
+        remises.set(ref, new Map([["autre.zip", "PK"]]));
+        deposer("2026-12-25T0901-fichiers_remis-" + ref + ".json", okR); b = await traiter(); assert.match(fichier("2026-12-25T0901-fichiers_remis-" + ref + ".json").detail, /archive absente du dépôt : clients\/LMS-261221-RRM1\/remise\/site-lms-261221-rrm1\.zip/);
+        // appliqué : trace, forfaits mensuels démarrés, courriel de remise (une fois), avis à LMS
+        remises.get(ref).set(nomZ, "PK\u0003\u0004archive-simulee");
+        const nbSubs = st.subs.length, nR2 = "2026-12-25T0902-fichiers_remis-" + ref + ".json"; deposer(nR2, { ...okR, message: "Bonne installation !" }); sent.length = 0;
+        sousRequetes.fichiers_remis = await compte(); assert.equal(sousRequetes.fichiers_remis.bilan.traites, 1, (fichier(nR2) || {}).detail);
+        assert.equal(st.subs.length, nbSubs + 1, "Réseaux sociaux démarré"); assert.deepEqual([st.subs.at(-1).metadata.demande, st.subs.at(-1).metadata.periode], [ref, "mois"]);
+        assert.equal(JSON.parse(fichier(nR2).etapes).forfaits.etat, "demarres");
+        const cR = pour(cl, m => /^Les fichiers de votre site · /.test(m.subject)); assert.equal(cR.length, 1);
+        for (const t of [API + "/s/" + jR + "/suivi", "l'envoi des formulaires (contact, demande de soumission), les rendez-vous en ligne et les paiements en ligne", "Un mot de notre équipe :\nBonne installation !",
+          "Abonnements : Forfait Réseaux sociaux", "Le forfait annuel (149,00 $ par année", "13952983 Canada inc."]) assert.ok(cR[0].textbody.includes(t), "courriel de remise : " + t);
+        assert.ok(!/\{[a-z_]+\}/.test(cR[0].textbody), "aucune variable oubliée"); assert.ok(!/calcul/.test(cR[0].textbody), "le calcul de soumission fonctionne partout");
+        assert.ok(sent.some(m => /^Fichiers remis · LMS-261221-RRM1/.test(m.subject) && /Abonnements démarrés/.test(m.textbody) && /sites\.json/.test(m.textbody)), "LMS avisée");
+        assert.deepEqual(JSON.parse(B.traces.get("remis|" + ref).donnees).archive, nomZ); assert.equal(B.traces.get("remis|" + ref).etat, "envoye");
+        // page de suivi : le bouton de téléchargement ; l'archive se télécharge (lien privé), rien d'autre
+        html = await (await suiviR()).text(); assert.match(html, /Les fichiers de votre site/); assert.ok(html.includes('href="remise/' + nomZ + '"'));
+        r = await W.fetch(new Request(API + "/s/" + jR + "/remise/" + nomZ), envR, ctx);
+        assert.equal(r.status, 200); assert.equal(r.headers.get("Content-Type"), "application/zip"); assert.match(r.headers.get("Content-Disposition"), /^attachment; filename="site-lms-261221-rrm1\.zip"$/); assert.equal(await r.text(), "PK\u0003\u0004archive-simulee");
+        assert.equal((await W.fetch(new Request(API + "/s/" + jR + "/remise/autre.zip"), envR, ctx)).status, 404, "seulement l'archive remise");
+        assert.equal((await W.fetch(new Request(API + "/s/" + "0".repeat(40) + "/remise/" + nomZ), envR, ctx)).status, 404);
+        // archive refaite : remplacée, sans nouveau courriel au client
+        remises.get(ref).set("site-lms-261221-rrm1-v2.zip", "PK2"); deposer("2026-12-26-fichiers_remis-" + ref + ".json", { ...okR, archive: "site-lms-261221-rrm1-v2.zip" }); sent.length = 0;
+        b = await traiter(); assert.equal(b.traites, 1); assert.equal(pour(cl).length, 0, "un seul courriel de remise"); assert.ok(sent.some(m => /^Archive remplacée · LMS-261221-RRM1/.test(m.subject)));
+        assert.equal(st.subs.length, nbSubs + 1, "forfaits : jamais deux fois");
+        // commande AVEC le forfait annuel : jamais de remise
+        deposer("2026-12-26-fichiers_remis-LMS-261221-RTP1.json", { type: "fichiers_remis", demande: "LMS-261221-RTP1", archive: "site.zip" }); b = await traiter();
+        assert.match(fichier("2026-12-26-fichiers_remis-LMS-261221-RTP1.json").detail, /a le forfait annuel \(ou n'est pas de la grille 3\)/);
+      } finally { globalThis.fetch = f0; }
+    }
 
     // k. acces_recu : « Reçu » et « Remettre à faire » de /admin, sans la clé
     accBD.lignes.set(ID1, { demande: ID1, google: "envoye", google_maj: iso, meta: "envoye", meta_maj: iso, debut: iso, rappel3: null, rappel7: null, maj: iso });
@@ -5342,7 +5472,6 @@ function csRequete(sql) {
   // Loi 25 (toute mise en ligne) : copié tel quel, plus la politique de base et l'avis sous le formulaire s'il en a un ; la production demande le responsable
   assert.ok(cmd.a_faire.some(x => /Loi 25/.test(x) && /responsable des renseignements personnels/.test(x) && /politique de confidentialité de base/.test(x) && /avis sous chaque formulaire/.test(x)), "déménagement : politique de base et avis, responsable demandé au client");
   assert.ok(pX[0].textbody.includes("Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25)"), "déménagement : le client le sait");
-  assert.ok(CAT.existant.demenagement.some(x => /tel quel/.test(x) && /politique de confidentialité/.test(x)) && !CAT.existant.demenagement.some(x => /sans rien changer/.test(x)), "catalogue : plus de « sans rien changer »");
   assert.equal((await W.fetch(new Request(API + "/s/" + jX + "/depart"), envX, ctx)).status, 404, "déménagement : pas de questionnaire de démarrage");
   html = await pageX(jX); assert.match(html, /Paiement reçu\. Merci/);
 
@@ -5924,7 +6053,8 @@ function csRequete(sql) {
   assert.deepEqual([...S.OPTIONS_DE_GAMME.haut], haut.comprend, "grille 3 : stripe.js › OPTIONS_DE_GAMME = catalogue › gammes[haut].comprend");
   { const js = readFileSync(new URL("../assets/js/site.js", import.meta.url), "utf8");
     assert.ok(/g\.comprend/.test(js) && !/INCL_GAMME|AVANCEE_GAMME/.test(js), "site.js : options comprises lues dans le catalogue (gammes[].comprend), plus de liste recopiée ni d'option avancée"); }
-  assert.deepEqual(Object.keys(haut.sans_inclus).sort(), [...new Set([...S.OPTIONS_DE_GAMME.haut, ...S.AVANCEE_DE_GAMME.haut])].sort(), "catalogue : une phrase « sans » par option comprise (grille 3 et demandes d'avant)");
+  assert.deepEqual(Object.keys(haut.sans_inclus).sort(), [...S.OPTIONS_DE_GAMME.haut].sort(), "catalogue : une phrase « sans » par option comprise de la grille 3");
+  assert.deepEqual(Object.keys(S.textesGamme(CAT, haut, { gamme: "haut" }, "sans_inclus")).sort(), [...new Set([...S.OPTIONS_DE_GAMME.haut, ...S.AVANCEE_DE_GAMME.haut])].sort(), "demandes d'avant : leurs phrases (avant_grille3), à part");
   assert.ok(!haut.inclus.some(t => /portail|3D/i.test(t)), "la promesse ne dit ni portail ni 3D : c'est du sur mesure");
   assert.deepEqual(CAT.gammes.filter(g => g.sans_inclus).map(g => g.id), ["minimaliste", "haut"], "Essentiel : aucune option comprise");
 
@@ -5964,7 +6094,7 @@ function csRequete(sql) {
     inclus_retires: ["anglais"], inclus_retires_noms: ["Version anglaise"], sans_inclus: { anglais: haut.sans_inclus.anglais } }, "gamme : gardées, retirées, et ce que le client a lu");
   assert.deepEqual(S.inclusGamme(CAT, pI()), { id: "haut", nom: "Haut de gamme", avancee: "rdv", inclus: ["redaction", "anglais", "rdv"], inclus_gardes: ["redaction", "anglais", "rdv"], inclus_retires: [], inclus_retires_noms: [], sans_inclus: {} }, "rien de retiré : tout se produit");
   assert.deepEqual(S.inclusGamme(CAT, pI({ avancee: "modele3d", inclus_retires: ["modele3d"] })), { id: "haut", nom: "Haut de gamme", avancee: "modele3d", inclus: ["redaction", "anglais", "modele3d"],
-    inclus_gardes: ["redaction", "anglais"], inclus_retires: ["modele3d"], inclus_retires_noms: ["Modèle 3D interactif"], sans_inclus: { modele3d: haut.sans_inclus.modele3d } }, "3D choisi puis retiré : la production le sait");
+    inclus_gardes: ["redaction", "anglais"], inclus_retires: ["modele3d"], inclus_retires_noms: ["Modèle 3D interactif"], sans_inclus: { modele3d: CAT.avant_grille3.gammes.haut.sans_inclus.modele3d } }, "3D choisi puis retiré : la production le sait");
   assert.deepEqual(S.inclusGamme(CAT, { depart: "sur-mesure", gamme: "haut", options: [], inclus_retires: ["redaction"] }).inclus_retires, ["redaction"], "sur mesure");
   assert.deepEqual(S.inclusGamme(CAT, { depart: "existant", existant: { url: "plomberieroy.ca", but: "refaire" }, gamme: "haut", options: [], inclus_retires: ["anglais"] }).inclus_retires, ["anglais"], "site actuel refait");
   for (const p of [pI({ gamme: "minimaliste", inclus_retires: ["anglais"] }), pI({ gamme: "toString" }), { depart: "marque", marque: { forfait: "kit" }, gamme: "haut", inclus_retires: ["anglais"] },
@@ -7894,9 +8024,9 @@ function csRequete(sql) {
   // ce que la ligne comprend (LPC, art. 54.4 d) : l'option choisie, avec le texte lu dans le configurateur (desc_inclus), plus « au choix »
   assert.ok(descH(pH()).includes("Rendez-vous en ligne compris (option avancée choisie) : " + haut.desc_inclus.rdv.charAt(0).toLowerCase() + haut.desc_inclus.rdv.slice(1, -1)) && !descH(pH()).includes("au choix"), descH(pH()));
   assert.ok(descH(pH({ avancee: "modele3d" })).includes("Modèle 3D de base compris (option avancée choisie) : un modèle 3D de base, fait en code") && !/rendez-vous/i.test(descH(pH({ avancee: "modele3d" }))), descH(pH({ avancee: "modele3d" })));
-  assert.ok(!/option avancée/.test(descH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] }))) && descH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] })).includes(haut.sans_inclus.modele3d.replace(/\.$/, "")), "option avancée retirée : la phrase lue par le client, plus l'option");
+  assert.ok(!/option avancée/.test(descH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] }))) && descH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] })).includes(CAT.avant_grille3.gammes.haut.sans_inclus.modele3d.replace(/\.$/, "")), "option avancée retirée : la phrase lue par le client, plus l'option");
   assert.equal(S.ligneInclusGardes(S.inclusGamme(CAT, pH({ avancee: "modele3d", inclus_retires: ["anglais"] }))), "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Modèle 3D de base (option avancée choisie)");
-  assert.equal(S.ligneInclusRetires(S.inclusGamme(CAT, pH({ avancee: "modele3d", inclus_retires: ["modele3d"] }))), `Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Modèle 3D de base (option avancée choisie ; « ${haut.sans_inclus.modele3d} »)`);
+  assert.equal(S.ligneInclusRetires(S.inclusGamme(CAT, pH({ avancee: "modele3d", inclus_retires: ["modele3d"] }))), `Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Modèle 3D de base (option avancée choisie ; « ${CAT.avant_grille3.gammes.haut.sans_inclus.modele3d} »)`);
   assert.equal(S.ligneInclusGardes(null) + S.ligneInclusGardes(S.inclusGamme(CAT, pH({ gamme: "essentiel" }))), "", "hors Haut de gamme : rien");
 
   // 4 bis. Bout en bout. D : modèle 3D choisi, Version anglaise retirée, Québec choisi mais adresse en Ontario (S9 : projet.region suit).

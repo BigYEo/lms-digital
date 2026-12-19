@@ -20,6 +20,7 @@
  * GET/POST /s/<jeton>/depart questionnaire de démarrage du client (après le dépôt) : textes, services, photos, domaine.
  *                            Logo express ou Image de marque commandés seuls : questionnaire de marque (après le paiement).
  * GET  /s/<jeton>/fichiers/<nom> fichier de marque livré (retour marque_livree), lu dans le dépôt privé (retours.js).
+ * GET  /s/<jeton>/remise/<nom>   archive du site remise au client sans forfait annuel (retour fichiers_remis), lue dans le dépôt privé (retours.js).
  * POST /f/<site>             formulaire de contact d'un site client : transmis au courriel du client.
  * GET/POST /admin/sites      fiches des sites clients (domaines permis, courriel du client).
  * GET/POST /admin/surveillance  surveillance des sites clients (src/surveillance.js) : état, disponibilité, réglages.
@@ -46,7 +47,7 @@ import fidelite from "../../data/fidelite.json";
 import infolettre from "../../data/infolettre.json";
 // typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
 import { typoTexte, typoHtml } from "./typo.js";
-import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
+import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, marqueAProduire, livraisonMarque, remiseDesFichiers, fonctionsServeur } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS, adrValider, adrRegion, adrDe, adrTexte, ADR_NOMS } from "./soumission.js";
 import { pageKit, cspKit, DESIGN_EXEMPLE } from "./kitpage.js";
@@ -607,6 +608,10 @@ async function fileCommande(env, d, origine) {
     ...((mo => mo ? { modele: mo } : {})(optionsModele(catalogue, d.donnees))),     // options du modèle gardées et retirées : produire sans les sections retirées
     ...((gi => gi ? { gamme: gi } : {})(inclusGamme(catalogue, d.donnees))),        // comprises dans la gamme (Haut de gamme) : gardées, ou retirées (à ne pas produire)
     alertes: alertesCommande(catalogue, d.donnees, d.region),                        // à vérifier avant de produire (mise en ligne corrigée, site hébergé ailleurs, client hors Québec…)
+    // grille 3 sans forfait annuel : jamais de mise en ligne ; remise des fichiers après l'approbation et le solde (retours.js › rtRemise)
+    ...(remiseDesFichiers(catalogue, d.donnees) ? { remise_des_fichiers: { promis_au_client: (catalogue.forfaits.find(f => f.periode === "annee") || {}).sans || "",
+      ne_fonctionnera_pas_ailleurs: fonctionsServeur(catalogue, d.donnees),
+      consigne: `Sans forfait annuel : rien ne se met en ligne, aucun domaine, aucune statistique. Produire le site et son aperçu comme d'habitude (pages légales complètes). Après l'approbation et le solde, clients/${d.id}/remise.json arrive (jamais mise_en_ligne.json) : archive du site dans clients/${d.id}/remise/ (outils/mise_en_ligne.py --remise), puis le retour fichiers_remis (README de lms-production) : le serveur la met sur la page de suivi du client, lui envoie le courriel de remise et démarre ses forfaits mensuels.` } } : {}),
     ...(projetMarque(d) ? { a_faire: [
       "Attendre clients/" + d.id + "/questionnaire.json : le questionnaire de marque, que le client remplit juste après le paiement (lien dans « questionnaire »). Le délai promis court à partir de sa réception.",
       "Ensuite, suivre sa « consigne » : propositions, corrections et fichiers finaux, livrés par le retour marque_livree (README de lms-production ; jamais de route /admin)."
@@ -1006,7 +1011,7 @@ async function router(req, env, ctx) {
       return si ? pageHtml(pageMerci(si)) : json({ ok: false, erreur: "Introuvable." }, 404);
     }
     if (mf && !mf[2] && (req.method === "POST" || req.method === "OPTIONS")) return contactSite(req, env, ctx, mf[1]);
-    if (/^\/s\/[^/]+\/(suivi|fichiers\/[^/]{1,100})$|^\/admin\/(retours|domaines)$/.test(url.pathname)) { const x = (await rtRouter(req, env, ctx, OUTILS_RT)) || (await domRouter(req, env, ctx, OUTILS_RT)); if (x) return x; }
+    if (/^\/s\/[^/]+\/(suivi|fichiers\/[^/]{1,100}|remise\/[^/]{1,100})$|^\/admin\/(retours|domaines)$/.test(url.pathname)) { const x = (await rtRouter(req, env, ctx, OUTILS_RT)) || (await domRouter(req, env, ctx, OUTILS_RT)); if (x) return x; }
     const md = url.pathname.match(/^\/s\/([^/]+)\/depart(?:\/(fichier|retirer))?$/);
     if (md && (req.method === "GET" || req.method === "POST")) return departClient(req, env, ctx, md[1], md[2] || "");
     if (url.pathname === "/admin/acces" || /^\/s\/[^/]+\/acces$/.test(url.pathname)) { const ac = await accRouter(req, env, ctx, OUTILS_ACC); if (ac) return ac; }
