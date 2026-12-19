@@ -167,6 +167,10 @@ export async function vpExporter(env, id, maintenant = new Date()) {
  *  sur tous les sites. Jamais de jeton ni d'empreinte d'IP. */
 export const VP_SQL_PERSONNE = [
   ["desabonnements", VP_SQL_DESABO, "e"],
+  // Infolettre (infolettre.js) : l'inscription et la preuve du consentement, par l'empreinte de l'adresse ; jamais l'empreinte d'IP.
+  ["infolettre", "SELECT statut, source, cree, confirme_le, retire_le FROM nl_abonnes WHERE empreinte = ?1" + VP_L, "e"],
+  ["infolettre_preuves", "SELECT quand, geste, source, version, texte FROM nl_preuves WHERE empreinte = ?1 ORDER BY quand" + VP_L, "e"],
+  ["preferences", "SELECT site AS suivi_du_site, offres, maj FROM nl_prefs WHERE empreinte = ?1" + VP_L, "e"],
   ["rendez_vous", "SELECT r.site_id, s.nom AS site_nom, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree FROM rdv r LEFT JOIN sites s ON s.id = r.site_id WHERE r.courriel = ?1 ORDER BY r.debut" + VP_L, "c"],
   ["espace_client", "SELECT c.site_id, s.nom AS site_nom, c.id, c.nom, c.courriel, c.cree, c.retire, c.avise_le FROM portail_clients c LEFT JOIN sites s ON s.id = c.site_id WHERE c.courriel = ?1 ORDER BY c.cree" + VP_L, "c"],
   ["formulaire_messages", "SELECT m.site, s.nom AS site_nom, m.recu, m.donnees, m.envoye FROM messages m LEFT JOIN sites s ON s.id = m.site " +

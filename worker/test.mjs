@@ -4558,7 +4558,7 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   const { createHash } = await import("node:crypto");
   // Empreinte du schéma : toutes les créations de la migration (tables, index, colonnes, rangées de démonstration), triées.
   // Elle change → monte VERSION_SCHEMA (worker/src/fiabilite.js), puis recopie ici les deux valeurs données par le message d'erreur.
-  const FI_EMPREINTE = { version: "2026-12-17-4", hash: "3857ebe4b7062682" };
+  const FI_EMPREINTE = { version: "2026-12-19-1", hash: "a16a53f2a3fd773c" };
   const envZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const projetFi = { depart: "toiture-soumission", gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } };
   const commande = (ref, o = {}) => ({ ...bonne, entreprise: "Toitures Fiables", nom: "Rémi Fiable", contact: "remi@exemple.ca", projet: { ref, ...projetFi, ...o } });
@@ -7209,7 +7209,7 @@ function csRequete(sql) {
   ({ r } = await poster(lienTrois, "List-Unsubscribe=One-Click")); assert.equal(r.status, 200);
   assert.equal(un("SELECT source FROM desabonnements WHERE empreinte = ?", await DS.dsbEmpreinte(TROIS)).source, "un_clic");
   // courriels de LMS lui-même
-  ({ r, texte: html } = await page(await DS.dsbLien(e, "_lms", "julie@exemple.ca"))); assert.match(html, /les courriels non essentiels de LMS Digital, comme le rappel d'une soumission ou le rapport mensuel de votre site/); assert.match(html, /factures, paiements/);
+  ({ r, texte: html } = await page(await DS.dsbLien(e, "_lms", "julie@exemple.ca"))); assert.match(html, /les courriels non essentiels de LMS Digital : l'infolettre, le suivi et le bilan annuel de votre site, les offres, le rappel d'une soumission et le rapport mensuel de votre site/); assert.match(html, /factures, paiements/);
 
   // 6. Pied : la phrase « ARRÊT » / « désabonner » reçoit le lien ; sans phrase, le lien va à la fin.
   const L0 = "https://api.lmsdigital.ca/desabonnement?s=x&e=1&x=2&t=3";
@@ -7221,8 +7221,8 @@ function csRequete(sql) {
   // le courriel cité d'un client plus haut ne compte pas : c'est la dernière phrase (le pied) qui reçoit le lien
   assert.ok(DS.dsbAjouterLien("« répondez « ARRÊT » à ce courriel. »\n—\nPour ne plus, répondez « ARRÊT » à ce courriel.", L0).startsWith("« répondez « ARRÊT » à ce courriel. »\n—\nPour ne plus, utilisez le lien"));
   // essentiel ou non : la liste est explicite ; un type inconnu est traité comme non essentiel
-  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => v).map(([k]) => k), ["rdv_confirmation", "rdv_annulation", "portail_lien"]);
-  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => !v).map(([k]) => k), ["rdv_rappel", "portail_avis", "lms_rapport_mensuel", "lms_rappel_soumission"]);
+  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => v).map(([k]) => k), ["rdv_confirmation", "rdv_annulation", "portail_lien", "lms_infolettre_confirmation"]);
+  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => !v).map(([k]) => k), ["rdv_rappel", "portail_avis", "lms_rapport_mensuel", "lms_rappel_soumission", "lms_suivi_site"]);
   assert.equal(DS.dsbEssentiel("inconnu"), false);
 
   // 7. Rendez-vous : confirmation (essentielle) envoyée même à une personne désabonnée, avec le lien et les en-têtes ; rappel (non essentiel) retenu.
@@ -7769,6 +7769,402 @@ if (process.env.E2E_DIR) {
       assert.match(page, /aria-current="step"/, f + " : la page de soumission n'est pas en étapes");
     }
   }
+}
+
+/* ------------------------------------------------------------------ infolettre (infolettre.js) et fidélisation des clients (fidelite.js) */
+/* LCAP et Loi 25 : consentement exprès prouvé (date, source, texte exact de la case), double confirmation, désabonnement immédiat, conservation
+   limitée ; promotionnel jamais par ZeptoMail (fournisseur configurable, mode « non branché » : rien ne part). Sur une vraie base SQLite. */
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const NL = await import(new URL("./src/infolettre.js", import.meta.url).href), FD = await import(new URL("./src/fidelite.js", import.meta.url).href);
+  const DS = await import(new URL("./src/desabo.js", import.meta.url).href), ST = await import(new URL("./src/sites.js", import.meta.url).href);
+  const FID = JSON.parse(readFileSync(new URL("../data/fidelite.json", import.meta.url), "utf8")), GUIDES = JSON.parse(readFileSync(new URL("../data/infolettre.json", import.meta.url), "utf8")).guides;
+  const COUR = JSON.parse(readFileSync(new URL("../data/courriels.json", import.meta.url), "utf8"));
+  const API = "https://api.lmsdigital.ca", ZEP = "Zoho-enczapikey test";
+  const base = () => {
+    const db = new DatabaseSync(":memory:"), c = { n: 0 };
+    const exec = (s, a) => s.columns().length ? { results: s.all(...a).map(x => ({ ...x })), success: true, meta: { changes: 0 } }
+      : (x => ({ results: [], success: true, meta: { changes: Number(x.changes), last_row_id: Number(x.lastInsertRowid) } }))(s.run(...a));
+    const DBs = {
+      prepare(sql) { let s = null; const w = { _a: [], bind(...a) { w._a = a.map(v => (v === undefined ? null : typeof v === "boolean" ? Number(v) : v)); return w; },
+        _x() { s = s || db.prepare(sql); return exec(s, w._a); }, async first() { c.n++; return w._x().results[0] || null; }, async all() { c.n++; return w._x(); }, async run() { c.n++; return w._x(); } }; return w; },
+      async batch(ws) { c.n++; db.exec("SAVEPOINT lot"); try { const out = ws.map(w => w._x()); db.exec("RELEASE lot"); return out; } catch (x) { db.exec("ROLLBACK TO lot"); db.exec("RELEASE lot"); throw x; } }
+    };
+    return { db, c, DB: DBs };
+  };
+  let nIso = 0;
+  const isolat = async () => visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat infolettre " + (++nIso)).toString("base64"))).default);
+  const W2 = await isolat(), B = base(), e = { ...env, ZEPTO_TOKEN: ZEP, DB: B.DB };
+  const un = (sql, ...a) => { const x = B.db.prepare(sql).get(...a); return x ? { ...x } : null; };
+  const tous = (sql, ...a) => B.db.prepare(sql).all(...a).map(x => ({ ...x }));
+  const nb = (t, w = "1", ...a) => B.db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${w}`).get(...a).n;
+  const ins = (t, o) => { const k = Object.keys(o); B.db.prepare(`INSERT INTO ${t} (${k.join(", ")}) VALUES (${k.map(() => "?").join(", ")})`).run(...k.map(x => o[x] ?? null)); };
+  const vider = async () => { await Promise.all(waits); waits.length = 0; const m = [...sent]; sent.length = 0; return m; };
+  const silence = async f => { const l = console.log, journal = []; console.log = (...a) => journal.push(a.join(" ")); try { return [await f(), journal]; } finally { console.log = l; } };
+  const adm = (chemin, cle = "cle-test-123456") => W2.fetch(new Request(API + chemin, { headers: cle ? { Authorization: "Bearer " + cle } : {} }), e, ctx);
+  const inscrire = (corps, { ip = "9.9.9.1", origine = "https://lmsdigital.ca", formulaire = false, env: ev = e } = {}) => W2.fetch(new Request(API + "/infolettre", { method: "POST",
+    headers: { "Content-Type": formulaire ? "application/x-www-form-urlencoded" : "application/json", ...(origine ? { Origin: origine } : {}), "CF-Connecting-IP": ip },
+    body: formulaire ? new URLSearchParams(corps).toString() : JSON.stringify(corps) }), ev, ctx);
+  const page = async (url, o = {}) => { const r = await W2.fetch(new Request(url, o), e, ctx), html = await r.text(); return { r, html, texte: html.replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"') }; };
+  const poster = (url, corps = "") => page(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "9.9.9.1" }, body: corps });
+  const { writeFileSync: ecrireF, mkdirSync: dossierF } = await import("node:fs");
+  const garder = (nom, h) => { if (!process.env.PAGES_DIR) return; dossierF(process.env.PAGES_DIR + "/infolettre", { recursive: true }); ecrireF(process.env.PAGES_DIR + "/infolettre/" + nom, h); };
+  // Fournisseurs promotionnels et crédit Stripe simulés : tout appel est noté ; ZeptoMail et le reste gardent leur simulation.
+  const promo = [], credits = [], fetchAvant = globalThis.fetch;
+  let repPromo = () => new Response(JSON.stringify({ messageId: "<m@brevo>" }), { status: 201 });
+  globalThis.fetch = async (u, o = {}) => {
+    const url = String(u);
+    if (/^https:\/\/api\.(brevo\.com|resend\.com)\//.test(url)) { promo.push({ url, h: o.headers, b: JSON.parse(o.body) }); return repPromo(url); }
+    const mc = url.match(/^https:\/\/api\.stripe\.com\/v1\/customers\/([^/]+)\/balance_transactions$/);
+    if (mc) { credits.push({ client: mc[1], idem: o.headers["Idempotency-Key"], p: Object.fromEntries(new URLSearchParams(o.body)) }); return Response.json({ id: "cbtxn_test_" + credits.length, amount: -5000 }); }
+    return fetchAvant(u, o);
+  };
+  try {
+  await vider();
+  const BON = { courriel: "Marie.Lectrice@Exemple.ca", consentement: true, version: FID.consentement.version, source: "pied", site_web: "" }, ADR = "marie.lectrice@exemple.ca";
+
+  /* --- 1. Tables créées par la migration d'un isolat neuf ; jamais de colonne d'IP en clair */
+  assert.equal((await adm("/admin/demandes")).status, 200);
+  for (const t of ["nl_abonnes", "nl_preuves", "nl_prefs", "nl_limites", "nl_numeros", "nl_envois", "fd_envois", "fd_parrains", "fd_recommandations"]) assert.ok(un("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t), "table créée par la migration : " + t);
+  assert.deepEqual(B.db.prepare("PRAGMA table_info(nl_preuves)").all().map(x => x.name), ["id", "empreinte", "quand", "geste", "source", "version", "texte", "ip_hash"]);
+  { const lots = []; await NL.nlTables({ DB: { prepare: q => ({ q, bind() { return this; } }), batch: async l => lots.push(l) } }); await FD.fdTables({ DB: { prepare: q => ({ q, bind() { return this; } }), batch: async l => lots.push(l) } });
+    assert.deepEqual(lots.map(l => l.length), [NL.NL_SQL_TABLES.length, FD.FD_SQL_TABLES.length], "tables : un seul aller-retour par module"); }
+
+  /* --- 2. Inscription : refus, sans rien garder */
+  let r = await inscrire(BON, { origine: "https://ailleurs.example" }); assert.equal(r.status, 403);
+  r = await inscrire(BON, { origine: "" }); assert.equal(r.status, 403, "sans origine : refusé");
+  r = await inscrire({ ...BON, consentement: false }); assert.equal(r.status, 400); let j = await r.json(); assert.deepEqual([j.ok, j.etat], [false, "consentement"]); assert.match(j.erreur, /Cochez la case/);
+  r = await inscrire({ ...BON, consentement: undefined }); assert.equal(r.status, 400, "case absente : jamais présumée cochée");
+  r = await inscrire({ ...BON, courriel: "pas un courriel" }); assert.equal(r.status, 400); assert.equal((await r.json()).etat, "courriel");
+  r = await inscrire({ ...BON, version: "2020-01-01" }); assert.equal(r.status, 409, "texte de la case changé : la preuve garde le texte vu");
+  r = await inscrire({ ...BON, site_web: "http://robot.example" }); assert.equal(r.status, 200); assert.equal((await r.json()).ok, true, "champ piège : même réponse");
+  r = await inscrire(BON, { env: { ...e, ZEPTO_TOKEN: "" } }); assert.equal(r.status, 503, "sans courriel de confirmation, pas d'inscription");
+  r = await W2.fetch(new Request(API + "/infolettre", { method: "GET" }), e, ctx); assert.equal(r.status, 405);
+  r = await W2.fetch(new Request(API + "/infolettre", { method: "OPTIONS", headers: { Origin: "https://lmsdigital.ca" } }), e, ctx); assert.equal(r.status, 204); assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://lmsdigital.ca");
+  assert.deepEqual([nb("nl_abonnes"), nb("nl_preuves"), (await vider()).length], [0, 0, 0], "rien gardé, rien envoyé");
+
+  /* --- 3. Inscription valide : en attente, preuve complète, courriel de confirmation transactionnel */
+  const t0 = Date.now();
+  r = await inscrire(BON); assert.equal(r.status, 200); j = await r.json(); assert.equal(j.ok, true); assert.match(j.message, /Vérifiez vos courriels/);
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://lmsdigital.ca");
+  const EMP = await DS.dsbEmpreinte(ADR);
+  let a = un("SELECT * FROM nl_abonnes"); assert.deepEqual([a.courriel, a.statut, a.source, a.empreinte, a.confirme_le, a.confirmations], [ADR, "attente", "pied", EMP, null, 1]);
+  let p = un("SELECT * FROM nl_preuves"); assert.deepEqual([p.empreinte, p.geste, p.source, p.version, p.texte], [EMP, "demande", "pied", FID.consentement.version, FID.consentement.texte], "preuve : source, version et texte exact de la case");
+  assert.ok(Date.parse(p.quand) >= t0 - 1000 && /^[0-9a-f]{64}$/.test(p.ip_hash) && !JSON.stringify(p).includes("9.9.9.1"), "preuve : date et heure, empreinte d'IP, jamais l'IP");
+  let m = await vider(); assert.equal(m.length, 1, "un seul courriel : la confirmation"); assert.equal(promo.length, 0);
+  assert.equal(m[0].to[0].email_address.address, ADR); assert.match(m[0].subject, /^Confirmez votre inscription à l'infolettre de LMS Digital$/);
+  const lienC = m[0].textbody.match(/https:\/\/api\.lmsdigital\.ca\/infolettre\/confirmer\?\S+/)[0];
+  assert.ok(m[0].textbody.includes(ST.LMS_IDENT) && /Se désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms/.test(m[0].textbody), "identification de l'expéditeur et lien de désabonnement");
+  assert.match(m[0].textbody, /valide 7 jours\. Vous n'avez rien demandé \? Ignorez ce courriel/);
+  assert.ok(m[0].mime_headers && m[0].mime_headers["List-Unsubscribe-Post"] === "List-Unsubscribe=One-Click");
+  // même adresse tout de suite : même réponse, pas de deuxième courriel (personne n'inonde la boîte d'un autre) ; la preuve n'est pas réécrite
+  r = await inscrire({ ...BON, courriel: ADR }); assert.equal(r.status, 200); assert.equal((await vider()).length, 0); assert.deepEqual([nb("nl_abonnes"), nb("nl_preuves")], [1, 1]);
+  // 10 minutes plus tard : un nouveau lien, 3 courriels au plus tant que l'adresse est en attente
+  B.db.prepare("UPDATE nl_abonnes SET dernier_envoi = ?").run(new Date(Date.now() - 11 * 6e4).toISOString());
+  r = await inscrire(BON, { ip: "9.9.9.2" }); assert.equal((await vider()).length, 1); assert.equal(un("SELECT confirmations FROM nl_abonnes").confirmations, 2);
+  B.db.prepare("UPDATE nl_abonnes SET dernier_envoi = ?, confirmations = 3").run(new Date(Date.now() - 11 * 6e4).toISOString());
+  r = await inscrire(BON, { ip: "9.9.9.2" }); assert.equal(r.status, 200); assert.equal((await vider()).length, 0, "3 confirmations au plus");
+  // formulaire sans script : une page, sans script ni témoin
+  r = await inscrire({ courriel: "sans.script@exemple.ca", consentement: "1", version: FID.consentement.version, source: "guide:guide-prix", site_web: "" }, { formulaire: true, ip: "9.9.9.3" });
+  let h = await r.text(); assert.equal(r.status, 200); assert.match(h, /<h1>Vérifiez vos courriels<\/h1>/); assert.ok(!/<script/i.test(h) && !r.headers.get("Set-Cookie")); garder("inscription-envoyee.html", h);
+  assert.match(r.headers.get("Content-Security-Policy"), /^default-src 'none'; style-src 'nonce-[0-9a-f]{32}'; form-action 'self'/);
+  assert.equal(un("SELECT source FROM nl_abonnes WHERE courriel = 'sans.script@exemple.ca'").source, "guide:guide-prix"); assert.equal((await vider()).length, 1);
+  r = await inscrire({ courriel: "x@exemple.ca", version: FID.consentement.version }, { formulaire: true, ip: "9.9.9.3" }); h = await r.text(); assert.equal(r.status, 400); assert.match(h, /Cochez la case/);
+  // limite par appareil : 5 par 10 minutes
+  for (let i = 0; i < 5; i++) assert.equal((await inscrire({ ...BON, courriel: `robot${i}@exemple.ca` }, { ip: "7.7.7.7" })).status, 200);
+  r = await inscrire({ ...BON, courriel: "robot9@exemple.ca" }, { ip: "7.7.7.7" }); assert.equal(r.status, 429); assert.equal((await r.json()).etat, "limite");
+  assert.equal(nb("nl_abonnes", "courriel = 'robot9@exemple.ca'"), 0); await vider();
+
+  /* --- 4. Double confirmation : le GET ne change rien, le POST confirme et garde la preuve */
+  let pg = await page(lienC); assert.equal(pg.r.status, 200); assert.match(pg.html, /<h1>Confirmer mon inscription<\/h1>/); assert.ok(pg.texte.includes(FID.consentement.texte), "la page redit le texte de la case"); garder("confirmer.html", pg.html);
+  assert.ok(!/<script/i.test(pg.html)); assert.equal(un("SELECT statut FROM nl_abonnes WHERE empreinte = ?", EMP).statut, "attente", "ouvrir le lien (antivirus, aperçu) ne confirme rien");
+  assert.equal((await page(lienC.replace(/t=[0-9a-f]{4}/, "t=0000"))).r.status, 400, "lien modifié");
+  assert.equal((await page(lienC.replace(/i=[0-9a-f]{4}/, "i=ffff"))).r.status, 400, "autre inscription : signature refusée");
+  { const exp = await NL.nlLienConfirmer(e, a.id, Date.now() - 8 * 864e5); assert.equal((await page(exp)).r.status, 410, "lien de plus de 7 jours"); }
+  pg = await poster(lienC); assert.equal(pg.r.status, 200); assert.match(pg.html, /<h1>Vous êtes inscrit à l'infolettre<\/h1>/); garder("confirmee.html", pg.html);
+  a = un("SELECT * FROM nl_abonnes WHERE empreinte = ?", EMP); assert.equal(a.statut, "confirme"); assert.ok(a.confirme_le);
+  assert.deepEqual(tous("SELECT geste, texte FROM nl_preuves WHERE empreinte = ? ORDER BY id", EMP).map(x => [x.geste, x.texte === FID.consentement.texte]), [["demande", true], ["demande", true], ["confirmation", true]]);
+  pg = await poster(lienC); assert.match(pg.html, /Vous êtes inscrit/); assert.equal(nb("nl_preuves", "geste = 'confirmation'"), 1, "confirmer deux fois : une seule preuve");
+  r = await inscrire(BON, { ip: "9.9.9.4" }); assert.equal(r.status, 200); assert.equal((await vider()).length, 0, "déjà inscrite : même réponse, aucun courriel");
+
+  /* --- 5. Centre de préférences : lien signé, sans mot de passe */
+  const lienP = await NL.nlLienPreferences(e, ADR);
+  assert.match(lienP, /^https:\/\/api\.lmsdigital\.ca\/preferences\?e=[0-9a-f]{32}&x=\d+&t=[0-9a-f]{32}$/); assert.ok(!lienP.includes("marie"), "jamais l'adresse dans le lien");
+  pg = await page(lienP); assert.equal(pg.r.status, 200); garder("preferences.html", pg.html);
+  for (const c of FID.categories) assert.ok(pg.texte.includes(c.nom) && new RegExp(`name="${c.id}" value="1" checked`).test(pg.html), "catégorie cochée par défaut pour une personne inscrite : " + c.id);
+  assert.ok(!/<script/i.test(pg.html) && /Me retirer de tout/.test(pg.html));
+  assert.equal((await page(lienP.replace(/e=[0-9a-f]{4}/, "e=0000"))).r.status, 400);
+  pg = await poster(lienP, "conseils=1&site=1"); assert.match(pg.html, /C'est enregistré/); assert.deepEqual(un("SELECT site, offres FROM nl_prefs WHERE empreinte = ?", EMP), { site: 1, offres: 0 });
+  assert.ok(/name="offres" value="1">/.test(pg.html) && /name="site" value="1" checked/.test(pg.html), "la page montre le choix enregistré"); assert.equal(un("SELECT statut FROM nl_abonnes WHERE empreinte = ?", EMP).statut, "confirme");
+  // une personne jamais inscrite (un client) : pas de case « conseils », un lien pour s'inscrire
+  const lienClient = await NL.nlLienPreferences(e, "client.sans.infolettre@exemple.ca"); pg = await page(lienClient);
+  assert.ok(!/name="conseils"/.test(pg.html) && /vous n'êtes pas inscrit à l'infolettre/.test(pg.texte) && /name="site" value="1" checked/.test(pg.html));
+
+  /* --- 6. Numéro mensuel : contenu assemblé tout seul */
+  const MARDI = new Date("2027-01-05T15:00:00Z");   // premier mardi de janvier 2027, 10 h à Gatineau
+  assert.deepEqual([NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-01-04T15:00:00Z"))), NL.nlApresPremierMardi(NL.nlQuand(MARDI)), NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-01-20T15:00:00Z"))),
+    NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-06-01T15:00:00Z"))), NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-02-01T15:00:00Z"))), NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-02-02T15:00:00Z")))], [false, true, true, true, false, true]);
+  assert.deepEqual(NL.nlQuand(new Date("2027-01-05T03:30:00Z")), { jour: "2027-01-04", mois: "2027-01", h: 22, j: 4, jsem: 1 }, "heure du Québec");
+  assert.ok(GUIDES.length >= 10 && GUIDES.every(g => g.cle && g.chemin && g.titre && g.resume && /^\d{4}-\d{2}-\d{2}$/.test(g.publie)), "data/infolettre.json : fait par build.py depuis src/guides");
+  let c = NL.nlChoisir(GUIDES, {}, CAT, FID, "2027-01", MARDI);
+  const recent = [...GUIDES].sort((x, y) => y.publie.localeCompare(x.publie) || x.ordre - y.ordre)[0];
+  assert.equal(c.guide.cle, recent.cle, "le guide le plus récent jamais présenté"); assert.ok(c.conseil && c.conseil.cle !== c.guide.cle && c.conseil.conseil.texte, "le conseil vient d'un autre guide");
+  assert.ok(FID.infolettre.offres.includes(c.offre.id)); { const f = CAT.forfaits.find(x => x.id === c.offre.id); assert.deepEqual([c.offre.prix, c.offre.lancement, c.offre.texte], [f.prix, true, f.texte], "offre réelle du catalogue, au prix de lancement");
+    const apres = NL.nlChoisir(GUIDES, {}, CAT, FID, "2027-05", new Date("2027-05-04T15:00:00Z")), fa = CAT.forfaits.find(x => x.id === apres.offre.id); assert.deepEqual([apres.offre.prix, apres.offre.lancement], [fa.regulier, false], "après le 31 mars 2027 : prix régulier"); }
+  assert.equal(NL.nlChoisir(GUIDES, { [recent.cle]: "2027-01-05T15:00:00.000Z" }, CAT, FID, "2027-02", MARDI).guide.cle !== recent.cle, true, "un guide déjà présenté ne revient pas");
+  assert.equal(NL.nlChoisir(GUIDES, Object.fromEntries(GUIDES.map(g => [g.cle, "2027-01-05T15:00:00.000Z"])), CAT, FID, "2027-02", MARDI), null, "tout est présenté : pas de numéro");
+  assert.equal(NL.nlChoisir(GUIDES.map(g => (g.cle === recent.cle ? { ...g, maj: "2027-03-01" } : g)), Object.fromEntries(GUIDES.map(g => [g.cle, "2027-01-05T15:00:00.000Z"])), CAT, FID, "2027-04", MARDI).guide.cle, recent.cle, "guide mis à jour depuis : présenté de nouveau");
+  const num = NL.nlNumero(c, "2027-01", { prefs: "https://api.lmsdigital.ca/preferences?e=x", desabo: "https://api.lmsdigital.ca/desabonnement?s=_lms" }, { inscrit: "2026-12-19T12:00:00Z" });
+  garder("numero.html", num.html); garder("numero.txt", num.texte);
+  assert.ok(num.objet.startsWith(c.guide.titre) && num.texte.includes(c.guide.resume) && num.texte.includes("https://lmsdigital.ca/" + c.guide.chemin) && num.texte.includes(c.conseil.conseil.texte));
+  assert.ok(num.texte.includes(ST.LMS_IDENT) && num.texte.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5") && /Se désabonner : https/.test(num.texte) && /Choisir ce que vous recevez : https/.test(num.texte) && /inscrit à l'infolettre de LMS Digital le 19 décembre 2026/.test(num.texte));
+  assert.ok(num.texte.replace(/[\u00a0\u202f]/g, " ").includes(`Forfait ${c.offre.nom} : ${c.offre.prix} $ par mois`) && /Prix de lancement jusqu'au 31 mars 2027/.test(num.texte), "prix du catalogue, sans prix barré");
+  assert.ok(!/<img|<script|<s>|<del|line-through|http:\/\//i.test(num.html) && !/utm_|track|pixel/i.test(num.html + num.texte), "aucune image, aucun suivi, aucun prix barré");
+  assert.ok(num.html.includes("Se désabonner</a>") && num.html.includes("13952983 Canada inc.") && num.html.includes("Lire le guide"));
+  { const sans = NL.nlNumero(c, "2027-01", {}, { avecOffre: false }); assert.ok(!/OFFRE DU MOIS/.test(sans.texte) && !/offre du mois/i.test(sans.html) && /répondez « désabonner »/.test(sans.texte), "offres décochées : pas d'offre ; sans lien : la réponse « désabonner »"); }
+
+  /* --- 7. Mode « non branché » : rien ne part, tout est journalisé */
+  const O = { envoyerCourriel: null, catalogue: CAT, courriels: COUR, fidelite: FID, guides: GUIDES };
+  assert.deepEqual([NL.nlFournisseur({}, COUR).branche, NL.nlFournisseur({ INFOLETTRE_FOURNISSEUR: "brevo" }, COUR).branche, NL.nlFournisseur({ INFOLETTRE_FOURNISSEUR: "inconnu", INFOLETTRE_CLE: "x" }, COUR).branche,
+    NL.nlFournisseur({ INFOLETTRE_FOURNISSEUR: "Brevo", INFOLETTRE_CLE: "x" }, COUR).branche], [false, false, false, true]);
+  assert.deepEqual(await NL.nlFournisseur({}, COUR).envoyer({ a: "x@exemple.ca" }), { ok: false, non_branche: true });
+  let [bil, journal] = await silence(() => NL.nlMensuel(e, O, new Date("2027-01-04T15:00:00Z"))); assert.equal(bil.saute, "avant_premier_mardi");
+  [bil] = await silence(() => NL.nlMensuel(e, O, new Date("2027-01-05T07:00:00Z"))); assert.equal(bil.saute, "hors_heures");
+  [bil, journal] = await silence(() => NL.nlMensuel(e, O, MARDI));
+  assert.deepEqual([bil.numero, bil.etat, bil.destinataires, bil.guide], ["2027-01", "non_branche", 1, recent.cle]); assert.ok(journal.some(l => /fournisseur d'envoi non branché .* Rien n'est parti : 1 destinataire/.test(l)));
+  assert.deepEqual([promo.length, (await vider()).length, nb("nl_envois")], [0, 0, 0], "non branché : aucun appel réseau, aucun envoi noté");
+  assert.deepEqual(un("SELECT etat, guide, destinataires, envoyes FROM nl_numeros WHERE numero = '2027-01'"), { etat: "non_branche", guide: recent.cle, destinataires: 1, envoyes: 0 });
+  [bil, journal] = await silence(() => NL.nlMensuel(e, O, new Date("2027-01-05T16:00:00Z"))); assert.equal(bil.etat, "non_branche"); assert.equal(journal.length, 0, "le journal le dit une fois par mois, pas à chaque heure");
+
+  /* --- 8. Fournisseur branché : seuls les inscrits confirmés, une seule fois chacun */
+  const eB = { ...e, INFOLETTRE_FOURNISSEUR: "brevo", INFOLETTRE_CLE: "xkeysib-test" };
+  const abonner = (courriel, { jours = 5, statut = "confirme" } = {}) => DS.dsbEmpreinte(courriel).then(emp => { const q = new Date(+MARDI - jours * 864e5).toISOString();
+    ins("nl_abonnes", { id: createHashNL(courriel), empreinte: emp, courriel, statut, source: "test", cree: q, confirme_le: statut === "confirme" ? q : null, maj: q }); return emp; });
+  const { createHash } = await import("node:crypto"); function createHashNL(s) { return createHash("md5").update(s).digest("hex"); }
+  B.db.prepare("DELETE FROM nl_abonnes WHERE statut = 'attente'").run();
+  const EMP2 = await abonner("deux@exemple.ca"); await abonner("attente@exemple.ca", { statut: "attente" });
+  const EMP3 = await abonner("exclu@exemple.ca", { jours: 9 }); ins("desabonnements", { site_id: "_lms", empreinte: EMP3, quand: new Date(+MARDI - 2 * 864e5).toISOString(), source: "un_clic" });
+  // réinscrite APRÈS s'être désabonnée de tout : nouveau consentement exprès, elle reçoit l'infolettre
+  const EMP4 = await abonner("revenue@exemple.ca", { jours: 1 }); ins("desabonnements", { site_id: "_lms", empreinte: EMP4, quand: new Date(+MARDI - 30 * 864e5).toISOString(), source: "lien" });
+  B.c.n = 0;
+  [bil, journal] = await silence(() => NL.nlMensuel(eB, O, new Date("2027-01-05T17:00:00Z")));
+  assert.deepEqual([bil.etat, bil.envoyes, bil.echecs, bil.retires], ["en_cours", 3, 0, 1], "branché depuis : le numéro du mois part ; la personne désabonnée est retirée d'abord");
+  assert.ok(B.c.n <= 5, "sous-requêtes D1 d'un passage : " + B.c.n);
+  assert.deepEqual(promo.map(x => x.b.to[0].email).sort(), [ADR, "deux@exemple.ca", "revenue@exemple.ca"].sort()); assert.equal((await vider()).length, 0, "jamais par ZeptoMail");
+  assert.deepEqual(un("SELECT statut, courriel FROM nl_abonnes WHERE empreinte = ?", EMP3), { statut: "retire", courriel: null }, "désabonné : adresse effacée tout de suite");
+  { const x = promo.find(y => y.b.to[0].email === ADR), y = promo.find(z => z.b.to[0].email === "deux@exemple.ca");
+    assert.equal(x.url, "https://api.brevo.com/v3/smtp/email"); assert.equal(x.h["api-key"], "xkeysib-test"); assert.deepEqual(x.b.sender, { email: "info@lmsdigital.ca", name: "LMS Digital" });
+    assert.ok(x.b.subject.includes(recent.titre.replace(/ ([:;?!])/g, "\u00a0$1")) || x.b.subject.includes(recent.titre)); assert.ok(x.b.htmlContent.includes("<!doctype html>") && x.b.textContent.includes("LE GUIDE DU MOIS"));
+    assert.ok(!/OFFRE DU MOIS/.test(x.b.textContent) && /OFFRE DU MOIS/.test(y.b.textContent), "offres décochées au centre de préférences : pas d'offre pour elle");
+    assert.equal(x.b.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+    const lienD = x.b.headers["List-Unsubscribe"].slice(1, -1), v = await DS.dsbVerifier(e, new URL(lienD).searchParams); assert.deepEqual([v.site, v.empreinte], ["_lms", EMP], "lien de désabonnement de desabo.js, signé pour cette adresse");
+    assert.ok(x.b.textContent.includes("Se désabonner\u00a0: " + lienD) && /Choisir ce que vous recevez\u00a0: https:\/\/api\.lmsdigital\.ca\/preferences\?e=/.test(x.b.textContent));
+    assert.ok(/\u00a0:/.test(x.b.textContent) && !/ [:;?!»]/.test(x.b.textContent.replace(/https?:\S+/g, "")), "typographie québécoise appliquée comme pour ZeptoMail");
+    // désabonnement en un clic depuis l'infolettre (RFC 8058) : exclusion immédiate, retrait au passage suivant, plus jamais d'envoi
+    promo.length = 0;
+    const d = await poster(lienD, "List-Unsubscribe=One-Click"); assert.equal(d.r.status, 200); assert.match(d.texte, /l'infolettre, le suivi et le bilan annuel de votre site, les offres/); }
+  [bil] = await silence(() => NL.nlMensuel(eB, O, new Date("2027-01-05T18:00:00Z"))); assert.deepEqual([bil.etat, bil.retires], ["termine", 1]); assert.equal(promo.length, 0, "deuxième passage : personne ne reçoit deux fois le même numéro");
+  assert.deepEqual(un("SELECT statut, courriel, retire_le IS NOT NULL AS r FROM nl_abonnes WHERE empreinte = ?", EMP), { statut: "retire", courriel: null, r: 1 });
+  assert.deepEqual(un("SELECT etat, envoyes, echecs, fournisseur FROM nl_numeros WHERE numero = '2027-01'"), { etat: "termine", envoyes: 3, echecs: 0, fournisseur: "brevo" });
+  [bil] = await silence(() => NL.nlMensuel(eB, O, new Date("2027-01-12T18:00:00Z"))); assert.equal(bil.etat, "termine"); assert.equal(promo.length, 0, "au plus un numéro par mois");
+  // février : le guide suivant ; lot de NL_LOT ; un refus du fournisseur n'est jamais repris
+  for (let i = 0; i < NL.NL_LOT + 3; i++) await abonner(`lot${String(i).padStart(2, "0")}@exemple.ca`, { jours: 3 });
+  repPromo = url => (promo.length === 2 ? new Response(JSON.stringify({ message: "Adresse refusée" }), { status: 400 }) : new Response("{}", { status: 201 }));
+  const FEV = new Date("2027-02-02T15:00:00Z");
+  [bil, journal] = await silence(() => NL.nlMensuel(eB, O, FEV)); assert.deepEqual([bil.numero, bil.envoyes, bil.echecs], ["2027-02", NL.NL_LOT - 1, 1]); assert.ok(journal.some(l => /1 envoi\(s\) refusé\(s\) par brevo/.test(l)));
+  assert.notEqual(un("SELECT guide FROM nl_numeros WHERE numero = '2027-02'").guide, recent.cle, "février : un autre guide");
+  repPromo = () => new Response("{}", { status: 201 });
+  [bil] = await silence(() => NL.nlMensuel(eB, O, new Date(+FEV + 36e5))); assert.equal(bil.envoyes, 5, "le reste au passage suivant (2 inscrits d'avant + 3)");
+  [bil] = await silence(() => NL.nlMensuel(eB, O, new Date(+FEV + 72e5))); assert.equal(bil.etat, "termine");
+  assert.equal(promo.length, NL.NL_LOT + 5); assert.equal(new Set(promo.map(x => x.b.to[0].email)).size, NL.NL_LOT + 5, "chacun une seule fois");
+  assert.deepEqual(un("SELECT envoyes, echecs FROM nl_numeros WHERE numero = '2027-02'"), { envoyes: NL.NL_LOT + 4, echecs: 1 });
+  // Resend : même interface, autre forme d'appel
+  promo.length = 0;
+  { const fr = NL.nlFournisseur({ INFOLETTRE_FOURNISSEUR: "resend", INFOLETTRE_CLE: "re_test" }, COUR); r = await fr.envoyer({ a: "x@exemple.ca", objet: "Objet : test", texte: "Texte", html: "<p>Texte</p>", entetes: { "List-Unsubscribe": "<https://x>" }, etiquette: "infolettre", idem: "cle-1" });
+    assert.equal(r.ok, true); const x = promo[0]; assert.equal(x.url, "https://api.resend.com/emails"); assert.equal(x.h.Authorization, "Bearer re_test"); assert.equal(x.h["Idempotency-Key"], "cle-1");
+    assert.deepEqual([x.b.from, x.b.to, x.b.reply_to, x.b.subject], ["LMS Digital <info@lmsdigital.ca>", ["x@exemple.ca"], "info@lmsdigital.ca", "Objet\u00a0: test"]); promo.length = 0; }
+
+  /* --- 9. Purge : 7 jours sans confirmation, preuve 3 ans après le retrait */
+  const MAINT = new Date("2027-02-10T07:17:00Z"), il = jrs => new Date(+MAINT - jrs * 864e5).toISOString();
+  ins("nl_abonnes", { id: "a".repeat(32), empreinte: "e".repeat(31) + "1", courriel: "vieille.attente@exemple.ca", statut: "attente", source: "pied", cree: il(8), maj: il(8) });
+  ins("nl_preuves", { empreinte: "e".repeat(31) + "1", quand: il(8), geste: "demande", source: "pied", version: "v", texte: "t", ip_hash: "h" });
+  ins("nl_abonnes", { id: "b".repeat(32), empreinte: "e".repeat(31) + "2", courriel: "jeune.attente@exemple.ca", statut: "attente", source: "pied", cree: il(6), maj: il(6) });
+  ins("nl_abonnes", { id: "c".repeat(32), empreinte: "e".repeat(31) + "3", courriel: null, statut: "retire", source: "pied", cree: il(1500), retire_le: il(1100), maj: il(1100) });
+  ins("nl_preuves", { empreinte: "e".repeat(31) + "3", quand: il(1500), geste: "demande", source: "pied", version: "v", texte: "t", ip_hash: "h" });
+  ins("nl_limites", { cle: "10|vieux", n: 3, expire: il(1) });
+  const preuvesMarie = nb("nl_preuves", "empreinte = ?", EMP);
+  B.c.n = 0; let [pu] = await silence(() => NL.nlPurger(e, MAINT)); assert.equal(B.c.n, 1, "purge : un seul aller-retour");
+  assert.deepEqual([pu.jamais_confirmees, pu.retraits_echus, pu.preuves], [2, 1, 8], "2 inscriptions jamais confirmées (plus de 7 jours), 1 retrait de plus de 3 ans, et les preuves des demandes jamais confirmées");
+  assert.equal(nb("nl_preuves", "empreinte NOT IN (SELECT empreinte FROM nl_abonnes)"), 0, "aucune preuve orpheline : une demande jamais confirmée ne laisse rien");
+  assert.deepEqual([nb("nl_abonnes", "courriel = 'vieille.attente@exemple.ca'"), nb("nl_abonnes", "courriel = 'jeune.attente@exemple.ca'"), nb("nl_abonnes", "id = ?", "c".repeat(32)), nb("nl_limites", "cle = '10|vieux'")], [0, 1, 0, 0]);
+  assert.equal(nb("nl_preuves", "empreinte = ?", EMP), preuvesMarie, "retirée il y a un mois : sa preuve reste (3 ans)"); assert.ok(preuvesMarie >= 3);
+
+  /* --- 10. Fidélisation : ce qui est dû, à qui, par quel canal */
+  const T = new Date("2027-06-15T15:00:00Z"), J = jrs => new Date(+T - jrs * 864e5).toISOString(), jour = jrs => J(jrs).slice(0, 10);
+  const client = (id, { enLigne, contact = id.slice(-4).toLowerCase() + "@client.exemple.ca", nom = "Julie Roy", abonnement = null, paye = 20, statut = "client", actif = 1, domaine = "exemple-" + id.slice(-4).toLowerCase() + ".ca", expire = "2028-01-15" } = {}) => {
+    const s = id.toLowerCase();
+    ins("demandes", { id, recu: J(400), statut, entreprise: "Entreprise " + id.slice(-4), nom, contact, region: "QC", total: 1000, mensuel: 0, donnees: "{}", ip_hash: "h" });
+    ins("sites", { id: s, nom: "Entreprise " + id.slice(-4), domaines: JSON.stringify([domaine]), courriel: "info@" + domaine, actif, cree: J(400) });
+    ins("surveillance", { site_id: s, en_ligne: enLigne == null ? null : J(enLigne), domaine_expire: expire });
+    if (paye != null) ins("factures", { id: "in_" + id, demande: id, type: "solde", statut: "paid", montant: 500, numero: "N-" + id, client: "cus_" + id.slice(-4), cree: J(paye) });
+    if (abonnement) ins("factures", { id: "sub_" + id, demande: id, type: "abonnement", statut: abonnement, montant: 39, client: "cus_" + id.slice(-4), cree: J(paye ?? 30) });
+    return s;
+  };
+  const s30 = client("LMS-270501-J030", { enLigne: 32, abonnement: "active" });
+  for (let i = 0; i < 31; i++) ins("surveillance_jours", { site_id: s30, jour: jour(i), verifs: 288, reussites: i === 3 ? 286 : 288 });
+  for (let i = 0; i < 4; i++) ins("messages", { site: s30, recu: J(i + 1), donnees: "{}", ip_hash: "h" });
+  client("LMS-270501-TEL1", { enLigne: 33, contact: "819 555-0101" });
+  client("LMS-270501-FERM", { enLigne: 33, statut: "fermee" });
+  client("LMS-270501-TROP", { enLigne: 5 });
+  client("LMS-270501-VIEU", { enLigne: 200 });                                                 // fenêtre des 30 jours passée : rien de rétroactif
+  const x30 = { id: "LMS-270501-J030", en_ligne: J(32), deja: "", dernier_envoi: null, abonnements: "active" };
+  assert.deepEqual(FD.fdDus(x30, {}, FID, T, false).dus.map(d => d.type), ["j30"]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(20) }, { AVIS_GOOGLE: "https://g.page/r/abc/review" }, FID, T, false), { dus: [], attente: [{ type: "avis", periode: "1", cle: "avis|LMS-270501-J030|1" }] }, "promotionnel sans fournisseur : en attente, jamais dû");
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(20) }, { AVIS_GOOGLE: "https://g.page/r/abc/review" }, FID, T, true).dus.map(d => d.type), ["avis"]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(20) }, {}, FID, T, true).dus, [], "sans AVIS_GOOGLE : jamais de demande d'avis (jamais un faux lien)");
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(70), abonnements: "" }, {}, FID, T, true).dus.map(d => d.type), ["forfait"]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(70), abonnements: "canceled,active" }, {}, FID, T, true).dus, [], "abonnement actif : pas d'offre de forfait ; programme inactif : pas d'invitation");
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(370) }, {}, FID, T, false).dus.map(d => [d.type, d.periode]), [["bilan", "1"]]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(365 * 2 + 10) }, {}, FID, T, false).dus.map(d => [d.type, d.periode]), [["bilan", "2"]]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(420) }, {}, FID, T, false).dus, [], "plus de 30 jours après l'anniversaire : rien");
+  assert.deepEqual(FD.fdDus({ ...x30, dernier_envoi: J(10) }, {}, FID, T, false).dus, [], "jamais deux messages en moins de 14 jours");
+  assert.deepEqual(FD.fdDus({ ...x30, deja: "j30|LMS-270501-J030|1" }, {}, FID, T, false).dus, [], "déjà envoyé : jamais deux fois");
+  assert.deepEqual([FD.fdAnniversaire("2026-06-15T15:00:00Z", T), FD.fdAnniversaire("2026-06-16T15:00:00Z", T)], [{ ans: 1, depuis: 0 }, { ans: 0, depuis: -1 }]);
+
+  const envoyerZ = [], OF = { ...O, envoyerCourriel: async (ev, msg) => { envoyerZ.push(msg); return reponseZ(msg); } }; let reponseZ = () => ({ ok: true, status: 201 });
+  B.c.n = 0;
+  [bil, journal] = await silence(() => FD.fdSuivi(e, OF, T));
+  assert.deepEqual([bil.clients, bil.envoyes, bil.exclus], [3, { j30: 1 }, 0], "clients en ligne depuis 10 jours ou plus, encore clients (ni le dossier fermé, ni le site de 5 jours)");
+  assert.ok(B.c.n <= 5, "sous-requêtes D1 du passage : " + B.c.n);
+  assert.equal(envoyerZ.length, 1); m = envoyerZ[0]; garder("j30.txt", m.objet + "\n\n" + m.corps);
+  assert.deepEqual([m.a, m.priorite, m.differer, m.desabo], ["j030@client.exemple.ca", "bas", false, { site: "_lms", type: "lms_suivi_site" }], "suivi : non essentiel, jamais mis en file");
+  assert.equal(m.objet, "Votre site a 30 jours · exemple-j030.ca"); assert.match(m.corps, /^Bonjour Julie,/);
+  assert.ok(m.corps.includes(`Disponibilité : 99,97 % (${new Intl.NumberFormat("fr-CA").format(8928)} vérifications automatiques, jour et nuit).`), "disponibilité mesurée, arrondie vers le bas : " + m.corps);
+  assert.ok(m.corps.includes("Formulaire de contact : 4 messages vous ont été transmis depuis la mise en ligne.") && m.corps.includes("Nom de domaine : prochain renouvellement le 15 janvier 2028."));
+  assert.ok(/Ce bilan ne compte pas vos visiteurs/.test(m.corps) && /Choisir ce que vous recevez : https:\/\/api\.lmsdigital\.ca\/preferences\?e=/.test(m.corps) && m.corps.includes("dossier LMS-270501-J030"));
+  assert.deepEqual(tous("SELECT cle, etat FROM fd_envois ORDER BY cle"), [{ cle: "j30|LMS-270501-J030|1", etat: "envoye" }, { cle: "j30|LMS-270501-TEL1|1", etat: "sans_courriel" }]);
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 36e5))); assert.equal(envoyerZ.length, 1, "passage suivant : rien de plus");
+  // le vrai envoi (index.js › envoyerCourriel) : pied légal et lien de désabonnement ajoutés, type non essentiel retenu pour une personne désabonnée
+  assert.deepEqual([DS.DSB_TYPES.lms_suivi_site, DS.DSB_TYPES.lms_infolettre_confirmation], [false, true]);
+  // sans donnée, la ligne n'existe pas : site non surveillé, aucun message, domaine inconnu
+  { const t = FD.fdCourrielJ30({ id: "LMS-1", nom: "", domaines: "[]", en_ligne: J(31), verifs: null, reussites: null, messages: 0, domaine_expire: null }, T).corps;
+    assert.ok(/^Bonjour,/.test(t) && !/Disponibilité/.test(t) && !/Nom de domaine/.test(t) && /aucun message reçu depuis la mise en ligne/.test(t)); }
+  // désabonné, catégorie décochée, relation d'affaires éteinte : notés, jamais envoyés
+  const cD = client("LMS-270502-DESA", { enLigne: 35 }), cP = client("LMS-270502-PREF", { enLigne: 36 }), cV = client("LMS-270502-SANS", { enLigne: 37, paye: 800 });
+  ins("desabonnements", { site_id: "_lms", empreinte: await DS.dsbEmpreinte("desa@client.exemple.ca"), quand: J(1), source: "lien" });
+  ins("nl_prefs", { empreinte: await DS.dsbEmpreinte("pref@client.exemple.ca"), site: 0, offres: 1, maj: J(1) });
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 72e5)));
+  assert.deepEqual([bil.exclus, bil.sans_consentement, bil.envoyes], [2, 1, {}]); assert.equal(envoyerZ.length, 1);
+  assert.deepEqual(tous("SELECT demande, etat FROM fd_envois WHERE demande LIKE 'LMS-270502-%' ORDER BY demande"), [{ demande: "LMS-270502-DESA", etat: "exclu" }, { demande: "LMS-270502-PREF", etat: "exclu" }, { demande: "LMS-270502-SANS", etat: "sans_consentement" }]);
+  void cD; void cP; void cV;
+  // plafond du jour atteint : relâché, repris au passage suivant
+  client("LMS-270503-PLAF", { enLigne: 38 }); reponseZ = () => ({ ok: false, plafond: true });
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 108e5))); assert.equal(bil.reportes, 1); assert.equal(nb("fd_envois", "demande = 'LMS-270503-PLAF'"), 0);
+  reponseZ = () => ({ ok: true, status: 201 });
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 144e5))); assert.deepEqual(bil.envoyes, { j30: 1 }); assert.equal(un("SELECT etat FROM fd_envois WHERE demande = 'LMS-270503-PLAF'").etat, "envoye");
+  // bilan annuel
+  const sAn = client("LMS-260601-BILA", { enLigne: 366, abonnement: "active", paye: 15 }); envoyerZ.length = 0;
+  for (let i = 0; i < 40; i++) ins("surveillance_jours", { site_id: sAn, jour: jour(i * 9), verifs: 288, reussites: 288 });
+  ins("modif_demandes", { id: sAn + "/2027-03-01-1", site_id: sAn, jour: "2027-03-01", n: 1, mois: "2027-03", recue: J(100), statut: "faite", description: "x", maj: J(99) });
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 18e6))); assert.deepEqual(bil.envoyes, { bilan: 1 }); m = envoyerZ[0]; garder("bilan-annuel.txt", m.objet + "\n\n" + m.corps);
+  assert.equal(m.objet, "Bilan annuel de votre site · exemple-bila.ca · 1 an");
+  assert.ok(/en ligne depuis 1 an \(mise en ligne le 14 juin 2026\)/.test(m.corps) && /Disponibilité : 100,00 %/.test(m.corps) && /Demandes de modifications traitées : 1\./.test(m.corps) && /Forfait mensuel : actif\./.test(m.corps) && /À vérifier une fois par année/.test(m.corps), m.corps);
+  assert.equal(un("SELECT cle FROM fd_envois WHERE demande = 'LMS-260601-BILA'").cle, "bilan|LMS-260601-BILA|1");
+
+  /* --- 11. Messages promotionnels : jamais par ZeptoMail ; sans fournisseur, ils attendent */
+  client("LMS-270520-AVIS", { enLigne: 12 }); client("LMS-270401-FORF", { enLigne: 70 }); envoyerZ.length = 0; promo.length = 0;
+  const eAvis = { ...e, AVIS_GOOGLE: "https://g.page/r/abc123/review" }, T2 = new Date(+T + 216e5 - 216e5 + 3 * 36e5);
+  [bil] = await silence(() => FD.fdSuivi(eAvis, OF, T2)); assert.equal(bil.attente_fournisseur, 2, "avis et forfait attendent le fournisseur"); assert.deepEqual([promo.length, envoyerZ.length, nb("fd_envois", "type IN ('avis', 'forfait')")], [0, 0, 0]);
+  [bil] = await silence(() => FD.fdSuivi({ ...eAvis, INFOLETTRE_FOURNISSEUR: "brevo", INFOLETTRE_CLE: "k" }, OF, T2));
+  assert.deepEqual([bil.envoyes, bil.attente_fournisseur, envoyerZ.length, promo.length], [{ avis: 1, forfait: 1 }, 0, 0, 2]);
+  { const av = promo.find(x => /avis/.test(x.b.subject)), fo = promo.find(x => /forfaits mensuels/.test(x.b.subject)); garder("avis.html", av.b.htmlContent); garder("forfait.html", fo.b.htmlContent);
+    assert.equal(av.b.to[0].email, "avis@client.exemple.ca"); assert.ok(av.b.textContent.includes("https://g.page/r/abc123/review") && /rien n'est offert en échange/.test(av.b.textContent));
+    for (const x of [av, fo]) { assert.ok(x.b.textContent.includes(ST.LMS_IDENT.split("\n")[1].replace(/ ([:;?!])/g, "\u00a0$1")) || x.b.textContent.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5"), "identification de l'expéditeur");
+      assert.ok(/Se désabonner\u00a0: https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms/.test(x.b.textContent) && /Choisir ce que vous recevez\u00a0: https/.test(x.b.textContent) && x.b.headers["List-Unsubscribe"]);
+      assert.ok(!/<img|<script/i.test(x.b.htmlContent) && x.b.htmlContent.includes("Se désabonner")); }
+    const heb = CAT.forfaits.find(f => f.id === "hebergement"), tr = CAT.forfaits.find(f => f.id === "tranquillite");
+    assert.ok(fo.b.textContent.includes(`- ${heb.nom}\u00a0: ${heb.regulier}\u00a0$ par mois`) && fo.b.textContent.includes(`- ${tr.nom}\u00a0: ${tr.regulier}\u00a0$ par mois`) && !/Prix de lancement/.test(fo.b.textContent), "juin 2027 : prix réguliers du catalogue, sans prix barré");
+    assert.ok(/Sans engagement/.test(fo.b.textContent) && fo.b.textContent.includes("https://lmsdigital.ca/forfaits/")); }
+  assert.match(FD.fdTextePromo("forfait", { id: "X", nom: "A B", domaines: '["x.ca"]', en_ligne: J(70) }, {}, CAT, FID, "", new Date("2027-01-10T15:00:00Z")).lignes.join("\n"), /Hébergement : 19[ \u00a0]\$ par mois[\s\S]*Prix de lancement jusqu'au 31 mars 2027/);
+
+  /* --- 12. Recommandation : inactive tant que Simon n'a pas décidé ; active : code, attribution, crédit Stripe une seule fois */
+  assert.deepEqual([FD.fdProgramme(FID), FD.fdProgramme({ recommandation: { actif: true, credit_cents: 0 } }), FD.fdProgramme({ recommandation: { actif: true, credit_cents: 5000, max_par_an: 2 } })], [null, null, { credit: 5000, max: 2 }]);
+  assert.deepEqual(await FD.fdRecommandations(e, OF, T), { saute: "programme_inactif" }); assert.equal(nb("fd_parrains"), 0, "programme inactif : aucun code");
+  const FIDA = { ...FID, recommandation: { actif: true, credit_cents: 5000, max_par_an: 2 } }, OA = { ...OF, fidelite: FIDA }, eP = { ...e, INFOLETTRE_FOURNISSEUR: "brevo", INFOLETTRE_CLE: "k", STRIPE_KEY: "rk_test" };
+  client("LMS-270425-PARR", { enLigne: 50 }); promo.length = 0;
+  [bil] = await silence(() => FD.fdSuivi(eP, OA, T2)); assert.deepEqual(bil.envoyes, { recommandation: 1 });
+  const CODE = un("SELECT code FROM fd_parrains WHERE demande = 'LMS-270425-PARR'").code; assert.match(CODE, FD.FD_CODE);
+  assert.ok(promo[0].b.textContent.includes("https://lmsdigital.ca/soumission/?ref=" + CODE) && /crédit de 50\u00a0\$ est porté à votre compte/.test(promo[0].b.textContent) && /Au plus 2 crédits par année/.test(promo[0].b.textContent)); garder("recommandation.html", promo[0].b.htmlContent);
+  const filleul = (id, contact, { code = CODE, solde = true, recu = J(-1) } = {}) => { ins("demandes", { id, recu, statut: "client", entreprise: "Filleul", nom: "Marc", contact, region: "QC", total: 900, mensuel: 0, donnees: JSON.stringify({ parrain: code }), ip_hash: "z" });
+    ins("factures", { id: "in_d_" + id, demande: id, type: "depot", statut: "paid", montant: 450, client: "cus_f", cree: recu }); if (solde) ins("factures", { id: "in_s_" + id, demande: id, type: "solde", statut: "paid", montant: 450, client: "cus_f", cree: recu }); };
+  filleul("LMS-270616-FIL1", "marc@filleul.exemple.ca");
+  filleul("LMS-270616-AUTO", "PARR@client.exemple.ca");                                        // la même personne : pas de crédit pour soi-même
+  filleul("LMS-270616-FAUX", "x@filleul.exemple.ca", { code: "ZZZZZZZZ" });                    // code inconnu
+  filleul("LMS-270616-DEPO", "y@filleul.exemple.ca", { solde: false });                        // dépôt seulement : pas encore payé au complet
+  filleul("LMS-270101-AVAN", "w@filleul.exemple.ca", { recu: J(300) });                        // demande d'avant le code
+  const T3 = new Date(+T + 2 * 864e5); envoyerZ.length = 0;
+  [bil] = await silence(() => FD.fdRecommandations(eP, OA, T3)); assert.deepEqual(bil, { inscrites: 2, accordees: 1 });
+  assert.deepEqual(credits, [{ client: "cus_PARR", idem: "lms-recommandation-LMS-270616-FIL1", p: { amount: "-5000", currency: "cad", description: "Recommandation LMS-270616-FIL1 : merci" } }], "crédit au solde Stripe du client qui recommande");
+  assert.deepEqual(tous("SELECT filleul, parrain, etat, credit_cents, stripe_id FROM fd_recommandations ORDER BY filleul"), [{ filleul: "LMS-270616-DEPO", parrain: "LMS-270425-PARR", etat: "inscrite", credit_cents: null, stripe_id: null },
+    { filleul: "LMS-270616-FIL1", parrain: "LMS-270425-PARR", etat: "accordee", credit_cents: 5000, stripe_id: "cbtxn_test_1" }]);
+  assert.equal(envoyerZ.length, 1); assert.deepEqual([envoyerZ[0].a, envoyerZ[0].objet.replace(/\u00a0/g, " "), envoyerZ[0].desabo], ["parr@client.exemple.ca", "Merci : 50 $ de crédit à votre compte", undefined], "avis sur son compte : essentiel");
+  assert.ok(!/Filleul|marc@/.test(envoyerZ[0].corps), "jamais le nom ni l'adresse de l'entreprise recommandée");
+  [bil] = await silence(() => FD.fdRecommandations(eP, OA, new Date(+T3 + 36e5))); assert.deepEqual([bil.accordees, credits.length], [0, 1], "jamais deux crédits pour le même projet");
+  // plafond par année
+  ins("fd_recommandations", { filleul: "LMS-X1", parrain: "LMS-270425-PARR", code: CODE, cree: J(5), etat: "accordee", credit_cents: 5000, maj: J(5) });
+  ins("factures", { id: "in_s2", demande: "LMS-270616-DEPO", type: "solde", statut: "paid", montant: 450, client: "cus_f", cree: J(0) });
+  [bil] = await silence(() => FD.fdRecommandations(eP, OA, new Date(+T3 + 72e5))); assert.equal(bil.plafond, 1); assert.equal(credits.length, 1); assert.equal(un("SELECT etat FROM fd_recommandations WHERE filleul = 'LMS-270616-DEPO'").etat, "plafond");
+
+  /* --- 13. Tâche horaire, purge des dossiers détruits, compteurs de /admin sans donnée nominative */
+  client("LMS-270515-REEL", { enLigne: 31 }); await vider();
+  [bil] = await silence(() => W2.scheduled({ cron: NL.NL_CRON, scheduledTime: +new Date("2027-06-16T15:43:00Z") }, e));
+  m = await vider(); assert.equal(m.length, 1, "le vrai envoi (index.js › envoyerCourriel) : un courriel de suivi"); assert.equal(m[0].to[0].email_address.address, "reel@client.exemple.ca");
+  assert.ok(m[0].textbody.includes(ST.LMS_IDENT) && /Pour ne plus recevoir de courriels de notre part, utilisez le lien ci-dessous ou répondez « désabonner »\.\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms/.test(m[0].textbody) && m[0].mime_headers["List-Unsubscribe"], "pied légal et désabonnement en un clic ajoutés à l'envoi");
+  assert.equal(un("SELECT etat FROM fd_envois WHERE demande = 'LMS-270515-REEL'").etat, "envoye");
+  const etatF = JSON.parse(un("SELECT valeur FROM etat WHERE cle = 'fidelite_bilan'").valeur);
+  assert.ok(etatF.quand === "2027-06-16T15:43:00.000Z" && etatF.infolettre && etatF.suivi && etatF.recommandations.saute === "programme_inactif", "tâche « 43 * * * * » : les trois parties, bilan gardé");
+  assert.ok(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8").includes(`crons = ["17 7 * * *", "*/5 * * * *", "${NL.NL_CRON}"]`), "wrangler.toml : la tâche horaire est déclarée");
+  [bil] = await silence(() => W2.scheduled({ cron: NL.NL_CRON, scheduledTime: +new Date("2027-06-16T03:43:00Z") }, e)); assert.equal(JSON.parse(un("SELECT valeur FROM etat WHERE cle = 'fidelite_bilan'").valeur).suivi, undefined, "la nuit : aucun message aux clients");
+  B.db.prepare("DELETE FROM demandes WHERE id = 'LMS-270503-PLAF'").run(); await FD.fdPurger(e); assert.equal(nb("fd_envois", "demande = 'LMS-270503-PLAF'"), 0, "dossier détruit : ses traces partent");
+  assert.equal((await adm("/admin/fidelite", "")).status, 401); assert.equal((await adm("/admin/infolettre", "")).status, 401);
+  r = await adm("/admin/fidelite"); assert.equal(r.status, 200); const tF = await r.text(); j = JSON.parse(tF);
+  assert.ok(!/@|exemple|[0-9a-f]{32}|Julie|Entreprise/.test(tF), "compteurs : aucune adresse, aucune empreinte, aucun nom");
+  assert.deepEqual([j.infolettre.confirmes, j.infolettre.attente, j.infolettre.fournisseur], [nb("nl_abonnes", "statut = 'confirme'"), nb("nl_abonnes", "statut = 'attente'"), { nom: null, branche: false, courriel_confirmation: true }]);
+  assert.ok(j.infolettre.retires >= 2 && j.infolettre.numeros[0].numero === "2027-06" && j.infolettre.numeros.some(x => x.numero === "2027-01" && x.envoyes === 3) && j.infolettre.preferences.sans_offres === 1 && j.infolettre.numeros[0].etat === "non_branche");
+  assert.deepEqual([j.fidelite.messages.j30.envoye, j.fidelite.messages.bilan.envoye, j.fidelite.messages.avis.envoye, j.fidelite.messages.j30.exclu, j.fidelite.recommandation.actif, j.fidelite.recommandation.etats.accordee.cents], [2, 1, 1, 2, false, 10000]);
+  r = await adm("/admin/infolettre"); assert.deepEqual((await r.json()).infolettre.confirmes, j.infolettre.confirmes);
+  j = await (await adm("/admin/demandes")).json(); assert.ok(j.infolettre && j.fidelite && typeof j.infolettre.confirmes === "number", "/admin/demandes : compteurs pour la page");
+  const pageAdm = await (await W2.fetch(new Request(API + "/admin"), e, ctx)).text(); assert.ok(pageAdm.includes("FID=j.infolettre?") && pageAdm.includes("Infolettre : '+e(String(FID.i.confirmes))"), "page /admin : ligne de l'infolettre");
+  // exportation d'une personne (Loi 25) : son inscription et la preuve, jamais l'empreinte d'IP
+  r = await adm("/admin/export?courriel=" + encodeURIComponent(ADR)); assert.equal(r.status, 200); const tX = await r.text(), X = JSON.parse(tX);
+  assert.deepEqual(X.renseignements.infolettre.map(x => x.statut), ["retire"]); assert.ok(X.renseignements.infolettre_preuves.length >= 3 && X.renseignements.infolettre_preuves[0].texte === FID.consentement.texte && !/ip_hash/.test(tX));
+  assert.deepEqual(X.renseignements.preferences.map(x => [x.suivi_du_site, x.offres]), [[1, 0]]);
+
+  /* --- 14. « Me retirer de tout » : exclusion de desabo.js, adresse effacée, effet immédiat */
+  await abonner("tout@exemple.ca", { jours: 0 }); const lienT = await NL.nlLienPreferences(e, "tout@exemple.ca"), EMPT = await DS.dsbEmpreinte("tout@exemple.ca");
+  pg = await poster(lienT, "geste=tout"); assert.match(pg.html, /<h1>Vous ne recevez plus rien de non essentiel<\/h1>/); garder("retire-de-tout.html", pg.html);
+  assert.deepEqual(un("SELECT statut, courriel FROM nl_abonnes WHERE empreinte = ?", EMPT), { statut: "retire", courriel: null });
+  assert.deepEqual(un("SELECT site_id, source FROM desabonnements WHERE empreinte = ?", EMPT), { site_id: "_lms", source: "preferences" }); assert.equal(un("SELECT geste FROM nl_preuves WHERE empreinte = ? ORDER BY id DESC", EMPT).geste, "retrait");
+  assert.ok((await DS.dsbExclu(e, { a: "tout@exemple.ca", objet: "x", desabo: { site: "_lms", type: "lms_suivi_site" } })).exclu, "le suivi d'un site est retenu pour cette personne");
+  assert.equal(await DS.dsbExclu(e, { a: "tout@exemple.ca", objet: "x", desabo: { site: "_lms", type: "lms_infolettre_confirmation" } }), null, "la confirmation qu'elle demande elle-même part quand même");
+  pg = await page(lienT); assert.match(pg.html, /Vous ne recevez plus rien de non essentiel/);
+  // elle revient : nouvelle inscription, nouvelle preuve, de nouveau en attente
+  r = await inscrire({ ...BON, courriel: "tout@exemple.ca" }, { ip: "9.9.9.8" }); assert.equal(r.status, 200); assert.equal((await vider()).length, 1);
+  assert.deepEqual(un("SELECT statut, courriel, retire_le, confirmations FROM nl_abonnes WHERE empreinte = ?", EMPT), { statut: "attente", courriel: "tout@exemple.ca", retire_le: null, confirmations: 1 });
+
+  /* --- 15. Le site et le serveur disent la même chose */
+  const pied = readFileSync(new URL("../index.html", import.meta.url), "utf8"), enc = s => s.replace(/&/g, "&amp;").replace(/'/g, "&#x27;");
+  assert.ok(pied.includes(`action="${API}/infolettre"`) && pied.includes(`name="version" value="${FID.consentement.version}"`), "pied de page : formulaire vers le serveur, version du texte");
+  assert.ok(pied.replace(/\u00a0/g, " ").includes(enc(FID.consentement.texte)), "le texte de la case du site est celui que le serveur garde comme preuve");
+  assert.ok(/<input id="nl-k-p" type="checkbox" name="consentement" value="1" required>/.test(pied) && !/name="consentement"[^>]*checked/.test(pied), "case jamais cochée d'avance");
+  assert.match(pied, /form-action 'self' https:\/\/api\.lmsdigital\.ca;/);
+  const legal = readFileSync(new URL("../confidentialite.html", import.meta.url), "utf8"); assert.ok(!/<form/.test(legal) && /href="infolettre\/">S'inscrire à l'infolettre/.test(legal) && /id="infolettre"/.test(legal), "pages légales : un lien, aucun formulaire ; politique : section infolettre");
+  const CSJ = await import(new URL("./src/conservation.js", import.meta.url).href), regles = CSJ.csRegles({});
+  assert.deepEqual([regles.infolettre_attente_jours, regles.infolettre_preuve_ans, regles.fidelite_relation_jours], [7, 3, 730]);
+  assert.ok(/effacée après 7 jours/.test(legal.replace(/\u00a0/g, " ")) && /pendant 3 ans la preuve/.test(legal.replace(/\u00a0/g, " ")) && /plus d'un par 14 jours|plus d&#x27;un par 14 jours/.test(legal.replace(/\u00a0/g, " ")), "politique de confidentialité : mêmes durées que le serveur");
+  assert.equal(FD.FD_ECART_JOURS, 14);
+  console.log(`Infolettre et fidélisation : inscription (preuve : date, source, texte exact de la case v${FID.consentement.version}, empreinte d'IP), double confirmation (GET sans effet), anti-abus, préférences par lien signé, retrait immédiat (adresse effacée, preuve 3 ans), purge à 7 jours ; numéro mensuel assemblé depuis ${GUIDES.length} guides (${GUIDES.filter(g => g.conseil).length} conseils) et le catalogue ; non branché : rien ne part ; Brevo et Resend simulés, ${NL.NL_LOT} par passage, jamais deux fois ; suivi des clients (30 jours, bilan annuel) par ZeptoMail, avis, forfait et recommandation par le fournisseur seulement ; crédit Stripe une seule fois ; compteurs /admin sans donnée nominative`);
+  } finally { globalThis.fetch = fetchAvant; }
 }
 
 /* ------------------------------------------------------------------ typographie québécoise (data/typo.json) : build.py, navigateur et serveur d'accord */
