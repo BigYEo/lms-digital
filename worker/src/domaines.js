@@ -31,7 +31,7 @@ export const DOM_LOT = 5;                        // courriels aux clients par jo
 /** Prix coûtant indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026) ; variable DOMAINES_PRIX_USD (JSON) pour les changer.
  *  Les mêmes que data/catalogue.json › domaines.prix_usd (test.mjs le vérifie), d'où vient aussi le taux de l'estimation en $ CA (domCad). */
 export const DOM_PRIX_USD = { ca: 9.19, com: 11.17 };
-export const DOM_FORFAITS = ["tranquillite", "hebergement"];   // forfaits qui comprennent l'hébergement (Tranquillité d'abord : il le comprend)
+export const DOM_FORFAITS = ["annuel", "tranquillite", "hebergement"];   // forfaits qui comprennent l'hébergement : le forfait annuel ; Tranquillité et Hébergement (mensuels, d'avant le 19 déc. 2026) pour leurs abonnés
 export const DOM_ACTIFS = ["active", "trialing", "past_due"];  // statuts Stripe d'un abonnement encore en vigueur
 const DOM_RETENTION_JOURS = 400;
 const DOM_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
@@ -100,7 +100,8 @@ export function domLigne(env, x, aujourdhui, catalogue) {
   if (x.force === "actif" || x.force === "inactif") { statut = x.force; source = "force"; }
   else if (!x.demande) { statut = "inconnu"; source = "sans_demande"; }
   else { statut = forfait && abonnements.some(s => DOM_ACTIFS.includes(s)) ? "actif" : "inactif"; source = "abonnement"; }
-  const nomForfait = forfait ? ((catalogue && catalogue.forfaits || []).find(f => f.id === forfait) || {}).nom || forfait : null;
+  // forfaits mensuels d'avant le 19 déc. 2026, retirés du catalogue : leurs abonnés gardent leur nom dans les courriels
+  const nomForfait = forfait ? ((catalogue && catalogue.forfaits || []).find(f => f.id === forfait) || {}).nom || { tranquillite: "Tranquillité", hebergement: "Hébergement" }[forfait] || forfait : null;
   const a = x.demande && DOM_COURRIEL.test(x.contact || "") ? x.contact : DOM_COURRIEL.test(x.courriel || "") ? x.courriel : "";
   return {
     site_id: x.id, nom: x.nom, entreprise: x.entreprise || x.nom, actif: Number(x.actif) === 1, domaine, tld,
@@ -124,10 +125,12 @@ export function domCourrielClient(l) {
   const prix = l.prix_usd != null ? `environ ${domUsd(l.prix_usd)} par année${l.prix_cad ? `, soit environ ${l.prix_cad}\u00a0$\u00a0CA, facturés en dollars canadiens au taux du jour` : ""}` : "au prix du registraire";
   const pied = ["", "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"];
   if (l.statut === "actif") return {
-    objet: `Votre domaine ${l.domaine} sera renouvelé · rien à faire`,
+    objet: l.compris && l.forfait === "annuel" ? `Votre domaine ${l.domaine} et votre forfait annuel se renouvellent bientôt` : `Votre domaine ${l.domaine} sera renouvelé · rien à faire`,
     corps: [`Bonjour${l.client_nom ? " " + domPrenom(l.client_nom) : ""},`, "",
       `Votre nom de domaine ${l.domaine} arrive à échéance le ${domDate(l.expire)}. Nous le renouvelons pour vous, pour un an, quelques semaines avant cette date : votre site et vos adresses courriel continuent de fonctionner sans interruption.`, "",
-      l.compris ? `Ce renouvellement est compris dans votre abonnement ${l.forfait_nom || "d'hébergement"} : rien à faire, rien à payer de plus.`
+      l.compris ? (l.forfait === "annuel"
+        ? `Ce renouvellement est compris dans votre forfait annuel, qui se renouvelle lui aussi vers cette date : vous recevrez sa facture par courriel, payable en ligne. Rien n'est prélevé sans vous. Pour ne pas renouveler, répondez simplement à ce courriel avant le ${domDate(domDecale(l.expire, -(DOM_DEBIT_JOURS + 1)))} : votre domaine reste à votre nom et on vous aide à le transférer.`
+        : `Ce renouvellement est compris dans votre abonnement ${l.forfait_nom || "d'hébergement"} : rien à faire, rien à payer de plus.`)
         : `Rien à faire de votre côté. Comme le prévoient nos conditions (article 6), le renouvellement d'un domaine autre que .ca est facturé au prix coûtant du registraire, sans frais ajoutés (${prix}).`, "",
       "Le domaine reste enregistré à votre nom.", ...pied].join("\n")
   };

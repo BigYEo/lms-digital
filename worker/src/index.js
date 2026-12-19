@@ -33,7 +33,7 @@
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité) ;
  *                            surveillance : rappels de renouvellement des domaines et rapport mensuel aux clients (le 1er).
  *                            Aux 5 minutes : synchronise le catalogue vers Stripe, un lot à la fois, seulement s'il a changé
- *                            (et passe aux prix réguliers après la fin des prix de lancement) ; vérifie 8 sites clients (rotation).
+ *                            (un seul prix par article ; les prix périmés sont retirés de la vente) ; vérifie 8 sites clients (rotation).
  *
  * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel),
  *                                 STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
@@ -42,9 +42,11 @@
  */
 import courriels from "../../data/courriels.json";
 import catalogue from "../../data/catalogue.json";
+import fidelite from "../../data/fidelite.json";
+import infolettre from "../../data/infolettre.json";
 // typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
 import { typoTexte, typoHtml } from "./typo.js";
-import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSolde, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
+import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, ErreurStripe, validerAjustements, modeExistant, optionsModele, alertesCommande, inclusGamme, ligneInclusRetires, ligneInclusGardes, forfaitMarque, marqueAProduire, livraisonMarque } from "./stripe.js";
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS, adrValider, adrRegion, adrDe, adrTexte, ADR_NOMS } from "./soumission.js";
 import { pageKit, cspKit, DESIGN_EXEMPLE } from "./kitpage.js";
@@ -67,6 +69,8 @@ import { csTables, csQuotidien, csRouter } from "./conservation.js";
 import { vpRouter } from "./vieprivee.js";
 import { PT_CHEMINS, ptPartage } from "./partage.js";
 import { dsbRouter, dsbTables, dsbExclu, dsbLienPour, dsbAjouterLien, dsbEntetes, dsbParSite } from "./desabo.js";
+import { NL_CRON, nlRouter, nlTables, nlPurger } from "./infolettre.js";
+import { fdRouter, fdTables, fdTache, fdPurger, fdResume } from "./fidelite.js";
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -305,6 +309,7 @@ async function creerTables(env) {
   await fgTables(env);                                   // prix figés à l'émission de la soumission (figer.js)
   await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
   await dsbTables(env);                                  // désabonnements (desabo.js) : empreintes des adresses exclues, par site
+  await nlTables(env); await fdTables(env);              // infolettre (infolettre.js) et fidélisation (fidelite.js) : un aller-retour chacune
   tablesPretes = true;
 }
 // Statut définitif (facture payée ou annulée, abonnement terminé) : jamais remplacé, même par un événement Stripe plus vieux arrivé
@@ -362,10 +367,11 @@ async function liste(req, env) {
   const cv = (et || []).find(x => x.cle === "courriel_verif");
   const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
   const desabonnements = await dsbParSite(env);          // nombre d'exclusions par site (desabo.js), jamais les adresses
-  return json({ ok: true, courriels: courrielsJour, desabonnements, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const fideliteResume = await fdResume(env, OUTILS_FD); // infolettre et fidélisation : compteurs seulement (infolettre.js, fidelite.js)
+  return json({ ok: true, courriels: courrielsJour, desabonnements, infolettre: fideliteResume.infolettre, fidelite: fideliteResume.fidelite, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
-    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
+    try { serveur = lignesProjet(catalogue, donnees, { ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
     return { ...r, donnees, prix_figes: fgResume(fige), etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null, en_ligne: enLigneDe[r.id] || null, marque: marqueAdmin(donnees, depDe[r.id], mqDe[r.id] || []) };
   }) });
 }
@@ -421,18 +427,21 @@ async function adminFacturer(req, env) {
  * retour mise_en_ligne_faite de la production (retours.js). d : lireDemande (prix figés compris) ; fs : facturesDe.
  * Déjà démarrés (abonnement pas annulé) : { deja }, rien n'est créé. Sinon abonnement Stripe (clé d'idempotence
  * lms-abonnement-<demande> : un nouvel essai dans les 24 h rend le même abonnement) noté dans factures.
- * Rend { abonnement: { id, statut, mensuel_avant_taxes } } ; lance une ErreurStripe (vide, sans_cle, sync…) sinon.
+ * Rend { abonnement: { id, statut, mensuel_avant_taxes, annuel_avant_taxes, ids } } (ids : un abonnement Stripe par périodicité) ; lance une ErreurStripe (vide, sans_cle, sync…) sinon.
  * ensuite(abonnement) : requêtes D1 écrites dans le même lot que la facture (retours.js : l'étape notée, une sous-requête de moins).
  */
 async function demarrerForfaits(env, d, fs, { ensuite } = {}) {
   const deja = fs.find(f => f.type === "abonnement" && !["canceled", "incomplete_expired"].includes(f.statut));
   if (deja) return { deja };
   const r = await abonner(env, catalogue, d, { client: (fs.find(f => f.client) || {}).client });
+  // un abonnement Stripe par périodicité (forfait annuel, forfaits mensuels) : tous créés avant d'en noter un seul, pour qu'un échec
+  // au deuxième se reprenne en entier (clés d'idempotence : le premier n'est pas recréé)
+  const somme = s => (s.items && s.items.data || []).reduce((t, i) => t + ((i.price && i.price.unit_amount) || 0) * (i.quantity || 1), 0) / 100;
+  const de = per => (r.abonnements || []).filter(x => x.periode === per).reduce((t, x) => t + somme(x.abonnement), 0);
   const s = r.abonnement;
-  const mensuel = (s.items && s.items.data || []).reduce((t, i) => t + ((i.price && i.price.unit_amount) || 0) * (i.quantity || 1), 0) / 100;
-  const abonnement = { id: s.id, statut: s.status, mensuel_avant_taxes: mensuel };
-  const f = { id: s.id, demande: d.id, type: "abonnement", statut: s.status || "active", montant: mensuel, client: r.client };
-  if (ensuite) await env.DB.batch([requeteFacture(env, f), ...ensuite(abonnement)]); else await enregistrerFacture(env, f);
+  const abonnement = { id: s.id, statut: s.status, mensuel_avant_taxes: de("mois"), annuel_avant_taxes: de("annee"), ids: (r.abonnements || []).map(x => x.abonnement.id) };
+  const fsN = (r.abonnements || [{ abonnement: s }]).map(x => ({ id: x.abonnement.id, demande: d.id, type: "abonnement", statut: x.abonnement.status || "active", montant: somme(x.abonnement), client: r.client }));
+  if (ensuite) await env.DB.batch([...fsN.map(f => requeteFacture(env, f)), ...ensuite(abonnement)]); else for (const f of fsN) await enregistrerFacture(env, f);
   return { abonnement };
 }
 async function adminAbonner(req, env) {
@@ -445,16 +454,16 @@ async function adminAbonner(req, env) {
   const fs = await facturesDe(env, d.id);
   try {
     const r = await demarrerForfaits(env, d, fs);
-    if (r.deja) return json({ ok: false, erreur: "Les forfaits mensuels sont déjà démarrés." }, 409);
+    if (r.deja) return json({ ok: false, erreur: "Les abonnements (forfait annuel, forfaits mensuels) sont déjà démarrés." }, 409);
     return json({ ok: true, abonnement: r.abonnement });
   } catch (e) { return erreur(e); }
 }
 
 /**
  * Synchronisation automatique (tâche planifiée aux 5 minutes) : un lot par passage, seulement si le catalogue
- * a changé (version) ou si la période de prix a changé (lancement → régulier après solde.fin). Sinon, rien.
+ * a changé (version). Sinon, rien. Après le dernier article, un passage de ménage retire les prix que le catalogue ne connaît plus.
  */
-const signatureCatalogue = (maintenant = new Date()) => catalogue.version + "|" + (enSolde(catalogue, maintenant.toISOString()) ? "lancement" : "regulier");
+const signatureCatalogue = () => catalogue.version + "|unique";
 async function syncAuto(env, maintenant = new Date()) {
   if (!env.STRIPE_KEY) return { saute: "sans_cle" };
   await assurerTables(env);
@@ -464,7 +473,7 @@ async function syncAuto(env, maintenant = new Date()) {
   if ((await lire("sync_fait")) === signature) return { a_jour: true, signature };
   const depart = Number(await lire("sync_curseur")) || 0;
   const enCours = await lire("sync_signature");
-  const r = await synchroniser(env, catalogue, { depart: enCours === signature ? depart : 0, maintenant });
+  const r = await synchroniser(env, catalogue, { depart: enCours === signature ? depart : 0 });
   await ecrire("sync_signature", signature);
   if (r.suivant === null) { await ecrire("sync_fait", signature); await ecrire("sync_curseur", "0"); }
   else await ecrire("sync_curseur", String(r.suivant));
@@ -483,7 +492,7 @@ async function adminAjustements(req, env) {
   if (fs.some(f => f.type !== "abonnement" && f.type !== "mensuel" && f.statut !== "void")) return json({ ok: false, erreur: "Une facture existe déjà : le prix ne peut plus changer (annule-la dans Stripe d'abord)." }, 409);
   const so = await env.DB.prepare("SELECT statut FROM soumissions WHERE demande = ?1 AND statut = 'acceptee' LIMIT 1").bind(d.id).first();
   if (so) return json({ ok: false, erreur: "La soumission est déjà acceptée : le prix ne peut plus changer." }, 409);
-  let calc; try { calc = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: lignes, fige: d.fige }); } catch (e) { return erreur(e); }
+  let calc; try { calc = lignesProjet(catalogue, d.donnees, { ajustements: lignes, fige: d.fige }); } catch (e) { return erreur(e); }
   if (calc.total <= 0) return json({ ok: false, erreur: "Le total après ajustements doit être positif." }, 400);
   await env.DB.prepare("INSERT INTO ajustements (demande, lignes, maj) VALUES (?1, ?2, ?3) ON CONFLICT(demande) DO UPDATE SET lignes = excluded.lignes, maj = excluded.maj")
     .bind(d.id, JSON.stringify(lignes), new Date().toISOString()).run();
@@ -585,7 +594,7 @@ async function kitClient(req, env, jeton) {
 /* ------------------------------------------------------------------ questionnaire de démarrage */
 const enFile = (env, chemin, contenuB64, message) => env.DB.prepare(SQL_SORTIE).bind(chemin, contenuB64, message, new Date().toISOString()).run();
 async function fileCommande(env, d, origine) {
-  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
+  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
   const sa = paSiteActuel(catalogue, d.donnees);
   // L'adresse d'affaires (facture, taxes) ne sert pas à la production : elle reste avec la demande, pas dans le dépôt de production.
@@ -611,7 +620,7 @@ async function fileCommande(env, d, origine) {
         JSON.stringify({ id: idSiteDe(d.id), nom: d.entreprise, domaines: [sa.domaine || "<domaine du site actuel>"], courriel: /@/.test(d.contact || "") ? d.contact : "<courriel qui reçoit les messages du formulaire>" }) +
         ` (courriel : celui qui reçoit les messages du formulaire, à confirmer avec le client). L'écrire sous « À faire dans /admin / par Simon » : le formulaire rebranché (https://api.lmsdigital.ca/f/${idSiteDe(d.id)}) et la surveillance l'utilisent, et le retour mise_en_ligne_faite est refusé sans elle.`,
       "Loi 25 (toute mise en ligne, Express comprise) : si le site a un formulaire ou recueille des renseignements, demander au client son responsable des renseignements personnels (nom, titre, courriel), puis ajouter la politique de confidentialité de base et l'avis sous chaque formulaire (annexe A.1 de lms-sites). Rien d'autre ne change.",
-      "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
+      "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre le forfait annuel et les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
     ] } : {}) };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
 }
@@ -969,6 +978,9 @@ const OUTILS_ACC = { envoyerCourriel, autorise, assurerTables, lireDemande, fact
 /** Ce dont les retours de la production (retours.js) et les rappels de domaines (domaines.js) ont besoin. */
 const OUTILS_RT = { envoyerCourriel, assurerTables, autorise, hacher, lireDemande, facturesDe, assurerSoumission, enregistrerFacture, demarrerForfaits, catalogue, courriels };
 
+/** Ce dont l'infolettre (infolettre.js) et la fidélisation (fidelite.js) ont besoin. guides : data/infolettre.json, fait par tools/build.py. */
+const OUTILS_FD = { envoyerCourriel, hacher, autorise, assurerTables, catalogue, courriels, fidelite, guides: infolettre.guides };
+
 async function router(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS" && url.pathname === "/demande") {
@@ -1006,6 +1018,8 @@ async function router(req, env, ctx) {
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables, envoyerCourriel }); if (cs) return cs; }
     if (url.pathname === "/desabonnement" || url.pathname === "/admin/desabonnements") { const ds = await dsbRouter(req, env, ctx, { autorise, assurerTables }); if (ds) return ds; }
+    if (url.pathname === "/infolettre" || url.pathname === "/infolettre/confirmer" || url.pathname === "/preferences" || url.pathname === "/admin/infolettre") { const nl = await nlRouter(req, env, ctx, OUTILS_FD); if (nl) return nl; }
+    if (url.pathname === "/admin/fidelite") { const fd = await fdRouter(req, env, ctx, OUTILS_FD); if (fd) return fd; }
     if (url.pathname === "/admin/export" || url.pathname === "/admin/detruire") { const vp = await vpRouter(req, env, ctx, { autorise, assurerTables }); if (vp) return vp; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
@@ -1034,8 +1048,14 @@ export default {
   async scheduled(evt, env) {
     // Garde du schéma (fiabilite.js) en premier : après un déploiement, c'est la tâche qui fait la migration, pas une vraie demande.
     // Une migration prend une quarantaine de requêtes : aux 5 minutes, le reste attend le passage suivant (plafond de 50 sous-requêtes).
-    try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *") return; } }
+    try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *" || evt.cron === NL_CRON) return; } }
     catch (e) { console.log("Schéma D1 :", e && e.message); }
+    // Infolettre et fidélisation (infolettre.js, fidelite.js) : leur propre tâche horaire, donc leurs propres 50 sous-requêtes ;
+    // rien d'autre ne tourne dans ce passage (Stripe, la production et la surveillance gardent les leurs).
+    if (evt.cron === NL_CRON) {
+      try { await assurerTables(env); await fdTache(env, OUTILS_FD, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Infolettre et fidélisation :", e && e.message); }
+      return;
+    }
     if (evt.cron === "17 7 * * *") {
       await assurerTables(env);
       // Conservation (conservation.js) : chaque durée de la politique, tables liées et dépôt de production compris, en lots bornés.
@@ -1049,6 +1069,7 @@ export default {
       try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
       try { await fiPurgerEvenements(env, Date.now()); } catch (e) { console.log("Événements Stripe (purge) :", e && e.message); }   // ids des événements déjà traités, 35 jours
+      try { await nlPurger(env, new Date(evt.scheduledTime || Date.now())); await fdPurger(env); } catch (e) { console.log("Infolettre et fidélisation (purge) :", e && e.message); }   // inscriptions jamais confirmées (7 jours), preuves échues, traces des dossiers détruits
       try { await fgPurger(env); } catch (e) { console.log("Prix figés (purge) :", e && e.message); }   // lignes figées des demandes détruites
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }

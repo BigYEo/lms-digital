@@ -34,7 +34,7 @@
  * assurerSoumission, enregistrerFacture, demarrerForfaits, catalogue, courriels.
  * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés rt / RT_.
  */
-import { lignesProjet, enSolde, articles, facturer, modeExistant, forfaitMarque } from "./stripe.js";
+import { lignesProjet, articlesCatalogue, estParticulier, facturer, modeExistant, forfaitMarque } from "./stripe.js";
 import { chiffrer, enDollars, jetonValide } from "./soumission.js";
 import { paCourrielSoumission, paPied } from "./parcours.js";
 import { MODIF_STATUTS, MODIF_MAX_NOTE, MODIF_MAX_MINUTES_APPEL, modifMois, modifCourrielSuivi, modifTypeReel, modifNomFichier } from "./modif.js";
@@ -224,7 +224,7 @@ export function rtValider(o, cat, nom = "", maintenant = new Date()) {
   } else if (o.type === "etude_soumission") {
     rtCles(o, ["type", "demande", "lignes", "message"], ["demande", "lignes"], erreurs);
     if (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande)) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
-    const connus = new Set(articles(cat).map(a => a.cle));
+    const connus = new Set(articlesCatalogue(cat).map(a => a.cle));
     const r = { gamme: [], options: [], mise_en_ligne: [], forfaits: [], sur_mesure: [] }, vus = new Set();
     if (!Array.isArray(o.lignes) || !o.lignes.length || o.lignes.length > RT_MAX_LIGNES) erreurs.push(`« lignes » : liste de 1 à ${RT_MAX_LIGNES} lignes`);
     else o.lignes.forEach((l, i) => {
@@ -234,7 +234,7 @@ export function rtValider(o, cat, nom = "", maintenant = new Date()) {
         rtCles(l, ["article"], ["article"], erreurs, ou);
         const a = typeof l.article === "string" ? l.article : "";
         if (/^marque_/.test(a)) erreurs.push(ou + "la marque de la demande est reprise telle quelle : ne la mets pas dans les lignes");
-        else if (!connus.has(a)) erreurs.push(ou + `article inconnu du catalogue « ${String(l.article).slice(0, 60)} » (ex. gamme_essentiel, opt_page, mel_legale, forfait_hebergement)`);
+        else if (!connus.has(a)) erreurs.push(ou + `article inconnu du catalogue « ${String(l.article).slice(0, 60)} » (ex. gamme_essentiel, opt_page, mel_legale, forfait_annuel)`);
         else if (vus.has(a)) erreurs.push(ou + `article en double « ${a} » (une ligne sur mesure pour une quantité)`);
         else { vus.add(a); const [, pre, id] = a.match(/^(gamme|opt|mel|forfait)_(.+)$/); r[{ gamme: "gamme", opt: "options", mel: "mise_en_ligne", forfait: "forfaits" }[pre]].push(id); }
         return;
@@ -246,8 +246,9 @@ export function rtValider(o, cat, nom = "", maintenant = new Date()) {
       else if (desc) r.sur_mesure.push({ nom: desc, montant: Math.round(mt * 100) / 100 });
     });
     if (Array.isArray(o.lignes) && o.lignes.length) {
-      // Sans gamme : seulement un site actuel déménagé tel quel (« J'ai déjà un site ») : une mise en ligne, vérifiée avec la demande.
-      if (r.gamme.length > 1 || (!r.gamme.length && !r.mise_en_ligne.length)) erreurs.push("il faut exactement une gamme (article gamme_…) ; sans gamme, seulement pour un site actuel déménagé tel quel : une mise en ligne (mel_…) et un forfait qui l'héberge");
+      // Sans gamme : un site actuel déménagé tel quel (« J'ai déjà un site ») : une mise en ligne ; ou un projet sur mesure sans site
+      // (« J'ai un besoin particulier ») : au moins une ligne sur mesure. Vérifié avec la demande à l'application (rtEtude).
+      if (r.gamme.length > 1 || (!r.gamme.length && !r.mise_en_ligne.length && !r.sur_mesure.length)) erreurs.push("il faut exactement une gamme (article gamme_…) ; sans gamme, seulement pour un site actuel déménagé tel quel : une mise en ligne (mel_…) et un forfait qui l'héberge, ou pour un projet sur mesure : au moins une ligne { description, montant }");
       if (r.mise_en_ligne.length > 1) erreurs.push("une seule mise en ligne (article mel_…)");
       if (r.sur_mesure.length > 10) erreurs.push("10 lignes sur mesure au plus");
     }
@@ -302,7 +303,8 @@ export function rtValider(o, cat, nom = "", maintenant = new Date()) {
     if ((o.demande === undefined) === (o.site === undefined)) erreurs.push("indique « demande » (code LMS-…) ou « site » (id de la fiche), un seul des deux");
     if (o.demande !== undefined && (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande))) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
     if (o.site !== undefined && (typeof o.site !== "string" || !ID_SITE.test(o.site))) erreurs.push("« site » : id de la fiche du site (minuscules, chiffres, traits d'union)");
-    if (!cat.forfaits.some(f => f.id === o.service)) erreurs.push("« service » : forfait mensuel du catalogue (" + cat.forfaits.map(f => f.id).join(", ") + ")");
+    // forfaits mensuels seulement : le forfait annuel (hébergement, domaine, surveillance) n'a pas de livraison du mois, son rapport part tout seul
+    if (!cat.forfaits.some(f => f.id === o.service && f.periode !== "annee")) erreurs.push("« service » : forfait mensuel du catalogue (" + cat.forfaits.filter(f => f.periode !== "annee").map(f => f.id).join(", ") + ")");
     const mm = typeof o.mois === "string" ? RT_MOIS.exec(o.mois) : null;
     const courant = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit" }).format(maintenant).slice(0, 7);
     if (!mm) erreurs.push("« mois » : AAAA-MM");
@@ -400,7 +402,7 @@ async function rtEtude(env, o, v, f) {
   let d = await o.lireDemande(env, v.demande);
   if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
   if (!rtProjetSite(d)) return { rejet: ["cette demande n'est pas un projet de site : pas de soumission sur étude"] };
-  if (!v.gamme && d.donnees.depart !== "existant") return { rejet: ["il faut exactement une gamme (article gamme_…) : sans gamme, seulement pour un site actuel (« J'ai déjà un site ») déménagé tel quel"] };
+  if (!v.gamme && d.donnees.depart !== "existant" && !estParticulier(d.donnees)) return { rejet: ["il faut exactement une gamme (article gamme_…) : sans gamme, seulement pour un site actuel (« J'ai déjà un site ») déménagé tel quel ou un projet sur mesure (« J'ai un besoin particulier »)"] };
   if (!f.etapes.maj) {
     if (d.statut === "client" || d.statut === "fermee") return { rejet: [`la demande est « ${d.statut} » : sa soumission ne peut plus changer`] };
     const fs = await o.facturesDe(env, d.id);
@@ -410,7 +412,7 @@ async function rtEtude(env, o, v, f) {
       panier_client: p.panier_client || { gamme: p.gamme ?? null, options: p.options || [], mise_en_ligne: p.mise_en_ligne ?? null, forfaits_mensuels: p.forfaits_mensuels || [] } };
     if (v.mise_en_ligne) donnees.mise_en_ligne = v.mise_en_ligne; else delete donnees.mise_en_ligne;
     let calc;
-    try { calc = lignesProjet(cat, donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: v.sur_mesure }); } catch (e) { return { rejet: [String(e && e.message || e)] }; }
+    try { calc = lignesProjet(cat, donnees, { ajustements: v.sur_mesure }); } catch (e) { return { rejet: [String(e && e.message || e)] }; }
     const cles = calc.lignes.map(l => l.cle), double = cles.find((c, i) => cles.indexOf(c) !== i);
     if (double) return { rejet: [`ligne en double dans la soumission : ${double} (déjà dans la demande comme forfait de marque)`] };
     if (!(calc.total > 0)) return { rejet: ["le total avant taxes doit être positif"] };
@@ -555,10 +557,11 @@ function rtModele(m, vars) {
 export function rtCourrielEnLigne(cat, courriels, d, v, forfaits, lienAvis) {
   const m = ((courriels && courriels.modeles) || []).find(x => x.id === "site_en_ligne");
   if (!m) return null;
-  let mens = [];
-  try { mens = chiffrer(cat, d).mensuels; } catch { /* commande illisible : pas de liste des abonnements */ }
+  let mens = [], ann = [];
+  try { const c = chiffrer(cat, d); mens = c.mensuels; ann = c.annuels || []; } catch { /* commande illisible : pas de liste des abonnements */ }
   const f = forfaits && forfaits.etat, demarres = f === "demarres" || f === "deja";
-  const abonnements = mens.length ? mens.map(x => `${x.nom} (${enDollars(x.cents)} par mois avant taxes)`).join(", ") + (demarres ? " : la facture arrive chaque mois par courriel" : "") : "";
+  const abonnements = [ann.length ? ann.map(x => `${x.nom} (${enDollars(x.cents)} par année avant taxes)`).join(", ") + (demarres ? " : la facture arrive une fois par année par courriel" : "") : "",
+    mens.length ? mens.map(x => `${x.nom} (${enDollars(x.cents)} par mois avant taxes)`).join(", ") + (demarres ? " : la facture arrive chaque mois par courriel" : "") : ""].filter(Boolean).join(" ; ");
   const avis = typeof lienAvis === "string" && /^https:\/\/[^\s]+$/.test(lienAvis) ? lienAvis : "";
   const echeance = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "UTC" }).format(new Date(v.domaine_expire_le + "T12:00:00Z"));
   const r = rtModele(m, { prenom: rtPrenom(d.nom), domaine: v.domaine, entreprise: d.entreprise, abonnements, lien_avis_google: avis,
@@ -568,11 +571,11 @@ export function rtCourrielEnLigne(cat, courriels, d, v, forfaits, lienAvis) {
 }
 
 const rtTexteForfaits = (fo, d) => !fo ? "" :
-  fo.etat === "demarres" ? `Forfaits mensuels démarrés (abonnement Stripe ${fo.id}, ${enDollars(Math.round((fo.mensuel || 0) * 100))} par mois avant taxes) : rien à faire dans /admin.`
-  : fo.etat === "deja" ? `Forfaits mensuels déjà démarrés (${fo.statut}) : rien de changé.`
-  : fo.etat === "aucun" ? "Aucun forfait mensuel dans la commande."
-  : fo.etat === "stripe_absent" ? `Forfaits mensuels NON démarrés : Stripe n'est pas branché (STRIPE_KEY). Démarre-les dans /admin (« Démarrer les forfaits mensuels » de ${d.id}) dès qu'il l'est.`
-  : `Forfaits mensuels NON démarrés : ${fo.detail || "erreur Stripe"}. Corrige, puis /admin › « Démarrer les forfaits mensuels » de ${d.id}.`;
+  fo.etat === "demarres" ? `Abonnements démarrés (Stripe ${(fo.ids || [fo.id]).join(", ")}${fo.annuel ? `, ${enDollars(Math.round(fo.annuel * 100))} par année avant taxes` : ""}${fo.mensuel ? `, ${enDollars(Math.round(fo.mensuel * 100))} par mois avant taxes` : ""}) : rien à faire dans /admin.`
+  : fo.etat === "deja" ? `Abonnements déjà démarrés (${fo.statut}) : rien de changé.`
+  : fo.etat === "aucun" ? "Aucun forfait annuel ni mensuel dans la commande."
+  : fo.etat === "stripe_absent" ? `Abonnements NON démarrés : Stripe n'est pas branché (STRIPE_KEY). Démarre-les dans /admin (« Démarrer les forfaits mensuels » de ${d.id}) dès qu'il l'est.`
+  : `Abonnements NON démarrés : ${fo.detail || "erreur Stripe"}. Corrige, puis /admin › « Démarrer les forfaits mensuels » de ${d.id}.`;
 
 /**
  * mise_en_ligne_faite : site marqué en ligne (trace « en_ligne » : /admin et page de suivi), échéance du domaine inscrite
@@ -608,7 +611,7 @@ async function rtEnLigne(env, o, v, f) {
     if (ab) forfaits = { etat: "deja", statut: ab.statut };
     else {
       try {
-        const demarres = a => ({ etat: "demarres", id: a.id, statut: a.statut, mensuel: a.mensuel_avant_taxes });
+        const demarres = a => ({ etat: "demarres", id: a.id, ids: a.ids, statut: a.statut, mensuel: a.mensuel_avant_taxes, annuel: a.annuel_avant_taxes });
         const r = await o.demarrerForfaits(env, d, fs, { ensuite: a => [f.noter({ forfaits: demarres(a) })] });   // facture et étape dans le même lot
         if (r.abonnement) { forfaits = null; f.etapes.forfaits = demarres(r.abonnement); } else forfaits = { etat: "deja", statut: r.deja.statut };
       } catch (e) {
@@ -896,7 +899,7 @@ export async function rtFeuVert(env, maintenant = new Date()) {
 function rtFicheMiseEnLigne(demande, a, solde) {
   return { type: "mise_en_ligne", demande, approuve_le: a.approuve_le || null, apercu: a.apercu || null, ronde: a.ronde ?? null, solde,
     consigne: "Le client a approuvé son site" + (solde === "paye" ? " et payé le solde" : "") + " : mets-le en ligne (procédure du dépôt lms-sites), puis écris production.json avec « statut »: « en_ligne »" +
-      " et le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) : le serveur démarre les forfaits mensuels, inscrit l'échéance du domaine et avise le client (README de lms-production ; jamais de route /admin)." };
+      " et le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) : le serveur démarre le forfait annuel et les forfaits mensuels, inscrit l'échéance du domaine et avise le client (README de lms-production ; jamais de route /admin)." };
 }
 
 /** Tâche quotidienne : journal des fichiers (90 jours), traces (400 jours), réponses et fiches déjà poussées. */

@@ -8,18 +8,17 @@ Le vrai data/catalogue.json n'est jamais modifié : le site est copié dans un d
   2. Chaque page : lang="fr-CA", titre, description, canonique, Open Graph et Twitter, JSON-LD valide, un seul h1,
      images avec texte alt, identifiants uniques ; titres, descriptions et canoniques uniques d'une page à l'autre.
   3. Liens internes : chaque lien, image, feuille de style, script et ancre mène à quelque chose (aucun 404 entre les pages).
-  4. Prix : prix de lancement affichés jusqu'à solde.fin (inclus), puis prix réguliers partout le lendemain, comme le fait
-     la tâche .github/workflows/prix-reguliers.yml (build.py avec la date du Québec ; LMS_DATE=AAAA-MM-JJ la simule)
-     et, dans le navigateur, nav.js et site.js (horloge simulée) : aucun prix régulier annoncé ni pastille de rabais.
-     Pendant le lancement, le prix régulier n'est jamais barré : il est annoncé comme prix futur, avec sa date
-     (« Prix régulier à partir du 1er avril 2027 : 259 $ », élément .px-r ; tools/build.py › reg_ligne, site.js › regLigne).
-  5. Avec --e2e : parcours réels du configurateur sur ordinateur et cellulaire (tools/e2e_site.py), sur la copie indexable.
+  4. Prix : un seul prix par chose (plus de solde depuis le 19 déc. 2026) : aucun prix barré, pastille, bandeau ni compte à rebours ;
+     offre courte (au plus 12 prix publics, 6 options) ; hébergement à l'année ; catalogue intégré aux pages et offres JSON-LD aux prix
+     du catalogue ; aucun ancien prix oublié dans un texte. Dans le navigateur (1280, 390 et 320 px) : rien ne chevauche le logo de
+     l'en-tête, et l'assistant de /soumission/ mène à une seule offre.
+  5. Avec --e2e : parcours réels de l'assistant sur ordinateur et cellulaire (tools/e2e_site.py), sur la copie indexable.
   Enfin : pages, robots.txt et sitemap.xml du dépôt identiques à un nouveau build.py (rien d'oublié avant le commit),
   et le vrai catalogue inchangé.
 
 Utilisation :
   python3 tools/jour_j.py                       vérifications 1 à 4 (sans navigateur si Playwright est absent)
-  python3 tools/jour_j.py --e2e                 + parcours du configurateur (environ 1 min)
+  python3 tools/jour_j.py --e2e                 + parcours de l'assistant (environ 1 min)
   python3 tools/jour_j.py --e2e --fiabilite     + test de fiabilité de l'envoi (environ 40 s de plus)
   python3 tools/jour_j.py --sur-place           vérifie les pages du dépôt telles quelles (après "indexable": true et build.py)
   python3 tools/jour_j.py --sans-navigateur     saute les vérifications dans le navigateur
@@ -383,7 +382,7 @@ def verifier_a_jour(tmp, indexable):
             vieux + (["lancer python3 tools/build.py, puis faire un commit"] if vieux else []))
 
 
-# ---------------------------------------------------------------- 4 : prix de lancement puis prix réguliers
+# ---------------------------------------------------------------- 4 : un seul prix par chose
 MOIS_FR = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 
 def lendemain(d):
@@ -398,68 +397,75 @@ def objets_prix(c):
     for grp in c["options"]: yield from grp["items"]
     yield from c["forfaits"]; yield from c["createur_marque"]["forfaits"]; yield from c["mise_en_ligne"]["forfaits"]
 
-def verifier_prix(dossier_lanc, dossier_reg, fin, fin_texte):
-    R.titre(f"4. Prix : lancement jusqu'au {fin_texte} inclus, prix réguliers dès le {lendemain(fin)}")
-    lanc, reg = pages_publiques(dossier_lanc), pages_publiques(dossier_reg)
-    PL, PR = {u: Page(t) for u, (_, t) in lanc.items()}, {u: Page(t) for u, (_, t) in reg.items()}
-    nom = lambda u: lanc.get(u, reg.get(u, ("?",)))[0]
+ANCIENNES_CONDITIONS = re.compile(r"conditions-2026-12-1[789]\.html")     # versions figées d'avant le 20 déc. 2026 : immuables, elles parlent encore des prix de lancement
 
-    # dernier jour du lancement : prix réguliers annoncés comme prix futurs, datés, jamais barrés
-    regs, barres = sum(p.reguliers for p in PL.values()), sum(p.barres for p in PL.values())
-    debut = datetime.date.fromisoformat(lendemain(fin)); debut_texte = f"{'1er' if debut.day == 1 else debut.day} {MOIS_FR[debut.month - 1]} {debut.year}"
-    R.verif(regs > 0 and PL[BASE].promo > 0 and f"jusqu'au {fin_texte}" in PL[BASE].visible.replace("\u00a0", " ")
-            and f"Prix régulier à partir du {debut_texte}" in PL[BASE].visible.replace("\u00a0", " "),
-            f"Le {fin_texte} : prix de lancement affichés ({regs} prix réguliers annoncés « à partir du {debut_texte} », bandeau « Prix de lancement », « jusqu'au {fin_texte} »)")
-    R.verif(not barres, f"Le {fin_texte} : aucun prix barré (le prix régulier est un prix futur, annoncé avec sa date)",
-            [f"{nom(u)} : {p.barres} prix barré(s)" for u, p in PL.items() if p.barres])
-    ld_l = [n for u in PL for b in PL[u].jsonld for n in iter_noeuds(json.loads(b)) if n.get("@type") == "Offer"]
-    R.verif(ld_l and any(n.get("priceValidUntil") == fin for n in ld_l), f"Le {fin_texte} : offres JSON-LD valides jusqu'au {fin} (priceValidUntil)")
-
-    # lendemain : prix réguliers partout
-    restes = [f"{nom(u)} : {p.barres} prix barré(s)" for u, p in PR.items() if p.barres] \
-           + [f"{nom(u)} : {p.reguliers} prix régulier(s) annoncé(s)" for u, p in PR.items() if p.reguliers] \
-           + [f"{nom(u)} : {p.pastilles} pastille(s) de rabais" for u, p in PR.items() if p.pastilles] \
-           + [f"{nom(u)} : bandeau de lancement" for u, p in PR.items() if p.promo]
-    R.verif(not restes, f"Le {lendemain(fin)} : aucun prix barré ni prix régulier annoncé, aucune pastille de rabais, aucun bandeau de lancement (HTML régénéré)", restes)
+def verifier_prix(dossier):
+    """Plus de solde (décision du 19 déc. 2026) : un seul prix par chose, jamais barré, aucun bandeau ni compte à rebours, offre courte.
+    Remplace l'ancienne vérification « prix de lancement jusqu'au 31 mars 2027, prix réguliers le 1er avril » : il n'y a plus de bascule."""
+    R.titre("4. Prix : un seul prix par chose, aucun solde, offre courte")
+    pages = pages_publiques(dossier)
+    PG = {u: Page(t) for u, (_, t) in pages.items()}
+    nom = lambda u: pages[u][0]
+    restes = [f"{nom(u)} : {p.barres} prix barré(s)" for u, p in PG.items() if p.barres] \
+           + [f"{nom(u)} : {p.reguliers} prix régulier(s) annoncé(s)" for u, p in PG.items() if p.reguliers] \
+           + [f"{nom(u)} : {p.pastilles} pastille(s) de rabais" for u, p in PG.items() if p.pastilles] \
+           + [f"{nom(u)} : bandeau de lancement" for u, p in PG.items() if p.promo]
+    R.verif(not restes, f"Aucun prix barré, prix régulier annoncé, pastille de rabais ni bandeau de lancement ({len(PG)} pages)", restes)
     mentions = []
-    for u, p in PR.items():
-        if re.fullmatch(r"conditions(-\d{4}-\d{2}-\d{2})?\.html", reg[u][0]): continue   # les conditions (et leurs versions figées) expliquent la règle des prix de lancement : normal
+    for u, p in PG.items():
+        if ANCIENNES_CONDITIONS.fullmatch(nom(u)): continue
         t = p.visible.replace("\u00a0", " ")
-        for m in re.finditer(r"(?i)prix de lancement|prix régulier à partir|−\s?\d+ ?%|jusqu'à −", t):
+        for m in re.finditer(r"(?i)prix de lancement|prix réguliers?\b|au lieu de \d|−\s?\d+ ?%|jusqu'à −|\d+ jours? restants?|dernier jour", t):
             mentions.append(f"{nom(u)} : …{t[max(0, m.start() - 50):m.end() + 40]}…")
-    R.verif(not mentions, f"Le {lendemain(fin)} : plus aucune mention « prix de lancement », « prix régulier à partir du… » ni « −X % » (hors conditions de vente)", mentions)
+    R.verif(not mentions, "Plus aucune mention « prix de lancement », « prix régulier », « −X % » ni compte à rebours (hors versions figées des conditions d'avant)", mentions[:12])
+    src = "".join((dossier / f).read_text(encoding="utf-8") for f in ("assets/js/site.js", "assets/js/nav.js", "assets/css/pages.css", "assets/css/site.css"))
+    vieux = [x for x in ("pg-promo", "px-r", "regLigne", "CAT.solde", "prix de lancement", "Prix de lancement") if x in src]
+    R.verif(not vieux, "Scripts et styles du site : plus de bandeau, de compte à rebours ni de prix régulier (site.js, nav.js, pages.css, site.css)", vieux)
+    R.verif(not (ROOT / ".github/workflows/prix-reguliers.yml").exists(), "Plus de tâche « Prix réguliers » du 1er avril (.github/workflows/prix-reguliers.yml retiré)")
+
+    cat = json.loads((dossier / "data/catalogue.json").read_text(encoding="utf-8"))
+    opt = {o["id"]: o for g in cat["options"] for o in g["items"]}
+    R.verif("solde" not in cat and not any("regulier" in o or "mensuel_regulier" in o for o in objets_prix(cat)), "Catalogue : ni solde ni prix régulier")
+    publics = [g["prix"] for g in cat["gammes"]] + list(prix_boutiques(cat))[:1] + [f["prix"] for f in cat["createur_marque"]["forfaits"]] + [f["prix"] for f in cat["forfaits"]]
+    visibles = [o for g in cat["options"] if not g.get("technique") for o in g["items"]]
+    R.verif(len(publics) <= 12 and len(visibles) <= 6, f"Offre courte : {len(publics)} prix publics (3 sites, 1 boutique, 3 logos, 1 forfait annuel, 2 forfaits mensuels) et {len(visibles)} options")
+    an = [f for f in cat["forfaits"] if f.get("periode") == "annee"]
+    R.verif(len(an) == 1 and an[0]["id"] == "annuel" and all(f.get("periode") == "mois" for f in cat["forfaits"] if f["id"] != "annuel"), "Hébergement à l'année : un seul forfait annuel, plus aucun hébergement mensuel")
     ecarts = []
-    for u, (rel, t) in reg.items():
+    for u, (rel, t) in pages.items():
         c = catalogue_de(t)
         if not c: continue
-        if not c["solde"].get("termine"): ecarts.append(f"{rel} : catalogue intégré sans « termine »")
-        ecarts += [f"{rel} : {o.get('id')} à {o['prix']} $ au lieu de {o['regulier']} $" for o in objets_prix(c) if isinstance(o.get("regulier"), (int, float)) and o["prix"] != o["regulier"]]
-    R.verif(not ecarts, f"Le {lendemain(fin)} : catalogue intégré aux pages en prix réguliers (configurateur, créateur de marque)", ecarts[:20])
-    ld_r = [(nom(u), n) for u in PR for b in PR[u].jsonld for n in iter_noeuds(json.loads(b)) if n.get("@type") == "Offer"]
-    cat = json.loads((dossier_reg / "data/catalogue.json").read_text(encoding="utf-8"))
-    reguliers = {o["regulier"] for o in objets_prix(cat) if isinstance(o.get("regulier"), (int, float))} | \
-                {tpl for tpl in prix_boutiques(cat)}
-    mal = [f"{p} : {n.get('name')} (priceValidUntil {n['priceValidUntil']})" for p, n in ld_r if "priceValidUntil" in n] + \
-          [f"{p} : {n.get('name')} à {n['price']} $" for p, n in ld_r if n.get("price") not in reguliers]
-    R.verif(ld_r and not mal, f"Le {lendemain(fin)} : offres JSON-LD aux prix réguliers, sans date de fin ({len(ld_r)} offres)", mal)
-
-    wf = ROOT / ".github/workflows/prix-reguliers.yml"
-    t = wf.read_text(encoding="utf-8") if wf.exists() else ""
-    jour_apres = lendemain(fin)
-    cron_ok = bool(re.search(rf'cron:\s*"\d+ \d+ {int(jour_apres[8:10])} {int(jour_apres[5:7])} \*"', t))
-    marque = '"termine":true'
-    R.verif(cron_ok and "tools/build.py" in t and marque in t and marque in reg["https://lmsdigital.ca/"][1] and marque not in lanc["https://lmsdigital.ca/"][1],
-            f"Bascule automatique : .github/workflows/prix-reguliers.yml régénère le site le {jour_apres} (sa marque « {marque} » apparaît bien dans index.html après la date)",
-            [] if t else ["fichier absent"])
+        if "solde" in c: ecarts.append(f"{rel} : catalogue intégré avec « solde »")
+        ecarts += [f"{rel} : {o.get('id')} : prix régulier" for o in objets_prix(c) if "regulier" in o]
+        ecarts += [f"{rel} : {o.get('id')} : prix d'une option sur mesure intégré à la page" for g in c["options"] for o in g["items"] if o.get("sur_mesure") and ("prix" in o or "mensuel" in o)]
+        ecarts += [f"{rel} : {o.get('id')} à {o.get('prix')} $ au lieu de {opt[o['id']]['prix']} $" for g in c["options"] for o in g["items"] if not o.get("sur_mesure") and o.get("prix") != opt[o["id"]]["prix"]]
+    R.verif(not ecarts, "Catalogue intégré aux pages : mêmes prix que le catalogue, sans prix des options sur mesure (jamais montrés)", ecarts[:20])
+    ld = [(nom(u), n) for u in PG for b in PG[u].jsonld for n in iter_noeuds(json.loads(b)) if n.get("@type") == "Offer"]
+    connus = set(publics)
+    mal = [f"{p} : {n.get('name')} (priceValidUntil {n['priceValidUntil']})" for p, n in ld if "priceValidUntil" in n] + \
+          [f"{p} : {n.get('name')} à {n['price']} $" for p, n in ld if n.get("price") not in connus]
+    annuel = [n for _, n in ld if n.get("name") == an[0]["nom"]] if an else []
+    R.verif(ld and not mal and annuel and all(n["priceSpecification"].get("unitCode") == "ANN" for n in annuel),
+            f"Offres JSON-LD aux prix publics, sans date de fin, forfait annuel « par année » ({len(ld)} offres)", mal)
+    # chaque montant « X $ » écrit dans une page de vente est un prix public, une option visible, ou une somme connue : aucun vieux prix oublié
+    permis = connus | {o["prix"] for o in visibles} | {cat["gammes"][0]["prix"] + o["prix"] for o in visibles}
+    vieux_prix = {129, 349, 999, 259, 699, 35, 79, 19, 39, 9, 15, 59, 119, 89, 179, 109, 219, 399, 449}
+    oublies = []
+    for u, p in PG.items():
+        if re.fullmatch(r"conditions(-\d{4}-\d{2}-\d{2})?\.html|confidentialite\.html", nom(u)): continue
+        for m in re.finditer(r"(?<![\d,.])(\d{1,3}(?: \d{3})?) \$", p.visible.replace("\u00a0", " ")):
+            v = int(m.group(1).replace(" ", ""))
+            if v in vieux_prix and v not in permis: oublies.append(f"{nom(u)} : {m.group(0)} (…{p.visible[max(0, m.start() - 40):m.end() + 10]}…)")
+    R.verif(not oublies, "Aucun ancien prix (129 $, 349 $, 19 $ par mois…) oublié dans un texte ou un guide", oublies[:12])
 
 def prix_boutiques(cat):
     opt = {o["id"]: o for g in cat["options"] for o in g["items"]}
     gam = {g["id"]: g for g in cat["gammes"]}
     for t in cat["templates"]:
-        if t.get("vedette"): yield gam[t["gamme"]]["regulier"] + sum(opt[o]["regulier"] for o in t["inclus"])
+        if t.get("vedette"): yield gam[t["gamme"]]["prix"] + sum(opt[o]["prix"] for o in t["inclus"] if o not in gam[t["gamme"]].get("comprend", []))
 
 
-# ---------------------------------------------------------------- navigateur : horloge simulée (nav.js, site.js)
+# ---------------------------------------------------------------- navigateur : rien de barré, et l'en-tête du cellulaire
 class Serveur:
     def __init__(self, dossier):
         h = functools.partial(Silencieux, directory=str(dossier))
@@ -472,85 +478,55 @@ class Serveur:
 class Silencieux(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
 
-# Prix réguliers annoncés (« Prix régulier à partir du … », .px-r) ou barrés, et pastilles visibles, hors aperçus des modèles
-# (.ms : faux sites de clients, avec leurs propres prix de produits).
-# Bandeau : présent et pas caché par nav.js (attribut hidden) ; la mise en page le cache parfois selon la largeur.
+# Prix barrés ou « réguliers », pastilles et bandeau visibles, hors aperçus des modèles (.ms : faux sites de clients, avec leurs
+# propres prix de produits). En-tête : rien ne chevauche le logo (le bandeau de lancement passait par-dessus sur cellulaire).
 COMPTE = """() => {
   const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !e.closest('[hidden], .ms, [data-tpl]'); };
-  return { barres: [...document.querySelectorAll('s, .px-r')].filter(vis).map(e => (e.closest('[id]') || {}).id + ':' + e.textContent.trim()).slice(0, 6),
-           nbarres: [...document.querySelectorAll('s, .px-r')].filter(vis).length,
-           nbarres_s: [...document.querySelectorAll('s')].filter(vis).length,
-           pastilles: [...document.querySelectorAll('.off')].filter(vis).length,
-           promo: [...document.querySelectorAll('.pg-promo')].filter(e => !e.closest('[hidden]')).length,
-           jours: (document.querySelector('.pg-promo-j') || {}).textContent || '' };
+  const logo = document.querySelector('.pg-entete .pg-logo'), L = logo ? logo.getBoundingClientRect() : null, sur = [];
+  if (L) for (const e of document.querySelectorAll('.pg-entete-in > *')) { if (e === logo || !vis(e)) continue; const r = e.getBoundingClientRect();
+    if (r.left < L.right - 1 && r.right > L.left + 1 && r.top < L.bottom - 1 && r.bottom > L.top + 1) sur.push(e.className); }
+  return { nbarres: [...document.querySelectorAll('s, .px-r')].filter(vis).length, pastilles: [...document.querySelectorAll('.off')].filter(vis).length,
+           promo: document.querySelectorAll('.pg-promo, .promo').length, sur_logo: sur, logo: L ? Math.round(L.width) : 0,
+           deborde: document.documentElement.scrollWidth > innerWidth + 1 };
 }"""
 
-def verifier_navigateur(dossier_lanc, dossier_reg, fin, fin_texte):
+def verifier_navigateur(dossier):
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         R.titre("4 bis. Prix dans le navigateur"); R.avert("Playwright absent : vérifications dans le navigateur sautées"); return
-    R.titre("4 bis. Prix dans le navigateur (horloge simulée, heure du Québec)")
-    s_l, s_r = Serveur(dossier_lanc), Serveur(dossier_reg)
-    chemins = [u[len(BASE):] for u in pages_publiques(dossier_reg)]
-    apres = datetime.datetime.fromisoformat(lendemain(fin) + "T09:00:00-04:00")
-    dernier = datetime.datetime.fromisoformat(fin + "T12:00:00-04:00")
+    R.titre("4 bis. Dans le navigateur : rien de barré, en-tête du cellulaire, assistant")
+    srv = Serveur(dossier)
+    chemins = [u[len(BASE):] for u in pages_publiques(dossier)]
     try:
         with sync_playwright() as p:
             b = p.chromium.launch()
-            def ouvrir(srv, quand, vw=1280, mobile=False):
-                ctx = b.new_context(viewport={"width": vw, "height": 900}, is_mobile=mobile, has_touch=mobile, timezone_id="America/Toronto")
-                pg = ctx.new_page(); pg.clock.set_fixed_time(quand)
+            for vw, mobile, appareil in ((1280, False, "ordinateur"), (390, True, "cellulaire de 390 px"), (320, True, "cellulaire de 320 px")):
+                ctx = b.new_context(viewport={"width": vw, "height": 844}, is_mobile=mobile, has_touch=mobile, timezone_id="America/Toronto")
+                pg = ctx.new_page(); base = f"http://127.0.0.1:{srv.port}/"
                 pg.route("**/*", lambda r: r.continue_() if r.request.url.startswith("http://127.0.0.1") else r.abort())
-                return ctx, pg, f"http://127.0.0.1:{srv.port}/"
-            def config(pg):
-                """Configurateur : un modèle choisi, puis les prix réguliers annoncés (ou barrés) visibles dans le configurateur (None s'il est introuvable)."""
-                carte = pg.locator("#cfgTpls .tc").first
-                if not carte.count(): return None
-                pg.locator("#configurateur").scroll_into_view_if_needed(); carte.click(); pg.wait_for_timeout(400)
-                return pg.evaluate("() => [...document.querySelectorAll('#configurateur s, #configurateur .px-r')].filter(e => e.getClientRects().length).length")
-
-            # dernier jour : bandeau « dernier jour », prix réguliers annoncés (datés, jamais barrés), aussi dans le configurateur
-            ctx, pg, base = ouvrir(s_l, dernier)
-            pg.goto(base); pg.wait_for_timeout(400); r = pg.evaluate(COMPTE)
-            R.verif(r["promo"] > 0 and r["nbarres"] > 0 and not r["nbarres_s"] and "dernier jour" in r["jours"],
-                    f"Le {fin_texte} à midi : bandeau de lancement visible (« {r['jours'].strip()} ») et prix réguliers annoncés avec leur date, aucun barré", [str(r)])
-            pg.goto(base + "soumission/"); pg.wait_for_timeout(600); n = config(pg)
-            if n is None: R.avert("Configurateur introuvable (#cfgTpls .tc) : prix du configurateur non vérifiés")
-            else: R.verif(n > 0, f"Le {fin_texte} : le configurateur montre les prix de lancement (prix réguliers annoncés avec leur date)", [f"{n} prix réguliers annoncés"])
-            ctx.close()
-
-            # lendemain, site régénéré par la tâche automatique : rien de barré, sur ordinateur et cellulaire
-            for vw, mobile, appareil in ((1280, False, "ordinateur"), (390, True, "cellulaire")):
-                ctx, pg, base = ouvrir(s_r, apres, vw, mobile); restes = []
+                restes, logo = [], []
                 for c in chemins:
                     pg.goto(base + c); pg.wait_for_timeout(250); r = pg.evaluate(COMPTE)
                     if r["nbarres"] or r["pastilles"] or r["promo"]: restes.append(f"/{c} : {r}")
-                pg.goto(base + "soumission/"); pg.wait_for_timeout(500); n = config(pg)
-                if n: restes.append(f"/soumission/ : {n} prix réguliers annoncés ou barrés dans le configurateur")
-                R.verif(not restes, f"Le {lendemain(fin)} ({appareil}, {len(chemins)} pages) : aucun prix régulier annoncé ou barré, pastille ou bandeau visible", restes)
+                    if r["sur_logo"] or not r["logo"] or r["deborde"]: logo.append(f"/{c} : {r}")
+                R.verif(not restes, f"{appareil} ({len(chemins)} pages) : aucun prix barré ou « régulier », aucune pastille, aucun bandeau", restes)
+                R.verif(not logo, f"{appareil} : rien ne chevauche le logo de l'en-tête, aucun débordement horizontal", logo[:8])
+                if vw != 320:
+                    # l'assistant : une question à la fois, jusqu'à une seule offre, sans prix barré
+                    pg.goto(base + "soumission/?modele=toiture-soumission"); pg.wait_for_selector("#asQ [data-q=besoin]")
+                    for q, v in (("besoin", "soumissions"), ("logo", "oui"), ("domaine", "non"), ("budget", "conseil")): pg.click(f'#asQ [data-q="{q}"][data-v="{v}"]')
+                    pg.wait_for_selector("#asOffre")
+                    n = pg.evaluate("() => ({ offres: document.querySelectorAll('#asOffre').length, alt: document.querySelectorAll('.as-alt button').length, principaux: document.querySelectorAll('#asQ .btn').length, barres: document.querySelectorAll('#assistant s, #assistant .px-r, #assistant .off').length, total: document.querySelector('#asTotal').textContent.replace(/\\u00a0/g, ' '), an: (document.querySelector('#asAn') || {}).textContent })")
+                    R.verif(n["offres"] == 1 and n["alt"] <= 2 and n["principaux"] == 1 and not n["barres"] and n["total"] == "799 $" and n["an"],
+                            f"{appareil} : l'assistant mène à UNE offre (799 $, puis le forfait annuel), au plus une offre en dessous et une au-dessus, un seul bouton principal", [str(n)])
                 ctx.close()
-
-            # lendemain, avant que la tâche automatique ait régénéré le HTML : le navigateur bascule déjà seul
-            # (les pages sans script, comme les pages légales, gardent leur HTML jusqu'à la régénération : avertissement seulement)
-            ctx, pg, base = ouvrir(s_l, apres); promo, sans_js, barres = [], [], 0
-            for c in chemins:
-                pg.goto(base + c); pg.wait_for_timeout(200); r = pg.evaluate(COMPTE); barres += r["nbarres"]
-                if r["promo"]: (promo if pg.evaluate("!!document.querySelector('script[src*=\"nav.js\"]')") else sans_js).append(f"/{c}")
-            pg.goto(base + "soumission/"); pg.wait_for_timeout(500); n = config(pg)
-            R.verif(not promo and not n, f"Le {lendemain(fin)}, HTML pas encore régénéré : bandeau caché (nav.js) et configurateur aux prix réguliers (site.js)",
-                    promo + ([f"{n} prix réguliers annoncés ou barrés dans le configurateur"] if n else []))
-            if barres or sans_js:
-                R.avert(f"Avant la régénération, le HTML garde ses prix de lancement ({barres} prix réguliers annoncés"
-                        + (f", bandeau sur {', '.join(sans_js)}, pages sans script" if sans_js else "") + f") : vérifier le {lendemain(fin)} au matin "
-                        "que la tâche « Prix réguliers » a tourné (onglet Actions de GitHub), sinon la lancer à la main (Run workflow)")
-            ctx.close()
             b.close()
     finally:
-        s_l.fermer(); s_r.fermer()
+        srv.fermer()
 
 
-# ---------------------------------------------------------------- 5 : parcours du configurateur
+# ---------------------------------------------------------------- 5 : parcours de l'assistant
 def verifier_e2e(dossier, fiabilite, garder):
     R.titre("5. Parcours du configurateur (tools/e2e_site.py : ordinateur 1280 px et cellulaire 390 px)")
     srv = Serveur(dossier)
@@ -571,7 +547,7 @@ def verifier_e2e(dossier, fiabilite, garder):
 # ---------------------------------------------------------------- programme
 def main():
     ap = argparse.ArgumentParser(description="Vérifications du jour du lancement de lmsdigital.ca")
-    ap.add_argument("--e2e", action="store_true", help="lancer aussi les parcours du configurateur (tools/e2e_site.py)")
+    ap.add_argument("--e2e", action="store_true", help="lancer aussi les parcours de l'assistant (tools/e2e_site.py)")
     ap.add_argument("--fiabilite", action="store_true", help="avec --e2e : inclure le test de fiabilité de l'envoi (environ 40 s)")
     ap.add_argument("--sur-place", action="store_true", help="vérifier les pages du dépôt telles quelles (après indexable: true et build.py)")
     ap.add_argument("--sans-navigateur", action="store_true", help="sauter les vérifications dans le navigateur")
@@ -581,7 +557,6 @@ def main():
     cat_f = ROOT / "data/catalogue.json"
     empreinte = hashlib.sha256(cat_f.read_bytes()).hexdigest()
     cat = json.loads(cat_f.read_text(encoding="utf-8"))
-    fin, fin_texte = cat["solde"]["fin"], cat["solde"]["fin_texte"]
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="jourj-"))
     print(f"Jour J : vérifications du lancement de {BASE} · {AUJ.isoformat()}")
     try:
@@ -596,10 +571,8 @@ def main():
             print('  (catalogue de la copie avec "indexable": true ; le vrai data/catalogue.json n\'est pas touché)')
         verifier_site(site)
 
-        lanc, reg = copier(tmp / f"prix-{fin}"), copier(tmp / f"prix-{lendemain(fin)}")
-        construire(lanc, True, fin); construire(reg, True, lendemain(fin))
-        verifier_prix(lanc, reg, fin, fin_texte)
-        if not a.sans_navigateur: verifier_navigateur(lanc, reg, fin, fin_texte)
+        verifier_prix(site)
+        if not a.sans_navigateur: verifier_navigateur(site)
         if a.e2e: verifier_e2e(site, a.fiabilite, a.garder)
 
         R.titre("Dépôt")

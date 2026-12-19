@@ -465,6 +465,10 @@ async function stripe(url, o) {
     if (p.has("active")) pr.active = p.get("active") === "true";
     return Response.json(pr);
   }
+  if (res === "prices" && m === "GET" && !p.has("lookup_keys[0]")) {       // liste paginée des prix actifs (ménage de la synchronisation)
+    assert.equal(p.get("active"), "true"); const L = st.prices.filter(x => x.active), i0 = p.get("starting_after") ? L.findIndex(x => x.id === p.get("starting_after")) + 1 : 0, n = Number(p.get("limit") || 10);
+    return Response.json({ data: L.slice(i0, i0 + n), has_more: i0 + n < L.length });
+  }
   if (res === "prices" && m === "GET") {
     const cles = liste(p, "lookup_keys"); assert.ok(cles.length <= 10, "10 clés au maximum par requête");
     return Response.json({ data: st.prices.filter(x => cles.includes(x.lookup_key) && (p.get("active") !== "true" || x.active)) });
@@ -474,7 +478,7 @@ async function stripe(url, o) {
     if (autre && p.get("transfer_lookup_key") !== "true") return erreurStripe("lookup_key déjà utilisée");
     if (autre) autre.lookup_key = null;
     const pr = { id: nid("price"), product: p.get("product"), currency: p.get("currency"), unit_amount: Number(p.get("unit_amount")), lookup_key: cle, active: true,
-      recurring: p.get("recurring[interval]") ? { interval: p.get("recurring[interval]") } : null, tax_behavior: p.get("tax_behavior") };
+      recurring: p.get("recurring[interval]") ? { interval: p.get("recurring[interval]") } : null, tax_behavior: p.get("tax_behavior"), metadata: { catalogue: p.get("metadata[catalogue]") } };
     st.prices.push(pr); return Response.json(pr);
   }
   if (res === "prices" && id) { const pr = st.prices.find(x => x.id === id); pr.active = p.get("active") !== "false"; return Response.json(pr); }
@@ -498,7 +502,10 @@ async function stripe(url, o) {
       : p.get(`items[${i}][price_data][product]`) ? { id: nid("price"), product: p.get(`items[${i}][price_data][product]`), currency: p.get(`items[${i}][price_data][currency]`), unit_amount: Number(p.get(`items[${i}][price_data][unit_amount]`)),
         recurring: { interval: p.get(`items[${i}][price_data][recurring][interval]`) }, tax_behavior: p.get(`items[${i}][price_data][tax_behavior]`), lookup_key: null, active: true, en_ligne: true } : null)   // price_data : prix propre à l'abonnement (prix figés)
       .filter(Boolean).map(price => ({ price, quantity: 1 }));
-    const s = { id: nid("sub"), status: "active", customer: p.get("customer"), items: { data: items }, default_tax_rates: liste(p, "default_tax_rates"), metadata: { demande: p.get("metadata[demande]") } };
+    // Stripe refuse un abonnement dont les prix n'ont pas tous la même périodicité : un abonnement pour l'annuel, un pour les mensuels
+    assert.equal(new Set(items.map(i => i.price.recurring && i.price.recurring.interval)).size, 1, "une seule périodicité par abonnement Stripe");
+    const s = { id: nid("sub"), status: "active", customer: p.get("customer"), items: { data: items }, default_tax_rates: liste(p, "default_tax_rates"), collection_method: p.get("collection_method"), description: p.get("description"),
+      metadata: { demande: p.get("metadata[demande]"), periode: p.get("metadata[periode]") }, idem: o.headers["Idempotency-Key"] || null };
     st.subs.push(s); return Response.json(s);
   }
   throw new Error("Route Stripe non simulée : " + m + " " + chemin);
@@ -590,60 +597,105 @@ while (depart !== null) {
 }
 assert.equal(st.products.size, arts.length); assert.equal(st.prices.length, nbPrix);
 const pEss = st.products.get("lms_gamme_essentiel");
-assert.equal(st.prices.find(x => x.id === pEss.default_price).unit_amount, 12900, "prix par défaut = lancement avant le 31 mars 2027");
-assert.equal(st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_regulier").unit_amount, 25900);
-assert.deepEqual(st.prices.find(x => x.lookup_key === "lms_forfait_hebergement_lancement").recurring, { interval: "month" });
-assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_mensuel_lancement").unit_amount, 1900);
-assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_mensuel_regulier").unit_amount, 3900);
-assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_lancement").recurring, null);
+assert.equal(st.prices.find(x => x.id === pEss.default_price).unit_amount, 29900, "prix par défaut = le prix du catalogue (un seul prix par article)");
+assert.equal(st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_unique").recurring, null);
+assert.deepEqual(st.prices.find(x => x.lookup_key === "lms_forfait_annuel_annuel").recurring, { interval: "year" }, "forfait annuel : facturé chaque année");
+assert.equal(st.prices.find(x => x.lookup_key === "lms_forfait_annuel_annuel").unit_amount, 14900);
+assert.deepEqual(st.prices.find(x => x.lookup_key === "lms_forfait_seo_mensuel").recurring, { interval: "month" });
+assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_mensuel").unit_amount, 3900);
+assert.deepEqual(st.prices.find(x => x.lookup_key === "lms_opt_chat_mensuel").recurring, { interval: "month" });
+assert.equal(st.prices.find(x => x.lookup_key === "lms_opt_chat_unique").recurring, null);
+assert.ok(!st.prices.some(x => /_(lancement|regulier)$/.test(x.lookup_key || "")), "plus aucun prix de lancement ni prix régulier");
+assert.ok(!arts.some(a => /^mel_|^opt_migration$/.test(a.cle)), "compris sans frais (mise en ligne, reprise du site actuel) : ni produit ni prix dans Stripe");
+assert.ok(arts.every(a => !("regulier" in a)), "un seul prix par article");
+assert.equal(st.products.get("lms_forfait_annuel").default_price, st.prices.find(x => x.lookup_key === "lms_forfait_annuel_annuel").id);
+assert.equal(st.prices.find(x => x.id === st.products.get("lms_opt_chat").default_price).lookup_key, "lms_opt_chat_unique", "option avec frais mensuels : le prix par défaut est le prix payé une fois");
 
-// Deuxième passage : rien à créer
+// Deuxième passage : rien à créer, rien à retirer
 let crees = 0; depart = 0;
-while (depart !== null) { j = await (await admin("/admin/stripe/sync", { depart }, envS)).json(); crees += j.prix_crees + j.produits_crees; depart = j.suivant; }
+while (depart !== null) { j = await (await admin("/admin/stripe/sync", { depart }, envS)).json(); crees += j.prix_crees + j.produits_crees + j.prix_retires; depart = j.suivant; }
 assert.equal(crees, 0, "synchronisation idempotente");
 
 // Prix modifié dans le catalogue : nouveau prix, clé transférée, ancien retiré
-const cat2 = structuredClone(CAT); cat2.gammes[0].prix = 139; cat2.version = "test-2";
+const cat2 = structuredClone(CAT); cat2.gammes[0].prix = 319; cat2.version = "test-2";
 j = await S.synchroniser(envS, cat2, { depart: 0 });
 assert.equal(j.prix_crees, 1); assert.equal(j.prix_retires, 1);
-const neuf = st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_lancement");
-assert.equal(neuf.unit_amount, 13900); assert.equal(st.products.get("lms_gamme_essentiel").default_price, neuf.id);
+const neuf = st.prices.find(x => x.lookup_key === "lms_gamme_essentiel_unique");
+assert.equal(neuf.unit_amount, 31900); assert.equal(st.products.get("lms_gamme_essentiel").default_price, neuf.id);
 await S.synchroniser(envS, CAT, { depart: 0 });                                  // on revient au vrai catalogue
-// Après le 31 mars 2027, le prix par défaut devient le prix régulier
-await S.synchroniser(envS, CAT, { depart: 0, maintenant: new Date("2027-04-01T12:00:00Z") });
-assert.equal(st.prices.find(x => x.id === st.products.get("lms_gamme_essentiel").default_price).unit_amount, 25900);
-await S.synchroniser(envS, CAT, { depart: 0 });
+
+// Ménage (dernier passage) : les prix de la grille d'avant (lancement, régulier, forfaits mensuels retirés) quittent la vente, les
+// produits restent ; les prix voulus ne bougent pas ; 30 retraits par appel au plus, puis la suite.
+{
+  const ancien = (produit, cle, montant, mois) => { const pr = { id: nid("price"), product: produit, currency: "cad", unit_amount: montant, lookup_key: cle, active: true, recurring: mois ? { interval: "month" } : null, metadata: { catalogue: produit.replace(/^lms_/, "") } }; st.prices.push(pr); return pr; };
+  st.products.set("lms_forfait_hebergement", { id: "lms_forfait_hebergement", name: "Forfait Hébergement", active: true, default_price: null, metadata: { catalogue: "forfait_hebergement" } });
+  const vieux = [ancien("lms_gamme_essentiel", "lms_gamme_essentiel_lancement", 12900), ancien("lms_gamme_essentiel", "lms_gamme_essentiel_regulier", 25900),
+    ancien("lms_forfait_hebergement", "lms_forfait_hebergement_lancement", 1900, true), ancien("lms_forfait_hebergement", "lms_forfait_hebergement_regulier", 3900, true),
+    ancien("lms_opt_chat", "lms_opt_chat_mensuel_lancement", 1900, true)];
+  const etranger = { id: nid("price"), product: "prod_autre", currency: "cad", unit_amount: 500, lookup_key: "autre_chose", active: true, recurring: null, metadata: {} }; st.prices.push(etranger);
+  const sansMeta = { id: nid("price"), product: "prod_autre", currency: "cad", unit_amount: 500, lookup_key: "lms_manuel", active: true, recurring: null, metadata: {} }; st.prices.push(sansMeta);
+  const nA = S.articles(CAT).length;
+  j = await S.synchroniser(envS, CAT, { depart: nA });
+  assert.equal(j.menage, true); assert.equal(j.prix_retires, vieux.length); assert.equal(j.suivant, null);
+  assert.ok(vieux.every(x => x.active === false), "prix de lancement, prix réguliers et forfait mensuel retiré : hors de la vente");
+  assert.equal(etranger.active, true, "un prix qui n'est pas du catalogue n'est jamais touché"); assert.equal(sansMeta.active, true, "ni un prix créé à la main (sans métadonnée « catalogue »)");
+  assert.equal(st.products.get("lms_forfait_hebergement").active, true, "le produit reste : une soumission figée peut encore démarrer son abonnement (price_data)");
+  assert.ok(st.prices.filter(x => x.active && /^lms_/.test(x.lookup_key || "") && x.metadata && x.metadata.catalogue).every(x => /_(unique|mensuel|annuel)$/.test(x.lookup_key)), "il ne reste que les prix voulus");
+  assert.equal((await S.synchroniser(envS, CAT, { depart: nA })).prix_retires, 0, "ménage idempotent");
+  // plus de 30 prix périmés : la suite au prochain appel
+  const lot = Array.from({ length: 34 }, (_, i) => ancien("lms_gamme_haut", "lms_test_perime_" + i, 100 + i));
+  const av = st.appels; j = await S.synchroniser(envS, CAT, { depart: nA });
+  assert.equal(j.prix_retires, 30); assert.equal(j.suivant, nA + 1); assert.ok(st.appels - av <= 45, "ménage sous la limite de sous-requêtes");
+  j = await S.synchroniser(envS, CAT, { depart: j.suivant }); assert.equal(j.prix_retires, 4); assert.equal(j.suivant, null);
+  assert.ok(lot.every(x => !x.active));
+  for (const x of [...vieux, ...lot, etranger, sansMeta]) st.prices.splice(st.prices.indexOf(x), 1);            // la suite des tests repart d'un Stripe propre
+}
 
 /* ------------------------------------------------------------------ lignes et parts */
-const projet = { depart: "toiture-soumission", gamme: "essentiel", options: ["page", "chat"], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"], marque: null, region: "QC" };
+// Demande type de la grille 3 (assistant du site) : un site Essentiel, deux options, la mise en ligne comprise avec le forfait annuel, un forfait mensuel.
+const projet = { grille: 3, depart: "toiture-soumission", gamme: "essentiel", options: ["page", "soumission"], mise_en_ligne: "legale", forfaits_mensuels: ["annuel", "seo"], marque: null, region: "QC" };
+const TOTAL_P = 299 + 99 + 299, MENSUEL_P = 199, ANNUEL_P = 149;       // avant taxes : payé une fois, par mois, par année
 const calc = S.lignesProjet(CAT, projet);
-assert.deepEqual(calc.lignes.map(l => l.montant), [129, 59, 149, 199]); assert.equal(calc.total, 536);
-assert.deepEqual(calc.mensuels.map(m => m.cle), ["lms_opt_chat_mensuel_lancement", "lms_forfait_hebergement_lancement"]);
-assert.equal(S.lignesProjet(CAT, projet, { prixRegulier: true }).total, 259 + 119 + 299 + 399);
-assert.deepEqual(S.lignesProjet(CAT, projet, { prixRegulier: true }).mensuels.map(m => [m.cle, m.montant]), [["lms_opt_chat_mensuel_regulier", 39], ["lms_forfait_hebergement_regulier", 39]]);
-assert.deepEqual(calc.mensuels.map(m => m.montant), [19, 19]);
+assert.deepEqual(calc.lignes.map(l => [l.cle, l.montant]), [["gamme_essentiel", 299], ["opt_page", 99], ["opt_soumission", 299], ["mel_legale", 0]], "mise en ligne : une ligne à 0 $, comprise avec le forfait annuel"); assert.equal(calc.total, TOTAL_P);
+assert.deepEqual(calc.mensuels.map(m => [m.cle, m.montant]), [["lms_forfait_seo_mensuel", MENSUEL_P]]);
+assert.deepEqual(calc.annuels.map(m => [m.cle, m.nom, m.montant]), [["lms_forfait_annuel_annuel", "Forfait annuel", ANNUEL_P]], "forfait annuel : à part des mensualités, facturé chaque année");
+assert.equal(S.lignesProjet(CAT, projet, { prixRegulier: true }).total, TOTAL_P, "plus de prix régulier : l'ancienne option est ignorée");
+// option sur mesure avec des frais mensuels (prix de départ, à l'étude) : ses frais vont aux mensualités
+assert.deepEqual(S.lignesProjet(CAT, { ...projet, options: ["chat"] }).mensuels.map(m => [m.cle, m.montant]), [["lms_opt_chat_mensuel", 39], ["lms_forfait_seo_mensuel", 199]]);
+assert.match(S.lignesProjet(CAT, { ...projet, options: ["chat"] }).lignes[1].nom, /\(prix de départ\)$/);
+// sans forfait annuel : aucune mise en ligne par LMS, et la production le sait
+assert.deepEqual(S.lignesProjet(CAT, { ...projet, forfaits_mensuels: [] }).lignes.map(l => l.cle), ["gamme_essentiel", "opt_page", "opt_soumission"]);
+assert.match(S.alertesCommande(CAT, { ...projet, forfaits_mensuels: [] }).join(" "), /Sans le forfait annuel .* remettre les fichiers de son site/);
+assert.deepEqual(S.alertesCommande(CAT, projet), [], "demande type : rien à signaler");
+// vente en ligne (option Paiements, ou Boutique) : niveau « boutique » de la mise en ligne, toujours comprise
+assert.deepEqual(S.lignesProjet(CAT, { ...projet, options: ["paiements"], mise_en_ligne: "boutique" }).lignes.map(l => [l.cle, l.montant]), [["gamme_essentiel", 299], ["opt_paiements", 249], ["mel_boutique", 0]]);
+assert.equal(S.miseEnLigneCoherente(CAT, { ...projet, options: ["paiements"] }).mise_en_ligne, "boutique");
+// un forfait envoyé deux fois compte une fois ; un forfait d'avant (mensuel) n'existe plus
+assert.equal(S.lignesProjet(CAT, { ...projet, forfaits_mensuels: ["annuel", "annuel"] }).annuels.length, 1);
+assert.throws(() => S.lignesProjet(CAT, { ...projet, forfaits_mensuels: ["hebergement"] }), /Article inconnu dans la demande : forfait hebergement/);
 for (const v of [79, 39.99, 0.01, 149, 1299]) assert.equal(S.part(v, "depot") + S.part(v, "solde"), Math.round(v * 100), "dépôt + solde = total au cent près");
 assert.throws(() => S.lignesProjet(CAT, { ...projet, options: ["inexistante"] }), /Article inconnu/);
 const marqueSeule = S.lignesProjet(CAT, { depart: "marque", marque: { forfait: "kit" } });
-assert.equal(marqueSeule.site, false); assert.equal(marqueSeule.total, 35);
+assert.equal(marqueSeule.site, false); assert.equal(marqueSeule.total, 49);
 
 /* ------------------------------------------------------------------ facturation */
 waits.length = 0;
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-FAC1", ...projet, totaux: { avant_taxes: 536, mensuel: 38 } } }, { h: { "CF-Connecting-IP": "9.9.9.9" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-FAC1", ...projet, totaux: { avant_taxes: TOTAL_P, mensuel: MENSUEL_P } } }, { h: { "CF-Connecting-IP": "9.9.9.9" } }), envS, ctx);
 assert.equal(r.status, 201);
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "depot" }, envS); j = await r.json();
 assert.equal(j.ok, true, j.erreur); assert.equal(j.envoyee, true); assert.equal(j.ecart, null);
 const fDepot = st.invoices.get(j.facture.id);
 assert.deepEqual(fDepot.default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(fDepot.collection_method, "send_invoice"); assert.equal(fDepot.envoyee, true);
 assert.match(fDepot.footer, /NEQ 1177624757/); assert.match(fDepot.footer, /TPS : 123456789 RT0001/); assert.match(fDepot.footer, /TVQ : 1234567890 TQ0001/);
-assert.equal(fDepot.sous_total, 26800, "dépôt = 50 % de 536 $");
-assert.equal(fDepot.total, 26800 + 1342 + 2673, "TPS 5 % + TVQ 9,975 %, arrondies ligne par ligne");
+assert.equal(fDepot.sous_total, TOTAL_P * 50, "dépôt = 50 % du total (la mise en ligne comprise, à 0 $, n'est pas une ligne de facture)");
+assert.equal(st.items.filter(i => i.invoice === fDepot.id).length, 3, "3 lignes facturées : la gamme et les 2 options");
+assert.equal(fDepot.total, TOTAL_P * 50 + (748 + 248 + 748) + (1491 + 494 + 1491), "TPS 5 % + TVQ 9,975 %, arrondies ligne par ligne");
 assert.equal(st.customers.at(-1).email, "marc@exemple.ca");
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "depot" }, envS); assert.equal(r.status, 409, "pas de double facture");
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "solde" }, envS); j = await r.json(); assert.equal(j.ok, true, j.erreur);
 const fSolde = st.invoices.get(j.facture.id);
 assert.equal(fSolde.customer, fDepot.customer, "même client Stripe pour le solde");
-assert.equal(fSolde.sous_total + fDepot.sous_total, 53600, "dépôt + solde = total");
+assert.equal(fSolde.sous_total + fDepot.sous_total, TOTAL_P * 100, "dépôt + solde = total");
 r = await admin("/admin/facturer", { id: "LMS-261216-FAC1", type: "pirate" }, envS); assert.equal(r.status, 400);
 r = await admin("/admin/facturer", { id: "LMS-000000-NOPE", type: "depot" }, envS); assert.equal(r.status, 404);
 r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/facturer", { method: "POST", body: "{}" }), envS, ctx); assert.equal(r.status, 401);
@@ -652,30 +704,37 @@ r = await W.fetch(new Request("https://api.lmsdigital.ca/admin/facturer", { meth
 r = await W.fetch(req({ ...bonne, contact: "819 555-1234", projet: { ref: "LMS-261216-ONT1", ...projet, region: "ON", totaux: { avant_taxes: 300 } } }, { h: { "CF-Connecting-IP": "9.9.9.8" } }), envS, ctx);
 r = await admin("/admin/facturer", { id: "LMS-261216-ONT1", type: "depot" }, envS); j = await r.json();
 assert.equal(j.ok, true, j.erreur); assert.equal(j.envoyee, false); assert.match(j.facture.url, /^https:\/\/invoice\.stripe\.com\//);
-assert.deepEqual(st.invoices.get(j.facture.id).default_tax_rates, ["txr_tvh"]); assert.deepEqual(j.ecart, { site: 300, serveur: 536 });
+assert.deepEqual(st.invoices.get(j.facture.id).default_tax_rates, ["txr_tvh"]); assert.deepEqual(j.ecart, { site: 300, serveur: TOTAL_P });
 assert.equal(st.customers.at(-1).phone, "819 555-1234");
 
 // Marque seule : un seul paiement
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ1", depart: "marque", marque: { forfait: "logo" }, region: "QC", totaux: { avant_taxes: 129 } } }, { h: { "CF-Connecting-IP": "9.9.9.7" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ1", depart: "marque", marque: { forfait: "logo" }, region: "QC", totaux: { avant_taxes: 249 } } }, { h: { "CF-Connecting-IP": "9.9.9.7" } }), envS, ctx);
 r = await admin("/admin/facturer", { id: "LMS-261216-MRQ1", type: "depot" }, envS); assert.equal(r.status, 400);
 r = await admin("/admin/facturer", { id: "LMS-261216-MRQ1", type: "complet" }, envS); j = await r.json(); assert.equal(j.ok, true, j.erreur);
-assert.equal(st.invoices.get(j.facture.id).sous_total, 12900);
+assert.equal(st.invoices.get(j.facture.id).sous_total, 24900);
 
-// Forfaits mensuels
+// Abonnements : le forfait annuel et les forfaits mensuels, un abonnement Stripe par périodicité
 r = await admin("/admin/abonner", { id: "LMS-261216-FAC1" }, envS); j = await r.json();
-assert.equal(j.ok, true, j.erreur); assert.equal(j.abonnement.mensuel_avant_taxes, 38);
-assert.deepEqual(st.subs.at(-1).default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(st.subs.at(-1).customer, fDepot.customer);
+assert.equal(j.ok, true, j.erreur); assert.equal(j.abonnement.mensuel_avant_taxes, MENSUEL_P); assert.equal(j.abonnement.annuel_avant_taxes, ANNUEL_P); assert.equal(j.abonnement.ids.length, 2);
+{
+  const [sA, sM] = st.subs.slice(-2);
+  assert.deepEqual(sA.items.data.map(i => [i.price.lookup_key, i.price.recurring.interval, i.price.unit_amount]), [["lms_forfait_annuel_annuel", "year", 14900]], "forfait annuel : abonnement à l'année");
+  assert.deepEqual(sM.items.data.map(i => [i.price.lookup_key, i.price.recurring.interval, i.price.unit_amount]), [["lms_forfait_seo_mensuel", "month", 19900]], "forfait mensuel : abonnement au mois");
+  assert.deepEqual([sA.idem, sM.idem], ["lms-abonnement-LMS-261216-FAC1-annuel", "lms-abonnement-LMS-261216-FAC1"], "une clé d'idempotence par périodicité");
+  assert.deepEqual([sA.metadata.periode, sM.metadata.periode], ["annee", "mois"]); assert.match(sA.description, /^Forfait annuel · /); assert.equal(sA.collection_method, "send_invoice", "facture envoyée : rien n'est prélevé sans le client");
+  for (const x of [sA, sM]) { assert.deepEqual(x.default_tax_rates, ["txr_tps", "txr_tvq"]); assert.equal(x.customer, fDepot.customer); }
+}
 r = await admin("/admin/abonner", { id: "LMS-261216-FAC1" }, envS); assert.equal(r.status, 409);
 
 // La liste montre les factures et le calcul du serveur
 j = await (await admin("/admin/demandes", null, envS)).json();
 const dFac = j.demandes.find(d => d.id === "LMS-261216-FAC1");
-assert.equal(j.stripe, true); assert.equal(dFac.factures.length, 3); assert.equal(dFac.calcul.total, 536);
+assert.equal(j.stripe, true); assert.equal(dFac.factures.length, 4, "dépôt, solde et les 2 abonnements"); assert.equal(dFac.calcul.total, TOTAL_P); assert.equal(dFac.calcul.annuels.length, 1);
 
 /* ------------------------------------------------------------------ soumission en ligne */
 waits.length = 0; sent.length = 0;
 const envSZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-SOU1", ...projet, domaine: "toituresgagnon.ca", totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "9.9.9.6" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-SOU1", ...projet, domaine: "toituresgagnon.ca", totaux: { avant_taxes: TOTAL_P } } }, { h: { "CF-Connecting-IP": "9.9.9.6" } }), envS, ctx);
 r = await admin("/admin/soumission", { id: "LMS-261216-SOU1" }, envS); j = await r.json();
 assert.equal(j.ok, true, j.erreur); assert.match(j.url, /^https:\/\/api\.lmsdigital\.ca\/s\/[0-9a-f]{40}$/);
 assert.equal(rows.find(x => x.id === "LMS-261216-SOU1").statut, "soumission", "la demande passe à « soumission »");
@@ -687,7 +746,7 @@ assert.equal(r.status, 200); assert.match(html, /Soumission S-261216-SOU1/); ass
 assert.match(html, /TPS 732314604 RT0001|TPS 123456789 RT0001/); assert.match(html, /name="accepte"/); assert.match(html, /noindex/);
 const dSou = { ...rows.find(x => x.id === "LMS-261216-SOU1") }; dSou.donnees = JSON.parse(dSou.donnees);
 const ch = SO.chiffrer(CAT, dSou);
-assert.equal(ch.sous, 53600); assert.equal(ch.type, "depot"); assert.equal(ch.premier + ch.reste, ch.total, "dépôt + solde = total");
+assert.equal(ch.sous, TOTAL_P * 100); assert.equal(ch.type, "depot"); assert.equal(ch.sousA, ANNUEL_P * 100); assert.equal(ch.totalA, 14900 + 745 + 1486, "forfait annuel : ses taxes, à part"); assert.equal(ch.sousM, MENSUEL_P * 100); assert.equal(ch.premier + ch.reste, ch.total, "dépôt + solde = total");
 const fmtC = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD" }).format(c / 100).replace(/\u00a0/g, " ");   // texte visible : espaces normalisées
 assert.ok(html.includes(fmtC(ch.total)) && html.includes(fmtC(ch.premier)), "total et dépôt affichés");
 assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script dans la page client");
@@ -706,38 +765,38 @@ assert.equal(j.demandes.find(d => d.id === "LMS-261216-SOU1").soumission.statut,
 // lien invalide, soumission expirée, marque seule
 r = await pub("GET", null, envSZ, "pas-un-jeton"); assert.equal(r.status, 404);
 r = await pub("GET", null, envSZ, "0".repeat(40)); assert.equal(r.status, 404);
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-EXP1", ...projet, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "9.9.9.5" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-EXP1", ...projet, totaux: { avant_taxes: TOTAL_P } } }, { h: { "CF-Connecting-IP": "9.9.9.5" } }), envS, ctx);
 j = await (await admin("/admin/soumission", { id: "LMS-261216-EXP1" }, envS)).json();
 const jExp = j.url.split("/s/")[1]; soums.find(x => x.jeton === jExp).expire = "2026-01-01T00:00:00Z";
 r = await pub("GET", null, envSZ, jExp); assert.match(await r.text(), /a expiré/);
 r = await pub("POST", ACCEPTE, envSZ, jExp); assert.equal(r.status, 200); assert.equal(soums.find(x => x.jeton === jExp).statut, "envoyee", "expirée : pas d'acceptation");
 j = await (await admin("/admin/soumission", { id: "LMS-261216-EXP1" }, envS)).json(); assert.notEqual(j.url.split("/s/")[1], jExp, "nouveau lien après expiration");
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ2", depart: "marque", marque: { forfait: "kit" }, region: "QC", totaux: { avant_taxes: 35 } } }, { h: { "CF-Connecting-IP": "9.9.9.4" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-MRQ2", depart: "marque", marque: { forfait: "kit" }, region: "QC", totaux: { avant_taxes: 49 } } }, { h: { "CF-Connecting-IP": "9.9.9.4" } }), envS, ctx);
 j = await (await admin("/admin/soumission", { id: "LMS-261216-MRQ2" }, envS)).json();
 r = await pub("POST", ACCEPTE, envSZ, j.url.split("/s/")[1]); assert.equal(r.status, 303);
-assert.equal([...st.invoices.values()].at(-1).metadata.type, "complet"); assert.equal([...st.invoices.values()].at(-1).sous_total, 3500);
+assert.equal([...st.invoices.values()].at(-1).metadata.type, "complet"); assert.equal([...st.invoices.values()].at(-1).sous_total, 4900);
 // sans Stripe : l'acceptation est quand même enregistrée
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-NOS1", ...projet, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "9.9.9.3" } }), env, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-NOS1", ...projet, totaux: { avant_taxes: TOTAL_P } } }, { h: { "CF-Connecting-IP": "9.9.9.3" } }), env, ctx);
 j = await (await admin("/admin/soumission", { id: "LMS-261216-NOS1" }, env)).json();
 r = await pub("POST", ACCEPTE, { ...env }, j.url.split("/s/")[1]); assert.equal(r.status, 200); assert.match(await r.text(), /Votre facture vous sera envoyée/);
 
 /* ------------------------------------------------------------------ ajustements (options « dès », rabais) */
-r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU1", ...projet, options: ["page", "modele3d"], totaux: { avant_taxes: 786 } } }, { h: { "CF-Connecting-IP": "9.9.9.2" } }), envS, ctx);
+r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU1", ...projet, options: ["page", "modele3d"], totaux: { avant_taxes: 1197 } } }, { h: { "CF-Connecting-IP": "9.9.9.2" } }), envS, ctx);
 r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "Modèle 3D : deuxième objet", montant: 150 }, { nom: "Rabais de voisinage", montant: -16 }] }, envS); j = await r.json();
-assert.equal(j.ok, true, j.erreur); assert.equal(j.total, 129 + 59 + 399 + 199 + 150 - 16);
+assert.equal(j.ok, true, j.erreur); assert.equal(j.total, 299 + 99 + 799 + 150 - 16, "gamme, page, modèle 3D au prix de départ (sur mesure), mise en ligne comprise, ajustements");
 r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "", montant: 10 }] }, envS); assert.equal(r.status, 400);
 r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [{ nom: "Rabais énorme", montant: -5000 }] }, envS); assert.equal(r.status, 400, "total négatif refusé");
 r = await W.fetch(req({ ...bonne, projet: { ref: "LMS-261216-AJU2", ...projet, ajustements: [{ nom: "Rabais pirate", montant: -300 }], totaux: { avant_taxes: 66 } } }, { h: { "CF-Connecting-IP": "9.9.9.1" } }), envS, ctx);
 j = await (await admin("/admin/demandes", null, envS)).json();
-assert.equal(j.demandes.find(d => d.id === "LMS-261216-AJU2").calcul.total, 536, "un ajustement envoyé par le navigateur est ignoré");
+assert.equal(j.demandes.find(d => d.id === "LMS-261216-AJU2").calcul.total, TOTAL_P, "un ajustement envoyé par le navigateur est ignoré");
 const dAj = j.demandes.find(d => d.id === "LMS-261216-AJU1");
-assert.equal(dAj.calcul.total, 920); assert.equal(dAj.ajustements.length, 2); assert.ok(dAj.calcul.lignes.some(l => l.nom === "Rabais de voisinage" && l.montant === -16));
+assert.equal(dAj.calcul.total, 1331); assert.equal(dAj.ajustements.length, 2); assert.ok(dAj.calcul.lignes.some(l => l.nom === "Rabais de voisinage" && l.montant === -16));
 j = await (await admin("/admin/soumission", { id: "LMS-261216-AJU1" }, envS)).json();
 const jAj = j.url.split("/s/")[1];
 html = await (await pub("GET", null, envSZ, jAj)).text(); assert.match(html, /Modèle 3D : deuxième objet/); assert.match(html, /Rabais de voisinage/);
 r = await pub("POST", ACCEPTE, envSZ, jAj); assert.equal(r.status, 303);
 const fAj = [...st.invoices.values()].at(-1); const dAj2 = { ...rows.find(x => x.id === "LMS-261216-AJU1") }; dAj2.donnees = JSON.parse(dAj2.donnees); dAj2.ajustements = JSON.parse(ajusts.get("LMS-261216-AJU1"));
-assert.equal(fAj.sous_total, 46000, "dépôt = 50 % de 920 $"); assert.equal(fAj.total, SO.chiffrer(CAT, dAj2).premier, "facture = soumission, ajustements compris");
+assert.equal(fAj.sous_total, 66550, "dépôt = 50 % de 1 331 $"); assert.equal(fAj.total, SO.chiffrer(CAT, dAj2).premier, "facture = soumission, ajustements compris");
 assert.ok(st.items.some(i => i.invoice === fAj.id && i.amount === -800), "rabais facturé en ligne négative");
 r = await admin("/admin/ajustements", { id: "LMS-261216-AJU1", lignes: [] }, envS); assert.equal(r.status, 409, "prix verrouillé après acceptation");
 
@@ -810,7 +869,7 @@ assert.equal(r.status, 200); assert.match(html, /Exemple de Trousse de marque/);
 verifKit(r, html, "exemple");
 assert.ok(!/<\/script><script>alert/.test(html)); assert.equal(r.headers.get("X-Robots-Tag"), "noindex, nofollow");
 const design = { nom: "Bistro </script> Roy", slogan: "", perso: "artisan", sym: "mono", ico: "tasse", pal: 3, ac: "", lay: "v" };
-const commandeKit = { ...bonne, projet: { ref: "LMS-261216-KIT1", depart: "marque", marque: { forfait: "kit", design }, region: "QC", totaux: { avant_taxes: 35 } } };
+const commandeKit = { ...bonne, projet: { ref: "LMS-261216-KIT1", depart: "marque", marque: { forfait: "kit", design }, region: "QC", totaux: { avant_taxes: 49 } } };
 r = await W.fetch(req(commandeKit, { h: { "CF-Connecting-IP": "9.9.8.1" } }), envS, ctx); j = await r.json();
 assert.equal(r.status, 201); assert.match(j.soumission || "", /^https:\/\/api\.lmsdigital\.ca\/s\/[a-f0-9]{40}$/, "kit seul : soumission créée tout de suite");
 const jKit = j.soumission.split("/s/")[1];
@@ -840,23 +899,24 @@ r = await W.fetch(new Request("https://api.lmsdigital.ca/s/" + jeton + "/kit"), 
 const purges = [];
 const DBp = { prepare(sql) { const q = DB.prepare(sql); if (sql.startsWith("DELETE")) purges.push(sql); return q; } };
 await W.scheduled({ cron: "*/5 * * * *" }, { ...env, DB: DBp });
-assert.equal(etat.size, 0, "sans STRIPE_KEY : rien"); assert.equal(purges.length, 0, "pas de purge aux 5 minutes");
+// (la demande AJU1 a un modèle 3D, sur mesure depuis la grille 3 : sa fiche d'étude attend dans la file de production, que la tâche vide)
+assert.equal(etat.size, 0, "sans STRIPE_KEY : rien"); assert.equal(purges.filter(q => !/^DELETE FROM sortie /.test(q)).length, 0, "pas de purge aux 5 minutes");
 await W.scheduled({ cron: "17 7 * * *" }, { ...env, DB: DBp }); assert.ok(purges.some(q => q.includes("FROM demandes")) && purges.some(q => q.includes("FROM messages")), "purge quotidienne : demandes et messages des formulaires"); assert.ok(purges.some(q => q.includes("FROM rdv ")), "purge quotidienne : rendez-vous");
 assert.equal(purges.filter(q => /surveillance/.test(q)).length, 4, "purge quotidienne : données de la surveillance (compteurs, pannes, envois, états)");
 st.products.clear(); st.prices.length = 0;                                       // Stripe vide : premier passage complet
 let passages = 0;
 while (etat.get("sync_fait") == null && passages < 20) { await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp }); passages++; }
-assert.equal(passages, tours, "un lot par passage"); assert.equal(st.products.size, arts.length); assert.equal(st.prices.length, nbPrix);
-assert.match(etat.get("sync_fait"), /\|lancement$/);
+assert.equal(passages, tours, "un lot par passage, le ménage compris"); assert.equal(st.products.size, arts.length); assert.equal(st.prices.length, nbPrix);
+assert.equal(etat.get("sync_fait"), CAT.version + "|unique", "signature : la version du catalogue (plus de période de lancement)");
 j = await (await admin("/admin/demandes", null, envS)).json(); assert.equal(j.sync.a_jour, true, "la page /admin voit le catalogue à jour");
 const appelsAvant = st.appels;
 await W.scheduled({ cron: "*/5 * * * *" }, { ...envS, DB: DBp });
 assert.equal(st.appels, appelsAvant, "à jour : aucun appel à Stripe");
-assert.equal(S.enSolde(CAT, "2027-04-01T03:59:00Z"), true, "31 mars, 23 h 59 au Québec : encore les prix de lancement");
-assert.equal(S.enSolde(CAT, "2027-04-01T04:01:00Z"), false, "1er avril, 0 h 01 au Québec : prix réguliers");
+assert.equal(S.enSolde, undefined, "plus de solde : plus de date de fin de lancement"); assert.equal(CAT.solde, undefined);
+assert.equal(JSON.stringify(CAT).includes('"regulier"'), false, "catalogue : aucun prix régulier, un seul prix par article");
 
 /* ------------------------------------------------------------------ questionnaire de démarrage et file de production */
-const projetSiteT = { ...bonne, projet: { ref: "LMS-261216-DEP1", depart: "toiture-soumission", gamme: "essentiel", options: ["redaction"], mise_en_ligne: "legale", domaine: "toituresdemo.ca", forfaits_mensuels: ["hebergement"], region: "QC", totaux: { avant_taxes: 1 } } };
+const projetSiteT = { ...bonne, projet: { ref: "LMS-261216-DEP1", depart: "toiture-soumission", grille: 3, gamme: "essentiel", options: ["redaction"], mise_en_ligne: "legale", domaine: "toituresdemo.ca", forfaits_mensuels: ["annuel"], region: "QC", totaux: { avant_taxes: 1 } } };
 r = await W.fetch(req(projetSiteT, { h: { "CF-Connecting-IP": "4.4.4.1" } }), envS, ctx); j = await r.json(); assert.match(j.soumission || "", /\/s\/[a-f0-9]{40}$/, "site : soumission tout de suite");     // adapté : paiement immédiat sauf le sur mesure
 const jDep0 = j.soumission.split("/s/")[1];
 j = await (await admin("/admin/soumission", { id: "LMS-261216-DEP1" }, envS)).json(); const jDep = j.url.split("/s/")[1]; assert.equal(jDep, jDep0, "l'admin retrouve la même soumission");
@@ -2436,8 +2496,8 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   const liens = t => (t.match(/https:\/\/api\.lmsdigital\.ca\/s\//g) || []).length;
   const auClient = (a, f = () => true) => sent.filter(m => m.to[0].email_address.address === a && f(m));
   const demandeDe = id => { const x = { ...rows.find(r => r.id === id) }; x.donnees = JSON.parse(x.donnees); x.ajustements = ajusts.has(id) ? JSON.parse(ajusts.get(id)) : []; return x; };
-  const projetPA = { depart: "paysagement-reservation", gamme: "minimaliste", options: ["galerie", "chat"], mise_en_ligne: "express", domaine: "paysagementroy.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
-  const std = { ...bonne, entreprise: "Paysagement Roy", nom: "Julie Roy", contact: "julie@exemple.ca", projet: { ref: "LMS-261216-PA01", ...projetPA, totaux: { avant_taxes: 349 + 79 + 149 + 149 } } };
+  const projetPA = { grille: 3, depart: "paysagement-reservation", gamme: "minimaliste", options: ["page"], inclus_retires: ["soumission", "paiements"], mise_en_ligne: "legale", domaine: "paysagementroy.ca", forfaits_mensuels: ["annuel"], region: "QC" };
+  const std = { ...bonne, entreprise: "Paysagement Roy", nom: "Julie Roy", contact: "julie@exemple.ca", projet: { ref: "LMS-261216-PA01", ...projetPA, totaux: { avant_taxes: 799 + 99 } } };
   let r, j, html;
 
   // 1. Panier standard : soumission tout de suite, lien renvoyé, courriel de soumission (4 étapes, un seul lien) à la place de l'accusé
@@ -2464,7 +2524,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   // 3. Panier sur mesure : pas de soumission, « à l'étude », courriels, etude.json en file
   await Promise.all(waits); sent.length = 0; waits.length = 0;
   const mes = { ...bonne, entreprise: "Déneigement Lavoie", nom: "Éric Lavoie", contact: "eric@exemple.ca", message: "40 clients, 3 camions, routes par secteur",
-    projet: { ref: "LMS-261216-PA03", depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "boutique", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 129 + 149 + 129 + 1299 + 349 } } };
+    projet: { ref: "LMS-261216-PA03", grille: 3, depart: "deneigement-saison", gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: null, forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 299 + 299 + 249 } } };
   r = await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx); j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.equal(j.etude, true); assert.ok(!j.soumission, "sur mesure : pas de lien");
   assert.ok(!soums.some(x => x.demande === "LMS-261216-PA03"), "sur mesure : aucune soumission créée");
@@ -2472,13 +2532,13 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   const fEt = sortieT.find(x => x.chemin === "clients/LMS-261216-PA03/etude.json"); assert.ok(fEt, "etude.json dans la file de production");
   const et = JSON.parse(Buffer.from(fEt.contenu, "base64").toString());
   assert.equal(et.type, "etude"); assert.equal(et.message, "40 clients, 3 camions, routes par secteur"); assert.deepEqual(et.options_etude.map(o => o.id), ["gestion"]);
-  assert.deepEqual(et.panier.options, ["soumission", "paiements", "gestion"]); assert.equal(et.calcul.total, 129 + 149 + 129 + 1299 + 349); assert.ok(/^Aucun forfait qui héberge le site/.test(et.alertes[0]), "etude.json : alertes pour la production"); assert.equal(et.client.contact, "eric@exemple.ca");
+  assert.deepEqual(et.panier.options, ["soumission", "paiements", "gestion"]); assert.equal(et.calcul.total, 299 + 299 + 249 + 2599, "gamme, 2 options, application de gestion au prix de départ"); assert.ok(/^Sans le forfait annuel/.test(et.alertes[0]), "etude.json : alertes pour la production"); assert.equal(et.client.contact, "eric@exemple.ca");
   assert.ok(et.a_faire.some(x => x.includes("-etude_soumission-") && x.includes('"lignes"')) && !et.a_faire.some(x => /(GET|POST) [^ ]*\/admin/.test(x)), "la production sait quoi faire, par le canal des retours");
   const cE = auClient("eric@exemple.ca"); assert.equal(cE.length, 1);
   assert.equal(cE[0].subject, "Demande LMS-261216-PA03 reçue : votre soumission d'ici 24 h");
   for (const t of ["Application de gestion sur mesure", "1. D'ici 24 h", "2. Vous la vérifiez", "3. Vous payez le dépôt de 50 %", "4. Vous remplissez le questionnaire", "Rien à payer d'ici là", "13952983 Canada inc."]) assert.ok(cE[0].textbody.includes(t), "accusé sur mesure : " + t);
   const aE = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca"); assert.ok(aE, "avis à LMS");
-  assert.match(aE.subject, /^À l'étude · LMS-261216-PA03 · Déneigement Lavoie$/); assert.match(aE.textbody, /clients\/LMS-261216-PA03\/etude\.json/); assert.match(aE.textbody, /40 clients/); assert.match(aE.textbody, /Application de gestion sur mesure \(dès 1299 \$ \+ 49 \$\/mois\)/);
+  assert.match(aE.subject, /^À l'étude · LMS-261216-PA03 · Déneigement Lavoie$/); assert.match(aE.textbody, /clients\/LMS-261216-PA03\/etude\.json/); assert.match(aE.textbody, /40 clients/); assert.match(aE.textbody, /Application de gestion sur mesure \(dès 2599 \$ \+ 99 \$\/mois\)/);
   j = await (await W.fetch(req(mes, { h: { "CF-Connecting-IP": "3.1.1.3" } }), envP, ctx)).json(); assert.ok(j.doublon && j.etude && !j.soumission, "renvoi : toujours à l'étude");
   assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261216-PA03/etude.json").length, 1, "renvoi : pas de deuxième fiche");
   // sans Stripe aussi, le sur mesure passe à l'étude
@@ -2510,7 +2570,8 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   assert.equal(ici(html), "Vérifier"); assert.equal(faits(html), 0); assert.equal(gros(html), 1, "un seul gros bouton");
   assert.match(html, /<span class="n" aria-hidden="true">1<\/span>Vérifier<\/li><li class=""><span class="n" aria-hidden="true">2<\/span>Accepter<\/li><li class=""><span class="n" aria-hidden="true">3<\/span>Payer le dépôt<\/li><li class=""><span class="n" aria-hidden="true">4<\/span>Questionnaire<\/li>/);
   assert.ok(html.includes('Accepter et payer le dépôt<span class="m"><span class="pt"> · </span>' + fmtC(cStd.premier)));
-  for (const t of ["Sous-total", "TPS (5&nbsp;%)", "TVQ (9,975&nbsp;%)", "Aujourd'hui : dépôt de 50&nbsp;%", "Solde, à l'approbation du site", "Mensualités, à part", "Paiement sécurisé par Stripe", "Apple Pay et Google Pay si votre appareil les offre", "TPS 123456789 RT0001", "TVQ 1234567890 TQ0001", "2 séries de corrections incluses", "Prix garantis jusqu'au", "valide jusqu'au", fmtC(cStd.total), fmtC(cStd.reste), fmtC(cStd.totalM)]) assert.ok(html.includes(t), "page à accepter : " + t);
+  for (const t of ["Sous-total", "TPS (5&nbsp;%)", "TVQ (9,975&nbsp;%)", "Aujourd'hui : dépôt de 50&nbsp;%", "Solde, à l'approbation du site", "Chaque année, à part", "Forfait annuel", "rien n'est prélevé sans vous", "Total par année, taxes incluses", "Mise en ligne légale", "<td>Compris</td>", "Paiement sécurisé par Stripe", "Apple Pay et Google Pay si votre appareil les offre", "TPS 123456789 RT0001", "TVQ 1234567890 TQ0001", "2 séries de corrections incluses", "Prix garantis jusqu'au", "valide jusqu'au", fmtC(cStd.total), fmtC(cStd.reste), fmtC(cStd.totalA) + " /an"]) assert.ok(html.includes(t), "page à accepter : " + t);
+  assert.ok(!/Mensualités, à part/.test(html) && !/lancement|régulier|0,00 \$/i.test(html), "ni mensualité (aucun forfait mensuel), ni prix de lancement, ni ligne à 0,00 $"); assert.equal(cStd.totalA, 14900 + 745 + 1486);
   assert.ok(!/<script/i.test(html.replace(/onclick="print\(\)"/, "")), "aucun script");
   r = await pub("POST", ACCEPTE, envP, jStd); assert.equal(r.status, 303); const fStd = [...st.invoices.values()].at(-1); assert.equal(r.headers.get("Location"), fStd.hosted_invoice_url);
   html = await pageDe(jStd); garder("2-a-payer", html);
@@ -2537,7 +2598,7 @@ const PA = await import(new URL("./src/parcours.js", import.meta.url).href);
   j = await (await W.fetch(req({ ...commandeKit, contact: "lea@exemple.ca", projet: { ...commandeKit.projet, ref: "LMS-261216-PA07" } }, { h: { "CF-Connecting-IP": "3.1.1.7" } }), envP, ctx)).json(); await Promise.all(waits);
   assert.match(j.soumission, /\/s\/[0-9a-f]{40}$/); const mKit = auClient("lea@exemple.ca")[0];
   assert.match(mKit.textbody, /3\. Payer la commande \(/); assert.match(mKit.textbody, /4\. Télécharger votre Trousse de marque/); assert.ok(!/solde/.test(mKit.textbody));
-  html = await pageDe(j.soumission.split("/s/")[1]); garder("7-kit-a-accepter", html); assert.equal(ici(html), "Vérifier"); assert.ok(html.includes('Accepter et payer<span class="m"><span class="pt"> · </span>' + fmtC(3500 + 175 + 349)));
+  html = await pageDe(j.soumission.split("/s/")[1]); garder("7-kit-a-accepter", html); assert.equal(ici(html), "Vérifier"); assert.ok(html.includes('Accepter et payer<span class="m"><span class="pt"> · </span>' + fmtC(4900 + 245 + 489)));
   // sans Stripe : on accepte, la facture suit
   j = await (await admin("/admin/soumission", { id: "LMS-261216-PA04" }, env)).json(); html = await pageDe(j.url.split("/s/")[1], env);
   assert.match(html, /<span>Accepter la soumission<\/span>/); assert.ok(!/Paiement sécurisé par Stripe/.test(html), "sans Stripe : aucune promesse de paiement en ligne");
@@ -2929,28 +2990,116 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   sitesT.delete("plafond-test"); moLiens.delete("plafond-test"); crVider(); sent.length = 0;
 }
 
-/* ------------------------------------------------------------------ prix : nouvelle grille (catalogue 2026-12-16h) */
+/* ------------------------------------------------------------------ prix : grille 3 (catalogue 2026-12-19a), un seul prix par article, plus de solde */
 {
-  // 1. Cohérence du catalogue : prix entiers positifs, régulier ≥ lancement, Logo express et Image de marque au même prix que leurs options
+  // 1. Cohérence du catalogue : un seul prix par article (ni prix régulier, ni période de lancement), prix entiers ; 0 $ seulement pour ce
+  //    qui est compris (mise en ligne avec le forfait annuel, reprise du site actuel) ; Logo express et Image de marque au prix de leur option
   const OPTp = {}; CAT.options.forEach(g => g.items.forEach(o => { OPTp[o.id] = o; }));
   const tousP = [...CAT.gammes, ...Object.values(OPTp), ...CAT.mise_en_ligne.forfaits, ...CAT.createur_marque.forfaits, ...CAT.forfaits];
   for (const o of tousP) {
-    for (const k of ["prix", "regulier", "mensuel", "mensuel_regulier"]) if (k in o) assert.ok(Number.isInteger(o[k]) && o[k] > 0, `${o.id}.${k} : entier positif`);
-    assert.ok(o.regulier >= o.prix, o.id + " : le prix régulier (à venir) est au moins le prix de lancement");
-    if ("mensuel" in o) assert.ok(o.mensuel_regulier >= o.mensuel, o.id + " : mensuel régulier ≥ mensuel de lancement");
+    for (const k of ["regulier", "mensuel_regulier"]) assert.ok(!(k in o), `${o.id}.${k} : plus de prix régulier`);
+    for (const k of ["prix", "mensuel"]) if (k in o) assert.ok(Number.isInteger(o[k]) && (o[k] > 0 || (k === "prix" && o.comprise === true)), `${o.id}.${k} : entier positif (0 seulement si « comprise »)`);
   }
-  for (const f of CAT.createur_marque.forfaits.filter(x => x.option)) {
-    assert.deepEqual([f.prix, f.regulier], [OPTp[f.option].prix, OPTp[f.option].regulier], `marque ${f.id} : même prix que l'option ${f.option}`);
+  assert.equal(CAT.grille, S.GRILLE, "catalogue et serveur : même grille"); assert.ok(!("solde" in CAT), "plus de solde");
+  for (const f of CAT.createur_marque.forfaits.filter(x => x.option)) assert.equal(f.prix, OPTp[f.option].prix, `marque ${f.id} : même prix que l'option ${f.option}`);
+  // La grille décidée par Simon le 19 déc. 2026 : 3 sites, 1 boutique, 3 logos, 1 forfait annuel, 2 forfaits mensuels
+  assert.deepEqual(CAT.gammes.map(g => [g.id, g.prix]), [["essentiel", 299], ["minimaliste", 799], ["haut", 1999]]);
+  assert.deepEqual(CAT.createur_marque.forfaits.map(f => [f.id, f.prix]), [["kit", 49], ["logo", 249], ["marque", 599]]);
+  assert.deepEqual(CAT.forfaits.map(f => [f.id, f.prix, f.periode]), [["annuel", 149, "annee"], ["seo", 199, "mois"], ["reseaux", 199, "mois"]], "hébergement à l'année, plus aucun hébergement mensuel");
+  assert.equal(CAT.gammes.find(g => g.id === CAT.boutique.gamme).prix + OPTp[CAT.boutique.option].prix, 1299, "boutique en ligne : un seul prix, 1 299 $");
+  // Ce que le client voit : 10 prix, et 6 options au plus ; tout le reste est sur mesure (à l'étude, sans prix public) ou technique
+  const visibles = CAT.options.filter(g => !g.technique).flatMap(g => g.items);
+  assert.deepEqual(visibles.map(o => o.id), ["page", "anglais", "redaction", "rdv", "soumission", "paiements"]);
+  const surMesure = Object.values(OPTp).filter(o => o.sur_mesure);
+  assert.ok(surMesure.length >= 6 && surMesure.every(o => o.etude === true && o.des === true), "sur mesure : toujours à l'étude, prix de départ pour la production seulement");
+  assert.ok(Object.values(OPTp).filter(o => o.etude).every(o => o.sur_mesure), "aucune option à l'étude hors du sur mesure");
+  assert.ok(CAT.sur_mesure.besoins.every(b => b.id === "autre" || (OPTp[b.id] && OPTp[b.id].sur_mesure)), "besoins de l'assistant : des options sur mesure du catalogue (ou « autre »)");
+  assert.ok(!JSON.stringify(CAT.sur_mesure).match(/\d\s?\$/) || CAT.sur_mesure.budgets.length, "le sur mesure n'affiche aucun prix (les tranches de budget sont des questions)");
+  // Règles des gammes : le serveur et le catalogue disent la même chose
+  for (const g of CAT.gammes) assert.deepEqual(S.optionsDeGamme(g.id, { grille: 3, gamme: g.id }), g.comprend, `gamme ${g.id} : options comprises (stripe.js › OPTIONS_DE_GAMME = catalogue › comprend)`);
+  for (const g of CAT.gammes) for (const o of g.comprend) assert.ok(g.sans_inclus && g.sans_inclus[o] && g.desc_inclus && g.desc_inclus[o], `gamme ${g.id} : texte « sans » et description de ${o}`);
+  assert.deepEqual(CAT.existant.hebergent, ["annuel"]);
+  // Modèles : seulement des options visibles ou la boutique ; un modèle à fonction ou une boutique se présente en Minimaliste (la gamme les comprend)
+  for (const t of CAT.templates) {
+    for (const o of [...t.inclus, ...t.recommandees]) assert.ok(visibles.some(v => v.id === o) || o === "boutique", `${t.id} : option ${o} visible`);
+    if (t.inclus.length) assert.notEqual(t.gamme, "essentiel", t.id + " : présenté dans une gamme qui comprend ses fonctions");
   }
-  assert.equal(CAT.createur_marque.forfaits.find(f => f.id === "kit").prix, 35, "Trousse autonome : produit d'appel à 35 $");
 
-  // 2. Changement de grille : chaque montant changé donne un nouveau prix Stripe, la clé est transférée, l'ancien prix est retiré,
-  //    les mensuels restent récurrents, le prix par défaut suit la période, et chaque lot reste sous 45 sous-requêtes.
+  // 2. Grille 3 : ce que chaque gamme comprend, sans ligne d'option, et ce que le client paie
+  const P3 = (x = {}) => ({ grille: 3, depart: "paysagement-reservation", gamme: "minimaliste", options: [], mise_en_ligne: "legale", forfaits_mensuels: ["annuel"], region: "QC", ...x });
+  let c = S.lignesProjet(CAT, P3({ inclus_retires: ["soumission", "paiements"] }));
+  assert.deepEqual(c.lignes.map(l => [l.cle, l.nom, l.montant]), [["gamme_minimaliste", "Design : gamme Minimaliste (rendez-vous en ligne compris)", 799], ["mel_legale", "Mise en ligne légale", 0]], "Minimaliste : la fonction du modèle est comprise, jamais une ligne d'option");
+  assert.equal(c.total, 799); assert.deepEqual(c.annuels.map(m => m.montant), [149]); assert.deepEqual(c.mensuels, []);
+  assert.equal(S.lignesProjet(CAT, P3({ options: ["rdv", "soumission", "paiements"] })).total, 799, "option comprise envoyée quand même : jamais facturée deux fois");
+  assert.equal(S.lignesProjet(CAT, P3({ gamme: "essentiel", options: ["rdv"] })).total, 299 + 199, "Essentiel : la fonction est une option payante");
+  assert.equal(S.lignesProjet(CAT, P3({ gamme: "haut", options: ["anglais", "redaction", "rdv"] })).total, 1999, "Haut de gamme : rédaction, anglais et fonctions compris");
+  assert.equal(S.lignesProjet(CAT, P3({ gamme: "haut", avancee: "modele3d" })).lignes[0].nom, "Design : gamme Haut de gamme (rédaction des textes, version anglaise, rendez-vous en ligne, soumission avec calcul et paiements et dépôts compris)", "grille 3 : plus d'option avancée au choix, le modèle 3D est sur mesure");
+  assert.equal(S.avanceeDe(P3({ gamme: "haut", avancee: "modele3d" })), null);
+  // fonctions dont le client n'a pas besoin : retirées sans bruit (ni dans le libellé ni dans la description) ; rédaction ou anglais retirés : dit
+  const pH = P3({ gamme: "haut", inclus_retires: ["anglais", "soumission", "paiements"] });
+  assert.equal(S.lignesProjet(CAT, pH).lignes[0].nom, "Design : gamme Haut de gamme (rédaction des textes et rendez-vous en ligne compris, sans version anglaise)");
+  assert.equal(S.descriptionLigne(CAT, "gamme_haut", pH), "8 à 15 pages · Design signature · Animations au défilement · Référencement local page par page · Statistiques de visite sans témoins · Pages légales complètes (Loi 25) · Rédaction des textes comprise · Rendez-vous en ligne compris · Votre site sera en français seulement");
+  assert.equal(S.lignesProjet(CAT, P3({ inclus_retires: ["rdv", "soumission", "paiements"] })).lignes[0].nom, "Design : gamme Minimaliste", "aucune fonction gardée : libellé nu");
+  const giH = S.inclusGamme(CAT, pH);
+  assert.deepEqual([giH.inclus_gardes, giH.inclus_retires], [["redaction", "rdv"], ["anglais", "soumission", "paiements"]], "production : ce qui est à produire, ce qui ne l'est pas"); assert.ok(!("avancee" in giH));
+  // paiements compris et gardés : la mise en ligne passe au niveau « boutique » (conditions de vente, taxes) ; retirés : « légale »
+  assert.equal(S.miseEnLigneCoherente(CAT, P3({})).mise_en_ligne, "boutique", "Minimaliste, paiements gardés : niveau boutique");
+  assert.equal(S.miseEnLigneCoherente(CAT, P3({ inclus_retires: ["paiements"] })).mise_en_ligne, "legale");
+  assert.match(S.alertesCommande(CAT, P3({})).join(" "), /Mise en ligne à produire : Mise en ligne boutique \(demandée : Mise en ligne légale\)/);
+  assert.deepEqual(S.alertesCommande(CAT, P3({ inclus_retires: ["paiements"] })), []);
+  // boutique en ligne : 1 299 $ (Minimaliste + option Boutique, requise par le modèle), niveau « boutique » compris
+  c = S.lignesProjet(CAT, { grille: 3, depart: "boutique-locale", gamme: "minimaliste", options: [], inclus_retires: ["rdv", "soumission", "paiements"], mise_en_ligne: "boutique", forfaits_mensuels: ["annuel"] });
+  assert.deepEqual(c.lignes.map(l => [l.cle, l.montant]), [["gamme_minimaliste", 799], ["opt_boutique", 500], ["mel_boutique", 0]]); assert.equal(c.total, 1299);
+  // « J'ai déjà un site », le refaire : la reprise des textes et des photos est comprise (ligne à 0 $), jamais facturée
+  c = S.lignesProjet(CAT, { grille: 3, depart: "existant", existant: { url: "https://vieux.ca", but: "refaire", plateforme: "wordpress" }, gamme: "essentiel", options: [], mise_en_ligne: "legale", forfaits_mensuels: ["annuel"] });
+  assert.deepEqual(c.lignes.map(l => [l.cle, l.montant]), [["gamme_essentiel", 299], ["opt_migration", 0], ["mel_legale", 0]]);
+  // « J'ai un besoin particulier » : projet sans gamme, options au prix de départ, toujours à l'étude ; même « autre chose » (aucune option)
+  const PAm = await import(new URL("./src/parcours.js", import.meta.url).href);
+  const part = { grille: 3, depart: "particulier", gamme: null, options: ["portail"], sur_mesure: { besoins: ["portail"], description: "Factures et documents pour 40 clients" }, forfaits_mensuels: [] };
+  c = S.lignesProjet(CAT, part);
+  assert.deepEqual(c.lignes.map(l => [l.cle, l.nom, l.montant]), [["opt_portail", "Portail client (prix de départ)", 1199]]); assert.equal(c.site, true, "sur mesure : dépôt de 50 %, puis solde");
+  assert.deepEqual(c.mensuels.map(m => [m.cle, m.montant]), [["lms_opt_portail_mensuel", 39]]);
+  assert.deepEqual(PAm.paEtude(CAT, part).map(o => o.id), ["portail"]);
+  assert.deepEqual(PAm.paEtude(CAT, { ...part, options: [], sur_mesure: { besoins: ["autre"], description: "Un calculateur" } }).map(o => [o.id, o.nom]), [["particulier", "Projet sur mesure"]]);
+  assert.equal(S.lignesProjet(CAT, { ...part, options: [] }, { ajustements: [{ nom: "Calculateur de devis", montant: 900 }] }).total, 900, "sans option : le prix vient des lignes de l'étude");
+  assert.deepEqual(S.alertesCommande(CAT, part), [], "sur mesure sans gamme : ni mise en ligne ni forfait annuel attendus");
+  // le besoin structuré : validé et mis en clair avec le catalogue ; rien d'inconnu n'est repris
+  assert.deepEqual(PAm.paSurMesure(CAT, { ...part, sur_mesure: { besoins: ["portail", "portail", "pirate", "autre"], description: "  Factures\u0000 pour 40 clients  ", budget: "2000-5000", echeance: "Avant mars", site_actuel: "monsite.ca", prix: 1 } }),
+    { besoins: ["portail", "autre"], besoins_noms: ["Portail client", "Autre chose"], description: "Factures  pour 40 clients", budget: "2000-5000", budget_nom: "De 2 000 $ à 5 000 $", echeance: "Avant mars", site_actuel: "https://monsite.ca/" });
+  assert.equal(PAm.paSurMesure(CAT, { ...part, sur_mesure: { besoins: "x", description: 5, budget: "gratuit", site_actuel: "javascript:alert(1)" } }).site_actuel, null);
+  assert.equal(PAm.paSurMesure(CAT, { depart: "toiture-soumission", sur_mesure: { besoins: ["portail"] } }), null, "seulement pour « J'ai un besoin particulier »");
+  { // bout en bout : la demande passe à l'étude (aucun prix montré, aucune soumission), LMS et la production reçoivent le besoin structuré
+    await Promise.all(waits); sent.length = 0; waits.length = 0;
+    const corps = { ...bonne, entreprise: "Transport Exemple", nom: "Rémi Exemple", contact: "remi@exemple.ca", metier: "Besoin particulier : Portail client", message: "On veut que nos clients voient leurs factures.",
+      projet: { ref: "LMS-261219-SM01", ...part, sur_mesure: { besoins: ["portail"], description: "Factures et documents pour 40 clients", budget: "2000-5000", echeance: "Avant mars", site_actuel: "transportexemple.ca" }, region: "QC", totaux: { avant_taxes: 0 } } };
+    const rS = await W.fetch(req(corps, { h: { "CF-Connecting-IP": "4.6.6.1" } }), { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" }, ctx), jS = await rS.json(); await Promise.all(waits);
+    assert.equal(rS.status, 201); assert.deepEqual([jS.etude, jS.soumission], [true, undefined], "besoin particulier : à l'étude, jamais de paiement immédiat");
+    assert.equal(rows.find(x => x.id === "LMS-261219-SM01").statut, "etude");
+    const fS = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261219-SM01/etude.json").contenu, "base64").toString());
+    assert.deepEqual([fS.sur_mesure.besoins_noms, fS.sur_mesure.budget_nom, fS.sur_mesure.site_actuel, fS.options_etude.map(o => o.id)], [["Portail client"], "De 2 000 $ à 5 000 $", "https://transportexemple.ca/", ["portail"]]);
+    assert.ok(fS.a_faire.some(x => /Projet sur mesure \(« J'ai un besoin particulier »\)/.test(x) && /Aucun prix n'a été montré au client/.test(x)), "la production sait que rien n'a été chiffré devant le client");
+    const cS = sent.find(m => m.to[0].email_address.address === "remi@exemple.ca"); assert.ok(cS && /Votre besoin : Portail client\./.test(cS.textbody) && /D'ici 24 h/.test(cS.textbody) && !/questionnaire de démarrage|\d \$/.test(cS.textbody), "accusé au client : ni prix ni questionnaire de site");
+    const aS = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca"); assert.ok(aS && aS.textbody.includes("Besoin : Portail client") && aS.textbody.includes("Budget : De 2 000 $ à 5 000 $ · Échéance souhaitée : Avant mars · Site actuel : https://transportexemple.ca/"), "avis à LMS : le besoin structuré");
+    // la production répond sans gamme : lignes du catalogue (prix de départ) et lignes sur mesure ; le schéma le permet pour ce départ seulement
+    const RTm = await import(new URL("./src/retours.js", import.meta.url).href);
+    assert.ok(RTm.rtValider({ type: "etude_soumission", demande: "LMS-261219-SM01", lignes: [{ article: "opt_portail" }, { description: "Portail : espace documents", montant: 300 }] }, CAT, "2026-12-20-etude_soumission-LMS-261219-SM01.json").v, "étude sans gamme, avec une ligne sur mesure : permise");
+    assert.match((RTm.rtValider({ type: "etude_soumission", demande: "LMS-261219-SM01", lignes: [{ article: "opt_portail" }] }, CAT, "2026-12-20-etude_soumission-LMS-261219-SM01.json").erreurs || []).join(" "), /exactement une gamme/, "sans gamme ni mise en ligne ni ligne sur mesure : refusée");
+  }
+
+  // 3. Demande d'avant la grille 3 (sans projet.grille) : ses règles d'alors tiennent (option avancée au choix, mise en ligne demandée),
+  //    pour les commandes en cours ; les prix sont ceux du catalogue du jour, sauf prix figés (figer.js).
+  const avant = { depart: "design-luxe", gamme: "haut", options: [], avancee: "modele3d", mise_en_ligne: "express", forfaits_mensuels: [] };
+  assert.deepEqual(S.optionsDeGamme("haut", avant), ["redaction", "anglais", "modele3d"]); assert.equal(S.avanceeDe(avant), "modele3d");
+  assert.equal(S.lignesProjet(CAT, avant).lignes[0].nom, "Design : gamme Haut de gamme (rédaction des textes, version anglaise et modèle 3D de base compris)");
+  assert.equal(S.miseEnLigneCoherente(CAT, avant).mise_en_ligne, "express", "demande d'avant : la mise en ligne demandée, même sans forfait");
+  assert.deepEqual(S.optionsDeGamme("minimaliste", { gamme: "minimaliste" }), [], "demande d'avant : le Minimaliste ne comprenait pas les fonctions");
+
+  // 4. Changement de grille : chaque montant changé donne un nouveau prix Stripe, la clé est transférée, l'ancien prix est retiré,
+  //    la périodicité reste (annuel, mensuel), le prix par défaut suit, et chaque lot reste sous 45 sous-requêtes.
   const vieux = structuredClone(CAT); vieux.version = "test-ancienne-grille";
-  const baisse = o => { for (const k of ["prix", "regulier", "mensuel", "mensuel_regulier"]) if (typeof o[k] === "number") o[k] = Math.max(1, o[k] - 10); };
+  const baisse = o => { for (const k of ["prix", "mensuel"]) if (typeof o[k] === "number" && o[k] > 0) o[k] = Math.max(1, o[k] - 10); };
   [...vieux.gammes, ...vieux.mise_en_ligne.forfaits, ...vieux.createur_marque.forfaits, ...vieux.forfaits].forEach(baisse); vieux.options.forEach(g => g.items.forEach(baisse));
-  const janvier = new Date("2027-01-15T17:00:00Z");
-  const lots = async cat => { let d = 0, crees = 0, retires = 0; while (d !== null) { const avant = st.appels; const b = await S.synchroniser(envS, cat, { depart: d, maintenant: janvier }); assert.ok(st.appels - avant <= 45, "lot sous la limite de 50 sous-requêtes : " + (st.appels - avant)); crees += b.prix_crees; retires += b.prix_retires; d = b.suivant; } return { crees, retires }; };
+  const lots = async cat => { let d = 0, crees = 0, retires = 0; while (d !== null) { const avant = st.appels; const b = await S.synchroniser(envS, cat, { depart: d }); assert.ok(st.appels - avant <= 45, "lot sous la limite de 50 sous-requêtes : " + (st.appels - avant)); crees += b.prix_crees; retires += b.prix_retires; d = b.suivant; } return { crees, retires }; };
   await lots(vieux);
   const subAvant = st.subs.at(-1), prixSub = subAvant.items.data.map(i => [i.price.id, i.price.unit_amount]);
   const bilan = await lots(CAT);
@@ -2961,26 +3110,21 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
       const actifs = st.prices.filter(x => x.lookup_key === v.cle);
       assert.equal(actifs.length, 1, "clé transférée : " + v.cle);
       assert.equal(actifs[0].unit_amount, v.montant, v.cle); assert.ok(actifs[0].active, v.cle); assert.equal(actifs[0].product, id);
-      assert.equal(!!actifs[0].recurring, v.mensuel, "récurrent seulement pour les mensuels : " + v.cle);
+      assert.equal(actifs[0].recurring ? actifs[0].recurring.interval : null, v.intervalle, "périodicité du prix : " + v.cle);
     }
     assert.equal(st.prices.filter(x => x.product === id && x.active).length, voulus.length, a.cle + " : aucun ancien prix encore actif");
     const defaut = st.prices.find(x => x.id === st.products.get(id).default_price);
-    assert.equal(defaut.lookup_key, `lms_${a.cle}_lancement`, a.cle + " : prix par défaut = lancement en janvier 2027");
+    assert.equal(defaut.lookup_key, voulus[0].cle, a.cle + " : prix par défaut = le prix de l'article");
   }
-  assert.equal(st.prices.find(x => x.lookup_key === "lms_forfait_seo_lancement").unit_amount, 14900);
-  assert.equal(st.prices.find(x => x.lookup_key === "lms_forfait_croissance_regulier").unit_amount, 69900);
-  assert.equal(st.prices.find(x => x.lookup_key === "lms_marque_kit_lancement").unit_amount, 3500);
+  assert.equal(st.prices.find(x => x.lookup_key === "lms_forfait_seo_mensuel").unit_amount, 19900);
+  assert.equal(st.prices.find(x => x.lookup_key === "lms_forfait_annuel_annuel").unit_amount, 14900);
+  assert.equal(st.prices.find(x => x.lookup_key === "lms_marque_kit_unique").unit_amount, 4900);
   assert.deepEqual(subAvant.items.data.map(i => [i.price.id, i.price.unit_amount]), prixSub, "un abonnement déjà vendu garde son prix");
-  // le 1er avril 2027, le prix par défaut devient le prix régulier, sans créer de prix
-  let d = 0, crees = 0; while (d !== null) { const b = await S.synchroniser(envS, CAT, { depart: d, maintenant: new Date("2027-04-01T12:00:00Z") }); crees += b.prix_crees; d = b.suivant; }
-  assert.equal(crees, 0, "bascule du 1er avril : aucun nouveau prix");
-  assert.equal(st.prices.find(x => x.id === st.products.get("lms_forfait_hebergement").default_price).unit_amount, 3900);
-  d = 0; while (d !== null) { const b = await S.synchroniser(envS, CAT, { depart: d }); d = b.suivant; }
 
-  // 3. Page d'exemple du kit : prix de lancement, puis prix régulier après le 31 mars 2027
+  // 5. Page d'exemple du kit : le prix du catalogue, sans mention de lancement
   const KP = await import(new URL("./src/kitpage.js", import.meta.url).href);
-  assert.equal(KP.kitPrix(CAT, "2027-03-31T12:00:00Z"), 35); assert.equal(KP.kitPrix(CAT, "2027-04-01T12:00:00Z"), 79);
-  if (S.enSolde(CAT)) { const h = await (await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx)).text(); assert.match(h, /la trousse complète coûte 35 \$/); }
+  assert.equal(KP.kitPrix(CAT), 49);
+  { const h = await (await W.fetch(new Request("https://api.lmsdigital.ca/kit/exemple"), env, ctx)).text(); assert.match(h, /la trousse complète coûte 49 \$/); assert.ok(!/lancement|régulier/i.test(h)); }
 }
 
 /* ------------------------------------------------------------------ promesses : champs légaux du questionnaire et accès aux comptes des clients (acces.js) */
@@ -3039,7 +3183,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.equal(AC.accLegalBesoin({ donnees: { depart: "marque" } }).responsable, false, "marque seule : pas de site, pas de politique");
   assert.equal(AC.accLegalBesoin(null).responsable, false, "sans la demande : rien d'exigé (comme avant)");
   assert.equal(AC.accLegalBesoin(dem({ options: ["boutique"] })).vente, true);
-  assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["hebergement", "seo"] }), ["google"]);
+  assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["annuel", "seo"] }), ["google"]);
   assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["reseaux"] }), ["meta"]);
   assert.deepEqual(AC.accBesoins({ depart: "x", forfaits_mensuels: ["croissance", "seo"] }), ["google", "meta"]);
   assert.deepEqual(AC.accBesoins({ depart: "marque", forfaits_mensuels: ["croissance"] }), [], "marque seule : pas d'accès");
@@ -3106,8 +3250,8 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.equal(Object.keys(DP.validerDepart({ ...base, legal: { ...rpE, neq: "1171234567" } }, { ...demE(), donnees: { ...demE().donnees, mise_en_ligne: "legale" } }).donnees.legal).length, 9, "légale : tous les champs, comme avant");
   assert.match(DP.CONSIGNE_QUESTIONNAIRE, /toute commande de site, Express comprise/); assert.match(DP.CONSIGNE_QUESTIONNAIRE, /rp_nom et rp_titre = \{\{RESPONSABLE\}\}/); assert.match(DP.CONSIGNE_QUESTIONNAIRE, /valeurs par défaut de l'annexe A\.1/);
 
-  // 4. bout en bout : boutique + Croissance (fiche Google et Meta), questionnaire et étape « Donnez-nous accès »
-  const ID = "LMS-261216-ACC1", projetAcc = { ref: ID, depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "maisongres.ca", forfaits_mensuels: ["hebergement", "croissance"], region: "QC", totaux: { avant_taxes: 1 } };
+  // 4. bout en bout : boutique + Référencement local et Réseaux sociaux (fiche Google et Meta), questionnaire et étape « Donnez-nous accès »
+  const ID = "LMS-261216-ACC1", projetAcc = { ref: ID, depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "maisongres.ca", forfaits_mensuels: ["annuel", "seo", "reseaux"], region: "QC", totaux: { avant_taxes: 1 } };
   r = await W.fetch(req({ ...bonne, entreprise: "Maison Grès", nom: "Léa Roy", contact: "acces@exemple.ca", projet: projetAcc }, { h: { "CF-Connecting-IP": "6.6.6.1" } }), envS, ctx); j = await r.json();
   const jAcc = j.soumission.split("/s/")[1], urlAcc = "https://api.lmsdigital.ca/s/" + jAcc + "/acces";
   const acc = (o = null, e = envSZ, h = {}) => W.fetch(new Request(urlAcc, o ? { ...json(o), headers: { ...json(o).headers, ...h } } : {}), e, ctx);
@@ -3121,7 +3265,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   assert.match(html, /<h2>7\. Renseignements légaux<\/h2>/); assert.match(html, /<h2>8\. Donnez-nous accès à vos comptes<\/h2>/); assert.match(html, /data-legal="neq"/); assert.match(html, /Numéro de TVQ/);
   assert.match(html, /Adresse d'affaires : obligatoire pour vendre en ligne/); assert.match(html, /Heures d'ouverture \*/);
   assert.equal((html.match(/Nous vous envoyons les instructions par courriel/g) || []).length, 2, "Google et Meta : instructions par courriel"); assert.ok(!/<input[^>]*data-acces=/.test(html), "aucune case sans identifiant de LMS");
-  assert.match(html, /jamais votre mot de passe/); assert.match(html, /Sans réponse de votre part dans les 48 heures, nous publions/); assert.match(html, /forfait Croissance/);
+  assert.match(html, /jamais votre mot de passe/); assert.match(html, /Sans réponse de votre part dans les 48 heures, nous publions/); assert.match(html, /forfaits? Référencement local/); assert.match(html, /Réseaux sociaux/);
   for (const s of html.match(/<script>([\s\S]*?)<\/script>/g)) new Function(s.replace(/<\/?script>/g, ""));   // les scripts de la page se lisent
   assert.deepEqual({ ...accBD.lignes.get(ID), debut: 0, maj: 0 }, { demande: ID, google: "attente", google_maj: null, meta: "attente", meta_maj: null, debut: 0, rappel3: null, rappel7: null, maj: 0 }, "suivi créé à l'ouverture");
   const fichierAcc = () => { const ls = sortieT.filter(x => x.chemin === "clients/" + ID + "/acces.json" && !x.pousse); assert.equal(ls.length, 1, "une seule version d'acces.json en attente"); return JSON.parse(Buffer.from(ls[0].contenu, "base64").toString()); };
@@ -3190,7 +3334,7 @@ function accRequete(sql) { return { _a: [], bind(...a) { this._a = a; return thi
   const J = 864e5, envR = { ...envSZ, ACCES_GOOGLE_COURRIEL: "lms.gestion@exemple.ca" };
   const OUTILS_ACC_T = { envoyerCourriel: async () => assert.fail("aucun courriel sans ZEPTO_TOKEN"), courriels: { pied: "" }, catalogue: CAT };
   const ID2 = "LMS-261216-ACC2";
-  r = await W.fetch(req({ ...bonne, entreprise: "Plomberie Rivière", nom: "Paul Rivière", contact: "rappel@exemple.ca", projet: { ref: ID2, depart: "plomberie-urgence", gamme: "essentiel", options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement", "seo"], region: "QC", totaux: { avant_taxes: 1 } } }, { h: { "CF-Connecting-IP": "6.6.6.2" } }), envS, ctx); j = await r.json();
+  r = await W.fetch(req({ ...bonne, entreprise: "Plomberie Rivière", nom: "Paul Rivière", contact: "rappel@exemple.ca", projet: { ref: ID2, depart: "plomberie-urgence", gamme: "essentiel", options: [], mise_en_ligne: "express", forfaits_mensuels: ["annuel", "seo"], region: "QC", totaux: { avant_taxes: 1 } } }, { h: { "CF-Connecting-IP": "6.6.6.2" } }), envS, ctx); j = await r.json();
   const j2 = j.soumission.split("/s/")[1]; r = await pub("POST", ACCEPTE, envSZ, j2); const f2 = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_acc2", type: "invoice.paid", data: { object: { id: f2.id, total: f2.total, metadata: { demande: ID2, type: "depot" } } } }); await Promise.all(waits);
   assert.ok(!accBD.lignes.has(ID2), "pas encore de suivi : la tâche le crée");
@@ -3846,11 +3990,11 @@ function rtExec(sql, a) {
   assert.match(err([], nM), /objet JSON/); assert.match(err(null, nM), /objet JSON/);
   assert.ok(RT.rtValider(modifOk, CAT, "2026-12-21T1430-modif_statut-rt-toiture_2026-12-16-1-b.json").v, "heure facultative et suffixe permis");
   const nE = "2026-12-21-etude_soumission-LMS-261221-RTE1.json";
-  const etudeOk = { type: "etude_soumission", demande: "LMS-261221-RTE1", lignes: [{ article: "gamme_essentiel" }, { article: "opt_soumission" }, { article: "opt_gestion" }, { article: "mel_legale" }, { article: "forfait_hebergement" },
-    { description: "Application de gestion : routes par secteur et suivi des passages", montant: 400 }, { description: "Rabais de lancement", montant: -50.5 }], message: "Votre app suivra 3 camions et 40 clients." };
+  const etudeOk = { type: "etude_soumission", demande: "LMS-261221-RTE1", lignes: [{ article: "gamme_essentiel" }, { article: "opt_soumission" }, { article: "opt_gestion" }, { article: "mel_legale" }, { article: "forfait_annuel" },
+    { description: "Application de gestion : routes par secteur et suivi des passages", montant: 400 }, { description: "Rabais de bienvenue", montant: -50.5 }], message: "Votre app suivra 3 camions et 40 clients." };
   const vE = RT.rtValider(etudeOk, CAT, nE).v;
-  assert.deepEqual([vE.gamme, vE.options, vE.mise_en_ligne, vE.forfaits], ["essentiel", ["soumission", "gestion"], "legale", ["hebergement"]]);
-  assert.deepEqual(vE.sur_mesure, [{ nom: "Application de gestion : routes par secteur et suivi des passages", montant: 400 }, { nom: "Rabais de lancement", montant: -50.5 }]);
+  assert.deepEqual([vE.gamme, vE.options, vE.mise_en_ligne, vE.forfaits], ["essentiel", ["soumission", "gestion"], "legale", ["annuel"]]);
+  assert.deepEqual(vE.sur_mesure, [{ nom: "Application de gestion : routes par secteur et suivi des passages", montant: 400 }, { nom: "Rabais de bienvenue", montant: -50.5 }]);
   const lignesE = l => ({ ...etudeOk, lignes: l });
   assert.match(err(lignesE([{ article: "opt_inexistante" }, { article: "gamme_essentiel" }]), nE), /article inconnu du catalogue « opt_inexistante »/);
   assert.match(err(lignesE([{ article: "gamme_essentiel" }, { article: "opt_page" }, { article: "opt_page" }]), nE), /article en double « opt_page »/);
@@ -3872,7 +4016,7 @@ function rtExec(sql, a) {
   const nL = "2026-12-21-livraison_mensuelle-LMS-261221-RTL1-seo.json", livOk = { type: "livraison_mensuelle", demande: "LMS-261221-RTL1", service: "seo", mois: "2026-12", resume: "Fiche Google à jour, 4 publications, 1 article.", liens: [{ titre: "Article de décembre", url: "https://toitretour.ca/blogue/decembre" }] };
   assert.ok(RT.rtValider(livOk, CAT, nL, new Date(T)).v);
   assert.match(err({ ...livOk, site: "rt-toiture" }, nL), /indique « demande » \(code LMS-…\) ou « site »/); assert.match(err({ ...livOk, demande: undefined }, nL), /indique « demande »/);
-  assert.match(err({ ...livOk, service: "pizza" }, nL), /« service » : forfait mensuel du catalogue \(hebergement, courriel, tranquillite, seo, reseaux, croissance\)/);
+  assert.match(err({ ...livOk, service: "pizza" }, nL), /« service » : forfait mensuel du catalogue \(seo, reseaux\)/);
   assert.match(RT.rtValider({ ...livOk, mois: "2027-01" }, CAT, nL, new Date(T)).erreurs.join(), /un mois futur/); assert.match(err({ ...livOk, mois: "2026-13" }, nL), /« mois » : AAAA-MM/);
   assert.match(err({ ...livOk, liens: [{ titre: "Lien", url: "http://exemple.ca" }] }, nL), /lien 1 : « url » : adresse https complète/);
   assert.match(err({ ...livOk, liens: [{ titre: "Lien", url: "https://exemple.ca", cible: "_blank" }] }, nL), /lien 1 : champ inconnu « cible »/);
@@ -3952,19 +4096,19 @@ function rtExec(sql, a) {
   b = await traiter(); assert.equal(b.traites, 1, JSON.stringify(b) + " " + (fichier(nE) || {}).detail);
   const dE = rows.find(x => x.id === "LMS-261221-RTE1"), pE = JSON.parse(dE.donnees);
   assert.equal(dE.statut, "soumission", "à l'étude → soumission");
-  assert.deepEqual([pE.gamme, pE.options, pE.mise_en_ligne, pE.forfaits_mensuels], ["essentiel", ["soumission", "gestion"], "legale", ["hebergement"]], "panier remplacé par les lignes de l'étude");
+  assert.deepEqual([pE.gamme, pE.options, pE.mise_en_ligne, pE.forfaits_mensuels], ["essentiel", ["soumission", "gestion"], "legale", ["annuel"]], "panier remplacé par les lignes de l'étude");
   assert.deepEqual(pE.panier_client, { gamme: "essentiel", options: ["soumission", "paiements", "gestion"], mise_en_ligne: "legale", forfaits_mensuels: [] }, "panier du client gardé");
   assert.deepEqual(JSON.parse(ajusts.get("LMS-261221-RTE1")), etudeOk.lignes.slice(5).map(l => ({ nom: l.description, montant: l.montant })), "lignes sur mesure = ajustements");
   const soE = soums.filter(x => x.demande === "LMS-261221-RTE1"); assert.equal(soE.length, 1, "soumission créée");
   const ddE = { ...dE, donnees: pE, ajustements: JSON.parse(ajusts.get("LMS-261221-RTE1")) }, cE = SO.chiffrer(CAT, ddE);
-  const pxE = o => S.enSolde(CAT, dE.recu) ? o.prix : o.regulier, optE = id => CAT.options.flatMap(g => g.items).find(o => o.id === id);
-  assert.equal(cE.calc.total, Math.round((pxE(CAT.gammes.find(g => g.id === "essentiel")) + pxE(optE("soumission")) + pxE(optE("gestion")) + pxE(CAT.mise_en_ligne.forfaits.find(m => m.id === "legale")) + 400 - 50.5) * 100) / 100, "prix du catalogue + sur mesure"); assert.deepEqual(cE.mensuels.map(m => m.nom), ["Application de gestion sur mesure (mensuel)", "Forfait Hébergement"]);
+  const pxE = o => o.prix, optE = id => CAT.options.flatMap(g => g.items).find(o => o.id === id);
+  assert.equal(cE.calc.total, Math.round((pxE(CAT.gammes.find(g => g.id === "essentiel")) + pxE(optE("soumission")) + pxE(optE("gestion")) + pxE(CAT.mise_en_ligne.forfaits.find(m => m.id === "legale")) + 400 - 50.5) * 100) / 100, "prix du catalogue + sur mesure"); assert.deepEqual(cE.mensuels.map(m => m.nom), ["Application de gestion sur mesure (mensuel)"]); assert.deepEqual(cE.annuels.map(m => m.nom), ["Forfait annuel"]);
   const mE = pour("eric@retour.ca"); assert.equal(mE.length, 1);
   assert.equal(mE[0].subject, "Votre soumission S-261221-RTE1 est prête · Déneigement Retour"); assert.match(mE[0].textbody, /nous avons étudié votre projet/);
   assert.ok(mE[0].textbody.includes("Notre étude :\nVotre app suivra 3 camions et 40 clients.\n\nLes étapes"), "mot de l'étude avant les étapes"); assert.ok(mE[0].textbody.includes(API + "/s/" + soE[0].jeton)); assert.ok(mE[0].textbody.includes(fmtC(cE.total)));
   assert.match(mE[0].textbody, /13952983 Canada inc\./, "pied obligatoire");
-  const copieE = sent.find(m => /^Soumission après étude · LMS-261221-RTE1/.test(m.subject)); assert.ok(copieE && /Envoyée au client \(eric@retour\.ca\)/.test(copieE.textbody) && copieE.textbody.includes("Rabais de lancement : " + fmtC(-5050)), "copie à LMS");
-  html = await (await W.fetch(new Request(API + "/s/" + soE[0].jeton), envR, ctx)).text(); assert.match(html, /routes par secteur et suivi des passages/); assert.match(html, /Rabais de lancement/); assert.ok(html.includes(fmtC(cE.total)));
+  const copieE = sent.find(m => /^Soumission après étude · LMS-261221-RTE1/.test(m.subject)); assert.ok(copieE && /Envoyée au client \(eric@retour\.ca\)/.test(copieE.textbody) && copieE.textbody.includes("Rabais de bienvenue : " + fmtC(-5050)), "copie à LMS");
+  html = await (await W.fetch(new Request(API + "/s/" + soE[0].jeton), envR, ctx)).text(); assert.match(html, /routes par secteur et suivi des passages/); assert.match(html, /Rabais de bienvenue/); assert.ok(html.includes(fmtC(cE.total)));
   // sous-requêtes d'un fichier etude_soumission (le plus lourd) : nouvelle demande à l'étude
   j = await (await W.fetch(req({ ...mes, projet: { ...mes.projet, ref: "LMS-261221-RTE3" } }, { h: { "CF-Connecting-IP": "9.2.1.6" } }), envR, ctx)).json(); assert.ok(j.etude); await Promise.all(waits);
   deposer("2026-12-21-etude_soumission-LMS-261221-RTE3.json", { ...etudeOk, demande: "LMS-261221-RTE3" }); sousRequetes.etude_soumission = await compte(); assert.equal(sousRequetes.etude_soumission.bilan.traites, 1);
@@ -3983,20 +4127,20 @@ function rtExec(sql, a) {
   // site actuel (« J'ai déjà un site ») à l'étude : la production peut répondre sans gamme (déménagé tel quel, payé comptant) ; ailleurs, la gamme reste obligatoire
   const exR = { ...bonne, entreprise: "Plomberie Retour", nom: "Luc Retour", contact: "luc@retour.ca", projet: { ref: "LMS-261221-RTX1", depart: "existant", existant: { url: "https://plomberieretour.ca/", but: "heberger", plateforme: "wordpress", voie: null }, gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } } };
   j = await (await W.fetch(req(exR, { h: { "CF-Connecting-IP": "9.2.1.9" } }), envR, ctx)).json(); assert.ok(j.etude && !j.soumission, "WordPress : à l'étude"); await Promise.all(waits);
-  assert.ok(RT.rtValider({ type: "etude_soumission", demande: "LMS-261221-RTX1", lignes: [{ article: "mel_express" }, { article: "forfait_hebergement" }] }, CAT, "2026-12-23-etude_soumission-LMS-261221-RTX1.json").v, "sans gamme, avec une mise en ligne : permis par le schéma");
+  assert.ok(RT.rtValider({ type: "etude_soumission", demande: "LMS-261221-RTX1", lignes: [{ article: "mel_express" }, { article: "forfait_annuel" }] }, CAT, "2026-12-23-etude_soumission-LMS-261221-RTX1.json").v, "sans gamme, avec une mise en ligne : permis par le schéma");
   const nX = "2026-12-23-etude_soumission-LMS-261221-RTX1.json";
-  deposer(nX, { type: "etude_soumission", demande: "LMS-261221-RTX1", lignes: [{ article: "mel_express" }, { article: "forfait_hebergement" }, { description: "WordPress exporté en fichiers statiques", montant: 200 }], message: "Votre WordPress peut être exporté en fichiers statiques : on le déménage tel quel." }); sent.length = 0;
+  deposer(nX, { type: "etude_soumission", demande: "LMS-261221-RTX1", lignes: [{ article: "mel_express" }, { article: "forfait_annuel" }, { description: "WordPress exporté en fichiers statiques", montant: 200 }], message: "Votre WordPress peut être exporté en fichiers statiques : on le déménage tel quel." }); sent.length = 0;
   b = await traiter(); assert.equal(b.traites, 1, (fichier(nX) || {}).detail);
   const dXr = rows.find(x => x.id === "LMS-261221-RTX1"), pXr = JSON.parse(dXr.donnees); assert.equal(dXr.statut, "soumission");
   const cXr = SO.chiffrer(CAT, { ...dXr, donnees: pXr, ajustements: JSON.parse(ajusts.get("LMS-261221-RTX1")) });
-  assert.deepEqual([cXr.type, cXr.lignes.map(x => x.cle), cXr.mensuels.map(m => m.cle)], ["complet", ["mel_express", "ajustement_1"], ["lms_forfait_hebergement_lancement"]], "déménagé après l'étude : payé comptant, hébergement par mois");
+  assert.deepEqual([cXr.type, cXr.lignes.map(x => [x.cle, x.cents]), cXr.annuels.map(m => m.cle), cXr.mensuels], ["complet", [["mel_express", 0], ["ajustement_1", 20000]], ["lms_forfait_annuel_annuel"], []], "déménagé après l'étude : le déménagement (ligne sur mesure) payé comptant, mise en ligne comprise, forfait annuel");
   assert.ok(pour("luc@retour.ca")[0].textbody.includes(fmtC(cXr.total)) && /4\. Démarrage : nous vous écrivons pour l'accès à votre domaine/.test(pour("luc@retour.ca")[0].textbody), "courriel de la soumission après l'étude");
-  deposer("2026-12-23-etude_soumission-LMS-261221-RTE3.json", { type: "etude_soumission", demande: "LMS-261221-RTE3", lignes: [{ article: "mel_express" }, { article: "forfait_hebergement" }] }); b = await traiter();
+  deposer("2026-12-23-etude_soumission-LMS-261221-RTE3.json", { type: "etude_soumission", demande: "LMS-261221-RTE3", lignes: [{ article: "mel_express" }, { article: "forfait_annuel" }] }); b = await traiter();
   assert.match(fichier("2026-12-23-etude_soumission-LMS-261221-RTE3.json").detail, /sans gamme, seulement pour un site actuel/, "un autre projet sans gamme : rejeté");
 
   // 7. site_pret → page de suivi → approbation → facture du solde (Stripe) → solde payé → feu vert de la mise en ligne (une fois)
   const std = { ...bonne, entreprise: "Paysagement Retour", nom: "Julie Retour", contact: "julie@retour.ca",
-    projet: { ref: "LMS-261221-RTP1", depart: "paysagement-reservation", gamme: "minimaliste", options: ["galerie"], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], region: "QC", totaux: { avant_taxes: 199 + 49 + 99 } } };
+    projet: { ref: "LMS-261221-RTP1", depart: "paysagement-reservation", gamme: "minimaliste", options: ["page"], mise_en_ligne: "express", forfaits_mensuels: ["annuel"], region: "QC", totaux: { avant_taxes: 199 + 49 + 99 } } };
   j = await (await W.fetch(req(std, { h: { "CF-Connecting-IP": "9.2.1.3" } }), envR, ctx)).json(); await Promise.all(waits); const jP = j.soumission.split("/s/")[1];
   const suivi = (m = "GET", corps, e = envR, h = {}) => W.fetch(new Request(API + "/s/" + jP + "/suivi", m === "POST" ? { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "9.9.9.9", ...h }, body: corps } : {}), e, ctx);
   html = await (await suivi()).text(); assert.match(html, /s&#39;ouvre après le dépôt/, "avant le dépôt : rien à voir");
@@ -4057,8 +4201,8 @@ function rtExec(sql, a) {
   html = await (await suivi()).text(); assert.match(html, /Livraisons mensuelles/); assert.match(html, /Référencement local · novembre 2026/); assert.match(html, /5 publications Google, 1 article \(corrigé\)/);
   // contact par téléphone : LMS reçoit le message à transmettre
   j = await (await W.fetch(req({ ...std, contact: "819 555-0199", projet: { ...std.projet, ref: "LMS-261221-RTP3" } }, { h: { "CF-Connecting-IP": "9.2.1.5" } }), envR, ctx)).json(); await Promise.all(waits);
-  deposer("2026-12-22-livraison_mensuelle-LMS-261221-RTP3.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP3", service: "hebergement", mois: "2026-12", resume: "Site surveillé, certificat renouvelé." }); sent.length = 0; b = await traiter();
-  assert.equal(b.traites, 1); assert.ok(sent.some(m => /^À transmettre au client · Votre forfait Hébergement/.test(m.subject) && /819 555-0199/.test(m.textbody)), "LMS reçoit le message à transmettre");
+  deposer("2026-12-22-livraison_mensuelle-LMS-261221-RTP3.json", { type: "livraison_mensuelle", demande: "LMS-261221-RTP3", service: "reseaux", mois: "2026-12", resume: "Quatre publications sur Facebook et Instagram." }); sent.length = 0; b = await traiter();
+  assert.equal(b.traites, 1); assert.ok(sent.some(m => /^À transmettre au client · Votre forfait Réseaux sociaux/.test(m.subject) && /819 555-0199/.test(m.textbody)), "LMS reçoit le message à transmettre");
 
   // 8b. mise_en_ligne_faite et acces_recu : ce que seul /admin faisait (forfaits mensuels, échéance du domaine, accès reçus)
   {
@@ -4108,17 +4252,17 @@ function rtExec(sql, a) {
     assert.deepEqual([tE.type, tE.demande, tE.site_id, tE.etat, dE1.url, dE1.domaine, dE1.domaine_expire_le, dE1.message], ["en_ligne", ID1, S1, "envoye", "https://paysagementretour.ca/", "paysagementretour.ca", ech, sP]);
     assert.deepEqual([svT.get(S1).domaine_expire, svT.get(S1).domaine_expire_source], [ech, "manuel"], "échéance inscrite comme une saisie de /admin");
     assert.equal(st.subs.length, nbSubs0 + 1, "un abonnement"); assert.deepEqual([st.subs.at(-1).metadata.demande, st.subs.at(-1).customer], [ID1, "cus_rt"]);
-    assert.deepEqual(idemVus, ["lms-abonnement-" + ID1], "même clé d'idempotence que le bouton de /admin");
+    assert.deepEqual(idemVus, ["lms-abonnement-" + ID1 + "-annuel"], "même clé d'idempotence que le bouton de /admin (forfait annuel)");
     const abE = factures.find(x => x.demande === ID1 && x.type === "abonnement"); assert.ok(abE && abE.statut === "active" && abE.id === st.subs.at(-1).id, "abonnement noté dans factures");
-    const prixH = S.enSolde(CAT, rows.find(x => x.id === ID1).recu) ? CAT.forfaits.find(f => f.id === "hebergement").prix : CAT.forfaits.find(f => f.id === "hebergement").regulier;
+    const prixH = CAT.forfaits.find(f => f.id === "annuel").prix;
     assert.equal(abE.montant, prixH);
     const cE1 = pour("julie@retour.ca"); assert.equal(cE1.length, 1, "un courriel au client"); assert.equal(cE1[0].subject, "paysagementretour.ca est en ligne !");
     for (const t of ["Bonjour Julie,", "votre site est en ligne à https://paysagementretour.ca", "- Domaine à votre nom et cadenas HTTPS", "- Nom de domaine paysagementretour.ca enregistré jusqu'au",
-      `- Abonnements : Forfait Hébergement (${fmtC(prixH * 100)} par mois avant taxes) : la facture arrive chaque mois par courriel`, "Un mot de notre équipe :\n" + sP, "Garantie : pendant 30 jours", "13952983 Canada inc.", "demande " + ID1])
+      `- Abonnements : Forfait annuel (${fmtC(prixH * 100)} par année avant taxes) : la facture arrive une fois par année par courriel`, "Un mot de notre équipe :\n" + sP, "Garantie : pendant 30 jours", "13952983 Canada inc.", "demande " + ID1])
       assert.ok(cE1[0].textbody.includes(t), "courriel « site en ligne » : " + t);
     assert.ok(!/\{[a-z_]+\}/.test(cE1[0].textbody) && !/Un petit service/.test(cE1[0].textbody), "sans lien d'avis Google (AVIS_GOOGLE absent) : paragraphe retiré, aucune variable laissée");
     const aE1 = sent.find(m => /^Site en ligne · LMS-261221-RTP1 · Paysagement Retour$/.test(m.subject)); assert.ok(aE1, "avis à LMS");
-    for (const t of ["https://paysagementretour.ca/", `échéance du ${ech} inscrite`, "Forfaits mensuels démarrés (abonnement Stripe " + abE.id, "rien à faire dans /admin", "Courriel « paysagementretour.ca est en ligne ! » envoyé au client"]) assert.ok(aE1.textbody.includes(t), "avis à LMS : " + t);
+    for (const t of ["https://paysagementretour.ca/", `échéance du ${ech} inscrite`, "Abonnements démarrés (Stripe " + abE.id + ", " + fmtC(prixH * 100) + " par année avant taxes)", "rien à faire dans /admin", "Courriel « paysagementretour.ca est en ligne ! » envoyé au client"]) assert.ok(aE1.textbody.includes(t), "avis à LMS : " + t);
     html = await (await suivi()).text(); assert.match(html, /Votre site est en ligne/); assert.ok(html.includes('href="https://paysagementretour.ca/"') && /enregistré jusqu&#39;au|enregistré jusqu'au/.test(html), "page de suivi : en ligne");
     j = await (await admin("/admin/demandes", null, envR)).json(); assert.deepEqual([j.demandes.find(x => x.id === ID1).en_ligne.url, j.demandes.find(x => x.id === ID1).en_ligne.domaine_expire_le], ["https://paysagementretour.ca/", ech], "/admin : statut en ligne");
     assert.equal(j.demandes.find(x => x.id === "LMS-261221-RTP2").en_ligne, null);
@@ -4129,11 +4273,11 @@ function rtExec(sql, a) {
     const n1d = "2026-12-26-mise_en_ligne_faite-LMS-261221-RTP1.json"; deposer(n1d, { ...mel1, domaine_expire_le: ech2, message: undefined }); b = await traiter(); assert.equal(b.traites, 1, (fichier(n1d) || {}).detail);
     assert.equal(svT.get(S1).domaine_expire, ech2); assert.ok(![...svEnvois.values()].some(x => x.site_id === S1 && x.type === "domaine"), "échéance repoussée : rappels de l'ancienne effacés (comme /admin)");
     assert.deepEqual([pour("julie@retour.ca").length, st.subs.length, B.traces.get("en_ligne|" + ID1).etat, JSON.parse(B.traces.get("en_ligne|" + ID1).donnees).en_ligne_le], [0, nbSubs0 + 1, "envoye", dE1.en_ligne_le], "deuxième retour : ni courriel ni abonnement, date de mise en ligne gardée");
-    const aE2 = sent.find(m => /^Mise en ligne mise à jour · LMS-261221-RTP1/.test(m.subject)); assert.ok(aE2 && aE2.textbody.includes("Forfaits mensuels déjà démarrés (active)") && aE2.textbody.includes("avant : " + ech) && aE2.textbody.includes("pas de nouveau courriel"));
+    const aE2 = sent.find(m => /^Mise en ligne mise à jour · LMS-261221-RTP1/.test(m.subject)); assert.ok(aE2 && aE2.textbody.includes("Abonnements déjà démarrés (active)") && aE2.textbody.includes("avant : " + ech) && aE2.textbody.includes("pas de nouveau courriel"));
     assert.equal(JSON.parse(fichier(n1d).etapes).forfaits.etat, "deja");
 
     /** Demande prête pour la mise en ligne : dépôt et solde payés, approbation (feu vert ou attente du solde), fiche du site. */
-    const pretMel = async (ref, ip, forfaits = ["hebergement"], etat = "feu_vert") => {
+    const pretMel = async (ref, ip, forfaits = ["annuel"], etat = "feu_vert") => {
       j = await (await W.fetch(req({ ...std, contact: "client-" + ref.slice(-4).toLowerCase() + "@retour.ca", projet: { ...std.projet, ref, forfaits_mensuels: forfaits } }, { h: { "CF-Connecting-IP": ip } }), envR, ctx)).json(); await Promise.all(waits);
       factures.push({ id: "in_dep_" + ref, demande: ref, type: "depot", statut: "paid", montant: 100, client: "cus_" + ref, cree: iso }, { id: "in_sol_" + ref, demande: ref, type: "solde", statut: etat === "feu_vert" ? "paid" : "open", montant: 100, client: "cus_" + ref, cree: iso });
       B.traces.set("approbation|" + ref, { id: "approbation|" + ref, type: "approbation", demande: ref, site_id: ref.toLowerCase(), service: null, mois: null, donnees: "{}", etat, cree: iso, maj: iso });
@@ -4142,7 +4286,7 @@ function rtExec(sql, a) {
       return { type: "mise_en_ligne_faite", demande: ref, url: "https://www." + dom + "/", domaine: dom, domaine_expire_le: ech };
     };
     // d. Refusé avant le solde (approbation en attente du solde, facture ouverte) ; payé, feu vert de l'heure, puis appliqué ; Stripe pas branché : forfaits à démarrer dans /admin
-    const m5 = await pretMel("LMS-261221-RTM5", "9.2.2.5", ["hebergement"], "attente_solde"), n5 = "2026-12-24-mise_en_ligne_faite-LMS-261221-RTM5.json";
+    const m5 = await pretMel("LMS-261221-RTM5", "9.2.2.5", ["annuel"], "attente_solde"), n5 = "2026-12-24-mise_en_ligne_faite-LMS-261221-RTM5.json";
     deposer(n5, m5); sent.length = 0; b = await traiter(); assert.equal(b.rejetes, 1); assert.match(fichier(n5).detail, /pas de feu vert de mise en ligne pour LMS-261221-RTM5 : le site doit être approuvé et le solde payé \(clients\/LMS-261221-RTM5\/mise_en_ligne\.json\)/);
     assert.ok(!B.traces.has("en_ligne|LMS-261221-RTM5") && !svT.has("lms-261221-rtm5") && !factures.some(x => x.demande === "LMS-261221-RTM5" && x.type === "abonnement") && pour("client-rtm5@retour.ca").length === 0, "avant le solde : rien d'appliqué");
     assert.deepEqual(lireB64(rejet(n5)).erreurs.length, 1);
@@ -4150,8 +4294,8 @@ function rtExec(sql, a) {
     factures.find(x => x.id === "in_sol_LMS-261221-RTM5").statut = "paid";
     const n5b = "2026-12-24T1100-mise_en_ligne_faite-LMS-261221-RTM5.json"; deposer(n5b, m5); sent.length = 0; b = await traiter({ ...envR, STRIPE_KEY: undefined }); assert.equal(b.traites, 1, (fichier(n5b) || {}).detail);
     assert.equal(B.traces.get("approbation|LMS-261221-RTM5").etat, "feu_vert"); assert.equal(sortieT.filter(x => x.chemin === "clients/LMS-261221-RTM5/mise_en_ligne.json").length, 1, "mise_en_ligne.json, une fois");
-    assert.equal(JSON.parse(fichier(n5b).etapes).forfaits.etat, "stripe_absent"); assert.ok(sent.some(m => /^Site en ligne · LMS-261221-RTM5/.test(m.subject) && /Forfaits mensuels NON démarrés : Stripe n'est pas branché/.test(m.textbody)), "LMS avisée : à démarrer dans /admin");
-    const c5 = pour("client-rtm5@retour.ca", m => /est en ligne/.test(m.subject)); assert.equal(c5.length, 1); assert.ok(!/facture arrive chaque mois/.test(c5[0].textbody) && /Abonnements : Forfait Hébergement/.test(c5[0].textbody), "forfaits pas démarrés : rien d'annoncé sur la facture");
+    assert.equal(JSON.parse(fichier(n5b).etapes).forfaits.etat, "stripe_absent"); assert.ok(sent.some(m => /^Site en ligne · LMS-261221-RTM5/.test(m.subject) && /Abonnements NON démarrés : Stripe n'est pas branché/.test(m.textbody)), "LMS avisée : à démarrer dans /admin");
+    const c5 = pour("client-rtm5@retour.ca", m => /est en ligne/.test(m.subject)); assert.equal(c5.length, 1); assert.ok(!/facture arrive/.test(c5[0].textbody) && /Abonnements : Forfait annuel/.test(c5[0].textbody), "forfaits pas démarrés : rien d'annoncé sur la facture");
     r = await admin("/admin/abonner", { id: "LMS-261221-RTM5" }, envR); assert.equal((await r.json()).ok, true, "/admin démarre toujours les forfaits à la main");
     // e. Forfaits démarrés dans /admin avant le retour : laissés tels quels (aucun deuxième abonnement)
     const m2 = await pretMel("LMS-261221-RTM2", "9.2.2.2"); j = await (await admin("/admin/abonner", { id: "LMS-261221-RTM2" }, envR)).json(); assert.equal(j.ok, true, j.erreur);
@@ -4316,8 +4460,16 @@ function rtExec(sql, a) {
   // prix : variable DOMAINES_PRIX_USD
   assert.deepEqual(DM.DOM_PRIX_USD, CAT.domaines.prix_usd, "prix coûtants du serveur = ceux du catalogue (conditions, art. 6)");
   assert.deepEqual([DM.domCad(CAT, 11.17), DM.domCad(CAT, 9.19), DM.domCad(CAT, null), DM.domCad({}, 11.17), DM.domCad({ domaines: { taux_usd_cad: 1.5 } }, 10)], [17, 14, null, null, 15], "estimation en $ CA : arrondie au dollar supérieur, jamais à cause d'un arrondi binaire (10 × 1,5 = 15)");
-  { const est = DM.domCad(CAT, CAT.domaines.prix_usd.com), heb = CAT.forfaits.find(f => f.id === "hebergement").texte;
-    assert.ok(heb.includes(`environ ${String(CAT.domaines.prix_usd.com.toFixed(2)).replace(".", ",")} $ US, soit environ ${est} $ CA par année`), "forfait Hébergement : l'estimation du .com suit le taux du catalogue");
+  { const est = DM.domCad(CAT, CAT.domaines.prix_usd.com), heb = CAT.forfaits.find(f => f.id === "annuel").texte;
+    assert.ok(heb.includes(`environ ${String(CAT.domaines.prix_usd.com.toFixed(2)).replace(".", ",")} $ US, soit environ ${est} $ CA par année`), "forfait annuel : l'estimation du .com suit le taux du catalogue");
+    // forfait annuel : l'avis envoyé 60 puis 45 jours avant l'échéance du domaine annonce aussi le renouvellement du forfait (facture par
+    // courriel, rien de prélevé) et la façon de ne pas renouveler ; c'est l'avis de renouvellement des conditions (art. 8)
+    assert.deepEqual(DM.DOM_FORFAITS, ["annuel", "tranquillite", "hebergement"], "le forfait annuel héberge ; les forfaits mensuels d'avant restent reconnus pour leurs abonnés");
+    const lA = DM.domLigne({}, { id: "s-annuel", nom: "Toit Annuel", domaines: '["toitannuel.ca"]', courriel: "", actif: 1, domaine_expire: "2027-12-21", demande: "LMS-261220-DOMA", client_nom: "Paul Annuel", entreprise: "Toit Annuel", contact: "paul@annuel.ca", donnees: JSON.stringify({ forfaits_mensuels: ["annuel"] }), abonnements: "active" }, "2027-10-22", CAT);
+    assert.deepEqual([lA.forfait, lA.forfait_nom, lA.statut, lA.compris], ["annuel", "Forfait annuel", "actif", true]);
+    const mA = DM.domCourrielClient(lA);
+    assert.equal(mA.objet, "Votre domaine toitannuel.ca et votre forfait annuel se renouvellent bientôt");
+    for (const t of ["compris dans votre forfait annuel", "vous recevrez sa facture par courriel", "Rien n'est prélevé sans vous", "Pour ne pas renouveler, répondez simplement à ce courriel avant le", "votre domaine reste à votre nom"]) assert.ok(mA.corps.includes(t), "avis de renouvellement du forfait annuel : " + t);
     assert.match(CAT.domaines.taux_date, /^\d{4}-\d{2}-\d{2}$/, "date du taux notée"); assert.ok(CAT.domaines.taux_usd_cad >= 1.3, "taux prudent"); }
   assert.equal(DM.domPrix({ DOMAINES_PRIX_USD: '{"ca": 10.5}' }, "ca"), 10.5); assert.equal(DM.domPrix({ DOMAINES_PRIX_USD: "brisé" }, "com"), 11.17); assert.equal(DM.domPrix({}, "net"), null);
   for (const id of [...sitesT.keys()]) if (/dom\d$|^fiche-sans-demande$|^rt-/.test(id)) { sitesT.delete(id); svT.delete(id); }
@@ -4333,22 +4485,24 @@ function rtExec(sql, a) {
   const liberer = () => { globalThis.Date = VraiDate; };
   // Un deuxième Worker, même base D1, même Stripe : le catalogue a changé (nouvelle version, +20 $ par article, +5 $ par mensualité).
   const CAT2 = structuredClone(CAT); CAT2.version = "test-figer-2";
-  const hausse = o => { for (const k of ["prix", "regulier"]) if (typeof o[k] === "number") o[k] += 20; for (const k of ["mensuel", "mensuel_regulier"]) if (typeof o[k] === "number") o[k] += 5; };
+  const hausse = o => { if (typeof o.prix === "number" && o.prix > 0) o.prix += 20; if (typeof o.mensuel === "number") o.mensuel += 5; };      // ce qui est compris (0 $) le reste
   [...CAT2.gammes, ...CAT2.mise_en_ligne.forfaits, ...CAT2.createur_marque.forfaits, ...CAT2.forfaits].forEach(hausse); CAT2.options.forEach(g => g.items.forEach(hausse));
   const src = assembler(); assert.equal(src.split(JSON.stringify(CAT)).length, 2, "catalogue intégré une seule fois dans le Worker");
   const W2 = visible((await import("data:text/javascript;base64," + Buffer.from(src.replace(JSON.stringify(CAT), () => JSON.stringify(CAT2))).toString("base64"))).default);
   // Le catalogue d'avant (2026-12-16g, en ligne avant la grille 2026-12-16h), rebâti depuis FG_HISTORIQUE
-  const G = FG.FG_HISTORIQUE[0].grille, CATG = structuredClone(CAT); CATG.version = FG.FG_HISTORIQUE[0].version;
-  const vieux = (o, k) => { const v = G[k]; o.prix = v[0]; o.regulier = v[1]; if (v.length > 2) { o.mensuel = v[2]; o.mensuel_regulier = v[3]; } };
+  const HG = FG.FG_HISTORIQUE.find(h => h.version === "2026-12-16g"), G = HG.grille, CATG = structuredClone(CAT); CATG.version = HG.version;
+  assert.deepEqual(FG.FG_HISTORIQUE.map(h => h.version), ["2026-12-16h", "2026-12-16g"], "la grille remplacée le 19 déc. 2026 (prix de lancement) est gardée pour les demandes d'avant");
+  const vieux = (o, k) => { const v = G[k]; if (!v) return; o.prix = v[0]; if (v.length > 2) o.mensuel = v[2]; };           // prix de lancement de la grille ; un article né depuis garde son prix du jour
   CATG.gammes.forEach(x => vieux(x, "gamme_" + x.id)); CATG.options.forEach(g => g.items.forEach(o => vieux(o, "opt_" + o.id)));
   CATG.mise_en_ligne.forfaits.forEach(m => vieux(m, "mel_" + m.id)); CATG.createur_marque.forfaits.forEach(f => vieux(f, "marque_" + f.id)); CATG.forfaits.forEach(f => vieux(f, "forfait_" + f.id));
-  assert.deepEqual(S.articles(CATG).map(a => a.cle), S.articles(CAT).map(a => a.cle), "même liste d'articles qu'aujourd'hui");
+  assert.deepEqual(S.articlesCatalogue(CATG).map(a => a.cle), S.articlesCatalogue(CAT).map(a => a.cle), "même liste d'articles qu'aujourd'hui");
 
-  const projetF = { depart: "toiture-soumission", gamme: "essentiel", options: ["soumission", "page", "chat"], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"], region: "QC" };
+  const projetF = { grille: 3, depart: "toiture-soumission", gamme: "essentiel", options: ["soumission", "page", "redaction"], mise_en_ligne: "legale", forfaits_mensuels: ["annuel", "seo"], region: "QC" };
+  const SOUS_F = 299 + 299 + 99 + 149, SOUS_F2 = SOUS_F + 4 * 20;          // avant taxes, au catalogue du jour et au catalogue 2 (4 lignes payantes ; la mise en ligne reste comprise)
   const brut = (ref, recu, projet = projetF, extra = {}) => ({ id: ref, recu, statut: "soumission", entreprise: "Toitures Figées", nom: "Lise Figée", contact: "lise@exemple.ca", region: "QC", total: null, mensuel: null, donnees: projet, ajustements: [], ...extra });
   const prevu = (cat, projet = projetF, ajustements = []) => SO.chiffrer(cat, brut("LMS-000000-PREV", "2027-01-10T15:00:00Z", projet, { ajustements }));
   const cA = prevu(CAT), c2 = prevu(CAT2);
-  assert.equal(cA.sous, (129 + 149 + 59 + 149 + 199) * 100); assert.equal(c2.sous, cA.sous + 5 * 2000, "le catalogue 2 coûte bien plus cher");
+  assert.equal(cA.sous, SOUS_F * 100); assert.equal(c2.sous, SOUS_F2 * 100, "le catalogue 2 coûte bien plus cher"); assert.deepEqual([cA.sousA, c2.sousA, cA.sousM, c2.sousM], [14900, 16900, 19900, 21900]);
   let ip = 0;
   const demander = async (Wx, ref, projet = projetF, e = envS) => {
     const r = await Wx.fetch(req({ entreprise: "Toitures Figées", nom: "Lise Figée", contact: "lise@exemple.ca", metier: "Toiture", projet: { ref, ...projet, totaux: { avant_taxes: 0 } } }, { h: { "CF-Connecting-IP": "8.8.0." + (++ip) } }), e, ctx);
@@ -4367,22 +4521,28 @@ function rtExec(sql, a) {
   // 1. Fonctions pures : lignes figées = calcul de la soumission ; l'option fige ignore le catalogue ; quelles lignes comptent.
   {
     const d = brut("LMS-000000-PUR1", "2027-01-10T15:00:00Z"), f = FG.fgCalculer(CAT, d, "lancement");
-    assert.deepEqual([f.base.sous_total, f.base.total, f.base.premier, f.base.solde, f.base.mensuel_total], [cA.sous, cA.total, cA.premier, cA.reste, cA.totalM], "sous-total, taxes, dépôt, solde et mensuel figés = ceux de la soumission");
+    assert.deepEqual([f.base.sous_total, f.base.total, f.base.premier, f.base.solde, f.base.mensuel_total, f.base.annuel_total], [cA.sous, cA.total, cA.premier, cA.reste, cA.totalM, cA.totalA], "sous-total, taxes, dépôt, solde, mensuel et annuel figés = ceux de la soumission");
+    assert.deepEqual(f.base.annuel_taxes, cA.txA);
     assert.deepEqual(f.base.taxes, cA.tx); assert.deepEqual(f.taux, CAT.taxes.QC);
-    assert.deepEqual(f.lignes[0], { cle: "gamme_essentiel", nom: "Design : gamme Essentiel", quantite: 1, unitaire: 129, montant: 129, desc: CAT.gammes[0].inclus.join(" · ") }, "ligne figée avec ce qu'elle comprend (LPC, art. 54.4 d)");
-    assert.deepEqual(f.mensuels.map(m => [m.cle, m.produit, m.montant]), [["lms_opt_chat_mensuel_lancement", "lms_opt_chat", 19], ["lms_forfait_hebergement_lancement", "lms_forfait_hebergement", 19]]);
-    assert.equal(FG.fgCalculer(CAT, d, "regulier").base.sous_total, (259 + 299 + 119 + 299 + 399) * 100, "période régulière");
+    assert.deepEqual(f.lignes[0], { cle: "gamme_essentiel", nom: "Design : gamme Essentiel", quantite: 1, unitaire: 299, montant: 299, desc: CAT.gammes[0].base.join(" · ") }, "ligne figée avec ce qu'elle comprend (LPC, art. 54.4 d)");
+    assert.deepEqual(f.lignes.at(-1), { cle: "mel_legale", nom: "Mise en ligne légale", quantite: 1, unitaire: 0, montant: 0, desc: S.descriptionLigne(CAT, "mel_legale", projetF) }, "mise en ligne comprise : figée à 0 $"); assert.match(f.lignes.at(-1).desc, /Comprise avec le forfait annuel\.$/);
+    assert.deepEqual(f.mensuels.map(m => [m.cle, m.produit, m.montant]), [["lms_forfait_seo_mensuel", "lms_forfait_seo", 199]]);
+    assert.deepEqual(f.annuels.map(m => [m.cle, m.produit, m.montant, m.desc]), [["lms_forfait_annuel_annuel", "lms_forfait_annuel", 149, CAT.forfaits[0].texte]], "forfait annuel figé, avec son produit Stripe et ce qu'il comprend");
+    assert.equal(FG.fgCalculer(CAT, d, "regulier").base.sous_total, cA.sous, "plus de période de prix : un seul prix par article"); assert.equal(FG.fgPeriode(CAT, d), "unique");
+    assert.equal(FG.fgCalculer(CAT, brut("LMS-000000-PUR3", "2027-01-10T15:00:00Z", { ...projetF, forfaits_mensuels: [] }), "unique").annuels, undefined, "sans forfait annuel : rien d'annuel dans les lignes figées");
     const l = S.lignesProjet(CAT2, projetF, { fige: f, ajustements: [{ nom: "Rabais", montant: -10 }] });
-    assert.equal(l.total, 685 - 10, "lignes figées + ajustement, peu importe le catalogue"); assert.ok(l.fige && l.lignes.at(-1).ajustement);
+    assert.equal(l.total, SOUS_F - 10, "lignes figées + ajustement, peu importe le catalogue"); assert.ok(l.fige && l.lignes.at(-1).ajustement); assert.deepEqual(l.annuels.map(m => [m.montant, m.fige]), [[149, true]]);
     assert.equal(SO.chiffrer(CAT2, { ...d, fige: f }).total, cA.total, "chiffrer suit les lignes figées");
     const T = (cle, o) => ({ cle, fige_le: "2027-01-01T00:00:00Z", garanti_jusqu: null, engage_le: null, ...o });
     const maint = new VraiDate("2027-02-01T00:00:00Z");
     assert.equal(FG.fgChoisir([T("a", { garanti_jusqu: "2027-01-31T00:00:00Z" })], maint), null, "échue sans acceptation : ne compte plus");
     assert.equal(FG.fgChoisir([T("a", { garanti_jusqu: "2027-03-01T00:00:00Z" }), T("b", { fige_le: "2027-01-20T00:00:00Z", garanti_jusqu: "2027-02-20T00:00:00Z" })], maint).cle, "b", "la plus récente encore garantie");
     assert.equal(FG.fgChoisir([T("a", { garanti_jusqu: "2027-03-01T00:00:00Z" }), T("b", { garanti_jusqu: "2027-01-02T00:00:00Z", engage_le: "2027-01-01T12:00:00Z" })], maint).cle, "b", "acceptée ou facturée : compte jusqu'à la livraison, même échue");
-    const ancienne = brut("LMS-000000-PUR2", "2026-12-01T15:00:00Z", { ...projetF, options: ["soumission", "page"], forfaits_mensuels: [] }, { total: 79 + 89 + 39 + 149 });
+    // demande d'avant la grille 3 (sans projet.grille) : la mise en ligne y était payée (149 $, puis 199 $)
+    const ancienne = brut("LMS-000000-PUR2", "2026-12-01T15:00:00Z", { depart: "toiture-soumission", gamme: "essentiel", options: ["soumission", "page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC" }, { total: 79 + 89 + 39 + 149 });
     j = FG.fgEnVigueur(CAT, ancienne, "lancement", {}); assert.deepEqual([j.version, j.source, j.indice], ["2026-12-16g", "migration", "total du site"]);
-    j = FG.fgEnVigueur(CAT, { ...ancienne, total: 129 + 149 + 59 + 199 }, "lancement", {}); assert.deepEqual([j.version, j.source], [CAT.version, "migration"], "à montants du jour, le catalogue du jour");
+    j = FG.fgEnVigueur(CAT, { ...ancienne, total: 129 + 149 + 59 + 199 }, "lancement", {}); assert.deepEqual([j.version, j.source], ["2026-12-16h", "migration"], "aux montants de lancement de la grille 2026-12-16h : cette grille");
+    j = FG.fgEnVigueur(CAT, { ...ancienne, total: 299 + 299 + 99 }, "unique", {}); assert.deepEqual([j.version, j.source], [CAT.version, "migration"], "à montants du jour, le catalogue du jour");
     j = FG.fgEnVigueur(CAT, { ...ancienne, total: 1 }, "lancement", {}); assert.deepEqual([j.version, j.source], [CAT.version, "migration_jour"]);
   }
 
@@ -4390,47 +4550,46 @@ function rtExec(sql, a) {
     // 2. Soumission émise, puis le catalogue change : mêmes montants partout (page, dépôt, solde, /admin, mensualités).
     horloge("2027-01-10T15:00:00Z");
     const jA = await demander(W, "LMS-270110-FGA1"), fA = fige(jA), soA = soums.find(x => x.jeton === jA);
-    assert.deepEqual([fA.version, fA.periode, fA.source, fA.garanti_jusqu, fA.emise, fA.engage_le], [CAT.version, "lancement", "emission", soA.expire, soA.cree, null], "figée à l'émission, garantie jusqu'à l'échéance");
+    assert.deepEqual([fA.version, fA.periode, fA.source, fA.garanti_jusqu, fA.emise, fA.engage_le], [CAT.version, "unique", "emission", soA.expire, soA.cree, null], "figée à l'émission, garantie jusqu'à l'échéance");
     assert.equal(new VraiDate(soA.expire) - new VraiDate(soA.cree), 30 * 864e5, "30 jours, comme les conditions (art. 2)");
     assert.deepEqual([fA.base.total, fA.base.premier], [cA.total, cA.premier]);
     html = await page(W, jA); assert.ok(montre(html, cA)); assert.ok(html.includes(`Prix garantis jusqu'au ${SO.dateLongue(soA.expire)}.`), "la vraie date de garantie");
-    assert.match(html, /Prix de lancement garantis jusqu'au .+ Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison/);
+    assert.match(html, /\. Prix garantis jusqu'au .+ Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison/); assert.ok(!/lancement|prix régulier/i.test(html), "plus aucune mention de prix de lancement ni de prix régulier");
     html = await page(W2, jA); assert.ok(montre(html, cA), "catalogue changé : la soumission ouverte garde ses prix"); assert.ok(!html.includes(fmtC(c2.total)));
     const jB = await demander(W2, "LMS-270110-FGA2"); assert.ok(montre(await page(W2, jB), c2), "une nouvelle demande suit bien le nouveau catalogue"); assert.equal(fige(jB).version, "test-figer-2");
     r = await accepter(W2, jA); assert.equal(r.status, 303); const fDepA = derniere();
     assert.equal(fDepA.total, cA.premier, "dépôt facturé au prix figé"); assert.ok(fige(jA).engage_le, "acceptée : prix engagés");
     j = await (await adm(W2, "/admin/demandes")).json(); const dA = j.demandes.find(x => x.id === "LMS-270110-FGA1");
-    assert.equal(dA.calcul.total, 685); assert.deepEqual([dA.prix_figes.version, dA.prix_figes.periode, dA.prix_figes.sous_total], [CAT.version, "lancement", 685]); assert.ok(dA.prix_figes.engage_le);
-    assert.equal(j.demandes.find(x => x.id === "LMS-270110-FGA2").calcul.total, 785);
+    assert.equal(dA.calcul.total, SOUS_F); assert.deepEqual([dA.prix_figes.version, dA.prix_figes.periode, dA.prix_figes.sous_total], [CAT.version, "unique", SOUS_F]); assert.ok(dA.prix_figes.engage_le);
+    assert.equal(j.demandes.find(x => x.id === "LMS-270110-FGA2").calcul.total, SOUS_F2);
     j = await (await adm(W2, "/admin/facturer", { id: "LMS-270110-FGA1", type: "solde" })).json(); assert.equal(j.ok, true, j.erreur);
     assert.equal(st.invoices.get(j.facture.id).sous_total + fDepA.sous_total, cA.sous, "dépôt + solde = total figé, au cent près");
-    // Mensualités de démarrage : Stripe passe au catalogue 2 ; l'abonnement garde 19 $ + 19 $ (prix propre à l'abonnement).
+    // Abonnements de démarrage : Stripe passe au catalogue 2 ; ils gardent 149 $ par année et 199 $ par mois (prix propres à l'abonnement).
     const sync = async cat => { let dd = 0; while (dd !== null) { const b = await S.synchroniser(envS, cat, { depart: dd }); dd = b.suivant; } };
     await sync(CAT2); const subsAvant = st.subs.map(s => s.items.data.map(i => i.price.unit_amount));
     j = await (await adm(W2, "/admin/abonner", { id: "LMS-270110-FGA1" })).json(); assert.equal(j.ok, true, j.erreur);
-    assert.equal(j.abonnement.mensuel_avant_taxes, 38, "mensualités au prix figé, pas aux 48 $ du jour");
-    assert.deepEqual(st.subs.at(-1).items.data.map(i => [i.price.product, i.price.unit_amount, i.price.recurring.interval, !!i.price.en_ligne]), [["lms_opt_chat", 1900, "month", true], ["lms_forfait_hebergement", 1900, "month", true]]);
+    assert.deepEqual([j.abonnement.mensuel_avant_taxes, j.abonnement.annuel_avant_taxes], [199, 149], "abonnements au prix figé, pas aux 204 $ et 169 $ du jour");
+    assert.deepEqual(st.subs.slice(-2).map(s => s.items.data.map(i => [i.price.product, i.price.unit_amount, i.price.recurring.interval, !!i.price.en_ligne])), [[["lms_forfait_annuel", 14900, "year", true]], [["lms_forfait_seo", 19900, "month", true]]], "prix propres à chaque abonnement, à la bonne périodicité");
     assert.deepEqual(st.subs.slice(0, subsAvant.length).map(s => s.items.data.map(i => i.price.unit_amount)), subsAvant, "les abonnements déjà vendus gardent leur prix");
     j = await (await adm(W2, "/admin/abonner", { id: "LMS-270110-FGA2" })).json(); assert.equal(j.ok, true, j.erreur);
-    assert.ok(st.subs.at(-1).items.data.every(i => !i.price.en_ligne && i.price.lookup_key), "montant figé = prix Stripe du jour : on reprend le prix du catalogue");
+    assert.ok(st.subs.slice(-2).every(s => s.items.data.every(i => !i.price.en_ligne && i.price.lookup_key)), "montant figé = prix Stripe du jour : on reprend le prix du catalogue");
     await sync(CAT);
 
-    // 3. Dépôt payé en mars, solde en avril après la bascule aux prix réguliers (et un catalogue changé) : solde au prix de lancement.
+    // 3. Dépôt payé en mars, solde en avril après l'échéance de la soumission (et un catalogue changé) : solde au prix figé.
     horloge("2027-03-20T14:00:00Z");
     const jM = await demander(W, "LMS-270320-FGM1"); r = await accepter(W, jM); assert.equal(r.status, 303);
     const fDepM = derniere(); assert.equal(fDepM.total, cA.premier); r = await payer(W, fDepM); assert.equal(r.status, 200);
     assert.equal(factures.find(f => f.id === fDepM.id).statut, "paid");
     const cmd = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-270320-FGM1/commande.json").at(-1).contenu, "base64").toString());
-    assert.equal(cmd.calcul.total, 685); assert.deepEqual([cmd.prix_figes.version, cmd.prix_figes.periode], [CAT.version, "lancement"], "fiche de production : prix figés");
-    horloge("2027-04-25T14:00:00Z");                                     // après le 31 mars, et après l'échéance de la soumission
-    assert.equal(S.enSolde(CAT), false, "bascule faite : prix réguliers pour les nouvelles demandes");
-    assert.notEqual(S.lignesProjet(CAT2, projetF, { prixRegulier: true }).total, 685, "sans prix figés, le solde changerait");
-    html = await page(W2, jM); assert.match(html, /Prix de lancement garantis jusqu'à la livraison/); assert.ok(!/a expiré/.test(html));
+    assert.equal(cmd.calcul.total, SOUS_F); assert.deepEqual([cmd.prix_figes.version, cmd.prix_figes.periode], [CAT.version, "unique"], "fiche de production : prix figés");
+    horloge("2027-04-25T14:00:00Z");                                     // après l'échéance de la soumission
+    assert.notEqual(S.lignesProjet(CAT2, projetF).total, SOUS_F, "sans prix figés, le solde changerait");
+    html = await page(W2, jM); assert.match(html, /\. Prix garantis jusqu'à la livraison : le solde, le forfait annuel et les mensualités de démarrage suivent cette soumission, même si nos prix changent\./); assert.ok(!/a expiré/.test(html));
     j = await (await adm(W2, "/admin/facturer", { id: "LMS-270320-FGM1", type: "solde" })).json(); assert.equal(j.ok, true, j.erreur);
-    const fSolM = st.invoices.get(j.facture.id); assert.equal(fSolM.sous_total, cA.sous - fDepM.sous_total, "solde au prix de lancement figé");
+    const fSolM = st.invoices.get(j.facture.id); assert.equal(fSolM.sous_total, cA.sous - fDepM.sous_total, "solde au prix figé");
     const partsS = fige(jM).lignes.map(l => S.part(l.montant, "solde")), txS = [5, 9.975].reduce((t, pct) => t + partsS.reduce((u, m) => u + Math.round(m * pct / 100), 0), 0);
     assert.equal(fSolM.total, partsS.reduce((a, b) => a + b, 0) + txS, "solde, taxes comprises, calculé sur les lignes figées de mars");
-    const jAvr = await demander(W, "LMS-270425-FGR1"); assert.deepEqual([fige(jAvr).periode, fige(jAvr).base.sous_total], ["regulier", (259 + 299 + 119 + 299 + 399) * 100], "une demande d'avril : prix réguliers");
+    const jAvr = await demander(W, "LMS-270425-FGR1"); assert.deepEqual([fige(jAvr).periode, fige(jAvr).base.sous_total], ["unique", SOUS_F * 100], "une demande d'avril : les mêmes prix (plus de bascule au 1er avril)");
 
     // 4. Soumission échue sans acceptation : ses prix ne valent plus ; la nouvelle est chiffrée au catalogue du jour, et le dit.
     horloge("2027-01-10T15:00:00Z");
@@ -4438,7 +4597,7 @@ function rtExec(sql, a) {
     horloge("2027-02-15T15:00:00Z");
     html = await page(W2, jE); assert.match(html, /a expiré le/); assert.match(html, /Ses prix étaient garantis jusqu'à cette date/); assert.ok(montre(html, cA), "échue : elle montre ce qu'elle disait");
     r = await accepter(W2, jE); assert.equal(r.status, 200); assert.equal(soE.statut, "envoyee", "échue : pas d'acceptation");
-    j = await (await adm(W2, "/admin/demandes")).json(); assert.equal(j.demandes.find(x => x.id === "LMS-270110-FGE1").calcul.total, 785, "/admin : le prix du jour");
+    j = await (await adm(W2, "/admin/demandes")).json(); assert.equal(j.demandes.find(x => x.id === "LMS-270110-FGE1").calcul.total, SOUS_F2, "/admin : le prix du jour");
     waits.length = 0; sent.length = 0;
     j = await (await adm(W2, "/admin/soumission", { id: "LMS-270110-FGE1", envoyer: true }, { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" })).json(); assert.equal(j.ok, true, j.erreur);
     const jE2 = j.url.split("/s/")[1], fE2 = fige(jE2); assert.notEqual(jE2, jE);
@@ -4454,7 +4613,7 @@ function rtExec(sql, a) {
     const jJ = await demander(W, "LMS-270110-FGJ1");
     const ajs = [{ nom: "Page de plus : secteur Aylmer", montant: 75 }, { nom: "Rabais de bienvenue", montant: -25 }], cJ = prevu(CAT, projetF, ajs);
     j = await (await adm(W2, "/admin/ajustements", { id: "LMS-270110-FGJ1", lignes: ajs })).json(); assert.equal(j.ok, true, j.erreur);
-    assert.equal(j.total, 685 + 50, "lignes figées + ajustements (pas le catalogue du jour)");
+    assert.equal(j.total, SOUS_F + 50, "lignes figées + ajustements (pas le catalogue du jour)");
     html = await page(W2, jJ); assert.ok(montre(html, cJ)); assert.match(html, /Page de plus : secteur Aylmer/); assert.match(html, /Rabais de bienvenue/);
     r = await accepter(W2, jJ); assert.equal(r.status, 303); const fJ = derniere();
     assert.equal(fJ.total, cJ.premier, "dépôt : lignes figées + ajustements");
@@ -4464,7 +4623,7 @@ function rtExec(sql, a) {
     // 6. Migration douce : demandes d'avant, sans lignes figées, figées au prochain accès.
     console.log = (...a) => { journal.push(a.join(" ")); };
     horloge("2026-12-20T12:00:00Z");
-    const ancien = { ...projetF, options: ["soumission", "page"], forfaits_mensuels: [] }, cG = prevu(CATG, ancien);
+    const ancien = { depart: "toiture-soumission", gamme: "essentiel", options: ["soumission", "page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC" }, cG = prevu(CATG, ancien);       // demande d'avant : sans projet.grille, mise en ligne payée
     const legacy = (id, total, projet = ancien) => rows.push({ id, recu: "2026-12-15T15:00:00.000Z", statut: "soumission", entreprise: "Toitures d'avant", nom: "Paul Avant", contact: "paul@exemple.ca", region: "QC", total, mensuel: 0, donnees: JSON.stringify(projet), ip_hash: "0".repeat(64) });
     const vieilleSo = (jeton, demande, o = {}) => soums.push({ jeton, demande, cree: "2026-12-15T15:00:01.000Z", expire: "2027-01-14T15:00:01.000Z", statut: "envoyee", accepte_le: null, ...o });
     // a) soumission ouverte : le total affiché par le site redonne la grille 2026-12-16g
@@ -4479,12 +4638,12 @@ function rtExec(sql, a) {
     legacy("LMS-261215-OLD2", 999); const jO2 = "b2".repeat(20); vieilleSo(jO2, "LMS-261215-OLD2");
     html = await page(W, jO2); assert.ok(montre(html, prevu(CAT, ancien)));
     assert.deepEqual([fige(jO2).version, fige(jO2).source], [CAT.version, "migration_jour"]);
-    assert.ok(journal.some(l => /LMS-261215-OLD2 figée au catalogue du jour 2026-12-16h \(total du site sans correspondance\)/.test(l)), "catalogue du jour : journalisé");
+    assert.ok(journal.some(l => l.includes(`LMS-261215-OLD2 figée au catalogue du jour ${CAT.version} (total du site sans correspondance)`)), "catalogue du jour : journalisé");
     // c) déjà acceptée avant la mise à jour : engagée à sa date d'acceptation
     legacy("LMS-261215-OLD3", 79 + 89 + 39 + 149); const jO3 = "c3".repeat(20); vieilleSo(jO3, "LMS-261215-OLD3", { statut: "acceptee", accepte_le: "2026-12-15T16:00:00.000Z" });
     html = await page(W, jO3); assert.ok(html.includes(fmtC(cG.premier))); assert.equal(fige(jO3).engage_le, "2026-12-15T16:00:00.000Z");
     // d) facture de dépôt sans soumission (facturation directe) : la facture désigne la grille ; solde et mensualités suivent
-    const avecMens = { ...ancien, options: ["chat"], forfaits_mensuels: ["hebergement"] }, cG4 = prevu(CATG, avecMens);
+    const avecMens = { ...ancien, options: ["chat"], forfaits_mensuels: ["seo"] }, cG4 = prevu(CATG, avecMens);
     legacy("LMS-261215-OLD4", null, avecMens); rows.at(-1).statut = "client";
     factures.push({ id: "in_old4", demande: "LMS-261215-OLD4", type: "depot", statut: "paid", montant: cG4.premier / 100, url: null, numero: "LMS-0042", client: st.customers[0].id, cree: "2026-12-15T17:00:00.000Z" });
     j = await (await adm(W, "/admin/facturer", { id: "LMS-261215-OLD4", type: "solde" })).json(); assert.equal(j.ok, true, j.erreur);
@@ -4492,7 +4651,8 @@ function rtExec(sql, a) {
     const f4 = fige("d:LMS-261215-OLD4"); assert.deepEqual([f4.version, f4.source, f4.emise, f4.engage_le], ["2026-12-16g", "migration", null, "2026-12-15T17:00:00.000Z"]);
     assert.ok(journal.some(l => /LMS-261215-OLD4 .+ \(indice : facture\)/.test(l)));
     j = await (await adm(W, "/admin/abonner", { id: "LMS-261215-OLD4" })).json(); assert.equal(j.ok, true, j.erreur);
-    assert.equal(j.abonnement.mensuel_avant_taxes, 15 + 15, "mensualités de démarrage à la grille d'origine");
+    assert.equal(j.abonnement.mensuel_avant_taxes, 15 + 99, "mensualités de démarrage à la grille d'origine (assistant IA 15 $, Référencement local 99 $)");
+    assert.deepEqual(st.subs.at(-1).items.data.map(i => [i.price.product, i.price.unit_amount, i.price.recurring.interval, !!i.price.en_ligne]), [["lms_opt_chat", 1500, "month", true], ["lms_forfait_seo", 9900, "month", true]]);
     // e) sans soumission ni facture : rien à figer (aucun prix promis), le catalogue du jour sert
     legacy("LMS-261215-OLD5", 1); const nAvant = fgT.size;
     j = await (await adm(W, "/admin/demandes")).json(); assert.equal(j.demandes.find(x => x.id === "LMS-261215-OLD5").prix_figes, null);
@@ -4558,7 +4718,7 @@ function fiRequete(sql, meta) { return { _a: [], bind(...a) { this._a = a; retur
   const { createHash } = await import("node:crypto");
   // Empreinte du schéma : toutes les créations de la migration (tables, index, colonnes, rangées de démonstration), triées.
   // Elle change → monte VERSION_SCHEMA (worker/src/fiabilite.js), puis recopie ici les deux valeurs données par le message d'erreur.
-  const FI_EMPREINTE = { version: "2026-12-17-4", hash: "3857ebe4b7062682" };
+  const FI_EMPREINTE = { version: "2026-12-19-1", hash: "a16a53f2a3fd773c" };
   const envZ = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const projetFi = { depart: "toiture-soumission", gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: [], region: "QC", totaux: { avant_taxes: 0 } };
   const commande = (ref, o = {}) => ({ ...bonne, entreprise: "Toitures Fiables", nom: "Rémi Fiable", contact: "remi@exemple.ca", projet: { ref, ...projetFi, ...o } });
@@ -5073,94 +5233,112 @@ function csRequete(sql) {
 {
   const PX = await import(new URL("./src/parcours.js", import.meta.url).href), DPX = await import(new URL("./src/depart.js", import.meta.url).href);
   const API = "https://api.lmsdigital.ca", envX = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
-  const px = (o, reg = false) => (reg ? o.regulier : o.prix), MELX = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id), PLX = id => CAT.forfaits.find(f => f.id === id);
+  const px = o => o.prix, MELX = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id), PLX = id => CAT.forfaits.find(f => f.id === id);
   const OPTX = id => CAT.options.flatMap(g => g.items).find(o => o.id === id), GAMX = id => CAT.gammes.find(g => g.id === id);
-  const ex = (but, plateforme, o = {}) => ({ depart: "existant", existant: { url: "plomberieroy.ca", but, plateforme, voie: null, ...(o.existant || {}) }, gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [], region: "QC", ...o, ...(o.existant ? { existant: { url: "plomberieroy.ca", but, plateforme, voie: null, ...o.existant } } : {}) });
-  const demX = ex("heberger", "html", { mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] });
+  // grille 3 (assistant du site) ; avant(…) : la même demande sans projet.grille, telle qu'envoyée avant le 19 déc. 2026
+  const ex = (but, plateforme, o = {}) => ({ grille: 3, depart: "existant", existant: { url: "plomberieroy.ca", but, plateforme, voie: null, ...(o.existant || {}) }, gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [], region: "QC", ...o, ...(o.existant ? { existant: { url: "plomberieroy.ca", but, plateforme, voie: null, ...o.existant } } : {}) });
+  const avant = p => { const { grille, ...x } = p; return x; };
+  const PANIER0 = { gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [] };
+  // le site actuel à déménager, tel que l'assistant l'envoie (à l'étude), puis tel que l'étude de la production le rend (panier_client)
+  const etX = ex("heberger", "html"), demX = { ...etX, mise_en_ligne: "express", forfaits_mensuels: ["annuel"], panier_client: PANIER0 };
+  const DEMEN = [{ nom: "Déménagement de votre site actuel (12 pages)", montant: 249 }];
 
   // 1. Fonctions pures : adresse, mode, lignes (articles existants du catalogue, jamais un prix du navigateur)
   assert.equal(S.urlExistant("plomberieroy.ca"), "https://plomberieroy.ca/"); assert.equal(S.urlExistant(" http://www.plomberie-roy.ca/accueil?x=1 "), "http://www.plomberie-roy.ca/accueil?x=1");
   for (const u of ["plomberieroy", "javascript:alert(1)", "https://moi:secret@plomberieroy.ca", "plomberie roy.ca", "ftp://plomberieroy.ca", "x".repeat(300) + ".ca", "", null, 42]) assert.equal(S.urlExistant(u), null, "adresse refusée : " + u);
   assert.equal(S.modeExistant(ex("refaire", null, { gamme: "essentiel" })), "refaire");
-  assert.equal(S.modeExistant(demX), "demenager", "fichiers HTML : déménagé tel quel");
-  assert.equal(S.modeExistant(ex("heberger", "html", { mise_en_ligne: "express", existant: { voie: "etude" } })), "etude", "étude demandée");
-  for (const pf of ["wordpress", "constructeur", "inconnu"]) assert.equal(S.modeExistant(ex("heberger", pf, { mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] })), "etude", pf + " : jamais déménagé tel quel sans étude");
-  assert.equal(S.modeExistant(ex("heberger", "html")), "etude", "sans mise en ligne : étude");
-  assert.equal(S.modeExistant(ex("heberger", "wordpress", { mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], panier_client: {} })), "demenager", "après l'étude : les lignes de la production font foi");
+  // grille 3 : déménager un site, c'est toujours une étude d'abord (aucun prix public), même fait de fichiers HTML, même avec une mise en ligne envoyée
+  for (const pf of ["html", "wordpress", "constructeur", "inconnu"]) assert.equal(S.modeExistant(ex("heberger", pf, { mise_en_ligne: "express", forfaits_mensuels: ["annuel"] })), "etude", pf + " : jamais déménagé sans étude");
+  assert.equal(S.modeExistant(ex("google", "html", { forfaits_mensuels: ["seo"] })), "etude", "être trouvé sur Google : on vérifie d'abord qu'on peut publier dans le site");
+  assert.equal(S.modeExistant(demX), "demenager", "après l'étude : les lignes de la production font foi");
+  assert.equal(S.modeExistant({ ...demX, mise_en_ligne: null }), "etude", "étude rendue sans mise en ligne : encore à l'étude");
   assert.equal(S.modeExistant({ depart: "toiture-soumission", gamme: "essentiel" }), null);
-  // refaire : gamme + Migration (ajoutée une seule fois) + mise en ligne ; dépôt de 50 %
-  let l = S.lignesProjet(CAT, ex("refaire", null, { gamme: "minimaliste", mise_en_ligne: "legale", forfaits_mensuels: ["seo"] }));
-  assert.deepEqual(l.lignes.map(x => x.cle), ["gamme_minimaliste", "opt_migration", "mel_legale"]); assert.equal(l.site, true);
-  assert.equal(l.total, px(GAMX("minimaliste")) + px(OPTX("migration")) + px(MELX("legale"))); assert.deepEqual(l.mensuels.map(m => m.cle), ["lms_forfait_seo_lancement"]);
-  assert.deepEqual(S.lignesProjet(CAT, ex("refaire", null, { gamme: "essentiel", options: ["migration", "page"] })).lignes.map(x => x.cle), ["gamme_essentiel", "opt_migration", "opt_page"], "Migration jamais facturée deux fois");
-  assert.equal(S.lignesProjet(CAT, ex("refaire", null, { gamme: "minimaliste", mise_en_ligne: "legale" }), { prixRegulier: true }).total, px(GAMX("minimaliste"), 1) + px(OPTX("migration"), 1) + px(MELX("legale"), 1), "prix réguliers");
-  // déménagé : mise en ligne Express payée comptant, forfait d'hébergement par mois
-  l = S.lignesProjet(CAT, demX);
-  assert.deepEqual([l.lignes.map(x => [x.cle, x.montant]), l.mensuels.map(m => [m.cle, m.montant]), l.site, l.total], [[["mel_express", px(MELX("express"))]], [["lms_forfait_hebergement_lancement", px(PLX("hebergement"))]], false, px(MELX("express"))]);
-  let dX = { id: "LMS-000000-EXP1", recu: "2027-01-10T15:00:00Z", region: "QC", donnees: demX, ajustements: [] }, cX = SO.chiffrer(CAT, dX);
+  // demande d'avant la grille 3 : un site en fichiers HTML se déménageait sans étude (règle gardée pour les commandes en cours)
+  assert.equal(S.modeExistant(avant(ex("heberger", "html", { mise_en_ligne: "express", forfaits_mensuels: ["annuel"] }))), "demenager", "demande d'avant, fichiers HTML : déménagé tel quel");
+  assert.equal(S.modeExistant(avant(ex("heberger", "html", { mise_en_ligne: "express", existant: { voie: "etude" } }))), "etude", "demande d'avant : étude demandée");
+  for (const pf of ["wordpress", "constructeur", "inconnu"]) assert.equal(S.modeExistant(avant(ex("heberger", pf, { mise_en_ligne: "express", forfaits_mensuels: ["annuel"] }))), "etude", pf + " : jamais déménagé tel quel sans étude");
+  assert.equal(S.modeExistant(avant(ex("heberger", "html"))), "etude", "demande d'avant, sans mise en ligne : étude");
+  // refaire : gamme + reprise du site actuel (comprise, ajoutée une seule fois) + mise en ligne comprise ; dépôt de 50 %
+  let l = S.lignesProjet(CAT, ex("refaire", null, { gamme: "minimaliste", inclus_retires: ["rdv", "soumission", "paiements"], mise_en_ligne: "legale", forfaits_mensuels: ["annuel", "seo"] }));
+  assert.deepEqual(l.lignes.map(x => [x.cle, x.montant]), [["gamme_minimaliste", 799], ["opt_migration", 0], ["mel_legale", 0]]); assert.equal(l.site, true);
+  assert.equal(l.total, px(GAMX("minimaliste"))); assert.deepEqual(l.mensuels.map(m => m.cle), ["lms_forfait_seo_mensuel"]); assert.deepEqual(l.annuels.map(m => m.cle), ["lms_forfait_annuel_annuel"]);
+  assert.equal(OPTX("migration").prix, 0, "reprise du site actuel : comprise, sans frais"); assert.equal(OPTX("migration").comprise, true);
+  assert.deepEqual(S.lignesProjet(CAT, ex("refaire", null, { gamme: "essentiel", options: ["migration", "page"] })).lignes.map(x => x.cle), ["gamme_essentiel", "opt_migration", "opt_page"], "reprise jamais comptée deux fois");
+  // déménagé (après l'étude) : mise en ligne comprise, forfait annuel, et le prix du déménagement en ligne sur mesure, payé comptant
+  l = S.lignesProjet(CAT, demX, { ajustements: DEMEN });
+  assert.deepEqual([l.lignes.map(x => [x.cle, x.montant]), l.annuels.map(m => [m.cle, m.montant]), l.mensuels, l.site, l.total], [[["mel_express", 0], ["ajustement_1", 249]], [["lms_forfait_annuel_annuel", px(PLX("annuel"))]], [], false, 249]);
+  let dX = { id: "LMS-000000-EXP1", recu: "2027-01-10T15:00:00Z", region: "QC", donnees: demX, ajustements: DEMEN }, cX = SO.chiffrer(CAT, dX);
   assert.deepEqual([cX.type, cX.premier, cX.reste], ["complet", cX.total, 0], "déménagement : payé comptant, aucun solde");
   assert.deepEqual(SO.soEtapes(cX, dX), ["Vérifier", "Accepter", "Payer", "Démarrage"]);
-  assert.deepEqual(S.lignesProjet(CAT, ex("google", "html", { mise_en_ligne: "express", forfaits_mensuels: ["hebergement", "seo"] })).mensuels.map(m => m.montant), [px(PLX("hebergement")), px(PLX("seo"))], "Google : hébergement + Référencement local");
-  assert.deepEqual(S.lignesProjet(CAT, ex("entretenir", "html", { mise_en_ligne: "express", forfaits_mensuels: ["tranquillite"] })).mensuels.map(m => m.cle), ["lms_forfait_tranquillite_lancement"], "Tranquillité héberge le site");
-  assert.throws(() => S.lignesProjet(CAT, ex("google", "html", { mise_en_ligne: "express", forfaits_mensuels: ["seo"] })), /forfait qui l'héberge/, "déménagé sans hébergement : impossible");
+  l = S.lignesProjet(CAT, { ...demX, forfaits_mensuels: ["annuel", "seo"] });
+  assert.deepEqual([l.annuels.map(m => m.montant), l.mensuels.map(m => m.montant)], [[px(PLX("annuel"))], [px(PLX("seo"))]], "Google : forfait annuel + Référencement local");
+  assert.throws(() => S.lignesProjet(CAT, { ...demX, forfaits_mensuels: ["seo"] }), /forfait qui l'héberge \(annuel\)/, "déménagé sans forfait annuel : impossible");
   assert.throws(() => S.lignesProjet(CAT, { ...demX, existant: { ...demX.existant, url: "pas une adresse" } }), /Site actuel : adresse invalide/);
   assert.throws(() => S.lignesProjet(CAT, { ...demX, existant: { ...demX.existant, but: "pirater" } }), /but inconnu/);
+  assert.throws(() => S.lignesProjet(CAT, { ...demX, existant: { ...demX.existant, but: "entretenir" } }), /but inconnu/, "« Le faire entretenir » (forfait Tranquillité) n'est plus offert");
   assert.throws(() => S.lignesProjet(CAT, { ...demX, existant: { ...demX.existant, plateforme: "joomla" } }), /plateforme inconnue/);
   // étude : aucune ligne, aucune soumission immédiate ; l'étude du site actuel est la seule chose « sur étude »
-  const etX = ex("heberger", "wordpress");
   assert.deepEqual([S.lignesProjet(CAT, etX).lignes, S.lignesProjet(CAT, etX).total, S.lignesProjet(CAT, etX).site], [[], 0, false]);
   assert.deepEqual(PX.paEtude(CAT, etX).map(o => [o.id, o.nom, o.prix]), [["existant", "Étude de votre site actuel", null]]);
   assert.equal(PX.paCommandeValide(CAT, { id: "LMS-000000-EXE1", recu: "2027-01-10T15:00:00Z", region: "QC", donnees: etX, ajustements: [] }), null, "étude : pas de soumission tout de suite");
-  assert.deepEqual(PX.paEtude(CAT, demX), [], "fichiers HTML : pas d'étude");
+  assert.deepEqual(PX.paEtude(CAT, demX), [], "après l'étude : plus rien à étudier");
+  assert.equal(PX.paCommandeValide(CAT, { id: "LMS-000000-EXE2", recu: "2027-01-10T15:00:00Z", region: "QC", donnees: demX, ajustements: [] }), null, "déménagement sans son prix (ligne sur mesure) : total de 0 $, jamais de soumission gratuite");
   assert.deepEqual(PX.paEtude(CAT, ex("refaire", null, { gamme: "essentiel" })), []);
-  // après une étude terminée sans gamme (déménagement), une ligne sur mesure s'ajoute par-dessus
-  const apres = { ...etX, gamme: undefined, options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], panier_client: { gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [] } };
-  assert.equal(S.lignesProjet(CAT, apres, { ajustements: [{ nom: "WordPress exporté en fichiers statiques", montant: 200 }] }).total, px(MELX("express")) + 200);
-  // questionnaire : avec la Migration, ni la description ni les photos ne sont exigées
+  // questionnaire : avec la reprise du site actuel, ni la description ni les photos ne sont exigées
   const qBase = { nom_affiche: "Plomberie Roy", telephone: "819 555-0100", courriel_public: "", services: [{ nom: "Débouchage", texte: "" }], courriel_formulaire: "a@b.ca", redaction: "moi", description: "", remarques: "",
     legal: { rp_nom: "Luc Roy", rp_titre: "Propriétaire", rp_courriel: "a@b.ca" } };     // responsable de la politique : exigé à toute commande de site (tâche f41)
   const qDem = p => ({ id: "LMS-000000-Q", region: "QC", donnees: p });
-  assert.ok(DPX.manquants(qBase, 0, qDem({ depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express" })).some(x => /photo/.test(x)), "sans Migration : photos demandées");
-  assert.deepEqual(DPX.manquants(qBase, 0, qDem(ex("refaire", null, { gamme: "essentiel", mise_en_ligne: "express" }))), [], "site actuel refait : textes et photos repris de l'ancien site");
+  assert.ok(DPX.manquants(qBase, 0, qDem({ depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express" })).some(x => /photo/.test(x)), "sans reprise : photos demandées");
+  assert.deepEqual(DPX.manquants(qBase, 0, qDem(avant(ex("refaire", null, { gamme: "essentiel", mise_en_ligne: "express" })))), [], "site actuel refait : textes et photos repris de l'ancien site");
 
-  // 2. Déménagement chiffré tout de suite : soumission, courriel, page en 4 étapes, paiement comptant, fiche de production
+  // 2. Déménagement : à l'étude d'abord (aucun prix public) ; l'étude rendue (retours.js : panier, ligne sur mesure), la soumission part :
+  //    courriel, page en 4 étapes, paiement comptant, forfait annuel à part, fiche de production
   const corpsX = (ref, projet, o = {}) => ({ ...bonne, entreprise: "Plomberie Roy", nom: "Luc Roy", contact: "luc@exemple.ca", metier: "Site actuel (plomberieroy.ca) : Le déménager chez nous", message: "Site actuel : https://plomberieroy.ca/", options: "", ...o, projet: { ref, ...projet, totaux: { avant_taxes: 0 } } });
-  const deX = id => { const x = { ...rows.find(r => r.id === id) }; x.donnees = JSON.parse(x.donnees); x.ajustements = []; return x; };
+  const deX = id => { const x = { ...rows.find(r => r.id === id) }; x.donnees = JSON.parse(x.donnees); x.ajustements = ajusts.has(id) ? JSON.parse(ajusts.get(id)) : []; return x; };
   const pageX = async (jt, Wx = W) => (await Wx.fetch(new Request(API + "/s/" + jt), envX, ctx)).text();
+  /** L'étude rendue par la production pour une demande à l'étude (comme retours.js › rtEtude) : panier remplacé, ligne sur mesure, puis la soumission envoyée. */
+  const etudier = async (id, Wx = W) => {
+    const row = rows.find(x => x.id === id); row.donnees = JSON.stringify({ ...JSON.parse(row.donnees), mise_en_ligne: "express", forfaits_mensuels: ["annuel"], panier_client: PANIER0 });
+    ajusts.set(id, JSON.stringify(DEMEN));
+    const x = await (await Wx.fetch(new Request(API + "/admin/soumission", { method: "POST", headers: { Authorization: "Bearer cle-test-123456", "Content-Type": "application/json" }, body: JSON.stringify({ id, envoyer: true }) }), envX, ctx)).json();
+    assert.ok(x.ok && x.envoye, x.erreur || x.raison); return x.url.split("/s/")[1];
+  };
   await Promise.all(waits); sent.length = 0; waits.length = 0;
-  let r = await W.fetch(req(corpsX("LMS-261217-EX01", demX), { h: { "CF-Connecting-IP": "4.4.1.1" } }), envX, ctx), j = await r.json(); await Promise.all(waits);
-  assert.equal(r.status, 201); assert.match(j.soumission || "", /\/s\/[0-9a-f]{40}$/, "déménagement : soumission tout de suite"); assert.ok(!j.etude);
-  const jX = j.soumission.split("/s/")[1], cX1 = SO.chiffrer(CAT, deX("LMS-261217-EX01"));
-  assert.equal(cX1.total, Math.round(px(MELX("express")) * 100 * (1 + 0.05 + 0.09975)), "Express et ses taxes");
+  let r = await W.fetch(req(corpsX("LMS-261217-EX01", etX), { h: { "CF-Connecting-IP": "4.4.1.1" } }), envX, ctx), j = await r.json(); await Promise.all(waits);
+  assert.equal(r.status, 201); assert.deepEqual([j.etude, j.soumission], [true, undefined], "déménagement, même en fichiers HTML : à l'étude, aucun prix tout de suite");
+  sent.length = 0;
+  const jX = await etudier("LMS-261217-EX01"), cX1 = SO.chiffrer(CAT, deX("LMS-261217-EX01")); await Promise.all(waits);
+  assert.equal(cX1.total, 24900 + 1245 + 2484, "le déménagement et ses taxes"); assert.equal(cX1.totalA, 14900 + 745 + 1486, "forfait annuel, à part");
   const mX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(mX.length, 1);
-  for (const t of ["3. Payer la commande (" + fmtC(cX1.premier) + ")", "4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (plomberieroy.ca)", "Les mensualités commencent à la mise en ligne"]) assert.ok(mX[0].textbody.includes(t), "courriel : " + t);
+  for (const t of ["nous avons étudié votre projet", "3. Payer la commande (" + fmtC(cX1.premier) + ")", "4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (plomberieroy.ca)", "Le forfait annuel et les mensualités commencent à la mise en ligne"]) assert.ok(mX[0].textbody.includes(t), "courriel : " + t);
   assert.ok(!/solde|questionnaire/.test(mX[0].textbody), "ni solde ni questionnaire");
-  assert.ok(sent.some(m => m.to[0].email_address.address === "info@lmsdigital.ca" && m.textbody.includes("Site actuel : https://plomberieroy.ca/ · Des fichiers HTML · but : Le déménager chez nous")), "LMS voit le site actuel");
   let html = await pageX(jX);
   assert.match(html, /<span class="n" aria-hidden="true">3<\/span>Payer<\/li><li class=""><span class="n" aria-hidden="true">4<\/span>Démarrage<\/li>/);
-  for (const t of ["Mise en ligne Express", "Forfait Hébergement", "Mensualités, à part", "site actuel https://plomberieroy.ca/", "Après le paiement", "votre site actuel reste en ligne jusque-là", "remboursé en entier", "En ligne en 24 h après la réception de vos accès", 'Accepter et payer<span class="m"><span class="pt"> · </span>' + fmtC(cX1.premier), fmtC(cX1.totalM)]) assert.ok(html.includes(t), "page : " + t);
-  assert.ok(!/dépôt de 50/.test(html), "payé comptant : pas de dépôt");
+  for (const t of ["Mise en ligne Express", "<td>Compris</td>", "Déménagement de votre site actuel (12 pages)", "Forfait annuel", "Chaque année, à part", "site actuel https://plomberieroy.ca/", "Après le paiement", "votre site actuel reste en ligne jusque-là", "remboursé en entier", "En ligne en 24 h après la réception de vos accès", 'Accepter et payer<span class="m"><span class="pt"> · </span>' + fmtC(cX1.premier), fmtC(cX1.totalA)]) assert.ok(html.includes(t), "page : " + t);
+  assert.ok(!/dépôt de 50/.test(html), "payé comptant : pas de dépôt"); assert.ok(!/Mensualités, à part/.test(html), "aucun forfait mensuel");
   // prix figés : le catalogue change (+20 $ par article, +5 $ par mois) ; la soumission émise garde ses prix
   const fgX = fgT.get("LMS-261217-EX01|" + soums.find(x => x.jeton === jX).cree), fX = JSON.parse(fgX.prix);
-  assert.deepEqual([fX.type, fX.lignes.map(x => x.cle), fX.mensuels.map(m => m.cle), fX.base.total, fX.base.premier], ["complet", ["mel_express"], ["lms_forfait_hebergement_lancement"], cX1.total, cX1.total], "figés à l'émission");
+  assert.deepEqual([fX.type, fX.lignes.map(x => x.cle), fX.annuels.map(m => m.cle), fX.mensuels, fX.base.total, fX.base.premier, fX.base.annuel_total], ["complet", ["mel_express"], ["lms_forfait_annuel_annuel"], [], 0, 0, cX1.totalA], "figés à l'émission ; la ligne sur mesure (ajustement) s'ajoute par-dessus, au calcul");
   const CATX = structuredClone(CAT); CATX.version = "test-existant-2";
-  const hausse = o => { for (const k of ["prix", "regulier"]) if (typeof o[k] === "number") o[k] += 20; for (const k of ["mensuel", "mensuel_regulier"]) if (typeof o[k] === "number") o[k] += 5; };
+  const hausse = o => { if (typeof o.prix === "number" && o.prix > 0) o.prix += 20; if (typeof o.mensuel === "number") o.mensuel += 5; };      // ce qui est compris (0 $) le reste
   [...CATX.gammes, ...CATX.mise_en_ligne.forfaits, ...CATX.createur_marque.forfaits, ...CATX.forfaits].forEach(hausse); CATX.options.forEach(g => g.items.forEach(hausse));
   const WX = visible((await import("data:text/javascript;base64," + Buffer.from(assembler().replace(JSON.stringify(CAT), () => JSON.stringify(CATX))).toString("base64"))).default);
-  html = await pageX(jX, WX); assert.ok(html.includes(fmtC(cX1.total)) && html.includes(fmtC(cX1.totalM)), "catalogue changé : la soumission garde ses prix et ses mensualités");
-  j = await (await WX.fetch(req(corpsX("LMS-261217-EX02", demX), { h: { "CF-Connecting-IP": "4.4.1.2" } }), envX, ctx)).json(); await Promise.all(waits);
-  assert.ok((await pageX(j.soumission.split("/s/")[1], WX)).includes(fmtC(Math.round((px(MELX("express")) + 20) * 100 * (1 + 0.05 + 0.09975)))), "une nouvelle demande suit le nouveau catalogue");
+  html = await pageX(jX, WX); assert.ok(html.includes(fmtC(cX1.total)) && html.includes(fmtC(cX1.totalA)), "catalogue changé : la soumission garde ses prix et son forfait annuel");
+  j = await (await WX.fetch(req(corpsX("LMS-261217-EX02", etX), { h: { "CF-Connecting-IP": "4.4.1.2" } }), envX, ctx)).json(); await Promise.all(waits); assert.ok(j.etude);
+  assert.ok((await pageX(await etudier("LMS-261217-EX02", WX), WX)).includes(fmtC(16900 + 845 + 1686) + " /an"), "une nouvelle demande suit le nouveau catalogue (forfait annuel à 169 $)");
   // accepter → facture « complet » (Stripe) ; payée → fiche de production, courriel « prochaine étape », pas de questionnaire
   r = await pub("POST", ACCEPTE, envX, jX); assert.equal(r.status, 303); const fX1 = [...st.invoices.values()].at(-1);
   assert.equal(fX1.metadata.type, "complet"); assert.equal(fX1.total, cX1.total, "facture = soumission, au cent près");
+  assert.deepEqual(st.items.filter(i => i.invoice === fX1.id).map(i => i.amount), [24900], "la mise en ligne comprise (0 $) n'est pas une ligne de facture");
   await Promise.all(waits); sent.length = 0; waits.length = 0; const nSortie = sortieT.length;
   await hook({ id: "evt_ex1", type: "invoice.paid", data: { object: { id: fX1.id, total: fX1.total, metadata: { demande: "LMS-261217-EX01", type: "complet" } } } }); await Promise.all(waits);
   const cmdX = sortieT.slice(nSortie).find(x => x.chemin === "clients/LMS-261217-EX01/commande.json"); assert.ok(cmdX, "fiche de production en file");
   const cmd = JSON.parse(Buffer.from(cmdX.contenu, "base64").toString());
   assert.deepEqual([cmd.site_actuel.url, cmd.site_actuel.domaine, cmd.site_actuel.plateforme, cmd.site_actuel.mode, cmd.questionnaire], ["https://plomberieroy.ca/", "plomberieroy.ca", "html", "demenager", null]);
-  assert.ok(cmd.a_faire.some(x => /remboursé|rembourser/.test(x)) && cmd.a_faire.some(x => /le retour mise_en_ligne_faite/.test(x) && /forfaits mensuels/.test(x)) && !cmd.a_faire.some(x => /Démarrer les forfaits mensuels|(GET|POST) [^ ]*\/admin/.test(x)), "la production sait quoi faire (forfaits démarrés par le retour, sans /admin)");
+  assert.ok(cmd.a_faire.some(x => /remboursé|rembourser/.test(x)) && cmd.a_faire.some(x => /le retour mise_en_ligne_faite/.test(x) && /forfait annuel/.test(x)) && !cmd.a_faire.some(x => /Démarrer les forfaits mensuels|(GET|POST) [^ ]*\/admin/.test(x)), "la production sait quoi faire (abonnements démarrés par le retour, sans /admin)");
   const pX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(pX.length, 1); assert.match(pX[0].subject, /^Merci ! Prochaine étape pour le site de Plomberie Roy$/);
   assert.ok(pX[0].textbody.includes("l'accès à votre domaine (plomberieroy.ca)") && !/\/depart/.test(pX[0].textbody), "pas de questionnaire à remplir");
+  assert.ok(pX[0].textbody.includes("Le forfait annuel et les mensualités commencent seulement à la mise en ligne.") && /Chaque année, à partir de la mise en ligne : .* par année, taxes incluses \(facture envoyée par courriel, rien n'est prélevé sans vous\)/.test(pX[0].textbody) && /- Forfait annuel · .* par année/.test(pX[0].textbody), "exemplaire du contrat : le forfait annuel, sa périodicité et son mode de facturation");
   // Loi 25 (toute mise en ligne) : copié tel quel, plus la politique de base et l'avis sous le formulaire s'il en a un ; la production demande le responsable
   assert.ok(cmd.a_faire.some(x => /Loi 25/.test(x) && /responsable des renseignements personnels/.test(x) && /politique de confidentialité de base/.test(x) && /avis sous chaque formulaire/.test(x)), "déménagement : politique de base et avis, responsable demandé au client");
   assert.ok(pX[0].textbody.includes("Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25)"), "déménagement : le client le sait");
@@ -5170,12 +5348,13 @@ function csRequete(sql) {
 
   // 3. WordPress (ou Wix, ou « je ne sais pas ») : jamais de prix inventé ; étude, soumission en 24 h
   await Promise.all(waits); sent.length = 0; waits.length = 0;
-  r = await W.fetch(req(corpsX("LMS-261217-EX03", etX, { metier: "Site actuel (plomberieroy.ca) : Le déménager chez nous · étude" }), { h: { "CF-Connecting-IP": "4.4.1.3" } }), envX, ctx); j = await r.json(); await Promise.all(waits);
+  const etW = ex("heberger", "wordpress");
+  r = await W.fetch(req(corpsX("LMS-261217-EX03", etW, { metier: "Site actuel (plomberieroy.ca) : Le déménager chez nous · étude" }), { h: { "CF-Connecting-IP": "4.4.1.3" } }), envX, ctx); j = await r.json(); await Promise.all(waits);
   assert.equal(r.status, 201); assert.deepEqual([j.etude, j.soumission], [true, undefined], "étude : pas de lien de paiement");
   assert.equal(rows.find(x => x.id === "LMS-261217-EX03").statut, "etude"); assert.ok(!soums.some(x => x.demande === "LMS-261217-EX03"));
   const ficheE = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261217-EX03/etude.json").contenu, "base64").toString());
   assert.deepEqual([ficheE.site_actuel.url, ficheE.site_actuel.plateforme_nom, ficheE.site_actuel.mode, ficheE.options_etude[0].id, ficheE.options_etude[0].prix_depart], ["https://plomberieroy.ca/", "WordPress", "etude", "existant", null]);
-  assert.ok(ficheE.a_faire[0].startsWith("Examiner le site actuel (https://plomberieroy.ca/)") && /mel_express/.test(ficheE.a_faire[0]) && /opt_migration/.test(ficheE.a_faire[0]), "la production sait quoi proposer");
+  assert.ok(ficheE.a_faire[0].startsWith("Examiner le site actuel (https://plomberieroy.ca/)") && /mel_express/.test(ficheE.a_faire[0]) && /forfait_annuel/.test(ficheE.a_faire[0]) && /une ligne sur mesure pour le déménagement/.test(ficheE.a_faire[0]) && /opt_migration/.test(ficheE.a_faire[0]) && !/hebergement|tranquillite/.test(ficheE.a_faire[0]), "la production sait quoi proposer");
   const eX = sent.filter(m => m.to[0].email_address.address === "luc@exemple.ca"); assert.equal(eX.length, 1); assert.equal(eX[0].subject, "Demande LMS-261217-EX03 reçue : votre soumission d'ici 24 h");
   assert.ok(eX[0].textbody.includes("Votre demande : Le déménager chez nous (https://plomberieroy.ca/)") && /Rien à payer d'ici là/.test(eX[0].textbody), "accusé honnête");
   assert.ok(!/sur mesure|questionnaire/.test(eX[0].textbody), "ni « sur mesure » ni questionnaire pour un site actuel");
@@ -5191,15 +5370,15 @@ function csRequete(sql) {
 
   // 4. Refaire sur un modèle : site comme les autres (dépôt), Migration comprise, questionnaire qui reprend le site actuel
   waits.length = 0;
-  j = await (await W.fetch(req(corpsX("LMS-261217-EX06", ex("refaire", null, { gamme: "minimaliste", mise_en_ligne: "legale", domaine: "plomberieroy.ca", forfaits_mensuels: ["hebergement"] })), { h: { "CF-Connecting-IP": "4.4.1.6" } }), envX, ctx)).json(); await Promise.all(waits);
+  j = await (await W.fetch(req(corpsX("LMS-261217-EX06", ex("refaire", null, { gamme: "minimaliste", inclus_retires: ["rdv", "soumission", "paiements"], mise_en_ligne: "legale", domaine: "plomberieroy.ca", forfaits_mensuels: ["annuel"] })), { h: { "CF-Connecting-IP": "4.4.1.6" } }), envX, ctx)).json(); await Promise.all(waits);
   const jR = j.soumission.split("/s/")[1], cR = SO.chiffrer(CAT, deX("LMS-261217-EX06"));
   assert.equal(cR.type, "depot"); assert.equal(cR.sous, (px(GAMX("minimaliste")) + px(OPTX("migration")) + px(MELX("legale"))) * 100);
-  html = await pageX(jR); assert.ok(html.includes("Migration d&#39;un ancien site") && html.includes("Payer le dépôt") && /Questionnaire<\/li>/.test(html), "site refait : dépôt et questionnaire");
+  html = await pageX(jR); assert.ok(html.includes("Reprise de votre site actuel") && html.includes("Payer le dépôt") && /Questionnaire<\/li>/.test(html), "site refait : dépôt et questionnaire");
   r = await pub("POST", ACCEPTE, envX, jR); const fR = [...st.invoices.values()].at(-1); assert.equal(fR.metadata.type, "depot");
   await hook({ id: "evt_ex6", type: "invoice.paid", data: { object: { id: fR.id, total: fR.total, metadata: { demande: "LMS-261217-EX06", type: "depot" } } } }); await Promise.all(waits);
   const q = await W.fetch(new Request(API + "/s/" + jR + "/depart"), envX, ctx); assert.equal(q.status, 200); html = await q.text();
   assert.ok(html.includes("<b>Migration de plomberieroy.ca :</b>") && html.includes('name="domaine_existant" maxlength="120" value="plomberieroy.ca"'), "questionnaire : site actuel repris");
-  console.log("J'ai déjà un site : refaire (Migration), déménagement comptant (prix figés, fiche de production), étude honnête (WordPress) et adresse validée vérifiés");
+  console.log("J'ai déjà un site : refaire (reprise comprise), déménagement toujours à l'étude puis payé comptant (prix figés, forfait annuel, fiche de production), étude honnête (WordPress) et adresse validée vérifiés");
 }
 
 /* ------------------------------------------------------------------ Loi 25 : avis de 14 jours (conservation.js), exportation et destruction sur demande (vieprivee.js), textes des décisions automatisées */
@@ -5460,7 +5639,7 @@ function csRequete(sql) {
   const dStd = { ...dSou, ajustements: [] }, so0 = { jeton: "0".repeat(40), cree: new Date().toISOString(), expire: new Date(Date.now() + 30 * 864e5).toISOString(), statut: "envoyee", accepte_le: null };
   let t = SO.soTexteCalcul(CAT, dStd);
   assert.equal(t.titre, "Comment ce prix est calculé.");
-  assert.match(t.texte, /^Ce prix est calculé automatiquement à partir des choix de votre panier, aux prix (de lancement|réguliers) de notre catalogue \(selon la date de réception de votre demande\), plus les taxes du Québec\. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : écrivez à info@lmsdigital\.ca \(objet : « Revoir ma soumission »\)\.$/);
+  assert.match(t.texte, /^Ce prix est calculé automatiquement à partir des choix de votre panier, aux prix de notre catalogue, plus les taxes du Québec\. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : écrivez à info@lmsdigital\.ca \(objet : « Revoir ma soumission »\)\.$/);
   assert.match(SO.soTexteCalcul(CAT, { ...dStd, region: "ON", ajustements: [{ description: "x", montant: 10 }] }).texte, /panier et des ajustements indiqués, .* taxes de l'Ontario/);
   const dIA = { ...dStd, donnees: { ...dStd.donnees, panier_client: { gamme: "essentiel", options: [] } } };
   t = SO.soTexteCalcul(CAT, dIA);
@@ -5509,7 +5688,7 @@ function csRequete(sql) {
   assert.deepEqual(S.lignesProjet(CAT, projO(["paiements"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_paiements", "mel_boutique"], "une seule gardée : Paiements, donc la mise en ligne boutique");
   assert.deepEqual(S.lignesProjet(CAT, projO(["soumission"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_soumission", "mel_legale"], "sans vente en ligne : la légale");
   assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"])).total, GAMO("essentiel").prix + OPTO("soumission").prix + OPTO("paiements").prix + MELO("boutique").prix, "modèle complet : prix « dès » + mise en ligne boutique");
-  assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"]), { prixRegulier: true }).total, GAMO("essentiel").regulier + OPTO("soumission").regulier + OPTO("paiements").regulier + MELO("boutique").regulier, "prix réguliers");
+  assert.equal(S.lignesProjet(CAT, projO(["soumission", "paiements"]), { prixRegulier: true }).total, GAMO("essentiel").prix + OPTO("soumission").prix + OPTO("paiements").prix + MELO("boutique").prix, "plus de prix régulier : mêmes prix");
   assert.deepEqual(S.lignesProjet(CAT, projO(["soumission", "soumission"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_soumission", "mel_legale"], "option envoyée deux fois : comptée une fois");
   assert.deepEqual(S.lignesProjet(CAT, projO(["redaction", "anglais", "page"], { gamme: "haut" })).lignes.map(x => x.cle), ["gamme_haut", "opt_page", "mel_legale"], "Rédaction et Version anglaise comprises dans Haut de gamme : jamais facturées deux fois");
   assert.deepEqual(S.lignesProjet(CAT, projO(["redaction"])).lignes.map(x => x.cle), ["gamme_essentiel", "opt_redaction", "mel_legale"], "Essentiel : la Rédaction se paie");
@@ -5572,7 +5751,7 @@ function csRequete(sql) {
   // a) « Écrivez-les pour moi » : seulement avec la Rédaction payée ou comprise (Haut de gamme) ; sinon l'option et son prix du catalogue
   let html = pageQ(demQ({}));
   assert.ok(!/name="redaction"/.test(html) && !html.includes("Écrivez-les pour moi"), "rédaction pas commandée : pas offerte gratuitement");
-  const prixR = S.enSolde(CAT) ? OPTQ("redaction").prix : OPTQ("redaction").regulier;
+  const prixR = OPTQ("redaction").prix;
   assert.ok(html.includes(`La rédaction des textes est offerte en option : ${prixR}\u00a0$ par page, avant taxes (prix du catalogue)`) && /on l'ajoute à votre projet sur une facture à part/.test(html), "option et prix du catalogue dits");
   assert.ok(/Écrivez-les pour moi \(inclus\)/.test(pageQ(demQ({ options: ["redaction"] }))) && /Écrivez-les pour moi \(inclus\)/.test(pageQ(demQ({ gamme: "haut" }))), "payée ou comprise : offerte");
   const base = { nom_affiche: "Polaire", telephone: "819 555-0100", services: [{ nom: "Déneigement", texte: "Entrées" }], courriel_formulaire: "a@b.ca", redaction: "nous" };
@@ -5612,7 +5791,7 @@ function csRequete(sql) {
 
   // bout en bout : brouillon et envoi final par la route, questionnaire.json avec questions_modele, légendes et consigne
   const API = "https://api.lmsdigital.ca";
-  const pQ = { ref: "LMS-261217-QQ02", depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "gresdemo.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
+  const pQ = { ref: "LMS-261217-QQ02", depart: "boutique-locale", gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique", domaine: "gresdemo.ca", forfaits_mensuels: ["annuel"], region: "QC" };
   let r = await W.fetch(req({ ...bonne, entreprise: "Grès Démo", nom: "Ana Grès", contact: "ana@exemple.ca", projet: { ...pQ, totaux: { avant_taxes: S.lignesProjet(CAT, pQ).total } } }, { h: { "CF-Connecting-IP": "4.8.1.1" } }), envSZ, ctx);
   let j = await r.json(); await Promise.all(waits); const jQ = j.soumission.split("/s/")[1];
   await pub("POST", ACCEPTE, envSZ, jQ); const fQ = [...st.invoices.values()].at(-1);
@@ -5635,7 +5814,7 @@ function csRequete(sql) {
   assert.match(qq.consigne, /questions_modele/); assert.match(qq.consigne, /conservation_mois/); assert.match(qq.consigne, /annexe D\.2/);
   html = await (await depQ()).text(); assert.ok(html.includes('"Tasse en grès"') && /name="conservation_mois" value="6" checked/.test(html), "réponses réaffichées");
   // commande Express, par la route (tâche f41) : sans responsable, refusé (rien d'autre de légal) ; avec, envoyé à la production
-  const pE = { ref: "LMS-261217-QQ03", depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express", domaine: "toitureexpress.ca", forfaits_mensuels: ["hebergement"], region: "QC" };
+  const pE = { ref: "LMS-261217-QQ03", depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: "express", domaine: "toitureexpress.ca", forfaits_mensuels: ["annuel"], region: "QC" };
   r = await W.fetch(req({ ...bonne, entreprise: "Toiture Express Démo", nom: "Éric Toit", contact: "eric@exemple.ca", projet: { ...pE, totaux: { avant_taxes: S.lignesProjet(CAT, pE).total } } }, { h: { "CF-Connecting-IP": "4.8.1.3" } }), envSZ, ctx);
   j = await r.json(); await Promise.all(waits); const jE = j.soumission.split("/s/")[1];
   await pub("POST", ACCEPTE, envSZ, jE); const fE = [...st.invoices.values()].at(-1);
@@ -5660,7 +5839,8 @@ function csRequete(sql) {
   const API = "https://api.lmsdigital.ca", envC = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const OPTC = id => CAT.options.flatMap(g => g.items).find(o => o.id === id), MELC = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id);
   const cles = p => S.lignesProjet(CAT, p).lignes.map(x => x.cle), drop = CAT.templates.find(t => t.id === "boutique-dropshipping");
-  const pr = (depart, gamme, options, mise_en_ligne, forfaits_mensuels = ["hebergement"]) => ({ depart, gamme, options, mise_en_ligne, forfaits_mensuels, region: "QC" });
+  // demandes d'avant la grille 3 (sans projet.grille) : la mise en ligne demandée suit la vente en ligne ; règles gardées pour les commandes en cours
+  const pr = (depart, gamme, options, mise_en_ligne, forfaits_mensuels = ["annuel"]) => ({ depart, gamme, options, mise_en_ligne, forfaits_mensuels, region: "QC" });
 
   // 1. Boutique de dropshipping : la Boutique est requise (verrouillée sur le site), toujours facturée une fois, jamais « retirée »
   assert.deepEqual(Object.keys(drop.requises), ["boutique"], "catalogue : la Boutique est requise par le modèle dropshipping");
@@ -5671,7 +5851,8 @@ function csRequete(sql) {
   assert.deepEqual([S.optionsModele(CAT, pr("boutique-dropshipping", "essentiel", [], "boutique")).retirees, S.optionsModele(CAT, pr("boutique-dropshipping", "essentiel", [], "boutique")).gardees], [[], ["boutique"]], "la Boutique requise n'est jamais retirée");
   assert.ok(S.alertesCommande(CAT, pr("boutique-dropshipping", "essentiel", [], "boutique")).some(a => /^Boutique en ligne ajoutée d'office/.test(a)), "ajoutée d'office : LMS le voit");
   assert.deepEqual(S.alertesCommande(CAT, pr("boutique-dropshipping", "essentiel", ["boutique"], "boutique")), [], "commande du configurateur : rien à signaler");
-  assert.deepEqual(cles(pr("boutique-locale", "minimaliste", [], "legale")), ["gamme_minimaliste", "mel_legale"], "boutique locale : la Boutique reste décochable (catalogue vitrine)");
+  assert.deepEqual(cles(pr("boutique-locale", "minimaliste", [], "legale")), ["gamme_minimaliste", "opt_boutique", "mel_boutique"], "boutique locale : la Boutique est requise aussi (un seul produit, « Boutique en ligne », 1 299 $)");
+  assert.equal(S.lignesProjet(CAT, pr("boutique-locale", "minimaliste", [], "legale")).total, 1299);
 
   // 2. Mise en ligne qui suit la vente en ligne (même règle que site.js › melCoherente)
   const melDe = p => (S.lignesProjet(CAT, p).lignes.find(l => l.cle.startsWith("mel_")) || {}).cle;
@@ -5687,7 +5868,7 @@ function csRequete(sql) {
     [{ ...pr("deneigement-saison", "essentiel", ["paiements"], "legale"), panier_client: { options: ["paiements"] } }, "mel_legale", "après l'étude : les lignes de la production font foi"]
   ]) assert.equal(melDe(p), attendu, quoi);
   assert.throws(() => S.lignesProjet(CAT, pr("deneigement-saison", "essentiel", ["paiements"], "__proto__")), e => e.status === 400, "mise en ligne inconnue : toujours refusée (400)");
-  assert.deepEqual(cles({ depart: "existant", existant: { url: "monsite.ca", but: "heberger", plateforme: "html" }, options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] }), ["mel_express"], "site déménagé tel quel : inchangé");
+  assert.deepEqual(cles({ depart: "existant", existant: { url: "monsite.ca", but: "heberger", plateforme: "html" }, options: [], mise_en_ligne: "express", forfaits_mensuels: ["annuel"] }), ["mel_express"], "site déménagé tel quel : inchangé");
   const aMel = p => S.alertesCommande(CAT, p).filter(a => a.startsWith("Mise en ligne facturée"));
   assert.match(aMel(pr("deneigement-saison", "essentiel", ["paiements"], "legale"))[0], /^Mise en ligne facturée : Mise en ligne boutique \(demandée : Mise en ligne légale\)\. La vente en ligne \(Paiements et dépôts\)/);
   assert.match(aMel(pr("toiture-soumission", "essentiel", [], "boutique"))[0], /^Mise en ligne facturée : Mise en ligne légale \(demandée : Mise en ligne boutique\)\. Aucune option ne vend en ligne/);
@@ -5695,10 +5876,10 @@ function csRequete(sql) {
 
   // 3. Forfaits mensuels sans hébergement chez LMS : pas une erreur, mais signalé (accès au site à demander)
   const aHeb = f => S.alertesCommande(CAT, pr("electricite-local", "minimaliste", [], "legale", f));
-  assert.match(aHeb(["seo"])[0], /^Forfait Référencement local sans forfait qui héberge le site \(Hébergement ou Tranquillité\) : le site reste chez l'hébergeur du client, ce n'est pas une erreur\. .*demander au client l'accès à son site/);
-  assert.match(aHeb(["reseaux", "croissance"])[0], /^Forfait Réseaux sociaux et Croissance sans forfait qui héberge/);
-  assert.equal(aHeb(["reseaux", "croissance"]).length, 1, "une seule alerte");
-  for (const f of [["seo", "hebergement"], ["croissance", "tranquillite"], ["hebergement"], ["tranquillite", "courriel"]]) assert.deepEqual(aHeb(f), [], f.join("+") + " : hébergé chez LMS, rien à signaler");
+  assert.match(aHeb(["seo"])[0], /^Forfait Référencement local sans forfait qui héberge le site \(Forfait annuel\) : le site reste chez l'hébergeur du client, ce n'est pas une erreur\. .*demander au client l'accès à son site/);
+  assert.match(aHeb(["reseaux", "seo"])[0], /^Forfait Réseaux sociaux et Référencement local sans forfait qui héberge/);
+  assert.equal(aHeb(["reseaux", "seo"]).length, 1, "une seule alerte");
+  for (const f of [["seo", "annuel"], ["reseaux", "seo", "annuel"], ["annuel"]]) assert.deepEqual(aHeb(f), [], f.join("+") + " : hébergé chez LMS, rien à signaler");
   assert.match(aHeb([])[0], /^Aucun forfait qui héberge le site/, "site sans aucun forfait : qui paiera l'hébergement ?");
   assert.match(S.alertesCommande(CAT, { depart: "existant", existant: { url: "monsite.ca", but: "google", plateforme: "wordpress" }, forfaits_mensuels: ["seo"] })[0], /^Forfait Référencement local sans forfait/, "site actuel WordPress à référencer, hébergé ailleurs");
   assert.deepEqual(S.alertesCommande(CAT, { depart: "marque", marque: { forfait: "kit" } }), [], "marque seule : rien");
@@ -5731,18 +5912,21 @@ function csRequete(sql) {
   const API = "https://api.lmsdigital.ca", envI = { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" };
   const DPI = await import(new URL("./src/depart.js", import.meta.url).href);
   const OPTI = id => CAT.options.flatMap(g => g.items).find(o => o.id === id), MELI = id => CAT.mise_en_ligne.forfaits.find(m => m.id === id), haut = CAT.gammes.find(g => g.id === "haut");
-  const pI = (o = {}) => ({ depart: "electricite-local", gamme: "haut", options: [], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"], region: "QC", ...o });
+  const pI = (o = {}) => ({ depart: "electricite-local", gamme: "haut", options: [], mise_en_ligne: "legale", forfaits_mensuels: ["annuel"], region: "QC", ...o });
   const cles = p => S.lignesProjet(CAT, p).lignes.map(x => x.cle), sansNb = t => t.replace(/\u00a0/g, " ");
 
   // 0. une seule liste : serveur (OPTIONS_DE_GAMME), configurateur (INCL_GAMME) et phrases du catalogue (gammes[].sans_inclus)
-  assert.deepEqual([...S.OPTIONS_DE_GAMME.haut], ["redaction", "anglais"]);
-  assert.match(readFileSync(new URL("../assets/js/site.js", import.meta.url), "utf8"), /const INCL_GAMME = \{ haut: \["redaction", "anglais"\] \};/, "site.js › INCL_GAMME = stripe.js › OPTIONS_DE_GAMME");
-  // option avancée comprise au choix (décision de Simon du 18 déc. 2026) : même liste au serveur et au configurateur
+  // Cette section vérifie les règles d'AVANT la grille 3 (demandes sans projet.grille, commandes en cours) : Haut de gamme = rédaction et
+  // version anglaise comprises, plus 1 option avancée au choix (rendez-vous ou modèle 3D de base). La grille 3 est vérifiée plus haut
+  // (« prix : grille 3 ») ; le site lit ses règles dans le catalogue (gammes[].comprend), sans liste à lui.
+  assert.deepEqual([...S.OPTIONS_DE_GAMME_AVANT.haut], ["redaction", "anglais"]);
   assert.deepEqual([...S.AVANCEE_DE_GAMME.haut], ["rdv", "modele3d"]);
-  assert.match(readFileSync(new URL("../assets/js/site.js", import.meta.url), "utf8"), /const AVANCEE_GAMME = \{ haut: \["rdv", "modele3d"\] \};/, "site.js › AVANCEE_GAMME = stripe.js › AVANCEE_DE_GAMME");
-  assert.deepEqual(Object.keys(haut.sans_inclus).sort(), [...S.OPTIONS_DE_GAMME.haut, ...S.AVANCEE_DE_GAMME.haut].sort(), "catalogue : une phrase « sans » par option comprise");
-  assert.ok(haut.inclus.includes("1 option avancée au choix : rendez-vous en ligne ou modèle 3D de base") && !haut.inclus.some(t => /portail/i.test(t)), "la promesse dit ce qui est compris, sans le portail");
-  assert.deepEqual(CAT.gammes.filter(g => g.sans_inclus && g.id !== "haut").map(g => g.id), [], "aucune autre gamme ne comprend d'option");
+  assert.deepEqual([...S.OPTIONS_DE_GAMME.haut], haut.comprend, "grille 3 : stripe.js › OPTIONS_DE_GAMME = catalogue › gammes[haut].comprend");
+  { const js = readFileSync(new URL("../assets/js/site.js", import.meta.url), "utf8");
+    assert.ok(/g\.comprend/.test(js) && !/INCL_GAMME|AVANCEE_GAMME/.test(js), "site.js : options comprises lues dans le catalogue (gammes[].comprend), plus de liste recopiée ni d'option avancée"); }
+  assert.deepEqual(Object.keys(haut.sans_inclus).sort(), [...new Set([...S.OPTIONS_DE_GAMME.haut, ...S.AVANCEE_DE_GAMME.haut])].sort(), "catalogue : une phrase « sans » par option comprise (grille 3 et demandes d'avant)");
+  assert.ok(!haut.inclus.some(t => /portail|3D/i.test(t)), "la promesse ne dit ni portail ni 3D : c'est du sur mesure");
+  assert.deepEqual(CAT.gammes.filter(g => g.sans_inclus).map(g => g.id), ["minimaliste", "haut"], "Essentiel : aucune option comprise");
 
   // 1. Prix : jamais facturées, gardées ou retirées, même par une requête forgée ; le retrait ne baisse pas le prix
   const total = haut.prix + MELI("legale").prix;
@@ -5756,7 +5940,7 @@ function csRequete(sql) {
     assert.deepEqual(cles(pI(o)), ["gamme_haut", "mel_legale"], quoi + " : jamais facturées");
     assert.equal(S.lignesProjet(CAT, pI(o)).total, total, quoi + " : total du Haut de gamme, inchangé");
   }
-  assert.equal(S.lignesProjet(CAT, pI({ inclus_retires: ["anglais"] }), { prixRegulier: true }).total, haut.regulier + MELI("legale").regulier, "prix réguliers : inchangé aussi");
+  assert.equal(S.lignesProjet(CAT, pI({ inclus_retires: ["anglais"] }), { prixRegulier: true }).total, haut.prix + MELI("legale").prix, "inchangé aussi");
   assert.deepEqual(cles(pI({ gamme: "minimaliste", options: ["anglais"], inclus_retires: ["anglais"] })), ["gamme_minimaliste", "opt_anglais", "mel_legale"], "autre gamme : la Version anglaise se paie, inclus_retires ignoré");
   assert.deepEqual(cles(pI({ gamme: "minimaliste", inclus_retires: ["anglais"] })), ["gamme_minimaliste", "mel_legale"]);
   // option avancée : celle choisie (par défaut le rendez-vous) n'est jamais facturée ; l'autre se paie ; le portail jamais compris
@@ -5823,7 +6007,7 @@ function csRequete(sql) {
   html = await (await W.fetch(new Request(API + "/s/" + jE), envI, ctx)).text();
   assert.ok(!html.includes("<tr><td>Version anglaise") && !html.includes("<tr><td>Rédaction des textes"), "la soumission n'a aucune ligne pour les options comprises");
   // la description de la gamme (LPC, art. 54.4 d) suit le retrait : plus de « Version anglaise incluse », la phrase lue par le client à la place
-  assert.ok(!html.includes("Version anglaise incluse") && html.includes("Rédaction des textes incluse") && html.includes(haut.sans_inclus.anglais.replace(/\.$/, "")), "description de la gamme sans l'anglais retiré");
+  assert.ok(!html.includes("Version anglaise comprise") && html.includes("Rédaction des textes comprise") && html.includes(haut.sans_inclus.anglais.replace(/\.$/, "")), "description de la gamme sans l'anglais retiré");
   await pub("POST", ACCEPTE, envI, jE); const fE = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_inc1", type: "invoice.paid", data: { object: { id: fE.id, total: fE.total, metadata: { demande: "LMS-261217-INC1", type: "depot" } } } }); await Promise.all(waits);
   const cmdE = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-INC1/commande.json").at(-1).contenu, "base64").toString());
@@ -6095,7 +6279,7 @@ function csRequete(sql) {
   /** Une vraie commande : demande (soumission créée tout de suite), acceptation, facture du dépôt « open » ; rend l'objet facture des événements. */
   let ipN = 0;
   const commander = async ref => {
-    const r = await W2.fetch(req({ ...bonne, projet: { ref, ...projet, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "7.7.0." + (++ipN) } }), e, ctx), j = await r.json();
+    const r = await W2.fetch(req({ ...bonne, projet: { ref, ...projet, totaux: { avant_taxes: TOTAL_P } } }, { h: { "CF-Connecting-IP": "7.7.0." + (++ipN) } }), e, ctx), j = await r.json();
     assert.equal(r.status, 201, JSON.stringify(j)); const jeton = j.soumission.split("/s/")[1];
     const a = await W2.fetch(new Request(API + "/s/" + jeton, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "7.7.9." + ipN }, body: ACCEPTE }), e, ctx);
     assert.equal(a.status, 303); const fa = [...st.invoices.values()].at(-1); assert.equal(fa.metadata.demande, ref); assert.equal(statutFacture(fa.id), "open");
@@ -6247,7 +6431,7 @@ function csRequete(sql) {
   assert.equal(m[0].subject, "Votre Trousse de marque est prête · Entreprise Exemple");
   for (const t of [API + "/s/" + jK + "/kit", "Votre contrat (exemplaire à conserver)", "Soumission S-261217-LPK1, émise le", ", acceptée le",
     "Vendeur : 13952983 Canada inc. (LMS Digital), NEQ 1177624757, 1 Lanctot, Gatineau (QC) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca",
-    "Client : Entreprise Exemple · Camille Exemple · camille@exemple.ca", "- Marque : Trousse autonome · " + fmtC(3500), `  Logo « ${kitDesign.nom} » · ${FMK.inclus.join(" · ")}`,
+    "Client : Entreprise Exemple · Camille Exemple · camille@exemple.ca", "- Marque : Trousse autonome · " + fmtC(4900), `  Logo « ${kitDesign.nom} » · ${FMK.inclus.join(" · ")}`,
     "Sous-total : " + fmtC(cK.sous), "TPS (5 %) : " + fmtC(cK.tx[0].montant), "TVQ (9,975 %) : " + fmtC(cK.tx[1].montant), "Total : " + fmtC(cK.total) + ", taxes incluses",
     "Payé : " + fmtC(fK.total) + " (facture " + fK.number + ")", "Délai : fichiers à télécharger tout de suite après le paiement",
     "Annulation et remboursement : la Trousse de marque est livrée tout de suite après le paiement, à votre demande : une fois ses fichiers téléchargés, elle n'est ni reprise ni remboursée",
@@ -6269,24 +6453,28 @@ function csRequete(sql) {
   await accepterC(jL); const fL = derniereC(); await Promise.all(waits); sent.length = 0; waits.length = 0; await payerC(fL); await Promise.all(waits);
   assert.equal(sent.length, 2, "Logo express payé : le courriel au client (lien du questionnaire et contrat) et l'avis à LMS, rien de plus");
   m = auClientC("logo@exemple.ca"); assert.equal(m.length, 1); assert.equal(m[0].subject, "Merci ! Prochaine étape pour votre Logo express · Entreprise Exemple");
-  for (const t of [API + "/s/" + jL + "/depart", "Prochaine étape : remplissez le questionnaire de marque", `Dès qu'il est envoyé, nous préparons vos 3 propositions (${FML.delai})`, "Votre contrat (exemplaire à conserver)", "- Marque : Logo express · " + fmtC(12900),
+  for (const t of [API + "/s/" + jL + "/depart", "Prochaine étape : remplissez le questionnaire de marque", `Dès qu'il est envoyé, nous préparons vos 3 propositions (${FML.delai})`, "Votre contrat (exemplaire à conserver)", "- Marque : Logo express · " + fmtC(24900),
     "Délai et livraison : " + livL, "Annulation et remboursement : remboursement complet avant le début du travail, qui commence à la réception de votre questionnaire de marque ; ensuite, on garde seulement le prix du travail fait.", URLC])
     assert.ok(m[0].textbody.includes(t), "Logo express : " + t);
   assert.ok(m[0].textbody.indexOf("/depart") < m[0].textbody.indexOf("Votre contrat"), "le questionnaire d'abord, le contrat ensuite");
   assert.ok(!m[0].textbody.includes("après le paiement."), "plus de délai compté depuis le paiement : il court depuis le questionnaire");
 
   // 3. Site : le « Merci » du dépôt reste le seul courriel au client ; le contrat s'y ajoute, après le lien du questionnaire.
-  const projetC = { depart: "paysagement-reservation", gamme: "minimaliste", options: ["galerie"], mise_en_ligne: "express", domaine: "exemple-paysage.ca", forfaits_mensuels: ["hebergement"] };
+  const projetC = { grille: 3, depart: "paysagement-reservation", gamme: "minimaliste", options: ["page"], inclus_retires: ["soumission", "paiements"], mise_en_ligne: "legale", domaine: "exemple-paysage.ca", forfaits_mensuels: ["annuel", "seo"] };
   const jS = await demanderC(W, "LMS-261217-LPS1", projetC, { contact: "site@exemple.ca" });
   html = await pageC(jS);
-  for (const t of ["avant la réception de votre questionnaire de démarrage, vous pouvez annuler et le dépôt est remboursé en entier", "Les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables.", "Les mensualités se résilient en tout temps, sans frais, pour la fin du mois payé.", CAT.gammes.find(g => g.id === "minimaliste").inclus[0], CAT.mise_en_ligne.forfaits.find(f => f.id === "express").delai])
+  for (const t of ["avant la réception de votre questionnaire de démarrage, vous pouvez annuler et le dépôt est remboursé en entier", "Les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables.", "Le forfait annuel se résilie en tout temps : on vous rembourse les mois entiers qui restent de l'année payée, moins les frais déjà payés à des tiers en votre nom (nom de domaine).",
+    "Les mensualités se résilient en tout temps, sans frais, pour la fin du mois payé.", CAT.gammes.find(g => g.id === "minimaliste").base[0], "Rendez-vous en ligne compris", CAT.mise_en_ligne.forfaits.find(f => f.id === "legale").delai, "Comprise avec le forfait annuel.",
+    "Chaque année, à part"])
     assert.ok(html.includes(hx(t)), "site, page à accepter : " + t);
+  assert.ok(html.includes("Facturé une fois par année à partir de la mise en ligne : la facture arrive par courriel, rien n'est prélevé sans vous. Résiliable en tout temps"), "site, page à accepter : comment le forfait annuel est facturé et se résilie");
   await accepterC(jS); const fS = derniereC(); await Promise.all(waits); sent.length = 0; waits.length = 0; await payerC(fS); await Promise.all(waits);
   assert.equal(sent.length, 2, "site payé : toujours 2 courriels (client et LMS), aucun de plus");
   m = auClientC("site@exemple.ca"); assert.equal(m.length, 1); assert.equal(m[0].subject, "Merci ! Prochaine étape pour le site de Entreprise Exemple");
   const cS = SO.chiffrer(CAT, { ...rows.find(x => x.id === "LMS-261217-LPS1"), donnees: JSON.parse(rows.find(x => x.id === "LMS-261217-LPS1").donnees), fige: figeC(jS), ajustements: [] });
-  for (const t of [API + "/s/" + jS + "/depart", "Dépôt de 50 % payé : " + fmtC(fS.total), "Solde, payable à l'approbation du site : " + fmtC(cS.reste), "Mensualités, à partir de la mise en ligne, sans engagement : " + fmtC(cS.totalM) + " par mois, taxes incluses",
-    "- Forfait Hébergement · ", "  " + CAT.forfaits.find(f => f.id === "hebergement").texte, "Délai : production en", "Annulation et remboursement : avant la réception de votre questionnaire de démarrage", URLC])
+  for (const t of [API + "/s/" + jS + "/depart", "Dépôt de 50 % payé : " + fmtC(fS.total), "Solde, payable à l'approbation du site : " + fmtC(cS.reste), "Mensualités, à partir de la mise en ligne, sans engagement : " + fmtC(cS.totalM) + " par mois, taxes incluses", "- Forfait Référencement local · " + fmtC(19900) + " par mois",
+    "Chaque année, à partir de la mise en ligne : " + fmtC(cS.totalA) + " par année, taxes incluses (facture envoyée par courriel, rien n'est prélevé sans vous)",
+    "- Forfait annuel · " + fmtC(14900) + " par année", "  " + CAT.forfaits.find(f => f.id === "annuel").texte, "- Mise en ligne légale · " + fmtC(0), "garantis jusqu'à la livraison (solde, forfait annuel et mensualités de démarrage compris)", "Délai : production en", "Annulation et remboursement : avant la réception de votre questionnaire de démarrage", URLC])
     assert.ok(m[0].textbody.includes(t), "site, exemplaire du contrat : " + t);
   assert.ok(m[0].textbody.indexOf("/depart") < m[0].textbody.indexOf("Votre contrat"), "le questionnaire d'abord");
   const cmdS = JSON.parse(Buffer.from(sortieT.filter(x => x.chemin === "clients/LMS-261217-LPS1/commande.json").at(-1).contenu, "base64").toString());
@@ -6449,7 +6637,7 @@ function csRequete(sql) {
   assert.equal(qm.questions.find(x => x.id === "vehicule").reponse, "Camionnette blanche 2022"); assert.equal(qm.questions.find(x => x.id === "exemples").reponse, null);
 
   // 4. Avec un site : la livraison de la marque est dite (questionnaire de démarrage) ; la page du site ne change pas.
-  const js = await demander("LMS-261217-MQS1", { depart: "paysagement-reservation", gamme: "essentiel", mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], marque: { forfait: "logo", design } }, "site-mq@exemple.ca");
+  const js = await demander("LMS-261217-MQS1", { depart: "paysagement-reservation", gamme: "essentiel", mise_en_ligne: "express", forfaits_mensuels: ["annuel"], marque: { forfait: "logo", design } }, "site-mq@exemple.ca");
   html = await (await page("/s/" + js)).text();
   assert.ok(html.includes("<b>Livraison de votre marque :</b> " + S2.livraisonMarque(FML, { site: true })), "site avec Logo express : livraison de la marque avant la case");
   for (const x of ["ex. .com : environ 11,17 $ US, soit environ 17 $ CA par année"]) assert.ok(html.includes(x), "forfait Hébergement : renouvellement d'un .com estimé en $ CA (LPC, art. 54.4) : " + x);
@@ -6806,7 +6994,7 @@ function csRequete(sql) {
     await vider();
 
     // 9. Site commandé avec un Logo express, sans domaine : fiche du site quand même ; réponses de marque sur la page de suivi du site.
-    const js = await commander("LMS-261218-RPS1", { depart: "paysagement-reservation", gamme: "essentiel", mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], marque: { forfait: "logo", design } }, "dom-rp@exemple.ca",
+    const js = await commander("LMS-261218-RPS1", { depart: "paysagement-reservation", gamme: "essentiel", mise_en_ligne: "express", forfaits_mensuels: ["annuel"], marque: { forfait: "logo", design } }, "dom-rp@exemple.ca",
       { nom_affiche: "Paysagement Exemple", telephone: "819 555-0101", services: [{ nom: "Tonte", texte: "Chaque semaine." }], courriel_formulaire: "dom-rp@exemple.ca", description: "Entretien de terrains.", remarques: "Photos sous licence, svp.", domaine_choisi: "pas un domaine",
         legal: { rp_nom: "Alex Exemple", rp_titre: "Président", rp_courriel: "dom-rp@exemple.ca" } });
     const qs = lireSortieSql("clients/LMS-261218-RPS1/questionnaire.json");
@@ -6894,7 +7082,7 @@ function csRequete(sql) {
   // 2. Une commande par cas ; la soumission est créée tout de suite (panier standard).
   let ipN = 0;
   const demander = async (ref, region) => {
-    const r = await W2.fetch(req({ ...bonne, entreprise: "Entreprise Exemple", nom: "Marie Exemple", contact: "marie@exemple.ca", projet: { ref, ...projet, region, totaux: { avant_taxes: 536 } } }, { h: { "CF-Connecting-IP": "6.6.0." + (++ipN) } }), e, ctx);
+    const r = await W2.fetch(req({ ...bonne, entreprise: "Entreprise Exemple", nom: "Marie Exemple", contact: "marie@exemple.ca", projet: { ref, ...projet, region, totaux: { avant_taxes: TOTAL_P } } }, { h: { "CF-Connecting-IP": "6.6.0." + (++ipN) } }), e, ctx);
     const j = await r.json(); assert.equal(r.status, 201, JSON.stringify(j)); await vider(); return j.soumission.split("/s/")[1];
   };
   const poster = (jt, champs) => W2.fetch(new Request(API + "/s/" + jt, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "6.6.9.9" }, body: new URLSearchParams(champs).toString() }), e, ctx);
@@ -7209,7 +7397,7 @@ function csRequete(sql) {
   ({ r } = await poster(lienTrois, "List-Unsubscribe=One-Click")); assert.equal(r.status, 200);
   assert.equal(un("SELECT source FROM desabonnements WHERE empreinte = ?", await DS.dsbEmpreinte(TROIS)).source, "un_clic");
   // courriels de LMS lui-même
-  ({ r, texte: html } = await page(await DS.dsbLien(e, "_lms", "julie@exemple.ca"))); assert.match(html, /les courriels non essentiels de LMS Digital, comme le rappel d'une soumission ou le rapport mensuel de votre site/); assert.match(html, /factures, paiements/);
+  ({ r, texte: html } = await page(await DS.dsbLien(e, "_lms", "julie@exemple.ca"))); assert.match(html, /les courriels non essentiels de LMS Digital : l'infolettre, le suivi et le bilan annuel de votre site, les offres, le rappel d'une soumission et le rapport mensuel de votre site/); assert.match(html, /factures, paiements/);
 
   // 6. Pied : la phrase « ARRÊT » / « désabonner » reçoit le lien ; sans phrase, le lien va à la fin.
   const L0 = "https://api.lmsdigital.ca/desabonnement?s=x&e=1&x=2&t=3";
@@ -7221,8 +7409,8 @@ function csRequete(sql) {
   // le courriel cité d'un client plus haut ne compte pas : c'est la dernière phrase (le pied) qui reçoit le lien
   assert.ok(DS.dsbAjouterLien("« répondez « ARRÊT » à ce courriel. »\n—\nPour ne plus, répondez « ARRÊT » à ce courriel.", L0).startsWith("« répondez « ARRÊT » à ce courriel. »\n—\nPour ne plus, utilisez le lien"));
   // essentiel ou non : la liste est explicite ; un type inconnu est traité comme non essentiel
-  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => v).map(([k]) => k), ["rdv_confirmation", "rdv_annulation", "portail_lien"]);
-  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => !v).map(([k]) => k), ["rdv_rappel", "portail_avis", "lms_rapport_mensuel", "lms_rappel_soumission"]);
+  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => v).map(([k]) => k), ["rdv_confirmation", "rdv_annulation", "portail_lien", "lms_infolettre_confirmation"]);
+  assert.deepEqual(Object.entries(DS.DSB_TYPES).filter(([, v]) => !v).map(([k]) => k), ["rdv_rappel", "portail_avis", "lms_rapport_mensuel", "lms_rappel_soumission", "lms_suivi_site"]);
   assert.equal(DS.dsbEssentiel("inconnu"), false);
 
   // 7. Rendez-vous : confirmation (essentielle) envoyée même à une personne désabonnée, avec le lien et les en-têtes ; rappel (non essentiel) retenu.
@@ -7463,7 +7651,7 @@ function csRequete(sql) {
   for (const g of CAT.gammes) assert.ok(DPV.echeanceDelai("2026-12-18T15:00:00Z", g.delai), g.id + " : délai du catalogue compté (« " + g.delai + " »)");
 
   // S7. Client établi hors du Québec, mise en ligne légale ou boutique : alerte (avis à LMS, commande.json, etude.json)
-  const prA = (mel, o = {}) => ({ depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: mel, forfaits_mensuels: ["hebergement"], ...o });
+  const prA = (mel, o = {}) => ({ depart: "toiture-soumission", gamme: "essentiel", options: [], mise_en_ligne: mel, forfaits_mensuels: ["annuel"], ...o });
   const hors = (p, reg) => S.alertesCommande(CAT, p, reg).filter(a => a.startsWith("Client établi hors du Québec"));
   assert.match(hors(prA("legale"), "ON")[0] || "", /^Client établi hors du Québec \(Ontario\) avec la mise en ligne légale : les gabarits légaux \(politique de confidentialité, mentions légales\) sont écrits pour le Québec \(Loi 25\)\. Décision humaine : hors gabarit/);
   assert.match(hors(prA("legale", { options: ["paiements"] }), "ON")[0] || "", /avec la mise en ligne boutique : .*conditions de vente.*Loi sur la protection du consommateur/, "boutique : conditions de vente aussi (mise en ligne facturée)");
@@ -7474,7 +7662,7 @@ function csRequete(sql) {
 
   // Bout en bout (S2, S5, S6, S7) : boutique de l'Ontario avec rendez-vous ; avis à LMS, questionnaire refusé puis reçu, fiche du site avec l'adresse
   await Promise.all(waits); sent.length = 0; waits.length = 0;
-  const pB = { ref: "LMS-261219-VQ02", depart: "boutique-locale", gamme: "minimaliste", options: ["boutique", "rdv"], mise_en_ligne: "boutique", domaine: "gresontario.ca", forfaits_mensuels: ["hebergement"], region: "ON" };
+  const pB = { ref: "LMS-261219-VQ02", depart: "boutique-locale", gamme: "minimaliste", options: ["boutique", "rdv"], mise_en_ligne: "boutique", domaine: "gresontario.ca", forfaits_mensuels: ["annuel"], region: "ON" };
   r = await W.fetch(req({ ...bonne, entreprise: "Grès Ontario", nom: "Ana Ontario", contact: "ana.on@exemple.ca", projet: { ...pB, totaux: { avant_taxes: S.lignesProjet(CAT, pB).total } } }, { h: { "CF-Connecting-IP": "4.9.1.1" } }), envV, ctx);
   j = await r.json(); await Promise.all(waits); assert.equal(r.status, 201, JSON.stringify(j));
   const avisB = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca" && /Nouvelle demande/.test(m.subject));
@@ -7516,9 +7704,13 @@ function csRequete(sql) {
 
   // S3. Site actuel déménagé : la production sait que Simon crée la fiche, avec son identifiant exact ; le serveur ne la crée pas
   await Promise.all(waits); sent.length = 0; waits.length = 0;
-  const pD = { ref: "LMS-261219-DMG1", depart: "existant", existant: { url: "boulangerie-exemple.ca", but: "heberger", plateforme: "html", voie: null }, gamme: null, options: [], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"], region: "QC" };
-  r = await W.fetch(req({ ...bonne, entreprise: "Boulangerie Exemple", nom: "Paul Exemple", contact: "paul@exemple.ca", metier: "Site actuel", options: "", projet: { ...pD, totaux: { avant_taxes: S.lignesProjet(CAT, pD).total } } }, { h: { "CF-Connecting-IP": "4.9.1.2" } }), envV, ctx);
-  j = await r.json(); await Promise.all(waits); const jD = j.soumission.split("/s/")[1];
+  // déménagement : à l'étude d'abord (grille 3), puis l'étude rendue par la production (panier, ligne sur mesure) et la soumission
+  const pD = { ref: "LMS-261219-DMG1", grille: 3, depart: "existant", existant: { url: "boulangerie-exemple.ca", but: "heberger", plateforme: "html", voie: null }, gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [], region: "QC" };
+  r = await W.fetch(req({ ...bonne, entreprise: "Boulangerie Exemple", nom: "Paul Exemple", contact: "paul@exemple.ca", metier: "Site actuel", options: "", projet: { ...pD, totaux: { avant_taxes: 0 } } }, { h: { "CF-Connecting-IP": "4.9.1.2" } }), envV, ctx);
+  j = await r.json(); await Promise.all(waits); assert.ok(j.etude && !j.soumission, "déménagement : à l'étude");
+  { const row = rows.find(x => x.id === "LMS-261219-DMG1"); row.donnees = JSON.stringify({ ...JSON.parse(row.donnees), mise_en_ligne: "express", forfaits_mensuels: ["annuel"], panier_client: { gamme: null, options: [], mise_en_ligne: null, forfaits_mensuels: [] } });
+    ajusts.set("LMS-261219-DMG1", JSON.stringify([{ nom: "Déménagement de votre site actuel", montant: 249 }])); }
+  j = await (await admin("/admin/soumission", { id: "LMS-261219-DMG1", envoyer: true }, envV)).json(); assert.ok(j.ok, j.erreur); await Promise.all(waits); const jD = j.url.split("/s/")[1];
   await pub("POST", ACCEPTE, envV, jD); const fD = [...st.invoices.values()].at(-1);
   await hook({ id: "evt_dmg1", type: "invoice.paid", data: { object: { id: fD.id, total: fD.total, metadata: { demande: "LMS-261219-DMG1", type: "complet" } } } }); await Promise.all(waits);
   const cmdD = JSON.parse(Buffer.from(sortieT.findLast(x => x.chemin === "clients/LMS-261219-DMG1/commande.json").contenu, "base64").toString());
@@ -7570,7 +7762,8 @@ function csRequete(sql) {
     } else {                                   // lignes figées de montants quelconques (site ou paiement complet), mensualités aussi
       const site = alea() < 0.7;
       d.fige = { site, type: site ? "depot" : "complet", region, taux, lignes: Array.from({ length: 1 + Math.floor(alea() * 6) }, (_, k) => ({ cle: "x" + k, nom: "Ligne " + k, montant: centsAlea(200000, alea() < 0.8) / 100 })),
-        mensuels: alea() < 0.5 ? Array.from({ length: 1 + Math.floor(alea() * 3) }, (_, k) => ({ cle: "lms_forfait_m" + k + "_lancement", nom: "Mensuel " + k, montant: centsAlea(30000) / 100 })) : [] };
+        mensuels: alea() < 0.5 ? Array.from({ length: 1 + Math.floor(alea() * 3) }, (_, k) => ({ cle: "lms_forfait_m" + k + "_lancement", nom: "Mensuel " + k, montant: centsAlea(30000) / 100 })) : [],
+        ...(alea() < 0.5 ? { annuels: [{ cle: "lms_forfait_annuel_annuel", nom: "Forfait annuel", montant: centsAlea(30000) / 100 }] } : {}) };
       if (alea() < 0.3) d.fige.lignes.push({ cle: "rabais", nom: "Rabais", montant: -centsAlea(5000) / 100 });
       if (somme(d.fige.lignes.map(l => l.montant)) <= 0) d.fige.lignes.push({ cle: "y", nom: "Ligne y", montant: 100.01 });
       vus.figes++;
@@ -7585,6 +7778,8 @@ function csRequete(sql) {
     assert.deepEqual(c.tx.map(t => t.montant), arTaxesFacture(dep, taux).map((x, k) => x + arTaxesFacture(sol, taux)[k]), quoi + " : chaque taxe du contrat = la somme de celles des deux factures");
     assert.equal(c.sous + somme(c.tx.map(t => t.montant)), c.total, quoi + " : sous-total + taxes = total");
     assert.equal(c.totalM, arFacture(c.mensuels.map(m => m.cents), taux), quoi + " : mensualité = la facture mensuelle");
+    assert.equal(c.totalA, arFacture(c.annuels.map(m => m.cents), taux), quoi + " : forfait annuel = la facture annuelle");
+    assert.ok(!c.annuels.some(a => c.mensuels.some(m => m.cle === a.cle)), quoi + " : jamais le même forfait à l'année et au mois");
     // l'exemplaire du contrat (parcours.js) écrit ces montants
     const contrat = PAr.paContrat(CAT, d, null, c, { paye: c.premier }).join("\n").replace(/\u00a0/g, " ");
     assert.ok(contrat.includes(`Total : ${fmtC(c.total)}, taxes incluses`), quoi + " : total du contrat");
@@ -7601,9 +7796,9 @@ function csRequete(sql) {
   // 2. Les trois cas de la répétition (soldes écrits dans le contrat, puis facturés) : maintenant, le contrat dit ce que Stripe facture.
   const arD = (projet, region) => ({ id: "LMS-000000-ARRP", recu: "2026-12-19T12:00:00Z", entreprise: "Argent Exemple", nom: "Alex Argent", contact: "alex@exemple.ca", region, ajustements: [], donnees: { depart: "toiture-soumission", options: [], forfaits_mensuels: [], region, ...projet } });
   const CAS = {
-    A: { projet: { gamme: "essentiel", mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] }, region: "QC", ancien: 15981, solde: 15982 },
-    B: { projet: { gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique" }, region: "QC", ancien: 63061, solde: 63066 },
-    C: { projet: { gamme: "minimaliste", options: ["rdv", "portail"], mise_en_ligne: "legale", forfaits_mensuels: ["hebergement"] }, region: "ON", ancien: 69832, solde: 69836 }
+    A: { projet: { gamme: "essentiel", options: ["page"], mise_en_ligne: "legale", forfaits_mensuels: ["annuel"] }, region: "QC", ancien: 22880, solde: 22881 },
+    B: { projet: { gamme: "minimaliste", options: ["boutique"], mise_en_ligne: "boutique" }, region: "QC", ancien: 74676, solde: 74677 },
+    C: { projet: { gamme: "minimaliste", options: ["rdv", "paiements"], mise_en_ligne: "boutique", forfaits_mensuels: ["annuel", "seo"] }, region: "ON", ancien: 70454, solde: 70457 }
   };
   for (const [k, x] of Object.entries(CAS)) {
     const c = SO.chiffrer(CAT, arD(x.projet, x.region)), cents = c.lignes.map(l => l.cents);
@@ -7666,14 +7861,22 @@ function csRequete(sql) {
       assert.equal(mois, c.totalM, Q + " : mensualité facturée = mensualité du contrat");
       assert.ok(vu.contrat.includes(`sans engagement : ${fmtC(c.totalM)} par mois, taxes incluses`), Q + " : mensualité dans le contrat");
     }
+    // forfait annuel : la facture annuelle de Stripe = le montant par année du contrat (abonnement à part, à l'année)
+    if (c.annuels.length) {
+      if (!c.mensuels.length) { j = await (await admin("/admin/abonner", { id: ref }, envAr)).json(); assert.equal(j.ok, true, j.erreur); }
+      const ab = st.subs.findLast(s => s.metadata.demande === ref && s.metadata.periode === "annee"), tx = ab.default_tax_rates.map(id => st.taxes.find(t => t.id === id));
+      assert.ok(ab.items.data.every(i => i.price.recurring.interval === "year"), Q + " : abonnement à l'année");
+      assert.equal(somme(ab.items.data.map(i => i.price.unit_amount + somme(tx.map(t => Math.round(i.price.unit_amount * t.percentage / 100))))), c.totalA, Q + " : forfait annuel facturé = celui du contrat");
+      assert.ok(vu.contrat.includes(`Chaque année, à partir de la mise en ligne : ${fmtC(c.totalA)} par année, taxes incluses`) && vu.page.includes(fmtC(c.totalA) + " /an"), Q + " : forfait annuel dans le contrat et sur la page");
+    }
     return { ...vu, c, jt, fDep, fSol };
   };
   const vA = await parcours({ ref: "LMS-261219-ARA1", projet: CAS.A.projet, region: "QC" });
-  assert.equal(vA.fSol.total, CAS.A.solde, "Québec, avec forfait : le solde facturé est celui du contrat (159,82 $)");
+  assert.equal(vA.fSol.total, CAS.A.solde, "Québec, avec forfait annuel : le solde facturé est celui du contrat (228,81 $)");
   const vB = await parcours({ ref: "LMS-261219-ARB1", projet: CAS.B.projet, region: "QC" });
-  assert.equal(vB.fSol.total, CAS.B.solde, "Québec, sans forfait (boutique) : 630,66 $");
+  assert.equal(vB.fSol.total, CAS.B.solde, "Québec, sans forfait (boutique) : 746,77 $");
   const vC = await parcours({ ref: "LMS-261219-ARC1", projet: CAS.C.projet, region: "ON" });
-  assert.equal(vC.fSol.total, CAS.C.solde, "Ontario (TVH), avec forfait et portail mensuel : 698,36 $");
+  assert.equal(vC.fSol.total, CAS.C.solde, "Ontario (TVH), avec forfait annuel et forfait mensuel : 704,57 $");
 
   // 4. Haut de gamme : l'option avancée comprise (projet.avancee) et ce que le client a retiré sont dits dans le libellé de la ligne de la gamme,
   //    sur la page, dans l'exemplaire du contrat, sur les factures Stripe et dans l'avis « Nouvelle demande ».
@@ -7687,10 +7890,10 @@ function csRequete(sql) {
   assert.equal(nomH(pH({ inclus_retires: ["redaction", "anglais", "rdv"] })), "Design : gamme Haut de gamme (sans rédaction des textes, version anglaise ni rendez-vous en ligne)", "tout retiré");
   assert.equal(nomH(pH({ inclus_retires: ["redaction"], avancee: "toString" })), "Design : gamme Haut de gamme (version anglaise et rendez-vous en ligne compris, sans rédaction des textes)", "valeur forgée : le rendez-vous, par défaut");
   for (const g of ["essentiel", "minimaliste"]) assert.equal(nomH(pH({ gamme: g, avancee: "modele3d", inclus_retires: ["anglais"] })), "Design : gamme " + CAT.gammes.find(x => x.id === g).nom, g + " : rien de compris, libellé inchangé");
-  assert.equal(S.lignesProjet(CAT, pH({ avancee: "modele3d", inclus_retires: ["anglais"] })).total, haut.prix + 199, "le libellé ne change pas le prix");
+  assert.equal(S.lignesProjet(CAT, pH({ avancee: "modele3d", inclus_retires: ["anglais"] })).total, haut.prix, "le libellé ne change pas le prix (mise en ligne comprise)");
   // ce que la ligne comprend (LPC, art. 54.4 d) : l'option choisie, avec le texte lu dans le configurateur (desc_inclus), plus « au choix »
-  assert.ok(descH(pH()).includes("Rendez-vous en ligne inclus (option avancée choisie) : " + haut.desc_inclus.rdv.charAt(0).toLowerCase() + haut.desc_inclus.rdv.slice(1, -1)) && !descH(pH()).includes("au choix"), descH(pH()));
-  assert.ok(descH(pH({ avancee: "modele3d" })).includes("Modèle 3D de base inclus (option avancée choisie) : un modèle 3D de base, fait en code") && !/rendez-vous/i.test(descH(pH({ avancee: "modele3d" }))), descH(pH({ avancee: "modele3d" })));
+  assert.ok(descH(pH()).includes("Rendez-vous en ligne compris (option avancée choisie) : " + haut.desc_inclus.rdv.charAt(0).toLowerCase() + haut.desc_inclus.rdv.slice(1, -1)) && !descH(pH()).includes("au choix"), descH(pH()));
+  assert.ok(descH(pH({ avancee: "modele3d" })).includes("Modèle 3D de base compris (option avancée choisie) : un modèle 3D de base, fait en code") && !/rendez-vous/i.test(descH(pH({ avancee: "modele3d" }))), descH(pH({ avancee: "modele3d" })));
   assert.ok(!/option avancée/.test(descH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] }))) && descH(pH({ avancee: "modele3d", inclus_retires: ["modele3d"] })).includes(haut.sans_inclus.modele3d.replace(/\.$/, "")), "option avancée retirée : la phrase lue par le client, plus l'option");
   assert.equal(S.ligneInclusGardes(S.inclusGamme(CAT, pH({ avancee: "modele3d", inclus_retires: ["anglais"] }))), "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Modèle 3D de base (option avancée choisie)");
   assert.equal(S.ligneInclusRetires(S.inclusGamme(CAT, pH({ avancee: "modele3d", inclus_retires: ["modele3d"] }))), `Compris dans le Haut de gamme, retiré par le client (prix inchangé, à ne pas produire) : Modèle 3D de base (option avancée choisie ; « ${haut.sans_inclus.modele3d} »)`);
@@ -7698,11 +7901,11 @@ function csRequete(sql) {
 
   // 4 bis. Bout en bout. D : modèle 3D choisi, Version anglaise retirée, Québec choisi mais adresse en Ontario (S9 : projet.region suit).
   //        E : rendez-vous choisi d'avance, Ontario du début à la fin, sans forfait mensuel.
-  const vD = await parcours({ ref: "LMS-261219-ARD1", projet: pH({ avancee: "modele3d", inclus_retires: ["anglais"], options: ["page"], forfaits_mensuels: ["hebergement"] }), region: "QC", adresse: "ON" });
+  const vD = await parcours({ ref: "LMS-261219-ARD1", projet: pH({ avancee: "modele3d", inclus_retires: ["anglais"], options: ["page"], forfaits_mensuels: ["annuel"] }), region: "QC", adresse: "ON" });
   const vE = await parcours({ ref: "LMS-261219-ARE1", projet: pH({ mise_en_ligne: "express" }), region: "ON" });
   for (const [v, nom, desc, garde] of [
-    [vD, "Design : gamme Haut de gamme (rédaction des textes et modèle 3D de base compris, sans version anglaise)", "Modèle 3D de base inclus (option avancée choisie)", "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Modèle 3D de base (option avancée choisie)"],
-    [vE, "Design : gamme Haut de gamme (rédaction des textes, version anglaise et rendez-vous en ligne compris)", "Rendez-vous en ligne inclus (option avancée choisie)", "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Version anglaise, Rendez-vous en ligne (option avancée choisie)"]]) {
+    [vD, "Design : gamme Haut de gamme (rédaction des textes et modèle 3D de base compris, sans version anglaise)", "Modèle 3D de base compris (option avancée choisie)", "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Modèle 3D de base (option avancée choisie)"],
+    [vE, "Design : gamme Haut de gamme (rédaction des textes, version anglaise et rendez-vous en ligne compris)", "Rendez-vous en ligne compris (option avancée choisie)", "Compris dans le Haut de gamme (à produire, sans frais) : Rédaction des textes, Version anglaise, Rendez-vous en ligne (option avancée choisie)"]]) {
     assert.ok(v.page.includes(`<td>${nom}<small class="desc">`) && v.page.includes(desc), "page de la soumission : " + nom);
     assert.ok(v.contrat.includes(`- ${nom} · ${fmtC(haut.prix * 100)}`) && v.contrat.includes(desc), "exemplaire du contrat : " + nom + "\n" + v.contrat);
     assert.ok(v.nouvelle.includes(garde), "avis « Nouvelle demande » : " + garde + "\n" + v.nouvelle);
@@ -7744,7 +7947,10 @@ if (process.env.E2E_DIR) {
     assert.equal(!!jj.etude, etudeE, f + " : sur mesure : à l'étude");
     const dd = (await (await admin("/admin/demandes", null, envS)).json()).demandes.find(x => x.id === d.projet.ref);
     assert.ok(dd && dd.calcul && !dd.calcul.erreur, f + " : calcul serveur impossible : " + JSON.stringify(dd && dd.calcul));
-    assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
+    // Besoin particulier (grille 3) : l'assistant n'affiche aucun prix (totaux à 0) ; le calcul du serveur n'est qu'un point de départ
+    // interne pour l'étude (prix « dès » des articles sur mesure), jamais montré au client : rien à comparer, sauf que le site n'annonce rien.
+    if (d.projet.depart === "particulier") assert.equal(d.projet.totaux.avant_taxes, 0, f + " : besoin particulier : le site ne doit annoncer aucun prix");
+    else assert.equal(Math.round(dd.calcul.total * 100), Math.round(d.projet.totaux.avant_taxes * 100), f + " : le site et le serveur ne donnent pas le même total avant taxes");
     // taxes et total taxes incluses : le configurateur (site.js › totaux) suit la règle du serveur (stripe.js › facturesCents : dépôt + solde)
     if (!etudeE && typeof d.projet.totaux.total === "number") {
       const cS = SO.chiffrer(CAT, { ...dd, ajustements: [] });
@@ -7769,6 +7975,404 @@ if (process.env.E2E_DIR) {
       assert.match(page, /aria-current="step"/, f + " : la page de soumission n'est pas en étapes");
     }
   }
+}
+
+/* ------------------------------------------------------------------ infolettre (infolettre.js) et fidélisation des clients (fidelite.js) */
+/* LCAP et Loi 25 : consentement exprès prouvé (date, source, texte exact de la case), double confirmation, désabonnement immédiat, conservation
+   limitée ; promotionnel jamais par ZeptoMail (fournisseur configurable, mode « non branché » : rien ne part). Sur une vraie base SQLite. */
+{
+  const { DatabaseSync } = await import("node:sqlite");
+  const NL = await import(new URL("./src/infolettre.js", import.meta.url).href), FD = await import(new URL("./src/fidelite.js", import.meta.url).href);
+  const DS = await import(new URL("./src/desabo.js", import.meta.url).href), ST = await import(new URL("./src/sites.js", import.meta.url).href);
+  const FID = JSON.parse(readFileSync(new URL("../data/fidelite.json", import.meta.url), "utf8")), GUIDES = JSON.parse(readFileSync(new URL("../data/infolettre.json", import.meta.url), "utf8")).guides;
+  const COUR = JSON.parse(readFileSync(new URL("../data/courriels.json", import.meta.url), "utf8"));
+  const API = "https://api.lmsdigital.ca", ZEP = "Zoho-enczapikey test";
+  const base = () => {
+    const db = new DatabaseSync(":memory:"), c = { n: 0 };
+    const exec = (s, a) => s.columns().length ? { results: s.all(...a).map(x => ({ ...x })), success: true, meta: { changes: 0 } }
+      : (x => ({ results: [], success: true, meta: { changes: Number(x.changes), last_row_id: Number(x.lastInsertRowid) } }))(s.run(...a));
+    const DBs = {
+      prepare(sql) { let s = null; const w = { _a: [], bind(...a) { w._a = a.map(v => (v === undefined ? null : typeof v === "boolean" ? Number(v) : v)); return w; },
+        _x() { s = s || db.prepare(sql); return exec(s, w._a); }, async first() { c.n++; return w._x().results[0] || null; }, async all() { c.n++; return w._x(); }, async run() { c.n++; return w._x(); } }; return w; },
+      async batch(ws) { c.n++; db.exec("SAVEPOINT lot"); try { const out = ws.map(w => w._x()); db.exec("RELEASE lot"); return out; } catch (x) { db.exec("ROLLBACK TO lot"); db.exec("RELEASE lot"); throw x; } }
+    };
+    return { db, c, DB: DBs };
+  };
+  let nIso = 0;
+  const isolat = async () => visible((await import("data:text/javascript;base64," + Buffer.from(assembler() + "\n// isolat infolettre " + (++nIso)).toString("base64"))).default);
+  const W2 = await isolat(), B = base(), e = { ...env, ZEPTO_TOKEN: ZEP, DB: B.DB };
+  const un = (sql, ...a) => { const x = B.db.prepare(sql).get(...a); return x ? { ...x } : null; };
+  const tous = (sql, ...a) => B.db.prepare(sql).all(...a).map(x => ({ ...x }));
+  const nb = (t, w = "1", ...a) => B.db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${w}`).get(...a).n;
+  const ins = (t, o) => { const k = Object.keys(o); B.db.prepare(`INSERT INTO ${t} (${k.join(", ")}) VALUES (${k.map(() => "?").join(", ")})`).run(...k.map(x => o[x] ?? null)); };
+  const vider = async () => { await Promise.all(waits); waits.length = 0; const m = [...sent]; sent.length = 0; return m; };
+  const silence = async f => { const l = console.log, journal = []; console.log = (...a) => journal.push(a.join(" ")); try { return [await f(), journal]; } finally { console.log = l; } };
+  const adm = (chemin, cle = "cle-test-123456") => W2.fetch(new Request(API + chemin, { headers: cle ? { Authorization: "Bearer " + cle } : {} }), e, ctx);
+  const inscrire = (corps, { ip = "9.9.9.1", origine = "https://lmsdigital.ca", formulaire = false, env: ev = e } = {}) => W2.fetch(new Request(API + "/infolettre", { method: "POST",
+    headers: { "Content-Type": formulaire ? "application/x-www-form-urlencoded" : "application/json", ...(origine ? { Origin: origine } : {}), "CF-Connecting-IP": ip },
+    body: formulaire ? new URLSearchParams(corps).toString() : JSON.stringify(corps) }), ev, ctx);
+  const page = async (url, o = {}) => { const r = await W2.fetch(new Request(url, o), e, ctx), html = await r.text(); return { r, html, texte: html.replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/&quot;/g, '"') }; };
+  const poster = (url, corps = "") => page(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "9.9.9.1" }, body: corps });
+  const { writeFileSync: ecrireF, mkdirSync: dossierF } = await import("node:fs");
+  const garder = (nom, h) => { if (!process.env.PAGES_DIR) return; dossierF(process.env.PAGES_DIR + "/infolettre", { recursive: true }); ecrireF(process.env.PAGES_DIR + "/infolettre/" + nom, h); };
+  // Fournisseurs promotionnels et crédit Stripe simulés : tout appel est noté ; ZeptoMail et le reste gardent leur simulation.
+  const promo = [], credits = [], fetchAvant = globalThis.fetch;
+  let repPromo = () => new Response(JSON.stringify({ messageId: "<m@brevo>" }), { status: 201 });
+  globalThis.fetch = async (u, o = {}) => {
+    const url = String(u);
+    if (/^https:\/\/api\.(brevo\.com|resend\.com)\//.test(url)) { promo.push({ url, h: o.headers, b: JSON.parse(o.body) }); return repPromo(url); }
+    const mc = url.match(/^https:\/\/api\.stripe\.com\/v1\/customers\/([^/]+)\/balance_transactions$/);
+    if (mc) { credits.push({ client: mc[1], idem: o.headers["Idempotency-Key"], p: Object.fromEntries(new URLSearchParams(o.body)) }); return Response.json({ id: "cbtxn_test_" + credits.length, amount: -5000 }); }
+    return fetchAvant(u, o);
+  };
+  try {
+  await vider();
+  const BON = { courriel: "Marie.Lectrice@Exemple.ca", consentement: true, version: FID.consentement.version, source: "pied", site_web: "" }, ADR = "marie.lectrice@exemple.ca";
+
+  /* --- 1. Tables créées par la migration d'un isolat neuf ; jamais de colonne d'IP en clair */
+  assert.equal((await adm("/admin/demandes")).status, 200);
+  for (const t of ["nl_abonnes", "nl_preuves", "nl_prefs", "nl_limites", "nl_numeros", "nl_envois", "fd_envois", "fd_parrains", "fd_recommandations"]) assert.ok(un("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", t), "table créée par la migration : " + t);
+  assert.deepEqual(B.db.prepare("PRAGMA table_info(nl_preuves)").all().map(x => x.name), ["id", "empreinte", "quand", "geste", "source", "version", "texte", "ip_hash"]);
+  { const lots = []; await NL.nlTables({ DB: { prepare: q => ({ q, bind() { return this; } }), batch: async l => lots.push(l) } }); await FD.fdTables({ DB: { prepare: q => ({ q, bind() { return this; } }), batch: async l => lots.push(l) } });
+    assert.deepEqual(lots.map(l => l.length), [NL.NL_SQL_TABLES.length, FD.FD_SQL_TABLES.length], "tables : un seul aller-retour par module"); }
+
+  /* --- 2. Inscription : refus, sans rien garder */
+  let r = await inscrire(BON, { origine: "https://ailleurs.example" }); assert.equal(r.status, 403);
+  r = await inscrire(BON, { origine: "" }); assert.equal(r.status, 403, "sans origine : refusé");
+  r = await inscrire({ ...BON, consentement: false }); assert.equal(r.status, 400); let j = await r.json(); assert.deepEqual([j.ok, j.etat], [false, "consentement"]); assert.match(j.erreur, /Cochez la case/);
+  r = await inscrire({ ...BON, consentement: undefined }); assert.equal(r.status, 400, "case absente : jamais présumée cochée");
+  r = await inscrire({ ...BON, courriel: "pas un courriel" }); assert.equal(r.status, 400); assert.equal((await r.json()).etat, "courriel");
+  r = await inscrire({ ...BON, version: "2020-01-01" }); assert.equal(r.status, 409, "texte de la case changé : la preuve garde le texte vu");
+  r = await inscrire({ ...BON, site_web: "http://robot.example" }); assert.equal(r.status, 200); assert.equal((await r.json()).ok, true, "champ piège : même réponse");
+  r = await inscrire(BON, { env: { ...e, ZEPTO_TOKEN: "" } }); assert.equal(r.status, 503, "sans courriel de confirmation, pas d'inscription");
+  r = await W2.fetch(new Request(API + "/infolettre", { method: "GET" }), e, ctx); assert.equal(r.status, 405);
+  r = await W2.fetch(new Request(API + "/infolettre", { method: "OPTIONS", headers: { Origin: "https://lmsdigital.ca" } }), e, ctx); assert.equal(r.status, 204); assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://lmsdigital.ca");
+  assert.deepEqual([nb("nl_abonnes"), nb("nl_preuves"), (await vider()).length], [0, 0, 0], "rien gardé, rien envoyé");
+
+  /* --- 3. Inscription valide : en attente, preuve complète, courriel de confirmation transactionnel */
+  const t0 = Date.now();
+  r = await inscrire(BON); assert.equal(r.status, 200); j = await r.json(); assert.equal(j.ok, true); assert.match(j.message, /Vérifiez vos courriels/);
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), "https://lmsdigital.ca");
+  const EMP = await DS.dsbEmpreinte(ADR);
+  let a = un("SELECT * FROM nl_abonnes"); assert.deepEqual([a.courriel, a.statut, a.source, a.empreinte, a.confirme_le, a.confirmations], [ADR, "attente", "pied", EMP, null, 1]);
+  let p = un("SELECT * FROM nl_preuves"); assert.deepEqual([p.empreinte, p.geste, p.source, p.version, p.texte], [EMP, "demande", "pied", FID.consentement.version, FID.consentement.texte], "preuve : source, version et texte exact de la case");
+  assert.ok(Date.parse(p.quand) >= t0 - 1000 && /^[0-9a-f]{64}$/.test(p.ip_hash) && !JSON.stringify(p).includes("9.9.9.1"), "preuve : date et heure, empreinte d'IP, jamais l'IP");
+  let m = await vider(); assert.equal(m.length, 1, "un seul courriel : la confirmation"); assert.equal(promo.length, 0);
+  assert.equal(m[0].to[0].email_address.address, ADR); assert.match(m[0].subject, /^Confirmez votre inscription à l'infolettre de LMS Digital$/);
+  const lienC = m[0].textbody.match(/https:\/\/api\.lmsdigital\.ca\/infolettre\/confirmer\?\S+/)[0];
+  assert.ok(m[0].textbody.includes(ST.LMS_IDENT) && /Se désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms/.test(m[0].textbody), "identification de l'expéditeur et lien de désabonnement");
+  assert.match(m[0].textbody, /valide 7 jours\. Vous n'avez rien demandé \? Ignorez ce courriel/);
+  assert.ok(m[0].mime_headers && m[0].mime_headers["List-Unsubscribe-Post"] === "List-Unsubscribe=One-Click");
+  // même adresse tout de suite : même réponse, pas de deuxième courriel (personne n'inonde la boîte d'un autre) ; la preuve n'est pas réécrite
+  r = await inscrire({ ...BON, courriel: ADR }); assert.equal(r.status, 200); assert.equal((await vider()).length, 0); assert.deepEqual([nb("nl_abonnes"), nb("nl_preuves")], [1, 1]);
+  // 10 minutes plus tard : un nouveau lien, 3 courriels au plus tant que l'adresse est en attente
+  B.db.prepare("UPDATE nl_abonnes SET dernier_envoi = ?").run(new Date(Date.now() - 11 * 6e4).toISOString());
+  r = await inscrire(BON, { ip: "9.9.9.2" }); assert.equal((await vider()).length, 1); assert.equal(un("SELECT confirmations FROM nl_abonnes").confirmations, 2);
+  B.db.prepare("UPDATE nl_abonnes SET dernier_envoi = ?, confirmations = 3").run(new Date(Date.now() - 11 * 6e4).toISOString());
+  r = await inscrire(BON, { ip: "9.9.9.2" }); assert.equal(r.status, 200); assert.equal((await vider()).length, 0, "3 confirmations au plus");
+  // formulaire sans script : une page, sans script ni témoin
+  r = await inscrire({ courriel: "sans.script@exemple.ca", consentement: "1", version: FID.consentement.version, source: "guide:guide-prix", site_web: "" }, { formulaire: true, ip: "9.9.9.3" });
+  let h = await r.text(); assert.equal(r.status, 200); assert.match(h, /<h1>Vérifiez vos courriels<\/h1>/); assert.ok(!/<script/i.test(h) && !r.headers.get("Set-Cookie")); garder("inscription-envoyee.html", h);
+  assert.match(r.headers.get("Content-Security-Policy"), /^default-src 'none'; style-src 'nonce-[0-9a-f]{32}'; form-action 'self'/);
+  assert.equal(un("SELECT source FROM nl_abonnes WHERE courriel = 'sans.script@exemple.ca'").source, "guide:guide-prix"); assert.equal((await vider()).length, 1);
+  r = await inscrire({ courriel: "x@exemple.ca", version: FID.consentement.version }, { formulaire: true, ip: "9.9.9.3" }); h = await r.text(); assert.equal(r.status, 400); assert.match(h, /Cochez la case/);
+  // limite par appareil : 5 par 10 minutes
+  for (let i = 0; i < 5; i++) assert.equal((await inscrire({ ...BON, courriel: `robot${i}@exemple.ca` }, { ip: "7.7.7.7" })).status, 200);
+  r = await inscrire({ ...BON, courriel: "robot9@exemple.ca" }, { ip: "7.7.7.7" }); assert.equal(r.status, 429); assert.equal((await r.json()).etat, "limite");
+  assert.equal(nb("nl_abonnes", "courriel = 'robot9@exemple.ca'"), 0); await vider();
+
+  /* --- 4. Double confirmation : le GET ne change rien, le POST confirme et garde la preuve */
+  let pg = await page(lienC); assert.equal(pg.r.status, 200); assert.match(pg.html, /<h1>Confirmer mon inscription<\/h1>/); assert.ok(pg.texte.includes(FID.consentement.texte), "la page redit le texte de la case"); garder("confirmer.html", pg.html);
+  assert.ok(!/<script/i.test(pg.html)); assert.equal(un("SELECT statut FROM nl_abonnes WHERE empreinte = ?", EMP).statut, "attente", "ouvrir le lien (antivirus, aperçu) ne confirme rien");
+  assert.equal((await page(lienC.replace(/t=[0-9a-f]{4}/, "t=0000"))).r.status, 400, "lien modifié");
+  assert.equal((await page(lienC.replace(/i=[0-9a-f]{4}/, "i=ffff"))).r.status, 400, "autre inscription : signature refusée");
+  { const exp = await NL.nlLienConfirmer(e, a.id, Date.now() - 8 * 864e5); assert.equal((await page(exp)).r.status, 410, "lien de plus de 7 jours"); }
+  pg = await poster(lienC); assert.equal(pg.r.status, 200); assert.match(pg.html, /<h1>Vous êtes inscrit à l'infolettre<\/h1>/); garder("confirmee.html", pg.html);
+  a = un("SELECT * FROM nl_abonnes WHERE empreinte = ?", EMP); assert.equal(a.statut, "confirme"); assert.ok(a.confirme_le);
+  assert.deepEqual(tous("SELECT geste, texte FROM nl_preuves WHERE empreinte = ? ORDER BY id", EMP).map(x => [x.geste, x.texte === FID.consentement.texte]), [["demande", true], ["demande", true], ["confirmation", true]]);
+  pg = await poster(lienC); assert.match(pg.html, /Vous êtes inscrit/); assert.equal(nb("nl_preuves", "geste = 'confirmation'"), 1, "confirmer deux fois : une seule preuve");
+  r = await inscrire(BON, { ip: "9.9.9.4" }); assert.equal(r.status, 200); assert.equal((await vider()).length, 0, "déjà inscrite : même réponse, aucun courriel");
+
+  /* --- 5. Centre de préférences : lien signé, sans mot de passe */
+  const lienP = await NL.nlLienPreferences(e, ADR);
+  assert.match(lienP, /^https:\/\/api\.lmsdigital\.ca\/preferences\?e=[0-9a-f]{32}&x=\d+&t=[0-9a-f]{32}$/); assert.ok(!lienP.includes("marie"), "jamais l'adresse dans le lien");
+  pg = await page(lienP); assert.equal(pg.r.status, 200); garder("preferences.html", pg.html);
+  for (const c of FID.categories) assert.ok(pg.texte.includes(c.nom) && new RegExp(`name="${c.id}" value="1" checked`).test(pg.html), "catégorie cochée par défaut pour une personne inscrite : " + c.id);
+  assert.ok(!/<script/i.test(pg.html) && /Me retirer de tout/.test(pg.html));
+  assert.equal((await page(lienP.replace(/e=[0-9a-f]{4}/, "e=0000"))).r.status, 400);
+  pg = await poster(lienP, "conseils=1&site=1"); assert.match(pg.html, /C'est enregistré/); assert.deepEqual(un("SELECT site, offres FROM nl_prefs WHERE empreinte = ?", EMP), { site: 1, offres: 0 });
+  assert.ok(/name="offres" value="1">/.test(pg.html) && /name="site" value="1" checked/.test(pg.html), "la page montre le choix enregistré"); assert.equal(un("SELECT statut FROM nl_abonnes WHERE empreinte = ?", EMP).statut, "confirme");
+  // une personne jamais inscrite (un client) : pas de case « conseils », un lien pour s'inscrire
+  const lienClient = await NL.nlLienPreferences(e, "client.sans.infolettre@exemple.ca"); pg = await page(lienClient);
+  assert.ok(!/name="conseils"/.test(pg.html) && /vous n'êtes pas inscrit à l'infolettre/.test(pg.texte) && /name="site" value="1" checked/.test(pg.html));
+
+  /* --- 6. Numéro mensuel : contenu assemblé tout seul */
+  const MARDI = new Date("2027-01-05T15:00:00Z");   // premier mardi de janvier 2027, 10 h à Gatineau
+  assert.deepEqual([NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-01-04T15:00:00Z"))), NL.nlApresPremierMardi(NL.nlQuand(MARDI)), NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-01-20T15:00:00Z"))),
+    NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-06-01T15:00:00Z"))), NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-02-01T15:00:00Z"))), NL.nlApresPremierMardi(NL.nlQuand(new Date("2027-02-02T15:00:00Z")))], [false, true, true, true, false, true]);
+  assert.deepEqual(NL.nlQuand(new Date("2027-01-05T03:30:00Z")), { jour: "2027-01-04", mois: "2027-01", h: 22, j: 4, jsem: 1 }, "heure du Québec");
+  assert.ok(GUIDES.length >= 10 && GUIDES.every(g => g.cle && g.chemin && g.titre && g.resume && /^\d{4}-\d{2}-\d{2}$/.test(g.publie)), "data/infolettre.json : fait par build.py depuis src/guides");
+  let c = NL.nlChoisir(GUIDES, {}, CAT, FID, "2027-01", MARDI);
+  const recent = [...GUIDES].sort((x, y) => y.publie.localeCompare(x.publie) || x.ordre - y.ordre)[0];
+  assert.equal(c.guide.cle, recent.cle, "le guide le plus récent jamais présenté"); assert.ok(c.conseil && c.conseil.cle !== c.guide.cle && c.conseil.conseil.texte, "le conseil vient d'un autre guide");
+  { const f = CAT.forfaits.find(x => x.id === c.offre.id); assert.deepEqual(c.offre, { id: f.id, nom: f.nom, texte: f.texte }, "offre réelle du catalogue : nom et description, jamais de montant");
+    const refait = NL.nlChoisir(GUIDES, {}, { ...CAT, forfaits: [{ id: "annuel", nom: "Annuel", texte: "Hébergement et domaine." }], solde: undefined }, FID, "2027-05", new Date("2027-05-04T15:00:00Z"));
+    assert.deepEqual(refait.offre, { id: "annuel", nom: "Annuel", texte: "Hébergement et domaine." }, "catalogue refait (autres forfaits, plus de solde) : l'offre suit le catalogue, rien ne casse"); }
+  assert.equal(NL.nlChoisir(GUIDES, { [recent.cle]: "2027-01-05T15:00:00.000Z" }, CAT, FID, "2027-02", MARDI).guide.cle !== recent.cle, true, "un guide déjà présenté ne revient pas");
+  assert.equal(NL.nlChoisir(GUIDES, Object.fromEntries(GUIDES.map(g => [g.cle, "2027-01-05T15:00:00.000Z"])), CAT, FID, "2027-02", MARDI), null, "tout est présenté : pas de numéro");
+  assert.equal(NL.nlChoisir(GUIDES.map(g => (g.cle === recent.cle ? { ...g, maj: "2027-03-01" } : g)), Object.fromEntries(GUIDES.map(g => [g.cle, "2027-01-05T15:00:00.000Z"])), CAT, FID, "2027-04", MARDI).guide.cle, recent.cle, "guide mis à jour depuis : présenté de nouveau");
+  const num = NL.nlNumero(c, "2027-01", { prefs: "https://api.lmsdigital.ca/preferences?e=x", desabo: "https://api.lmsdigital.ca/desabonnement?s=_lms" }, { inscrit: "2026-12-19T12:00:00Z" });
+  garder("numero.html", num.html); garder("numero.txt", num.texte);
+  assert.ok(num.objet.startsWith(c.guide.titre) && num.texte.includes(c.guide.resume) && num.texte.includes("https://lmsdigital.ca/" + c.guide.chemin) && num.texte.includes(c.conseil.conseil.texte));
+  assert.ok(num.texte.includes(ST.LMS_IDENT) && num.texte.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5") && /Se désabonner : https/.test(num.texte) && /Choisir ce que vous recevez : https/.test(num.texte) && /inscrit à l'infolettre de LMS Digital le 19 décembre 2026/.test(num.texte));
+  assert.ok(num.texte.includes(`Forfait ${c.offre.nom}`) && num.texte.includes(c.offre.texte) && /Son prix du jour est affiché sur le site\. Les forfaits et leurs prix : https:\/\/lmsdigital\.ca\/forfaits\//.test(num.texte), "offre du catalogue");
+  { const sansDesc = (num.texte + num.html).split(c.offre.texte).join(""); assert.ok(!/\d[\d\s\u00a0]*\$/.test(sansDesc) && !/lancement|rabais/i.test(sansDesc), "aucun montant ni solde écrit par le serveur : le prix se lit sur le site"); }
+  assert.ok(!/<img|<script|<s>|<del|line-through|http:\/\//i.test(num.html) && !/utm_|track|pixel/i.test(num.html + num.texte), "aucune image, aucun suivi, aucun prix barré");
+  assert.ok(num.html.includes("Se désabonner</a>") && num.html.includes("13952983 Canada inc.") && num.html.includes("Lire le guide"));
+  { const sans = NL.nlNumero(c, "2027-01", {}, { avecOffre: false }); assert.ok(!/OFFRE DU MOIS/.test(sans.texte) && !/offre du mois/i.test(sans.html) && /répondez « désabonner »/.test(sans.texte), "offres décochées : pas d'offre ; sans lien : la réponse « désabonner »"); }
+
+  /* --- 7. Mode « non branché » : rien ne part, tout est journalisé */
+  const O = { envoyerCourriel: null, catalogue: CAT, courriels: COUR, fidelite: FID, guides: GUIDES };
+  assert.deepEqual([NL.nlFournisseur({}, COUR).branche, NL.nlFournisseur({ INFOLETTRE_FOURNISSEUR: "brevo" }, COUR).branche, NL.nlFournisseur({ INFOLETTRE_FOURNISSEUR: "inconnu", INFOLETTRE_CLE: "x" }, COUR).branche,
+    NL.nlFournisseur({ INFOLETTRE_FOURNISSEUR: "Brevo", INFOLETTRE_CLE: "x" }, COUR).branche], [false, false, false, true]);
+  assert.deepEqual(await NL.nlFournisseur({}, COUR).envoyer({ a: "x@exemple.ca" }), { ok: false, non_branche: true });
+  let [bil, journal] = await silence(() => NL.nlMensuel(e, O, new Date("2027-01-04T15:00:00Z"))); assert.equal(bil.saute, "avant_premier_mardi");
+  [bil] = await silence(() => NL.nlMensuel(e, O, new Date("2027-01-05T07:00:00Z"))); assert.equal(bil.saute, "hors_heures");
+  [bil, journal] = await silence(() => NL.nlMensuel(e, O, MARDI));
+  assert.deepEqual([bil.numero, bil.etat, bil.destinataires, bil.guide], ["2027-01", "non_branche", 1, recent.cle]); assert.ok(journal.some(l => /fournisseur d'envoi non branché .* Rien n'est parti : 1 destinataire/.test(l)));
+  assert.deepEqual([promo.length, (await vider()).length, nb("nl_envois")], [0, 0, 0], "non branché : aucun appel réseau, aucun envoi noté");
+  assert.deepEqual(un("SELECT etat, guide, destinataires, envoyes FROM nl_numeros WHERE numero = '2027-01'"), { etat: "non_branche", guide: recent.cle, destinataires: 1, envoyes: 0 });
+  [bil, journal] = await silence(() => NL.nlMensuel(e, O, new Date("2027-01-05T16:00:00Z"))); assert.equal(bil.etat, "non_branche"); assert.equal(journal.length, 0, "le journal le dit une fois par mois, pas à chaque heure");
+
+  /* --- 8. Fournisseur branché : seuls les inscrits confirmés, une seule fois chacun */
+  const eB = { ...e, INFOLETTRE_FOURNISSEUR: "brevo", INFOLETTRE_CLE: "xkeysib-test" };
+  const abonner = (courriel, { jours = 5, statut = "confirme" } = {}) => DS.dsbEmpreinte(courriel).then(emp => { const q = new Date(+MARDI - jours * 864e5).toISOString();
+    ins("nl_abonnes", { id: createHashNL(courriel), empreinte: emp, courriel, statut, source: "test", cree: q, confirme_le: statut === "confirme" ? q : null, maj: q }); return emp; });
+  const { createHash } = await import("node:crypto"); function createHashNL(s) { return createHash("md5").update(s).digest("hex"); }
+  B.db.prepare("DELETE FROM nl_abonnes WHERE statut = 'attente'").run();
+  const EMP2 = await abonner("deux@exemple.ca"); await abonner("attente@exemple.ca", { statut: "attente" });
+  const EMP3 = await abonner("exclu@exemple.ca", { jours: 9 }); ins("desabonnements", { site_id: "_lms", empreinte: EMP3, quand: new Date(+MARDI - 2 * 864e5).toISOString(), source: "un_clic" });
+  // réinscrite APRÈS s'être désabonnée de tout : nouveau consentement exprès, elle reçoit l'infolettre
+  const EMP4 = await abonner("revenue@exemple.ca", { jours: 1 }); ins("desabonnements", { site_id: "_lms", empreinte: EMP4, quand: new Date(+MARDI - 30 * 864e5).toISOString(), source: "lien" });
+  B.c.n = 0;
+  [bil, journal] = await silence(() => NL.nlMensuel(eB, O, new Date("2027-01-05T17:00:00Z")));
+  assert.deepEqual([bil.etat, bil.envoyes, bil.echecs, bil.retires], ["en_cours", 3, 0, 1], "branché depuis : le numéro du mois part ; la personne désabonnée est retirée d'abord");
+  assert.ok(B.c.n <= 5, "sous-requêtes D1 d'un passage : " + B.c.n);
+  assert.deepEqual(promo.map(x => x.b.to[0].email).sort(), [ADR, "deux@exemple.ca", "revenue@exemple.ca"].sort()); assert.equal((await vider()).length, 0, "jamais par ZeptoMail");
+  assert.deepEqual(un("SELECT statut, courriel FROM nl_abonnes WHERE empreinte = ?", EMP3), { statut: "retire", courriel: null }, "désabonné : adresse effacée tout de suite");
+  { const x = promo.find(y => y.b.to[0].email === ADR), y = promo.find(z => z.b.to[0].email === "deux@exemple.ca");
+    assert.equal(x.url, "https://api.brevo.com/v3/smtp/email"); assert.equal(x.h["api-key"], "xkeysib-test"); assert.deepEqual(x.b.sender, { email: "info@lmsdigital.ca", name: "LMS Digital" });
+    assert.ok(x.b.subject.includes(recent.titre.replace(/ ([:;?!])/g, "\u00a0$1")) || x.b.subject.includes(recent.titre)); assert.ok(x.b.htmlContent.includes("<!doctype html>") && x.b.textContent.includes("LE GUIDE DU MOIS"));
+    assert.ok(!/OFFRE DU MOIS/.test(x.b.textContent) && /OFFRE DU MOIS/.test(y.b.textContent), "offres décochées au centre de préférences : pas d'offre pour elle");
+    assert.equal(x.b.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+    const lienD = x.b.headers["List-Unsubscribe"].slice(1, -1), v = await DS.dsbVerifier(e, new URL(lienD).searchParams); assert.deepEqual([v.site, v.empreinte], ["_lms", EMP], "lien de désabonnement de desabo.js, signé pour cette adresse");
+    assert.ok(x.b.textContent.includes("Se désabonner\u00a0: " + lienD) && /Choisir ce que vous recevez\u00a0: https:\/\/api\.lmsdigital\.ca\/preferences\?e=/.test(x.b.textContent));
+    assert.ok(/\u00a0:/.test(x.b.textContent) && !/ [:;?!»]/.test(x.b.textContent.replace(/https?:\S+/g, "")), "typographie québécoise appliquée comme pour ZeptoMail");
+    // désabonnement en un clic depuis l'infolettre (RFC 8058) : exclusion immédiate, retrait au passage suivant, plus jamais d'envoi
+    promo.length = 0;
+    const d = await poster(lienD, "List-Unsubscribe=One-Click"); assert.equal(d.r.status, 200); assert.match(d.texte, /l'infolettre, le suivi et le bilan annuel de votre site, les offres/); }
+  [bil] = await silence(() => NL.nlMensuel(eB, O, new Date("2027-01-05T18:00:00Z"))); assert.deepEqual([bil.etat, bil.retires], ["termine", 1]); assert.equal(promo.length, 0, "deuxième passage : personne ne reçoit deux fois le même numéro");
+  assert.deepEqual(un("SELECT statut, courriel, retire_le IS NOT NULL AS r FROM nl_abonnes WHERE empreinte = ?", EMP), { statut: "retire", courriel: null, r: 1 });
+  assert.deepEqual(un("SELECT etat, envoyes, echecs, fournisseur FROM nl_numeros WHERE numero = '2027-01'"), { etat: "termine", envoyes: 3, echecs: 0, fournisseur: "brevo" });
+  [bil] = await silence(() => NL.nlMensuel(eB, O, new Date("2027-01-12T18:00:00Z"))); assert.equal(bil.etat, "termine"); assert.equal(promo.length, 0, "au plus un numéro par mois");
+  // février : le guide suivant ; lot de NL_LOT ; un refus du fournisseur n'est jamais repris
+  for (let i = 0; i < NL.NL_LOT + 3; i++) await abonner(`lot${String(i).padStart(2, "0")}@exemple.ca`, { jours: 3 });
+  repPromo = url => (promo.length === 2 ? new Response(JSON.stringify({ message: "Adresse refusée" }), { status: 400 }) : new Response("{}", { status: 201 }));
+  const FEV = new Date("2027-02-02T15:00:00Z");
+  [bil, journal] = await silence(() => NL.nlMensuel(eB, O, FEV)); assert.deepEqual([bil.numero, bil.envoyes, bil.echecs], ["2027-02", NL.NL_LOT - 1, 1]); assert.ok(journal.some(l => /1 envoi\(s\) refusé\(s\) par brevo/.test(l)));
+  assert.notEqual(un("SELECT guide FROM nl_numeros WHERE numero = '2027-02'").guide, recent.cle, "février : un autre guide");
+  repPromo = () => new Response("{}", { status: 201 });
+  [bil] = await silence(() => NL.nlMensuel(eB, O, new Date(+FEV + 36e5))); assert.equal(bil.envoyes, 5, "le reste au passage suivant (2 inscrits d'avant + 3)");
+  [bil] = await silence(() => NL.nlMensuel(eB, O, new Date(+FEV + 72e5))); assert.equal(bil.etat, "termine");
+  assert.equal(promo.length, NL.NL_LOT + 5); assert.equal(new Set(promo.map(x => x.b.to[0].email)).size, NL.NL_LOT + 5, "chacun une seule fois");
+  assert.deepEqual(un("SELECT envoyes, echecs FROM nl_numeros WHERE numero = '2027-02'"), { envoyes: NL.NL_LOT + 4, echecs: 1 });
+  // Resend : même interface, autre forme d'appel
+  promo.length = 0;
+  { const fr = NL.nlFournisseur({ INFOLETTRE_FOURNISSEUR: "resend", INFOLETTRE_CLE: "re_test" }, COUR); r = await fr.envoyer({ a: "x@exemple.ca", objet: "Objet : test", texte: "Texte", html: "<p>Texte</p>", entetes: { "List-Unsubscribe": "<https://x>" }, etiquette: "infolettre", idem: "cle-1" });
+    assert.equal(r.ok, true); const x = promo[0]; assert.equal(x.url, "https://api.resend.com/emails"); assert.equal(x.h.Authorization, "Bearer re_test"); assert.equal(x.h["Idempotency-Key"], "cle-1");
+    assert.deepEqual([x.b.from, x.b.to, x.b.reply_to, x.b.subject], ["LMS Digital <info@lmsdigital.ca>", ["x@exemple.ca"], "info@lmsdigital.ca", "Objet\u00a0: test"]); promo.length = 0; }
+
+  /* --- 9. Purge : 7 jours sans confirmation, preuve 3 ans après le retrait */
+  const MAINT = new Date("2027-02-10T07:17:00Z"), il = jrs => new Date(+MAINT - jrs * 864e5).toISOString();
+  ins("nl_abonnes", { id: "a".repeat(32), empreinte: "e".repeat(31) + "1", courriel: "vieille.attente@exemple.ca", statut: "attente", source: "pied", cree: il(8), maj: il(8) });
+  ins("nl_preuves", { empreinte: "e".repeat(31) + "1", quand: il(8), geste: "demande", source: "pied", version: "v", texte: "t", ip_hash: "h" });
+  ins("nl_abonnes", { id: "b".repeat(32), empreinte: "e".repeat(31) + "2", courriel: "jeune.attente@exemple.ca", statut: "attente", source: "pied", cree: il(6), maj: il(6) });
+  ins("nl_abonnes", { id: "c".repeat(32), empreinte: "e".repeat(31) + "3", courriel: null, statut: "retire", source: "pied", cree: il(1500), retire_le: il(1100), maj: il(1100) });
+  ins("nl_preuves", { empreinte: "e".repeat(31) + "3", quand: il(1500), geste: "demande", source: "pied", version: "v", texte: "t", ip_hash: "h" });
+  ins("nl_limites", { cle: "10|vieux", n: 3, expire: il(1) });
+  const preuvesMarie = nb("nl_preuves", "empreinte = ?", EMP);
+  B.c.n = 0; let [pu] = await silence(() => NL.nlPurger(e, MAINT)); assert.equal(B.c.n, 1, "purge : un seul aller-retour");
+  assert.deepEqual([pu.jamais_confirmees, pu.retraits_echus, pu.preuves], [2, 1, 8], "2 inscriptions jamais confirmées (plus de 7 jours), 1 retrait de plus de 3 ans, et les preuves des demandes jamais confirmées");
+  assert.equal(nb("nl_preuves", "empreinte NOT IN (SELECT empreinte FROM nl_abonnes)"), 0, "aucune preuve orpheline : une demande jamais confirmée ne laisse rien");
+  assert.deepEqual([nb("nl_abonnes", "courriel = 'vieille.attente@exemple.ca'"), nb("nl_abonnes", "courriel = 'jeune.attente@exemple.ca'"), nb("nl_abonnes", "id = ?", "c".repeat(32)), nb("nl_limites", "cle = '10|vieux'")], [0, 1, 0, 0]);
+  assert.equal(nb("nl_preuves", "empreinte = ?", EMP), preuvesMarie, "retirée il y a un mois : sa preuve reste (3 ans)"); assert.ok(preuvesMarie >= 3);
+
+  /* --- 10. Fidélisation : ce qui est dû, à qui, par quel canal */
+  const T = new Date("2027-06-15T15:00:00Z"), J = jrs => new Date(+T - jrs * 864e5).toISOString(), jour = jrs => J(jrs).slice(0, 10);
+  const client = (id, { enLigne, contact = id.slice(-4).toLowerCase() + "@client.exemple.ca", nom = "Julie Roy", abonnement = null, paye = 20, statut = "client", actif = 1, domaine = "exemple-" + id.slice(-4).toLowerCase() + ".ca", expire = "2028-01-15" } = {}) => {
+    const s = id.toLowerCase();
+    ins("demandes", { id, recu: J(400), statut, entreprise: "Entreprise " + id.slice(-4), nom, contact, region: "QC", total: 1000, mensuel: 0, donnees: "{}", ip_hash: "h" });
+    ins("sites", { id: s, nom: "Entreprise " + id.slice(-4), domaines: JSON.stringify([domaine]), courriel: "info@" + domaine, actif, cree: J(400) });
+    ins("surveillance", { site_id: s, en_ligne: enLigne == null ? null : J(enLigne), domaine_expire: expire });
+    if (paye != null) ins("factures", { id: "in_" + id, demande: id, type: "solde", statut: "paid", montant: 500, numero: "N-" + id, client: "cus_" + id.slice(-4), cree: J(paye) });
+    if (abonnement) ins("factures", { id: "sub_" + id, demande: id, type: "abonnement", statut: abonnement, montant: 39, client: "cus_" + id.slice(-4), cree: J(paye ?? 30) });
+    return s;
+  };
+  const s30 = client("LMS-270501-J030", { enLigne: 32, abonnement: "active" });
+  for (let i = 0; i < 31; i++) ins("surveillance_jours", { site_id: s30, jour: jour(i), verifs: 288, reussites: i === 3 ? 286 : 288 });
+  for (let i = 0; i < 4; i++) ins("messages", { site: s30, recu: J(i + 1), donnees: "{}", ip_hash: "h" });
+  client("LMS-270501-TEL1", { enLigne: 33, contact: "819 555-0101" });
+  client("LMS-270501-FERM", { enLigne: 33, statut: "fermee" });
+  client("LMS-270501-TROP", { enLigne: 5 });
+  client("LMS-270501-VIEU", { enLigne: 200 });                                                 // fenêtre des 30 jours passée : rien de rétroactif
+  const x30 = { id: "LMS-270501-J030", en_ligne: J(32), deja: "", dernier_envoi: null, abonnements: "active" };
+  assert.deepEqual(FD.fdDus(x30, {}, FID, T, false).dus.map(d => d.type), ["j30"]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(20) }, { AVIS_GOOGLE: "https://g.page/r/abc/review" }, FID, T, false), { dus: [], attente: [{ type: "avis", periode: "1", cle: "avis|LMS-270501-J030|1" }] }, "promotionnel sans fournisseur : en attente, jamais dû");
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(20) }, { AVIS_GOOGLE: "https://g.page/r/abc/review" }, FID, T, true).dus.map(d => d.type), ["avis"]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(20) }, {}, FID, T, true).dus, [], "sans AVIS_GOOGLE : jamais de demande d'avis (jamais un faux lien)");
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(70), abonnements: "" }, {}, FID, T, true).dus.map(d => d.type), ["forfait"]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(70), abonnements: "canceled,active" }, {}, FID, T, true).dus, [], "abonnement actif : pas d'offre de forfait ; programme inactif : pas d'invitation");
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(370) }, {}, FID, T, false).dus.map(d => [d.type, d.periode]), [["bilan", "1"]]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(365 * 2 + 10) }, {}, FID, T, false).dus.map(d => [d.type, d.periode]), [["bilan", "2"]]);
+  assert.deepEqual(FD.fdDus({ ...x30, en_ligne: J(420) }, {}, FID, T, false).dus, [], "plus de 30 jours après l'anniversaire : rien");
+  assert.deepEqual(FD.fdDus({ ...x30, dernier_envoi: J(10) }, {}, FID, T, false).dus, [], "jamais deux messages en moins de 14 jours");
+  assert.deepEqual(FD.fdDus({ ...x30, deja: "j30|LMS-270501-J030|1" }, {}, FID, T, false).dus, [], "déjà envoyé : jamais deux fois");
+  assert.deepEqual([FD.fdAnniversaire("2026-06-15T15:00:00Z", T), FD.fdAnniversaire("2026-06-16T15:00:00Z", T)], [{ ans: 1, depuis: 0 }, { ans: 0, depuis: -1 }]);
+
+  const envoyerZ = [], OF = { ...O, envoyerCourriel: async (ev, msg) => { envoyerZ.push(msg); return reponseZ(msg); } }; let reponseZ = () => ({ ok: true, status: 201 });
+  B.c.n = 0;
+  [bil, journal] = await silence(() => FD.fdSuivi(e, OF, T));
+  assert.deepEqual([bil.clients, bil.envoyes, bil.exclus], [3, { j30: 1 }, 0], "clients en ligne depuis 10 jours ou plus, encore clients (ni le dossier fermé, ni le site de 5 jours)");
+  assert.ok(B.c.n <= 5, "sous-requêtes D1 du passage : " + B.c.n);
+  assert.equal(envoyerZ.length, 1); m = envoyerZ[0]; garder("j30.txt", m.objet + "\n\n" + m.corps);
+  assert.deepEqual([m.a, m.priorite, m.differer, m.desabo], ["j030@client.exemple.ca", "bas", false, { site: "_lms", type: "lms_suivi_site" }], "suivi : non essentiel, jamais mis en file");
+  assert.equal(m.objet, "Votre site a 30 jours · exemple-j030.ca"); assert.match(m.corps, /^Bonjour Julie,/);
+  assert.ok(m.corps.includes(`Disponibilité : 99,97 % (${new Intl.NumberFormat("fr-CA").format(8928)} vérifications automatiques, jour et nuit).`), "disponibilité mesurée, arrondie vers le bas : " + m.corps);
+  assert.ok(m.corps.includes("Formulaire de contact : 4 messages vous ont été transmis depuis la mise en ligne.") && m.corps.includes("Nom de domaine : prochain renouvellement le 15 janvier 2028."));
+  assert.ok(/Ce bilan ne compte pas vos visiteurs/.test(m.corps) && /Choisir ce que vous recevez : https:\/\/api\.lmsdigital\.ca\/preferences\?e=/.test(m.corps) && m.corps.includes("dossier LMS-270501-J030"));
+  assert.deepEqual(tous("SELECT cle, etat FROM fd_envois ORDER BY cle"), [{ cle: "j30|LMS-270501-J030|1", etat: "envoye" }, { cle: "j30|LMS-270501-TEL1|1", etat: "sans_courriel" }]);
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 36e5))); assert.equal(envoyerZ.length, 1, "passage suivant : rien de plus");
+  // le vrai envoi (index.js › envoyerCourriel) : pied légal et lien de désabonnement ajoutés, type non essentiel retenu pour une personne désabonnée
+  assert.deepEqual([DS.DSB_TYPES.lms_suivi_site, DS.DSB_TYPES.lms_infolettre_confirmation], [false, true]);
+  // sans donnée, la ligne n'existe pas : site non surveillé, aucun message, domaine inconnu
+  { const t = FD.fdCourrielJ30({ id: "LMS-1", nom: "", domaines: "[]", en_ligne: J(31), verifs: null, reussites: null, messages: 0, domaine_expire: null }, T).corps;
+    assert.ok(/^Bonjour,/.test(t) && !/Disponibilité/.test(t) && !/Nom de domaine/.test(t) && /aucun message reçu depuis la mise en ligne/.test(t)); }
+  // désabonné, catégorie décochée, relation d'affaires éteinte : notés, jamais envoyés
+  const cD = client("LMS-270502-DESA", { enLigne: 35 }), cP = client("LMS-270502-PREF", { enLigne: 36 }), cV = client("LMS-270502-SANS", { enLigne: 37, paye: 800 });
+  ins("desabonnements", { site_id: "_lms", empreinte: await DS.dsbEmpreinte("desa@client.exemple.ca"), quand: J(1), source: "lien" });
+  ins("nl_prefs", { empreinte: await DS.dsbEmpreinte("pref@client.exemple.ca"), site: 0, offres: 1, maj: J(1) });
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 72e5)));
+  assert.deepEqual([bil.exclus, bil.sans_consentement, bil.envoyes], [2, 1, {}]); assert.equal(envoyerZ.length, 1);
+  assert.deepEqual(tous("SELECT demande, etat FROM fd_envois WHERE demande LIKE 'LMS-270502-%' ORDER BY demande"), [{ demande: "LMS-270502-DESA", etat: "exclu" }, { demande: "LMS-270502-PREF", etat: "exclu" }, { demande: "LMS-270502-SANS", etat: "sans_consentement" }]);
+  void cD; void cP; void cV;
+  // plafond du jour atteint : relâché, repris au passage suivant
+  client("LMS-270503-PLAF", { enLigne: 38 }); reponseZ = () => ({ ok: false, plafond: true });
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 108e5))); assert.equal(bil.reportes, 1); assert.equal(nb("fd_envois", "demande = 'LMS-270503-PLAF'"), 0);
+  reponseZ = () => ({ ok: true, status: 201 });
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 144e5))); assert.deepEqual(bil.envoyes, { j30: 1 }); assert.equal(un("SELECT etat FROM fd_envois WHERE demande = 'LMS-270503-PLAF'").etat, "envoye");
+  // bilan annuel
+  const sAn = client("LMS-260601-BILA", { enLigne: 366, abonnement: "active", paye: 15 }); envoyerZ.length = 0;
+  for (let i = 0; i < 40; i++) ins("surveillance_jours", { site_id: sAn, jour: jour(i * 9), verifs: 288, reussites: 288 });
+  ins("modif_demandes", { id: sAn + "/2027-03-01-1", site_id: sAn, jour: "2027-03-01", n: 1, mois: "2027-03", recue: J(100), statut: "faite", description: "x", maj: J(99) });
+  [bil] = await silence(() => FD.fdSuivi(e, OF, new Date(+T + 18e6))); assert.deepEqual(bil.envoyes, { bilan: 1 }); m = envoyerZ[0]; garder("bilan-annuel.txt", m.objet + "\n\n" + m.corps);
+  assert.equal(m.objet, "Bilan annuel de votre site · exemple-bila.ca · 1 an");
+  assert.ok(/en ligne depuis 1 an \(mise en ligne le 14 juin 2026\)/.test(m.corps) && /Disponibilité : 100,00 %/.test(m.corps) && /Demandes de modifications traitées : 1\./.test(m.corps) && /Forfait : actif\./.test(m.corps) && /À vérifier une fois par année/.test(m.corps), m.corps);
+  assert.equal(un("SELECT cle FROM fd_envois WHERE demande = 'LMS-260601-BILA'").cle, "bilan|LMS-260601-BILA|1");
+
+  /* --- 11. Messages promotionnels : jamais par ZeptoMail ; sans fournisseur, ils attendent */
+  client("LMS-270520-AVIS", { enLigne: 12 }); client("LMS-270401-FORF", { enLigne: 70 }); envoyerZ.length = 0; promo.length = 0;
+  const eAvis = { ...e, AVIS_GOOGLE: "https://g.page/r/abc123/review" }, T2 = new Date(+T + 216e5 - 216e5 + 3 * 36e5);
+  [bil] = await silence(() => FD.fdSuivi(eAvis, OF, T2)); assert.equal(bil.attente_fournisseur, 2, "avis et forfait attendent le fournisseur"); assert.deepEqual([promo.length, envoyerZ.length, nb("fd_envois", "type IN ('avis', 'forfait')")], [0, 0, 0]);
+  [bil] = await silence(() => FD.fdSuivi({ ...eAvis, INFOLETTRE_FOURNISSEUR: "brevo", INFOLETTRE_CLE: "k" }, OF, T2));
+  assert.deepEqual([bil.envoyes, bil.attente_fournisseur, envoyerZ.length, promo.length], [{ avis: 1, forfait: 1 }, 0, 0, 2]);
+  { const av = promo.find(x => /avis/.test(x.b.subject)), fo = promo.find(x => /nos forfaits/.test(x.b.subject)); garder("avis.html", av.b.htmlContent); garder("forfait.html", fo.b.htmlContent);
+    assert.equal(av.b.to[0].email, "avis@client.exemple.ca"); assert.ok(av.b.textContent.includes("https://g.page/r/abc123/review") && /rien n'est offert en échange/.test(av.b.textContent));
+    for (const x of [av, fo]) { assert.ok(x.b.textContent.includes(ST.LMS_IDENT.split("\n")[1].replace(/ ([:;?!])/g, "\u00a0$1")) || x.b.textContent.includes("1 Lanctot, Gatineau (Québec) J8Y 1B5"), "identification de l'expéditeur");
+      assert.ok(/Se désabonner\u00a0: https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms/.test(x.b.textContent) && /Choisir ce que vous recevez\u00a0: https/.test(x.b.textContent) && x.b.headers["List-Unsubscribe"]);
+      assert.ok(!/<img|<script/i.test(x.b.htmlContent) && x.b.htmlContent.includes("Se désabonner")); }
+    for (const f of CAT.forfaits.slice(0, 3)) assert.ok(fo.b.textContent.replace(/\u00a0/g, " ").includes(`- ${f.nom} : ${f.texte}`.replace(/\u00a0/g, " ")), "forfait du catalogue, tel quel : " + f.id);
+    assert.ok(/Sans engagement/.test(fo.b.textContent) && fo.b.textContent.includes("https://lmsdigital.ca/forfaits/") && /Vous n'avez pas de forfait\./.test(fo.b.textContent)); }
+  { const t = FD.fdTextePromo("forfait", { id: "X", nom: "A B", domaines: '["x.ca"]', en_ligne: J(70) }, {}, { forfaits: [{ id: "annuel", nom: "Forfait annuel", texte: "Hébergement, domaine, sécurité, surveillance." }] }, FID).lignes.join("\n");
+    assert.ok(t.includes("- Forfait annuel : Hébergement, domaine, sécurité, surveillance.") && !/\$|par mois|lancement/.test(t), "catalogue refait, sans solde : le message suit, sans montant"); }
+
+  /* --- 12. Recommandation : inactive tant que Simon n'a pas décidé ; active : code, attribution, crédit Stripe une seule fois */
+  assert.deepEqual([FD.fdProgramme(FID), FD.fdProgramme({ recommandation: { actif: true, credit_cents: 0 } }), FD.fdProgramme({ recommandation: { actif: true, credit_cents: 5000, max_par_an: 2 } })], [null, null, { credit: 5000, max: 2 }]);
+  assert.deepEqual(await FD.fdRecommandations(e, OF, T), { saute: "programme_inactif" }); assert.equal(nb("fd_parrains"), 0, "programme inactif : aucun code");
+  const FIDA = { ...FID, recommandation: { actif: true, credit_cents: 5000, max_par_an: 2 } }, OA = { ...OF, fidelite: FIDA }, eP = { ...e, INFOLETTRE_FOURNISSEUR: "brevo", INFOLETTRE_CLE: "k", STRIPE_KEY: "rk_test" };
+  client("LMS-270425-PARR", { enLigne: 50 }); promo.length = 0;
+  [bil] = await silence(() => FD.fdSuivi(eP, OA, T2)); assert.deepEqual(bil.envoyes, { recommandation: 1 });
+  const CODE = un("SELECT code FROM fd_parrains WHERE demande = 'LMS-270425-PARR'").code; assert.match(CODE, FD.FD_CODE);
+  assert.ok(promo[0].b.textContent.includes("https://lmsdigital.ca/soumission/?ref=" + CODE) && /crédit de 50\u00a0\$ est porté à votre compte/.test(promo[0].b.textContent) && /Au plus 2 crédits par année/.test(promo[0].b.textContent)); garder("recommandation.html", promo[0].b.htmlContent);
+  const filleul = (id, contact, { code = CODE, solde = true, recu = J(-1) } = {}) => { ins("demandes", { id, recu, statut: "client", entreprise: "Filleul", nom: "Marc", contact, region: "QC", total: 900, mensuel: 0, donnees: JSON.stringify({ parrain: code }), ip_hash: "z" });
+    ins("factures", { id: "in_d_" + id, demande: id, type: "depot", statut: "paid", montant: 450, client: "cus_f", cree: recu }); if (solde) ins("factures", { id: "in_s_" + id, demande: id, type: "solde", statut: "paid", montant: 450, client: "cus_f", cree: recu }); };
+  filleul("LMS-270616-FIL1", "marc@filleul.exemple.ca");
+  filleul("LMS-270616-AUTO", "PARR@client.exemple.ca");                                        // la même personne : pas de crédit pour soi-même
+  filleul("LMS-270616-FAUX", "x@filleul.exemple.ca", { code: "ZZZZZZZZ" });                    // code inconnu
+  filleul("LMS-270616-DEPO", "y@filleul.exemple.ca", { solde: false });                        // dépôt seulement : pas encore payé au complet
+  filleul("LMS-270101-AVAN", "w@filleul.exemple.ca", { recu: J(300) });                        // demande d'avant le code
+  const T3 = new Date(+T + 2 * 864e5); envoyerZ.length = 0;
+  [bil] = await silence(() => FD.fdRecommandations(eP, OA, T3)); assert.deepEqual(bil, { inscrites: 2, accordees: 1 });
+  assert.deepEqual(credits, [{ client: "cus_PARR", idem: "lms-recommandation-LMS-270616-FIL1", p: { amount: "-5000", currency: "cad", description: "Recommandation LMS-270616-FIL1 : merci" } }], "crédit au solde Stripe du client qui recommande");
+  assert.deepEqual(tous("SELECT filleul, parrain, etat, credit_cents, stripe_id FROM fd_recommandations ORDER BY filleul"), [{ filleul: "LMS-270616-DEPO", parrain: "LMS-270425-PARR", etat: "inscrite", credit_cents: null, stripe_id: null },
+    { filleul: "LMS-270616-FIL1", parrain: "LMS-270425-PARR", etat: "accordee", credit_cents: 5000, stripe_id: "cbtxn_test_1" }]);
+  assert.equal(envoyerZ.length, 1); assert.deepEqual([envoyerZ[0].a, envoyerZ[0].objet.replace(/\u00a0/g, " "), envoyerZ[0].desabo], ["parr@client.exemple.ca", "Merci : 50 $ de crédit à votre compte", undefined], "avis sur son compte : essentiel");
+  assert.ok(!/Filleul|marc@/.test(envoyerZ[0].corps), "jamais le nom ni l'adresse de l'entreprise recommandée");
+  [bil] = await silence(() => FD.fdRecommandations(eP, OA, new Date(+T3 + 36e5))); assert.deepEqual([bil.accordees, credits.length], [0, 1], "jamais deux crédits pour le même projet");
+  // plafond par année
+  ins("fd_recommandations", { filleul: "LMS-X1", parrain: "LMS-270425-PARR", code: CODE, cree: J(5), etat: "accordee", credit_cents: 5000, maj: J(5) });
+  ins("factures", { id: "in_s2", demande: "LMS-270616-DEPO", type: "solde", statut: "paid", montant: 450, client: "cus_f", cree: J(0) });
+  [bil] = await silence(() => FD.fdRecommandations(eP, OA, new Date(+T3 + 72e5))); assert.equal(bil.plafond, 1); assert.equal(credits.length, 1); assert.equal(un("SELECT etat FROM fd_recommandations WHERE filleul = 'LMS-270616-DEPO'").etat, "plafond");
+
+  /* --- 13. Tâche horaire, purge des dossiers détruits, compteurs de /admin sans donnée nominative */
+  client("LMS-270515-REEL", { enLigne: 31 }); await vider();
+  [bil] = await silence(() => W2.scheduled({ cron: NL.NL_CRON, scheduledTime: +new Date("2027-06-16T15:43:00Z") }, e));
+  m = await vider(); assert.equal(m.length, 1, "le vrai envoi (index.js › envoyerCourriel) : un courriel de suivi"); assert.equal(m[0].to[0].email_address.address, "reel@client.exemple.ca");
+  assert.ok(m[0].textbody.includes(ST.LMS_IDENT) && /Pour ne plus recevoir de courriels de notre part, utilisez le lien ci-dessous ou répondez « désabonner »\.\nSe désabonner : https:\/\/api\.lmsdigital\.ca\/desabonnement\?s=_lms/.test(m[0].textbody) && m[0].mime_headers["List-Unsubscribe"], "pied légal et désabonnement en un clic ajoutés à l'envoi");
+  assert.equal(un("SELECT etat FROM fd_envois WHERE demande = 'LMS-270515-REEL'").etat, "envoye");
+  const etatF = JSON.parse(un("SELECT valeur FROM etat WHERE cle = 'fidelite_bilan'").valeur);
+  assert.ok(etatF.quand === "2027-06-16T15:43:00.000Z" && etatF.infolettre && etatF.suivi && etatF.recommandations.saute === "programme_inactif", "tâche « 43 * * * * » : les trois parties, bilan gardé");
+  assert.ok(readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8").includes(`crons = ["17 7 * * *", "*/5 * * * *", "${NL.NL_CRON}"]`), "wrangler.toml : la tâche horaire est déclarée");
+  [bil] = await silence(() => W2.scheduled({ cron: NL.NL_CRON, scheduledTime: +new Date("2027-06-16T03:43:00Z") }, e)); assert.equal(JSON.parse(un("SELECT valeur FROM etat WHERE cle = 'fidelite_bilan'").valeur).suivi, undefined, "la nuit : aucun message aux clients");
+  B.db.prepare("DELETE FROM demandes WHERE id = 'LMS-270503-PLAF'").run(); await FD.fdPurger(e); assert.equal(nb("fd_envois", "demande = 'LMS-270503-PLAF'"), 0, "dossier détruit : ses traces partent");
+  assert.equal((await adm("/admin/fidelite", "")).status, 401); assert.equal((await adm("/admin/infolettre", "")).status, 401);
+  r = await adm("/admin/fidelite"); assert.equal(r.status, 200); const tF = await r.text(); j = JSON.parse(tF);
+  assert.ok(!/@|exemple|[0-9a-f]{32}|Julie|Entreprise/.test(tF), "compteurs : aucune adresse, aucune empreinte, aucun nom");
+  assert.deepEqual([j.infolettre.confirmes, j.infolettre.attente, j.infolettre.fournisseur], [nb("nl_abonnes", "statut = 'confirme'"), nb("nl_abonnes", "statut = 'attente'"), { nom: null, branche: false, courriel_confirmation: true }]);
+  assert.ok(j.infolettre.retires >= 2 && j.infolettre.numeros[0].numero === "2027-06" && j.infolettre.numeros.some(x => x.numero === "2027-01" && x.envoyes === 3) && j.infolettre.preferences.sans_offres === 1 && j.infolettre.numeros[0].etat === "non_branche");
+  assert.deepEqual([j.fidelite.messages.j30.envoye, j.fidelite.messages.bilan.envoye, j.fidelite.messages.avis.envoye, j.fidelite.messages.j30.exclu, j.fidelite.recommandation.actif, j.fidelite.recommandation.etats.accordee.cents], [2, 1, 1, 2, false, 10000]);
+  r = await adm("/admin/infolettre"); assert.deepEqual((await r.json()).infolettre.confirmes, j.infolettre.confirmes);
+  j = await (await adm("/admin/demandes")).json(); assert.ok(j.infolettre && j.fidelite && typeof j.infolettre.confirmes === "number", "/admin/demandes : compteurs pour la page");
+  const pageAdm = await (await W2.fetch(new Request(API + "/admin"), e, ctx)).text(); assert.ok(pageAdm.includes("FID=j.infolettre?") && pageAdm.includes("Infolettre : '+e(String(FID.i.confirmes))"), "page /admin : ligne de l'infolettre");
+  // exportation d'une personne (Loi 25) : son inscription et la preuve, jamais l'empreinte d'IP
+  r = await adm("/admin/export?courriel=" + encodeURIComponent(ADR)); assert.equal(r.status, 200); const tX = await r.text(), X = JSON.parse(tX);
+  assert.deepEqual(X.renseignements.infolettre.map(x => x.statut), ["retire"]); assert.ok(X.renseignements.infolettre_preuves.length >= 3 && X.renseignements.infolettre_preuves[0].texte === FID.consentement.texte && !/ip_hash/.test(tX));
+  assert.deepEqual(X.renseignements.preferences.map(x => [x.suivi_du_site, x.offres]), [[1, 0]]);
+
+  /* --- 14. « Me retirer de tout » : exclusion de desabo.js, adresse effacée, effet immédiat */
+  await abonner("tout@exemple.ca", { jours: 0 }); const lienT = await NL.nlLienPreferences(e, "tout@exemple.ca"), EMPT = await DS.dsbEmpreinte("tout@exemple.ca");
+  pg = await poster(lienT, "geste=tout"); assert.match(pg.html, /<h1>Vous ne recevez plus rien de non essentiel<\/h1>/); garder("retire-de-tout.html", pg.html);
+  assert.deepEqual(un("SELECT statut, courriel FROM nl_abonnes WHERE empreinte = ?", EMPT), { statut: "retire", courriel: null });
+  assert.deepEqual(un("SELECT site_id, source FROM desabonnements WHERE empreinte = ?", EMPT), { site_id: "_lms", source: "preferences" }); assert.equal(un("SELECT geste FROM nl_preuves WHERE empreinte = ? ORDER BY id DESC", EMPT).geste, "retrait");
+  assert.ok((await DS.dsbExclu(e, { a: "tout@exemple.ca", objet: "x", desabo: { site: "_lms", type: "lms_suivi_site" } })).exclu, "le suivi d'un site est retenu pour cette personne");
+  assert.equal(await DS.dsbExclu(e, { a: "tout@exemple.ca", objet: "x", desabo: { site: "_lms", type: "lms_infolettre_confirmation" } }), null, "la confirmation qu'elle demande elle-même part quand même");
+  pg = await page(lienT); assert.match(pg.html, /Vous ne recevez plus rien de non essentiel/);
+  // elle revient : nouvelle inscription, nouvelle preuve, de nouveau en attente
+  r = await inscrire({ ...BON, courriel: "tout@exemple.ca" }, { ip: "9.9.9.8" }); assert.equal(r.status, 200); assert.equal((await vider()).length, 1);
+  assert.deepEqual(un("SELECT statut, courriel, retire_le, confirmations FROM nl_abonnes WHERE empreinte = ?", EMPT), { statut: "attente", courriel: "tout@exemple.ca", retire_le: null, confirmations: 1 });
+
+  /* --- 15. Le site et le serveur disent la même chose */
+  const pied = readFileSync(new URL("../index.html", import.meta.url), "utf8"), enc = s => s.replace(/&/g, "&amp;").replace(/'/g, "&#x27;");
+  assert.ok(pied.includes(`action="${API}/infolettre"`) && pied.includes(`name="version" value="${FID.consentement.version}"`), "pied de page : formulaire vers le serveur, version du texte");
+  assert.ok(pied.replace(/\u00a0/g, " ").includes(enc(FID.consentement.texte)), "le texte de la case du site est celui que le serveur garde comme preuve");
+  assert.ok(/<input id="nl-k-p" type="checkbox" name="consentement" value="1" required>/.test(pied) && !/name="consentement"[^>]*checked/.test(pied), "case jamais cochée d'avance");
+  assert.match(pied, /form-action 'self' https:\/\/api\.lmsdigital\.ca;/);
+  const legal = readFileSync(new URL("../confidentialite.html", import.meta.url), "utf8"); assert.ok(!/<form/.test(legal) && /href="infolettre\/">S'inscrire à l'infolettre/.test(legal) && /id="infolettre"/.test(legal), "pages légales : un lien, aucun formulaire ; politique : section infolettre");
+  const CSJ = await import(new URL("./src/conservation.js", import.meta.url).href), regles = CSJ.csRegles({});
+  assert.deepEqual([regles.infolettre_attente_jours, regles.infolettre_preuve_ans, regles.fidelite_relation_jours], [7, 3, 730]);
+  assert.ok(/effacée après 7 jours/.test(legal.replace(/\u00a0/g, " ")) && /pendant 3 ans la preuve/.test(legal.replace(/\u00a0/g, " ")) && /plus d'un par 14 jours|plus d&#x27;un par 14 jours/.test(legal.replace(/\u00a0/g, " ")), "politique de confidentialité : mêmes durées que le serveur");
+  assert.equal(FD.FD_ECART_JOURS, 14);
+  console.log(`Infolettre et fidélisation : inscription (preuve : date, source, texte exact de la case v${FID.consentement.version}, empreinte d'IP), double confirmation (GET sans effet), anti-abus, préférences par lien signé, retrait immédiat (adresse effacée, preuve 3 ans), purge à 7 jours ; numéro mensuel assemblé depuis ${GUIDES.length} guides (${GUIDES.filter(g => g.conseil).length} conseils) et le catalogue ; non branché : rien ne part ; Brevo et Resend simulés, ${NL.NL_LOT} par passage, jamais deux fois ; suivi des clients (30 jours, bilan annuel) par ZeptoMail, avis, forfait et recommandation par le fournisseur seulement ; crédit Stripe une seule fois ; compteurs /admin sans donnée nominative`);
+  } finally { globalThis.fetch = fetchAvant; }
 }
 
 /* ------------------------------------------------------------------ typographie québécoise (data/typo.json) : build.py, navigateur et serveur d'accord */

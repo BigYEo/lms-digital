@@ -124,12 +124,12 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <script>
 {
 const S=["nouvelle","etude","maquette","soumission","client","fermee"],SN={nouvelle:"Nouvelle",etude:"À l'étude",maquette:"Maquette",soumission:"Soumission",client:"Client",fermee:"Fermée"};
-const T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Forfaits mensuels",mensuel:"Mensualité",autre:"Facture"};
+const T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Abonnement",mensuel:"Mensualité",autre:"Facture"};
 const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée",uncollectible:"Irrécouvrable",active:"Actif",canceled:"Annulé",past_due:"En retard",draft:"Brouillon",incomplete:"Incomplet"};
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 const el=id=>document.getElementById(id);
-let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null,DESABO=null;
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null,DESABO=null,FID=null;
 try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
 el("retour").href="__URL_CENTRE__";
 function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
@@ -139,7 +139,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;DESABO=j.desabonnements||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;DESABO=j.desabonnements||null;FID=j.infolettre?{i:j.infolettre,f:j.fidelite||{}}:null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -148,7 +148,7 @@ const mens=fs.filter(f=>f.type==="abonnement"&&(f.statut==="active"||f.statut===
 const nv=D.filter(d=>d.statut==="nouvelle"||d.statut==="etude").length,cours=D.filter(d=>d.statut==="maquette"||d.statut==="soumission").length;
 return [["hl",nv,"Nouvelles ou à l'étude"],["",cours,"En maquette ou soumission"],["",D.filter(d=>d.statut==="client").length,"Clients"],["",$m(ouvert),"Factures à payer"],["",$m(paye),"Encaissé (taxes incl.)"],["",$m(mens)+" /mois","Forfaits actifs (avant taxes)"]]}
 function filtre(d){if(F==="actives"&&d.statut==="fermee")return false;if(F!=="actives"&&F!=="toutes"&&d.statut!==F)return false;if(!Q)return true;const h=(d.entreprise+" "+d.nom+" "+d.contact+" "+d.id).toLowerCase();return h.includes(Q)}
-function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&actif(f)),c=d.calcul||{},site=c.site,ms=c.mensuels||[];
+function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&actif(f)),c=d.calcul||{},site=c.site,ms=[...(c.annuels||[]),...(c.mensuels||[])];
 const em=/@/.test(d.contact),ct=em?'<a href="mailto:'+e(d.contact)+'">'+e(d.contact)+'</a>':'<a href="tel:'+e(String(d.contact).replace(/[^\d+]/g,""))+'">'+e(d.contact)+'</a>';
 const lignes=(c.lignes||[]).map(l=>'<li><span>'+e(l.nom)+'</span><span>'+e($m(l.montant))+'</span></li>').join("")+(c.lignes&&c.lignes.length?'<li class="t"><span>Total avant taxes</span><span>'+e($m(c.total))+'</span></li>':"")+ms.map(x=>'<li><span>'+e(x.nom)+'</span><span>'+e($m(x.montant))+' /mois</span></li>').join("");
 const so=d.soumission,dt=x=>new Date(x).toLocaleDateString("fr-CA",{dateStyle:"long"});
@@ -163,7 +163,7 @@ const mq=d.marque,jl=x=>new Date(String(x).length===10?x+"T12:00:00":x).toLocale
 const mqTxt=mq&&paye?'<p class="f"><span class="p '+(mq.derniere&&mq.derniere.etape==="finale"?"paid":"open")+'">'+e(mqEt)+'</span>'+e(mq.nom)+(mq.questionnaire?' · questionnaire reçu le '+e(jl(mq.questionnaire)):' · en attente du questionnaire'+(estSite?"":' · <a href="'+e(so?so.url+"/depart":"#")+'" target="_blank" rel="noopener">ouvrir</a>'))+(mq.echeance_propositions&&!mq.derniere?' · <b>propositions au plus tard le '+e(jl(mq.echeance_propositions))+'</b>':"")+(mq.derniere?' · livré le '+e(jl(mq.derniere.le)):"")+(mq.reponse?(mq.reponse.type==="approbation"?' · <b>approuvée le '+e(jl(mq.reponse.le))+(mq.reponse.echeance_finale?' : fichiers finaux au plus tard le '+e(jl(mq.reponse.echeance_finale)):"")+'</b>':' · <b>corrections reçues (série '+e(mq.reponse.serie)+(mq.reponse.comprise?"":", hors forfait : prix à proposer")+')</b>'):"")+'</p>':"";
 const enl=d.en_ligne,enlTxt=enl?'<p class="f"><span class="p paid">En ligne</span>Site en ligne depuis le '+e(dt(enl.en_ligne_le))+(enl.url?' · <a href="'+e(enl.url)+'" target="_blank" rel="noopener">'+e(enl.domaine||enl.url)+'</a>':'')+(enl.domaine_expire_le?' · domaine jusqu\'au '+e(dt(enl.domaine_expire_le+"T12:00:00Z"))+'':'')+' · retour de la production</p>':"";
 const b=[],et=d.etude||[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push(et.length&&!so?'<button class="btn so" data-soenv>Envoyer la soumission</button>':'<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
-if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
+if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les abonnements</button>');
 const ajT=(c.lignes||[]).filter(l=>l.ajustement).reduce((t,l)=>t+l.montant,0),base=c.total!=null?Math.round((c.total-ajT)*100)/100:null;
 const ecart=base!=null&&d.total!=null&&Math.abs(base-d.total)>.01?'<p class="w">Le site a affiché '+e($m(d.total))+', le catalogue donne '+e($m(base))+' avant taxes : la facture utilisera le prix du catalogue.</p>':"";
 const p=d.donnees||{};
@@ -181,7 +181,9 @@ const ml=MAIL&&MAILV&&!MAILV.ok?' · <i class="w"></i>Courriels : échec de l\'e
 const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
 const cq=MAIL&&MAILQ?' · <i class="'+(MAILQ.aujourd_hui>=(MAILQ.seuils&&MAILQ.seuils.alerte||MAILQ.plafond)?"w":"ok")+'"></i>Courriels aujourd\'hui : '+e(String(MAILQ.aujourd_hui))+' sur '+e(String(MAILQ.plafond))+(MAILQ.attente?' · '+e(String(MAILQ.attente))+' en file (partent demain)':''):"";
 const ds=DESABO&&DESABO.total?' · <i class="ok"></i>Désabonnements : '+e(String(DESABO.total))+' ('+DESABO.sites.map(x=>e(x.nom)+' '+e(String(x.n))).join(", ")+')':"";
-el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq+ds;
+const fm=FID?Object.values(FID.f.messages||{}).reduce((t,x)=>t+(x.envoye||0),0):0;
+const nl=FID?' · <i class="'+(FID.i.fournisseur.branche?"ok":"w")+'"></i>Infolettre : '+e(String(FID.i.confirmes))+' inscrit'+(FID.i.confirmes>1?"s":"")+', '+e(String(FID.i.attente))+' en attente, '+e(String(FID.i.retires))+' retiré'+(FID.i.retires>1?"s":"")+(FID.i.fournisseur.branche?' · envoi par '+e(FID.i.fournisseur.nom):' · fournisseur d\'envoi non branché : rien ne part')+' · suivi des clients : '+e(String(fm))+' message'+(fm>1?"s":"")+' parti'+(fm>1?"s":""):"";
+el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq+ds+nl;
 const n=s=>D.filter(d=>d.statut===s).length;
 const CN={nouvelle:"Nouvelles",etude:"À l'étude",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
@@ -204,7 +206,7 @@ if(j.envoye)toast("Soumission envoyée à "+j.a+" : il l'accepte en ligne et pai
 const sb=ev.target.closest("[data-so]");if(sb){sb.disabled=true;const id=sb.closest(".c").dataset.id;const j=await api("/admin/soumission",{id});if(!j.ok){toast(j.erreur||"Erreur.");sb.disabled=false;return}
 try{await navigator.clipboard.writeText(j.url);toast("Soumission créée et lien copié : envoie-le au client. Il l'accepte en ligne et paie le dépôt.")}catch(x){prompt("Soumission créée. Copie ce lien pour le client :",j.url)}charger();return}
 const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id,ab=bt.dataset.ab!==undefined;
-const q=ab?"Démarrer les forfaits mensuels de "+id+" ? Stripe enverra une facture au client chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
+const q=ab?"Démarrer les abonnements de "+id+" (forfait annuel, forfaits mensuels) ? Stripe enverra les factures au client, chaque année ou chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
 bt.disabled=true;const j=ab?await api("/admin/abonner",{id}):await api("/admin/facturer",{id,type:bt.dataset.f});
 if(!j.ok){toast(j.erreur||"Erreur.");bt.disabled=false;return}
 if(j.facture&&!j.envoyee){try{await navigator.clipboard.writeText(j.facture.url)}catch(x){}alert("Facture créée. Le contact n'est pas un courriel : envoie ce lien au client par texto (copié si possible) :\n"+j.facture.url)}else toast(ab?"Forfaits mensuels démarrés.":"Facture envoyée au client par Stripe.");charger()});

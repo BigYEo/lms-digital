@@ -1,13 +1,26 @@
-# Parcours réel du configurateur dans un navigateur : site local, serveur simulé, charges utiles capturées dans /tmp/e2e
-# Le configurateur est sur /soumission/, le créateur de marque sur /marque/ (le Kit s'achète depuis /marque/).
+# Parcours réel de l'assistant dans un navigateur : site local, serveur simulé, charges utiles capturées dans /tmp/e2e
+# L'assistant est sur /soumission/ (une question à la fois, puis UNE offre), le créateur de marque sur /marque/ (la Trousse s'achète depuis /marque/).
 # La page de téléchargement de la Trousse (Worker, /kit/exemple) est ouverte aussi : fichiers fabriqués dans le navigateur, aucun CDN (trousse).
 # La soumission de la Trousse avant le paiement (contrat à distance, LPC) et la version permanente des conditions (contrat).
 # Utilisation : python3 -m http.server 8765 (à la racine du dépôt), puis python3 tools/e2e_site.py, puis E2E_DIR=/tmp/e2e node worker/test.mjs
 # Accessibilité (tools/a11y.py, WCAG 2.1 AA) : lancée à la fin, comme le défilement ; E2E_A11Y=0 pour sauter.
 # Autre port ou autre dossier (plusieurs copies en parallèle) : E2E_PORT=8781 E2E_DIR=/tmp/e2e-prix python3 tools/e2e_site.py
-# Le serveur simulé répond comme le vrai : soumission pour tout panier standard, « etude » si une option est sur étude
-# ou si un site actuel (« J'ai déjà un site ») ne peut pas être chiffré tout de suite (pas de gamme, pas en fichiers HTML).
-import json, os, pathlib, sys
+# Le serveur simulé répond comme le vrai : soumission pour toute offre du catalogue, « etude » pour un besoin particulier, une option
+# sur étude, ou un site actuel qu'on ne refait pas (« J'ai déjà un site » sans gamme).
+#
+# 19 déc. 2026, grille 3 (assistant guidé, un seul prix, forfait annuel) : les parcours écrits pour le configurateur à 5 étapes
+# (#cfg*) sont réécrits pour l'assistant (#as*). Aucun test n'est retiré ; ce que chacun vérifie est gardé, sauf ce qui n'existe plus :
+#   - existant : le « déménagement » d'un site en fichiers HTML chiffré tout de suite (Mise en ligne Express + Hébergement mensuel)
+#     n'existe plus (plus de mise en ligne payante ni d'hébergement mensuel). Vérifié à la place : adresse validée, « le refaire »
+#     donne une offre avec la reprise comprise, tout autre but part à l'étude sans aucun prix affiché.
+#   - options_modele : les fonctions d'un modèle ne se décochent plus une à une ; elles suivent la réponse à « Que doit faire votre
+#     site ? ». Vérifié à la place : la réponse modifiée change l'offre, le total et le dépôt, et tient au rechargement.
+#   - inclus_gamme : Rédaction et Version anglaise font toujours partie du Haut de gamme (plus décochables) ; ce sont les fonctions
+#     comprises (rendez-vous, soumission, paiements) qui se gardent ou non, sans changer le prix : inclus_retires part au serveur.
+#   - coherence : il n'y a plus de choix de mise en ligne ; elle est comprise dans le forfait annuel et son niveau est déduit
+#     (boutique si le site vend). Vérifié dans la charge envoyée : boutique requise, niveau déduit, sans forfait annuel → aucune.
+#   - nouveau : particulier (besoin sur mesure structuré, aucun prix affiché, envoyé à l'étude).
+import json, os, pathlib, re, sys
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright
 import e2e_defilement      # position de défilement : rechargement, retour, nouvelle visite (tools/e2e_defilement.py)
@@ -18,6 +31,12 @@ BASE = f"http://127.0.0.1:{PORT}/"
 SOUMISSION = BASE + "soumission/"
 CAT = json.loads((pathlib.Path(__file__).resolve().parent.parent / "data/catalogue.json").read_text(encoding="utf-8"))
 ETUDE = {o["id"] for g in CAT["options"] for o in g["items"] if o.get("etude")}
+OPT = {o["id"]: o for g in CAT["options"] for o in g["items"]}
+GAM = {g["id"]: g for g in CAT["gammes"]}
+PL = {f["id"]: f for f in CAT["forfaits"]}
+FM = {f["id"]: f for f in CAT["createur_marque"]["forfaits"]}
+T = {t["id"]: t for t in CAT["templates"]}
+NB_CHARGES = 13
 os.makedirs(DOSSIER, exist_ok=True)
 captures, errs, echecs = [], [], []
 
@@ -26,18 +45,65 @@ def api(route, req):
     if req.method == "OPTIONS": return route.fulfill(status=204, headers=h, body="")
     d = json.loads(req.post_data); captures.append(d)
     corps = {"ok": True, "ref": d["projet"]["ref"]}
-    p, ex = d["projet"], d["projet"].get("existant") or {}
-    etude_ex = p.get("depart") == "existant" and not p.get("gamme") and (ex.get("plateforme") != "html" or ex.get("voie") == "etude" or not p.get("mise_en_ligne"))
-    if ETUDE & set(p.get("options") or []) or etude_ex: corps["etude"] = True
+    p = d["projet"]
+    if ETUDE & set(p.get("options") or []) or p.get("depart") == "particulier" or (p.get("depart") == "existant" and not p.get("gamme")): corps["etude"] = True
     else: corps["soumission"] = "https://api.lmsdigital.ca/s/" + "a1" * 20
     route.fulfill(status=201, headers=h, body=json.dumps(corps))
+
+nl_captures = []     # inscriptions à l'infolettre reçues par le serveur simulé (jamais dans « captures » : ce ne sont pas des demandes)
+def api_infolettre(route, req):
+    h = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Content-Type": "application/json"}
+    if req.method == "OPTIONS": return route.fulfill(status=204, headers=h, body="")
+    d = json.loads(req.post_data); nl_captures.append(d)
+    if d.get("courriel", "").startswith("limite@"): return route.fulfill(status=429, headers=h, body=json.dumps({"ok": False, "etat": "limite", "erreur": "Trop de demandes pour le moment. Réessayez dans quelques minutes."}))
+    route.fulfill(status=200, headers=h, body=json.dumps({"ok": True, "message": "Vérifiez vos courriels : un lien de confirmation vous attend. Il est valide 7 jours ; sans confirmation, votre adresse est effacée."}))
 
 def routeur(route):
     u = route.request.url
     if u.startswith("http://127.0.0.1"): return route.continue_()
+    if u.startswith("https://api.lmsdigital.ca/infolettre"): return api_infolettre(route, route.request)
     if u.startswith("https://api.lmsdigital.ca/demande"): return api(route, route.request)
     if "rdap" in u: return route.fulfill(status=404, headers={"Access-Control-Allow-Origin": "*"}, body="")
     return route.abort()
+
+# ---------------------------------------------------------------- gestes de l'assistant
+ESP = lambda s: (s or "").replace("\u00a0", " ").replace("\u202f", " ")
+def txt(pg, sel): return ESP(pg.locator(sel).first.inner_text()) if pg.locator(sel).count() else ""
+def q(pg, id, v): pg.click(f'#asQ [data-q="{id}"][data-v="{v}"]'); pg.wait_for_timeout(300)                 # répondre à une question à boutons
+def etape(pg): return txt(pg, "#asQ h2")                                                                     # la question à l'écran
+def fil(pg): return txt(pg, "#asFil")                                                                        # les réponses déjà données
+def continuer(pg): pg.click("#asQ .as-suite button[type=submit]"); pg.wait_for_timeout(350)
+def ajuster(pg):
+    if not pg.evaluate("document.querySelector('#asQ .as-plus').open"): pg.click("#asQ .as-plus summary"); pg.wait_for_timeout(200)
+def modifier(pg, e): pg.click(f'#asFil [data-mod="{e}"]'); pg.wait_for_timeout(300)
+def coords(pg, ent, courriel, tel=""):
+    pg.fill("#asQ input[name=nom]", "Test Claude"); pg.fill("#asQ input[name=courriel]", courriel); pg.fill("#asQ input[name=entreprise]", ent)
+    if tel: pg.fill("#asQ input[name=telephone]", tel)
+def envoyer(pg): pg.click("#asEnvoyer"); pg.wait_for_timeout(350)
+def vers_offre(pg, besoin, budget="conseil", logo="oui", domaine="non"):
+    # jusqu'à l'offre : répond aux questions qui se posent encore (une réponse déjà donnée dans l'onglet ne se repose pas)
+    rep = {"Que doit faire votre site en premier ?": ("besoin", besoin), "Avez-vous déjà un logo ?": ("logo", logo), "Avez-vous déjà un nom de domaine ?": ("domaine", domaine), "Quel budget pour votre site ?": ("budget", budget)}
+    for _ in range(len(rep)):
+        e = etape(pg)
+        if e not in rep: break
+        q(pg, *rep[e])
+def montant(v): return round(v * 100)
+def totaux(gamme, options=(), marque=None):
+    # total avant taxes et dépôt (cents, taxes du Québec incluses) : même règle que le serveur (dépôt = moitié de chaque ligne, taxée ligne par ligne)
+    lignes = [GAM[gamme]["prix"]] + [OPT[o]["prix"] for o in options] + ([FM[marque]["prix"]] if marque else [])
+    js_round = lambda x: int(x + 0.5) if x >= 0 else -int(-x + 0.5)
+    parts = [js_round(montant(l) / 2) for l in lignes]
+    return sum(lignes), sum(parts) + sum(sum(js_round(c * t / 100) for c in parts) for _, t in CAT["taxes"]["QC"])
+def fmt_c(c):
+    e, d = f"{c / 100:.2f}".split(".")
+    return f"{int(e):,}".replace(",", " ") + "," + d + " $"
+P = lambda n: f"{n:,}".replace(",", " ") + " $"      # montant affiché : 1 299 $ (espaces normalisées)
+def page(b, nom, vw, tolere_404=False):
+    pg = b.new_page(viewport={"width": vw, "height": 844 if vw < 500 else 900}, is_mobile=vw < 500, has_touch=vw < 500)
+    pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+    pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and not (tolere_404 and "404 (Not Found)" in m.text) and errs.append(f"{nom} console: {m.text[:200]}"))
+    pg.route("**/*", routeur)
+    return pg
 
 def parcours(b, nom, vw, depart, etapes, attendu):
     pg = b.new_page(viewport={"width": vw, "height": 900})
@@ -46,73 +112,118 @@ def parcours(b, nom, vw, depart, etapes, attendu):
     pg.route("**/*", routeur)
     pg.goto(BASE + depart); pg.wait_for_timeout(800)
     pg.evaluate("localStorage.clear(); sessionStorage.clear()"); pg.reload(); pg.wait_for_timeout(800)
-    if pg.locator("#configurateur").count(): pg.locator("#configurateur").scroll_into_view_if_needed()
+    if pg.locator("#assistant").count(): pg.locator("#assistant").scroll_into_view_if_needed()
     etapes(pg)
     pg.wait_for_timeout(800)
-    done = pg.locator("#cfgDone")
-    texte = done.inner_text() if done.is_visible() else "(écran de fin absent) " + pg.locator("#cfgErr").inner_text()
-    bouton = pg.locator("#cfgDone a.btn").first
+    done = pg.locator("#asFin")
+    texte = done.inner_text() if done.is_visible() else "(écran de fin absent) " + txt(pg, "#asErr")
+    bouton = pg.locator("#asFin a.btn").first
     lien, libelle = (bouton.get_attribute("href"), bouton.inner_text().strip()) if bouton.count() else (None, None)
     debord = pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1")
     done.screenshot(path=f"{DOSSIER}/{nom}.png") if done.is_visible() else pg.screenshot(path=f"{DOSSIER}/{nom}.png")
     print(f"--- {nom} ({vw}px) : débordement horizontal={debord}\n{texte.strip()[:400]}\nbouton : {libelle} → {lien}")
-    if libelle != attendu or debord: echecs.append(f"{nom} : bouton « {libelle} » (attendu « {attendu} »), débordement={debord}")
+    if not done.is_visible() or libelle != attendu or debord: echecs.append(f"{nom} : bouton « {libelle} » (attendu « {attendu} »), écran de fin={done.is_visible()}, débordement={debord}")
     pg.close()
 
-def suivant(pg): pg.click("#cfgNext"); pg.wait_for_timeout(350)
-def coords(pg, ent, courriel, tel=""):
-    pg.fill("#cfgForm input[name=nom]", "Test Claude"); pg.fill("#cfgForm input[name=courriel]", courriel); pg.fill("#cfgForm input[name=entreprise]", ent)
-    if tel: pg.fill("#cfgForm input[name=telephone]", tel)
-
+# Site : Toiture → « recevoir des demandes de soumission » → j'ai mon logo → domaine voulu → « conseillez-moi » → UNE offre
+# (Minimaliste : la soumission avec calcul y est comprise), une page de plus dans « Ajuster mon offre », coordonnées, envoi.
 def site(pg):
-    pg.click('#cfgTpls .tc[data-id="toiture-soumission"]'); pg.wait_for_timeout(300); suivant(pg)
-    pg.click('#cfgOpts [data-o="page"]'); suivant(pg)
-    pg.fill("#cfgDomIn", "toituresgagnontest"); pg.wait_for_timeout(1500); suivant(pg)
-    coords(pg, "Toitures Test inc.", "test@exemple.ca"); suivant(pg)
+    def ok(cond, msg):
+        if not cond: echecs.append("site : " + msg)
+    ok(etape(pg) == "Quel est votre métier ?", "première question : " + etape(pg))
+    q(pg, "metier", "toiture-soumission")
+    ok(pg.locator('#asQ [data-q="besoin"]').count() == 4 and pg.locator('#asQ .as-c-rec[data-v="soumissions"]').count() == 1, "4 besoins, « soumissions » conseillé pour Toiture")
+    q(pg, "besoin", "soumissions"); q(pg, "logo", "oui")
+    pg.fill("#asQ input[name=domaine]", "toituresgagnontest"); q(pg, "domaine", "non")
+    ok(pg.locator('#asQ .as-ch [data-q="budget"]').count() <= 3, "plus de 3 choix côte à côte au budget")
+    q(pg, "budget", "conseil")
+    base, depot = totaux("minimaliste")
+    ok(pg.locator("#asOffre").count() == 1 and "Site Minimaliste" in txt(pg, "#asOffre h3") and txt(pg, "#asTotal") == P(base) and txt(pg, "#asDepot") == fmt_c(depot),
+       f"une seule offre, Minimaliste {P(base)}, dépôt {fmt_c(depot)} : {txt(pg, '#asOffre h3')} · {txt(pg, '#asTotal')} · {txt(pg, '#asDepot')}")
+    ok(txt(pg, "#asAn") == f'{P(PL["annuel"]["prix"])}/an', "forfait annuel par année absent de l'offre : " + txt(pg, "#asAn"))
+    ok(pg.locator("#asQ .as-alt button[data-g]").count() <= 2 and pg.locator("#asQ .btn.btn-big").count() == 1, "au plus une offre en dessous et une au-dessus, un seul bouton principal")
+    ok("Soumission avec calcul : compris" in txt(pg, "#asOffre"), "la fonction demandée n'est pas dite comprise : " + txt(pg, "#asOffre")[:300])
+    ok("Je veux toituresgagnontest.ca" in fil(pg), "domaine voulu absent des réponses : " + fil(pg)[:300])
+    ajuster(pg); pg.check('#asQ [data-o="page"]'); pg.wait_for_timeout(300)
+    base, depot = totaux("minimaliste", ["page"])
+    ok(txt(pg, "#asTotal") == P(base) and txt(pg, "#asDepot") == fmt_c(depot), f"page ajoutée : {txt(pg, '#asTotal')} · {txt(pg, '#asDepot')}")
+    continuer(pg)
+    ok(f"dépôt de {fmt_c(depot)}" in txt(pg, "#asEnvoyer"), "le bouton d'envoi ne dit pas le dépôt : " + txt(pg, "#asEnvoyer"))
+    coords(pg, "Toitures Test inc.", "test@exemple.ca"); envoyer(pg)
 
 def kit(pg):
-    # sur /marque/ : logo personnalisé, puis « Commander » le Kit : /soumission/ s'ouvre avec le Kit et ce logo
+    # sur /marque/ : logo personnalisé, puis « Commander » la Trousse : /soumission/ s'ouvre avec la Trousse et ce logo
     pg.evaluate("const i = document.querySelector('#bcNom'); i.value = 'Polaire Test'; i.dispatchEvent(new Event('input', { bubbles: true }))"); pg.wait_for_timeout(500)
     with pg.expect_navigation(): pg.click('a[data-marque="kit"]')
     pg.wait_for_timeout(800)
     if "/soumission/" not in pg.url or "?" in pg.url: echecs.append(f"kit : adresse après « Commander » : {pg.url}")
-    pg.locator("#configurateur").scroll_into_view_if_needed()
-    for _ in range(4):
-        if pg.locator("#cfgForm input[name=entreprise]").is_visible(): break
-        suivant(pg)
-    coords(pg, "Polaire Test", "polaire@exemple.ca", "819 555-0100"); suivant(pg)
+    pg.locator("#assistant").scroll_into_view_if_needed()
+    if etape(pg) != "Votre marque" or pg.locator('#asQ [data-fm="kit"][aria-pressed="true"]').count() != 1 or pg.locator("#asQ .as-logo svg").count() != 1 or "Polaire Test" not in txt(pg, "#asQ .as-logo"):
+        echecs.append(f"kit : la Trousse et le logo du studio ne sont pas repris : {etape(pg)} · {txt(pg, '#asQ .as-logo')}")
+    if pg.locator("#asQ [data-fm]").count() != 3: echecs.append("kit : les 3 forfaits de marque attendus")
+    continuer(pg)
+    coords(pg, "Polaire Test", "polaire@exemple.ca", "819 555-0100"); envoyer(pg)
 
-# « J'ai déjà un site », depuis /forfaits/ : adresse validée, réponse honnête pour WordPress (pas d'hébergement tel quel),
-# puis site en fichiers HTML : déménagement chiffré (Mise en ligne Express + Hébergement), payé comptant. 5e charge capturée.
+# « J'ai déjà un site », depuis /forfaits/ : adresse validée ; « le refaire » mène à une offre (reprise des textes et des photos
+# comprise) ; tout autre but part à l'étude, sans aucun prix à l'écran : la demande est reçue, la soumission suit en 24 h.
 def existant(pg):
     def ok(cond, msg):
         if not cond: echecs.append("existant : " + msg)
-    prog = lambda: pg.locator("#cfgProg").inner_text()
+    err = lambda: txt(pg, "#asErr")
     with pg.expect_navigation(): pg.click('a[href$="soumission/?existant=1"]')
-    pg.wait_for_timeout(800); pg.locator("#configurateur").scroll_into_view_if_needed()
-    ok("?" not in pg.url and "Étape 2" in prog() and "Votre site actuel" in prog(), f"arrivée : {pg.url} · {prog()}")
-    ok(pg.locator("#cfgEx[aria-pressed=true]").count() == 1, "point de départ « J'ai déjà un site » pas choisi")
-    suivant(pg); ok("adresse de votre site actuel" in pg.locator("#cfgErr").inner_text(), "adresse vide acceptée : " + pg.locator("#cfgErr").inner_text())
-    pg.fill("#cfgForm input[name=ex_url]", "monsite"); suivant(pg)
-    ok("incomplète" in pg.locator("#cfgErr").inner_text(), "adresse sans domaine acceptée : " + pg.locator("#cfgErr").inner_text())
-    pg.fill("#cfgForm input[name=ex_url]", "https://www.plomberietest.ca/accueil"); pg.click('[data-exb="heberger"]'); pg.wait_for_timeout(200); suivant(pg)
-    ok("avec quoi votre site est fait" in pg.locator("#cfgErr").inner_text(), "plateforme pas demandée : " + pg.locator("#cfgErr").inner_text())
-    pg.click('[data-exp="wordpress"]'); pg.wait_for_timeout(200)
-    ok("Votre total s'affiche ici" in pg.locator("#cfgMini").inner_text(), "un prix avant la recommandation : " + pg.locator("#cfgMini").inner_text())
-    suivant(pg)
-    ok("Notre recommandation" in prog(), "pas à la recommandation : " + prog())
-    hon = pg.locator("#cfgReco .ex-hon").inner_text() if pg.locator("#cfgReco .ex-hon").count() else ""
-    ok("WordPress" in hon and "tel quel" in hon, "WordPress : pas de réponse honnête : " + hon)
-    ok(pg.locator('[data-voie="refaire"][aria-pressed=true]').count() == 1 and pg.locator('[data-voie="etude"]').count() == 1 and pg.locator('[data-voie="demenager"]').count() == 0,
-       "WordPress : il faut « le refaire » (recommandé) ou l'étude, jamais le déménagement tel quel")
-    pg.locator("#cfgReco").screenshot(path=f"{DOSSIER}/existant-wordpress.png")
-    pg.click("#cfgPrev"); pg.wait_for_timeout(300); pg.click('[data-exp="html"]'); pg.wait_for_timeout(200); suivant(pg)
-    mel, heb = next(f for f in CAT["mise_en_ligne"]["forfaits"] if f["id"] == "express"), next(f for f in CAT["forfaits"] if f["id"] == "hebergement")
-    ok(pg.locator('[data-voie="demenager"][aria-pressed=true]').count() == 1, "HTML : déménagement pas recommandé")
-    ok(f'{mel["prix"]}' in pg.locator("#cfgMini").inner_text().replace("\u00a0", " "), "HTML : total de la mise en ligne absent : " + pg.locator("#cfgMini").inner_text())
-    ok(f'{heb["prix"]}' in pg.locator("#cfgSum").inner_text(), "HTML : mensualité d'hébergement absente du résumé")
-    pg.locator("#cfgReco").screenshot(path=f"{DOSSIER}/existant-html.png")
-    suivant(pg); coords(pg, "Plomberie Test", "plomberie@exemple.ca"); suivant(pg)
+    pg.wait_for_timeout(800); pg.locator("#assistant").scroll_into_view_if_needed()
+    ok("?" not in pg.url and etape(pg) == "Que voulez-vous faire de votre site actuel ?", f"arrivée : {pg.url} · {etape(pg)}")
+    ok(pg.locator("#asQ [data-exb]").count() == 3, "3 buts attendus")
+    pg.click('#asQ [data-exb="heberger"]'); pg.wait_for_timeout(200)
+    ok("adresse de votre site actuel" in err(), "adresse vide acceptée : " + err())
+    pg.fill("#asQ input[name=ex_url]", "monsite"); pg.click('#asQ [data-exb="heberger"]'); pg.wait_for_timeout(200)
+    ok("incomplète" in err(), "adresse sans domaine acceptée : " + err())
+    pg.fill("#asQ input[name=ex_url]", "https://www.plomberietest.ca/accueil"); pg.click('#asQ [data-exb="refaire"]'); pg.wait_for_timeout(300)
+    ok(etape(pg) == "Que doit faire votre site en premier ?", "« le refaire » ne mène pas aux questions du site : " + etape(pg))
+    q(pg, "besoin", "appels"); q(pg, "logo", "oui")
+    ok(etape(pg) == "Quel budget pour votre site ?", "site actuel : la question du nom de domaine ne se pose pas (il en a un) : " + etape(pg))
+    q(pg, "budget", "essentiel")
+    base, _ = totaux("essentiel")
+    ok("Reprise des textes et des photos de votre site actuel : comprise" in txt(pg, "#asOffre") and txt(pg, "#asTotal") == P(base), "refaire : offre ou reprise comprise absente : " + txt(pg, "#asOffre")[:300])
+    pg.locator("#asOffre").screenshot(path=f"{DOSSIER}/existant-refaire.png")
+    modifier(pg, "exBut"); pg.click('#asQ [data-exb="heberger"]'); pg.wait_for_timeout(300)
+    ok(etape(pg) == "Vos coordonnées" and txt(pg, "#asEnvoyer") == "Envoyer ma demande", f"autre but : pas à l'étude : {etape(pg)} · {txt(pg, '#asEnvoyer')}")
+    ok(not re.search(r"\d\s?\$", txt(pg, "#asPanneau")), "un prix affiché avant l'étude : " + txt(pg, "#asPanneau")[:300])
+    ok("plomberietest.ca" in fil(pg), "adresse du site absente des réponses : " + fil(pg))
+    pg.locator("#asPanneau").screenshot(path=f"{DOSSIER}/existant-etude.png")
+    n0 = len(captures); coords(pg, "Plomberie Test", "plomberie@exemple.ca"); envoyer(pg); pg.wait_for_timeout(800)
+    p = captures[-1]["projet"] if len(captures) == n0 + 1 else {}
+    ok(p.get("depart") == "existant" and p.get("gamme") is None and p.get("grille") == 3 and (p.get("existant") or {}).get("url") == "https://www.plomberietest.ca/accueil" and (p.get("existant") or {}).get("but") == "heberger",
+       "envoi : " + json.dumps(p)[:300])
+    ok("On regarde votre site" in txt(pg, "#asFin") and "plomberietest.ca" in txt(pg, "#asFin"), "écran de fin de l'étude : " + txt(pg, "#asFin")[:200])
+
+# « J'ai un besoin particulier », depuis /sites/ : besoins à cocher, description obligatoire, budget ; aucun prix affiché ; la demande
+# structurée part au serveur (depart particulier, sur_mesure) et l'écran de fin annonce un prix ferme en 24 h, sans bouton de paiement.
+def particulier(pg):
+    def ok(cond, msg):
+        if not cond: echecs.append("particulier : " + msg)
+    SM = CAT["sur_mesure"]
+    with pg.expect_navigation(): pg.click('a[href$="soumission/?besoin=particulier"]')
+    pg.wait_for_timeout(800); pg.locator("#assistant").scroll_into_view_if_needed()
+    ok("?" not in pg.url and etape(pg) == "De quoi avez-vous besoin ?" and pg.locator("#asQ [data-smb]").count() == len(SM["besoins"]), f"arrivée : {pg.url} · {etape(pg)}")
+    continuer(pg); ok("au moins un besoin" in txt(pg, "#asErr"), "aucun besoin accepté : " + txt(pg, "#asErr"))
+    pg.click('#asQ [data-smb="gestion"]'); pg.click('#asQ [data-smb="portail"]'); pg.wait_for_timeout(200)
+    ok(pg.locator('#asQ [data-smb][aria-pressed="true"]').count() == 2, "les besoins cochés ne sont pas marqués")
+    continuer(pg); pg.fill("#asQ textarea[name=sm_description]", "Trop"); continuer(pg)
+    ok("Décrivez votre besoin" in txt(pg, "#asErr"), "description trop courte acceptée : " + txt(pg, "#asErr"))
+    desc = "Mes 40 clients doivent voir leurs factures, et mes 3 employés notent leurs passages."
+    pg.fill("#asQ textarea[name=sm_description]", desc); pg.fill("#asQ input[name=sm_echeance]", "avant le printemps"); continuer(pg)
+    ok(etape(pg) == "Avez-vous un budget en tête ?", "budget pas demandé : " + etape(pg))
+    q(pg, "smBudget", SM["budgets"][1]["id"])
+    ok(etape(pg) == "Vos coordonnées" and txt(pg, "#asEnvoyer") == "Envoyer ma demande", f"pas aux coordonnées : {etape(pg)} · {txt(pg, '#asEnvoyer')}")
+    ok(not re.search(r"\d\s?\$", txt(pg, "#asQ")), "un prix affiché pour un besoin particulier : " + txt(pg, "#asQ")[:300])
+    pg.locator("#asPanneau").screenshot(path=f"{DOSSIER}/particulier-coords.png")
+    n0 = len(captures); coords(pg, "Entretien Test", "entretien@exemple.ca"); envoyer(pg); pg.wait_for_timeout(800)
+    p = captures[-1]["projet"] if len(captures) == n0 + 1 else {}
+    sm = p.get("sur_mesure") or {}
+    ok(p.get("depart") == "particulier" and p.get("grille") == 3 and p.get("gamme") is None and sm.get("besoins") == ["gestion", "portail"] and sm.get("description") == desc
+       and sm.get("budget") == SM["budgets"][1]["id"] and sm.get("echeance") == "avant le printemps", "envoi : " + json.dumps(p)[:400])
+    ok("On étudie votre besoin" in txt(pg, "#asFin") and "prix ferme" in txt(pg, "#asFin"), "écran de fin : " + txt(pg, "#asFin")[:200])
 
 # ---------------------------------------------------------------- fiabilité de l'envoi (environ 40 s ; E2E_FIABILITE=0 pour sauter)
 # Serveur lent (réponse 25 s après le clic) : la page attend, rassure, puis montre la soumission ; aucun courriel ouvert tout seul.
@@ -148,19 +259,18 @@ def fiabilite(b):
     def ouvrir():
         pg.goto(SOUMISSION); pg.wait_for_timeout(800)
         pg.evaluate("localStorage.clear(); sessionStorage.clear()"); pg.reload(); pg.wait_for_timeout(800)
-        pg.locator("#configurateur").scroll_into_view_if_needed()
-        pg.click('#cfgTpls .tc[data-id="toiture-soumission"]'); pg.wait_for_timeout(300); suivant(pg)
-        pg.click('#cfgOpts [data-o="page"]'); suivant(pg)
-        pg.fill("#cfgDomIn", "toituresfiables"); pg.wait_for_timeout(1500); suivant(pg)
+        pg.locator("#assistant").scroll_into_view_if_needed()
+        q(pg, "metier", "toiture-soumission"); q(pg, "besoin", "soumissions"); q(pg, "logo", "oui")
+        pg.fill("#asQ input[name=domaine]", "toituresfiables"); q(pg, "domaine", "non"); q(pg, "budget", "conseil"); continuer(pg)
         coords(pg, "Toitures Fiables inc.", "fiable@exemple.ca")
-    fin = lambda: pg.locator("#cfgDone").inner_text() if pg.locator("#cfgDone").is_visible() else ""
+    fin = lambda: pg.locator("#asFin").inner_text() if pg.locator("#asFin").is_visible() else ""
 
     # 1. Serveur lent : double clic, message d'attente, réponse après 25 s (l'ancien délai de 20 s l'aurait perdue).
     ouvrir(); etat.update(mode="lent", refs=[], tenues=[])
-    pg.dblclick("#cfgNext"); pg.wait_for_timeout(5000)
-    ok("votre soumission arrive" in pg.locator("#cfgErr").inner_text(), "message d'attente absent après 5 s : " + pg.locator("#cfgErr").inner_text())
-    ok(pg.locator("#cfgNext").is_disabled(), "bouton actif pendant l'envoi")
-    pg.locator("#cfgNav").screenshot(path=f"{DOSSIER}/{nom}-attente.png")
+    pg.dblclick("#asEnvoyer"); pg.wait_for_timeout(5000)
+    ok("votre soumission arrive" in pg.locator("#asErr").inner_text(), "message d'attente absent après 5 s : " + pg.locator("#asErr").inner_text())
+    ok(pg.locator("#asEnvoyer").is_disabled(), "bouton actif pendant l'envoi")
+    pg.locator("#asQ .as-suite").screenshot(path=f"{DOSSIER}/{nom}-attente.png")
     pg.wait_for_timeout(20000)
     ok(len(etat["refs"]) == 1, f"double clic : {len(etat['refs'])} envois")
     if etat["tenues"]:
@@ -174,17 +284,15 @@ def fiabilite(b):
 
     # 2. Échec réseau : bouton « Réessayer l'envoi », lien courriel non ouvert, même référence après rechargement et au nouvel essai.
     ouvrir(); etat.update(mode="echec", refs=[])
-    suivant(pg); pg.wait_for_timeout(800)
-    t = fin(); lien = pg.locator('#cfgDone a[href^="mailto:"]')
+    envoyer(pg); pg.wait_for_timeout(800)
+    t = fin(); lien = pg.locator('#asFin a[href^="mailto:"]')
     ok("Réessayer l'envoi" in t and lien.count() == 1 and lien.inner_text().strip() == "Envoyer par courriel", "échec : bouton ou lien courriel absent : " + t[:200])
     ok(pg.evaluate("window.__mailto.length") == 0, "échec : courriel ouvert tout seul")
-    pg.locator("#cfgDone").screenshot(path=f"{DOSSIER}/{nom}-echec.png")
-    pg.reload(); pg.wait_for_timeout(1000); pg.locator("#configurateur").scroll_into_view_if_needed()
-    for _ in range(5):
-        if pg.locator("#cfgForm input[name=entreprise]").is_visible(): break
-        suivant(pg)
-    coords(pg, "Toitures Fiables inc.", "fiable@exemple.ca"); suivant(pg); pg.wait_for_timeout(800)
-    etat["mode"] = "ok"; pg.click("#cfgRetry"); pg.wait_for_timeout(1000)
+    pg.locator("#asFin").screenshot(path=f"{DOSSIER}/{nom}-echec.png")
+    pg.reload(); pg.wait_for_timeout(1000); pg.locator("#assistant").scroll_into_view_if_needed()
+    ok(etape(pg) == "Vos coordonnées", "rechargement : les réponses ne sont pas gardées (pas aux coordonnées) : " + etape(pg))
+    coords(pg, "Toitures Fiables inc.", "fiable@exemple.ca"); envoyer(pg); pg.wait_for_timeout(800)
+    etat["mode"] = "ok"; pg.click("#asRetry"); pg.wait_for_timeout(1000)
     ok(len(etat["refs"]) == 3 and len(set(etat["refs"])) == 1, f"même référence à chaque essai (rechargement compris) : {etat['refs']}")
     ok("Voir ma soumission et payer le dépôt" in fin() and (etat["refs"][:1] or ["?"])[0] in fin(), "nouvel essai : pas d'écran de soumission : " + fin()[:200])
     ok(pg.evaluate("window.__mailto.length") == 0, "courriel ouvert tout seul")
@@ -348,17 +456,17 @@ def liens(b):
     pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "404 (Not Found)" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
     pg.route("**/*", routeur)
     pg.goto(BASE + "sites/"); pg.evaluate("localStorage.clear(); sessionStorage.clear()"); pg.reload(); pg.wait_for_timeout(600)
-    # 1. nom de l'entreprise tapé sur /sites/ : repris sur /marque/ et dans le configurateur
+    # 1. nom de l'entreprise tapé sur /sites/ : repris sur /marque/ et dans l'assistant
     pg.fill("#persoNom", "Toitures Gagnon"); pg.wait_for_timeout(600)
-    # 2. un modèle choisi sur /sites/ ouvre /soumission/ avec ce modèle, à l'étape suivante
+    # 2. un modèle choisi sur /sites/ ouvre /soumission/ avec ce métier déjà répondu, à la question suivante
     pg.click('.show-rail a[data-id="toiture-soumission"]'); pg.wait_for_timeout(400)
     ok(pg.locator('#t-toiture-soumission').is_visible() and not pg.locator('#t-charpente-portfolio').is_visible(), "fiche Toiture pas affichée seule")
     with pg.expect_navigation(): pg.click('#t-toiture-soumission a[data-pick]')
     pg.wait_for_timeout(700)
     ok(pg.url.rstrip("/").endswith("/soumission"), f"adresse après « Choisir ce modèle » : {pg.url}")
-    ok(pg.locator('#cfgTpls .tc[data-id="toiture-soumission"][aria-pressed="true"]').count() == 1, "modèle Toiture pas présélectionné")
-    ok("Étape 2" in pg.locator("#cfgProg").inner_text(), "pas à l'étape 2 : " + pg.locator("#cfgProg").inner_text())
-    ok(pg.input_value('#cfgForm input[name="entreprise"]') == "Toitures Gagnon", "nom de l'entreprise pas repris dans le configurateur")
+    ok(T["toiture-soumission"]["metier"] in fil(pg) and etape(pg) == "Que doit faire votre site en premier ?", f"métier Toiture pas déjà répondu : {fil(pg)} · {etape(pg)}")
+    vers_offre(pg, "soumissions"); continuer(pg)
+    ok(pg.input_value('#asQ input[name="entreprise"]') == "Toitures Gagnon", "nom de l'entreprise pas repris dans l'assistant")
     pg.goto(BASE + "marque/"); pg.wait_for_timeout(700)
     ok(pg.input_value("#bcNom") == "Toitures Gagnon", "nom pas repris dans le créateur de marque : " + pg.input_value("#bcNom"))
     # studio de marque : métier deviné d'après le nom, 12 propositions, brouillon qui se partage par l'adresse, lien vers le site du métier
@@ -368,40 +476,56 @@ def liens(b):
     ok(pg.evaluate("(() => { const e = LMSMarque.nu(LMSMarque.etat()); return e.nom === 'Toitures Gagnon' && JSON.stringify(LMSMarque.decoder(LMSMarque.coder(e))) === JSON.stringify(e); })()"), "studio : le lien de brouillon ne redonne pas le même logo")
     ok(pg.locator("#stVie .maq").count() == 6 and "modele=toiture-soumission&marque=kit" in (pg.get_attribute("#stSite", "href") or ""), "studio : maquettes ou lien « Ajouter ce logo à mon site » : " + str(pg.get_attribute("#stSite", "href")))
     ok(pg.locator('#bcBuy a[data-marque]').count() == 3 and pg.locator("#stDetails .sor-f").count() == 3, "studio : les trois forfaits et leur détail ne sont pas tous affichés")
+    # 2 bis. lien direct /soumission/?modele=…&marque=… (bouton du studio) : métier et logo déjà répondus, logo du studio dans l'offre
+    pg.evaluate("localStorage.removeItem('lms-projet')")      # nouveau visiteur : les réponses données plus haut ne suivent pas
+    with pg.expect_navigation(): pg.click("#stSite")
+    pg.wait_for_timeout(800)
+    ok("?" not in pg.url and T["toiture-soumission"]["metier"] in fil(pg), f"lien direct modèle + marque : {pg.url} · {fil(pg)}")
+    q(pg, "besoin", "soumissions")
+    ok(etape(pg) == "Avez-vous déjà un nom de domaine ?", "lien direct : le logo du studio n'est pas déjà répondu : " + etape(pg))
+    q(pg, "domaine", "non"); q(pg, "budget", "conseil")
+    base, depot = totaux("minimaliste", [], "kit")
+    ok(txt(pg, "#asTotal") == P(base) and FM["kit"]["nom"] in txt(pg, "#asOffre") and FM["kit"]["nom"] in fil(pg), f"lien direct : Trousse absente de l'offre ({P(base)}) : {txt(pg, '#asTotal')} · {txt(pg, '#asOffre')[:200]}")
     # 3. domaine vérifié sur /mise-en-ligne/ : suit dans /soumission/
+    pg.evaluate("localStorage.clear()")
     pg.goto(BASE + "mise-en-ligne/"); pg.wait_for_timeout(500)
     pg.fill("#domIn", "toituresverif"); pg.click("#domBtn"); pg.wait_for_timeout(1200)
     pg.locator("#domR .dom-ok").first.click(); pg.wait_for_timeout(300)
-    with pg.expect_navigation(): pg.click('a[data-mel="legale"]')
+    with pg.expect_navigation(): pg.locator('a.btn[href$="soumission/"]').first.click()
     pg.wait_for_timeout(700)
-    ok(pg.input_value("#cfgDomIn") == "toituresverif.ca", "domaine pas repris : " + pg.input_value("#cfgDomIn"))
-    ok("Domaine : toituresverif.ca" in pg.locator("#cfgSum").inner_text().replace("\u00a0", " "), "domaine absent du résumé")     # texte visible : espaces insécables normalisées
-    # domaine effacé par le visiteur : retiré du résumé, et il ne revient pas tout seul au rechargement
-    pg.fill("#cfgDomIn", ""); pg.wait_for_timeout(300)
-    ok("Domaine :" not in pg.locator("#cfgSum").inner_text().replace("\u00a0", " "), "domaine effacé mais encore dans le résumé")
+    if etape(pg) == "Quel est votre métier ?": q(pg, "metier", "toiture-soumission")
+    q(pg, "besoin", "appels"); q(pg, "logo", "oui")
+    # le domaine vérifié répond déjà à la question du nom de domaine : elle ne se repose pas, la réponse est dans le fil et se modifie
+    ok(etape(pg) == "Quel budget pour votre site ?" and "Je veux toituresverif.ca" in fil(pg), f"domaine vérifié pas repris comme réponse : {etape(pg)} · {fil(pg)}")
+    q(pg, "budget", "conseil"); modifier(pg, "domaine")
+    ok(pg.input_value("#asQ input[name=domaine]") == "toituresverif.ca", "domaine pas repris dans le champ : " + pg.input_value("#asQ input[name=domaine]"))
+    # domaine effacé par le visiteur : retiré des réponses, et il ne revient pas tout seul au rechargement
+    pg.fill("#asQ input[name=domaine]", ""); q(pg, "domaine", "non")
+    ok("toituresverif" not in fil(pg) and "Pas encore de nom de domaine" in fil(pg), "domaine effacé mais encore dans les réponses : " + fil(pg))
     pg.reload(); pg.wait_for_timeout(800)
-    ok("Domaine :" not in pg.locator("#cfgSum").inner_text().replace("\u00a0", " ") and pg.input_value("#cfgDomIn") == "", "domaine effacé revenu au rechargement : " + pg.input_value("#cfgDomIn"))
+    modifier(pg, "domaine")
+    ok("toituresverif" not in fil(pg) and pg.input_value("#asQ input[name=domaine]") == "", "domaine effacé revenu au rechargement : " + pg.input_value("#asQ input[name=domaine]"))
     # 4. anciens liens à ancre de la page unique
     for ancre, attendu in (("#demarrer", "/soumission/"), ("#templates", "/sites/"), ("#prix", "/soumission/#prix"), ("#faq", "/faq/"), ("#t-deneigement-saison", "/sites/#t-deneigement-saison")):
         pg.goto(BASE + ancre); pg.wait_for_timeout(700)
         ok(pg.url.endswith(attendu), f"{ancre} → {pg.url}")
     ok(pg.locator("#t-deneigement-saison").is_visible(), "#t-<modèle> : la bonne fiche n'est pas ouverte")
-    # 5. « Vous avez déjà un site ? » sur /mise-en-ligne/ : le parcours s'ouvre avec « Le déménager chez nous » déjà choisi
+    # 5. « J'ai déjà un site » sur /mise-en-ligne/ : l'assistant s'ouvre à la question du site actuel, « l'héberger chez vous » déjà choisi
     pg.goto(BASE + "mise-en-ligne/"); pg.wait_for_timeout(500)
     with pg.expect_navigation(): pg.click('a[href$="soumission/?existant=heberger"]')
     pg.wait_for_timeout(700)
-    ok(pg.locator('[data-exb="heberger"][aria-pressed=true]').count() == 1 and "Étape 2" in pg.locator("#cfgProg").inner_text(), "lien de /mise-en-ligne/ : but pas préchoisi : " + pg.locator("#cfgProg").inner_text())
+    ok(pg.locator('#asQ [data-exb="heberger"][aria-pressed=true]').count() == 1 and etape(pg) == "Que voulez-vous faire de votre site actuel ?", "lien de /mise-en-ligne/ : but pas préchoisi : " + etape(pg))
     # 6. menu du cellulaire : s'ouvre, mène à la page, marque la page courante
     pg.goto(BASE + "forfaits/"); pg.wait_for_timeout(500)
     pg.click(".pg-dock-menu"); pg.wait_for_timeout(600)
     ok(pg.locator("#pg-menu").is_visible(), "menu pas ouvert")
-    ok(pg.locator('#pg-menu a[aria-current="page"]').inner_text().startswith("Forfaits mensuels"), "page courante pas marquée dans le menu")
+    ok(pg.locator('#pg-menu a[aria-current="page"]').inner_text().startswith("Forfaits"), "page courante pas marquée dans le menu")
     pg.keyboard.press("Escape"); pg.wait_for_timeout(500)
     ok(not pg.locator("#pg-menu").is_visible(), "Échap ne ferme pas le menu")
     pg.click(".pg-dock-menu"); pg.wait_for_timeout(500)
     with pg.expect_navigation(): pg.locator("#pg-menu a", has_text="Logo et marque").click()
     ok(pg.url.rstrip("/").endswith("/marque"), "menu : mauvaise page " + pg.url)
-    print(f"--- {nom} : modèle, nom, domaine (effacé : ne revient pas), anciennes ancres et menu vérifiés")
+    print(f"--- {nom} : modèle, nom, lien direct modèle + marque, domaine (effacé : ne revient pas), anciennes ancres et menu vérifiés")
     pg.close()
 
 # ---------------------------------------------------------------- lien de prospection (aucun envoi)
@@ -446,9 +570,9 @@ def apercu(b):
             with pg.expect_navigation(): cta.click()
             pg.wait_for_timeout(800)
             ok(pg.url.rstrip("/").endswith("/soumission"), f"adresse après « Obtenir mon prix pour … » : {pg.url}")
-            ok(pg.locator('#cfgTpls .tc[data-id="finition-vente"][aria-pressed="true"]').count() == 1, "modèle Finition pas présélectionné")
-            ok("Étape 2" in pg.locator("#cfgProg").inner_text(), "pas à l'étape 2 : " + pg.locator("#cfgProg").inner_text())
-            ok(pg.input_value('#cfgForm input[name="entreprise"]') == ent, "nom pas repris dans le configurateur : " + pg.input_value('#cfgForm input[name="entreprise"]'))
+            ok(T["finition-vente"]["metier"] in fil(pg) and etape(pg) == "Que doit faire votre site en premier ?", f"métier Finition pas déjà répondu : {fil(pg)} · {etape(pg)}")
+            vers_offre(pg, "appels"); continuer(pg)
+            ok(pg.input_value('#asQ input[name="entreprise"]') == ent, "nom pas repris dans l'assistant : " + pg.input_value('#asQ input[name="entreprise"]'))
         pg.close()
     # tentative d'injection : affichée telle quelle, aucune balise créée, aucun script exécuté (bandeau, aperçus, aperçu en grand)
     xss = "<img src=x onerror=alert(1)>"
@@ -462,6 +586,11 @@ def apercu(b):
     ok(pg.locator('img[src="x"]').count() == 0 and not dialogues, f"injection : balise créée ou script exécuté ({pg.locator('img[src=x]').count()} img, dialogues {dialogues})")
     ok("<" not in pg.locator("#apercuPour .pr-cta").get_attribute("href"), "injection : lien du bouton pas encodé")
     pg.locator("#apercuPour").screenshot(path=f"{DOSSIER}/{nom}-injection.png")
+    # le nom injecté suit jusqu'à l'assistant : champ rempli comme texte, aucune balise créée
+    pg.click("#mClose"); pg.wait_for_timeout(300)
+    with pg.expect_navigation(): pg.click("#apercuPour .pr-cta")
+    pg.wait_for_timeout(800); vers_offre(pg, "soumissions"); continuer(pg)
+    ok(pg.input_value('#asQ input[name="entreprise"]') == xss and pg.locator('img[src="x"]').count() == 0 and not dialogues, "injection : nom pas repris comme texte dans l'assistant")
     pg.close()
     # modèle inconnu (ou nom d'une propriété JavaScript) : ignoré, le bandeau reste avec le nom
     for inconnu in ("modele-inexistant", "toString"):
@@ -471,6 +600,8 @@ def apercu(b):
         ok(pg.locator("#apercuPour").is_visible() and "modele=" not in h and "nom=Test" in h and pg.locator("#apercuPour .pr-voir").count() == 0,
            f"modèle inconnu « {inconnu} » pas ignoré : {h}")
         ok(pg.locator("#t-charpente-portfolio").is_visible(), f"modèle inconnu « {inconnu} » : la première fiche n'est plus ouverte")
+        pg.goto(SOUMISSION + "?modele=" + inconnu); pg.wait_for_timeout(700)
+        ok(etape(pg) == "Quel est votre métier ?" and "?" not in pg.url, f"/soumission/?modele={inconnu} : pas ignoré : {etape(pg)} · {pg.url}")
         pg.close()
     # boutique : même lien sur /boutique/ (les deux boutiques y sont montrées au nom de l'entreprise)
     pg = page(390)
@@ -480,272 +611,298 @@ def apercu(b):
     pg.close()
     print(f"--- {nom} : lien personnalisé (390 et 1440 px), injection affichée comme texte, modèle inconnu ignoré")
 
-# ---------------------------------------------------------------- options d'un modèle et lien d'aperçu (2 envois : 7 charges, 8 avec la cohérence)
-# Lien d'aperçu Déneigement → « Obtenir mon prix pour … » → les options recommandées du modèle sont cochées d'avance mais se
-# décochent (et se recochent) : total, dépôt, économie et résumé suivent ; rechargement et retour à l'étape 1 : le choix défait
-# ne revient pas ; l'envoi intercepté n'a plus ces options. Puis, dans le même onglet, lien Charpentes et bouton « Obtenir mon prix »
-# du menu : le modèle du lien bat l'ancien projet gardé (et le domaine de l'autre entreprise ne suit pas) ; le dernier modèle choisi
-# par le visiteur gagne ensuite.
-def montant(v):
-    return round(v * 100)
-def totaux_site(gamme, options, mel):
-    OPT = {o["id"]: o for g in CAT["options"] for o in g["items"]}
-    lignes = [next(g for g in CAT["gammes"] if g["id"] == gamme)["prix"]] + [OPT[o]["prix"] for o in options] + [next(m for m in CAT["mise_en_ligne"]["forfaits"] if m["id"] == mel)["prix"]]
-    taux = CAT["taxes"]["QC"]
-    js_round = lambda x: int(x + 0.5) if x >= 0 else -int(-x + 0.5)
-    taxer = lambda cs: sum(sum(js_round(c * t / 100) for c in cs) for _, t in taux)
-    parts = [js_round(montant(l) / 2) for l in lignes]
-    return sum(lignes), parts and sum(parts) + taxer(parts)
-def fmt_c(c):
-    e, d = f"{c / 100:.2f}".split(".")
-    return f"{int(e):,}".replace(",", " ") + "," + d + " $"
-
+# ---------------------------------------------------------------- fonctions d'un modèle et lien d'aperçu (2 envois)
+# Lien d'aperçu Déneigement → « Obtenir mon prix pour … » → métier déjà répondu ; le modèle demande deux fonctions (soumission avec
+# calcul, paiements) : l'Essentiel, qui les ferait payer à part plus cher que le Minimaliste qui les comprend, n'est pas offert.
+# Réponse changée pour « Faire sonner le téléphone » : les fonctions ne sont plus demandées, l'Essentiel devient l'offre plus simple ;
+# total, dépôt et réponses suivent ; une option cochée puis décochée : idem ; rechargement : le choix tient ; l'envoi intercepté est
+# l'Essentiel sans option. Puis, dans le même onglet, lien Charpentes et bouton « Obtenir mon prix » du menu : le modèle du lien bat
+# l'ancien projet gardé (et le domaine de l'autre entreprise ne suit pas) ; le dernier métier choisi par le visiteur gagne ensuite.
 def options_modele(b):
     nom = "options"
     def ok(cond, msg):
         if not cond: echecs.append("options : " + msg)
     lien = lambda **q: BASE + "sites/?" + urlencode(q)
-    txt = lambda pg, sel: pg.locator(sel).inner_text().replace("\u00a0", " ").replace("\u202f", " ") if pg.locator(sel).count() else ""
-    presse = lambda pg, o: pg.get_attribute(f'#cfgOpts [data-o="{o}"]', "aria-pressed")
+    coche = lambda pg, o: pg.is_checked(f'#asQ [data-o="{o}"]')
     METIER = {t["id"]: t["metier"] for t in CAT["templates"]}
-    complet, _ = totaux_site("essentiel", ["soumission", "paiements"], "boutique")     # Paiements : la mise en ligne boutique suit
-    sans, depot = totaux_site("essentiel", [], "legale")
-    avec1, _ = totaux_site("essentiel", ["soumission"], "legale")
+    mini, d_mini = totaux("minimaliste"); ess, d_ess = totaux("essentiel"); avec, d_avec = totaux("essentiel", ["paiements"])
     for vw in (390, 1440):
-        pg = b.new_page(viewport={"width": vw, "height": 844 if vw < 500 else 900}, is_mobile=vw < 500, has_touch=vw < 500)
-        pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
-        pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "404 (Not Found)" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
-        pg.route("**/*", routeur)
+        pg = page(b, nom, vw, tolere_404=True)
         pg.goto(BASE + "sites/"); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
-        # 1. lien d'aperçu Déneigement, puis « Obtenir mon prix pour … » : étape 2, options du modèle cochées d'avance, modifiables
+        # 1. lien d'aperçu Déneigement, puis « Obtenir mon prix pour … » : métier répondu, « soumissions » conseillé
         pg.goto(lien(nom="Déneigement Exemple", modele="deneigement-saison", ville="Cantley")); pg.wait_for_timeout(800)
         with pg.expect_navigation(): pg.click("#apercuPour .pr-cta")
         pg.wait_for_timeout(900)
-        ok(pg.locator('#cfgTpls .tc[data-id="deneigement-saison"][aria-pressed="true"]').count() == 1 and "Étape 2" in txt(pg, "#cfgProg"), f"{vw} px : Déneigement pas choisi ou pas à l'étape 2 : {txt(pg, '#cfgProg')}")
+        ok(METIER["deneigement-saison"] in fil(pg) and etape(pg) == "Que doit faire votre site en premier ?" and pg.locator('#asQ .as-c-rec[data-v="soumissions"]').count() == 1,
+           f"{vw} px : Déneigement pas répondu ou besoin pas conseillé : {fil(pg)} · {etape(pg)}")
+        q(pg, "besoin", "soumissions"); q(pg, "logo", "oui"); pg.fill("#asQ input[name=domaine]", "deneigementexempletest"); q(pg, "domaine", "non")
+        ok([x.get_attribute("data-v") for x in pg.locator('#asQ .as-ch [data-q="budget"]').all()] == ["minimaliste", "haut"], f"{vw} px : l'Essentiel (plus cher avec les fonctions à part) ne doit pas être offert")
+        q(pg, "budget", "conseil"); ajuster(pg)
+        ok(txt(pg, "#asTotal") == P(mini) and txt(pg, "#asDepot") == fmt_c(d_mini) and "Plus simple" not in txt(pg, "#asQ .as-alt"), f"{vw} px : offre du modèle complet ({P(mini)}) : {txt(pg, '#asTotal')} · {txt(pg, '#asQ .as-alt')}")
         for o in ("soumission", "paiements"):
-            r = pg.locator(f'#cfgOpts [data-o="{o}"]')
-            etq = pg.locator(f'#cfgOpts [data-o="{o}"] .op').text_content().replace("\u00a0", " ")     # texte tel quel (l'étiquette est en capitales par CSS)
-            ok(presse(pg, o) == "true" and r.get_attribute("aria-disabled") is None and "mod" in r.get_attribute("class") and "Recommandé avec ce modèle" in etq,
-               f"{vw} px : {o} pas « recommandé, coché d'avance et modifiable » : {r.get_attribute('class')} · {etq}")
-        ok(f"{complet} $" in txt(pg, "#cfgMini"), f"{vw} px : total du modèle complet ({complet} $) : {txt(pg, '#cfgMini')}")
-        # 2. décocher les deux : total, dépôt, économie et résumé suivent ; note discrète sous chacune
-        for o in ("soumission", "paiements"): pg.click(f'#cfgOpts [data-o="{o}"]'); pg.wait_for_timeout(250)
-        pg.wait_for_timeout(900)
-        ok(presse(pg, "soumission") == "false" and presse(pg, "paiements") == "false", f"{vw} px : options du modèle pas décochées")
-        SANS = next(t for t in CAT["templates"] if t["id"] == "deneigement-saison")["sans_option"]
-        ok(pg.locator("#cfgOpts .o-sans").count() == 2 and all(SANS[o] in txt(pg, f'#cfgOpts [data-o="{o}"] .o-sans') for o in ("soumission", "paiements")),
-           f"{vw} px : note propre au modèle absente : {txt(pg, '#cfgOpts .og-rec')[:300]}")
-        somme = txt(pg, "#cfgSum")
-        ok(f"{sans} $" in txt(pg, "#sumTot") and "Soumission avec calcul" not in somme and "Paiements et dépôts" not in somme, f"{vw} px : résumé pas à jour : {somme[:300]}")
-        if vw >= 980: ok(fmt_c(depot) in txt(pg, "#cfgMini"), f"{vw} px : dépôt attendu {fmt_c(depot)} : {txt(pg, '#cfgMini')}")
-        ok(fmt_c(depot) in somme, f"{vw} px : dépôt du résumé, attendu {fmt_c(depot)}")
-        pg.evaluate("document.querySelector('#cfgOpts .og-rec').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(500)
-        pg.screenshot(path=f"{DOSSIER}/{nom}-decochees-{vw}.png")
-        # recochée puis décochée de nouveau : modifiable dans les deux sens
-        pg.click('#cfgOpts [data-o="soumission"]'); pg.wait_for_timeout(900)
-        ok(presse(pg, "soumission") == "true" and f"{avec1} $" in txt(pg, "#sumTot"), f"{vw} px : recochée : {txt(pg, '#sumTot')}")
-        pg.click('#cfgOpts [data-o="soumission"]'); pg.wait_for_timeout(900)
-        # 3. rechargement, puis retour à l'étape 1 et même modèle recliqué : le choix défait ne revient pas
+            r = pg.locator(f'#asQ [data-o="{o}"]')
+            ok(coche(pg, o) and r.is_disabled() and "Compris" in txt(pg, f'#asQ .as-opt:has([data-o="{o}"]) b') and "Demandé dans vos réponses" in txt(pg, f'#asQ .as-opt:has([data-o="{o}"])'),
+               f"{vw} px : {o} pas « comprise, demandée par les réponses »")
+        pg.locator("#asOffre").screenshot(path=f"{DOSSIER}/{nom}-complet-{vw}.png")
+        # 2. réponse changée : « Faire sonner le téléphone » → retour direct à l'offre, fonctions plus demandées, Essentiel offert plus bas
+        modifier(pg, "besoin"); q(pg, "besoin", "appels")
+        ok(etape(pg) == "Votre offre", f"{vw} px : une réponse modifiée ne ramène pas droit à l'offre : {etape(pg)}")
+        ajuster(pg)
+        ok(txt(pg, "#asTotal") == P(mini) and not coche(pg, "soumission") and not coche(pg, "paiements") and not pg.locator('#asQ [data-o="soumission"]').is_disabled(), f"{vw} px : fonctions encore demandées après « appels »")
+        ok(f"Plus simple : Site Essentiel" in txt(pg, '#asQ .as-alt [data-g="essentiel"]') and P(ess) in txt(pg, '#asQ .as-alt [data-g="essentiel"]'), f"{vw} px : offre plus simple absente : {txt(pg, '#asQ .as-alt')}")
+        pg.click('#asQ .as-alt [data-g="essentiel"]'); pg.wait_for_timeout(400)
+        ok("Site Essentiel" in txt(pg, "#asOffre h3") and txt(pg, "#asTotal") == P(ess) and txt(pg, "#asDepot") == fmt_c(d_ess),
+           f"{vw} px : Essentiel : {txt(pg, '#asOffre h3')} · {txt(pg, '#asTotal')} · {txt(pg, '#asDepot')}")
+        ok(pg.evaluate("document.activeElement && document.activeElement.matches('#asQ h2')") and "Offre changée" in (pg.locator("#asLive").text_content() or ""), f"{vw} px : offre changée : focus pas sur le titre ou changement pas annoncé : « {pg.locator('#asLive').text_content()} »")
+        # option cochée puis décochée : total et dépôt suivent dans les deux sens, le focus reste sur la case, le changement est annoncé
+        ajuster(pg); pg.check('#asQ [data-o="paiements"]'); pg.wait_for_timeout(400)
+        ok(txt(pg, "#asTotal") == P(avec) and txt(pg, "#asDepot") == fmt_c(d_avec) and f"Paiements et dépôts ({P(OPT['paiements']['prix'])})" in txt(pg, "#asOffre"), f"{vw} px : option cochée : {txt(pg, '#asTotal')} · {txt(pg, '#asDepot')}")
+        ok(pg.evaluate("document.activeElement && document.activeElement.dataset && document.activeElement.dataset.o") == "paiements" and P(avec) in ESP(pg.locator("#asLive").text_content()), f"{vw} px : focus perdu ou total pas annoncé : « {pg.locator('#asLive').text_content()} »")
+        pg.uncheck('#asQ [data-o="paiements"]'); pg.wait_for_timeout(400)
+        ok(txt(pg, "#asTotal") == P(ess) and "Paiements et dépôts" not in txt(pg, "#asOffre"), f"{vw} px : option décochée : {txt(pg, '#asTotal')}")
+        pg.locator("#asOffre").screenshot(path=f"{DOSSIER}/{nom}-essentiel-{vw}.png")
+        # 3. rechargement : même offre, mêmes réponses
         pg.reload(); pg.wait_for_timeout(1000)
-        ok("Étape 2" in txt(pg, "#cfgProg") and presse(pg, "soumission") == "false" and presse(pg, "paiements") == "false", f"{vw} px : rechargement : options revenues ({presse(pg, 'soumission')}, {presse(pg, 'paiements')}) · {txt(pg, '#cfgProg')}")
-        pg.click("#cfgPrev"); pg.wait_for_timeout(300); pg.click('#cfgTpls .tc[data-id="deneigement-saison"]'); pg.wait_for_timeout(300); suivant(pg)
-        ok(presse(pg, "soumission") == "false" and presse(pg, "paiements") == "false" and f"{sans} $" in txt(pg, "#sumTot"), f"{vw} px : modèle recliqué : options revenues")
-        # 4. mise en ligne et domaine, coordonnées, envoi intercepté : plus ces options, total du site
-        suivant(pg); pg.fill("#cfgDomIn", "deneigementexempletest"); pg.wait_for_timeout(1200); suivant(pg)
-        n0 = len(captures); coords(pg, "Déneigement Exemple", f"exemple{vw}@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
+        ok(etape(pg) == "Votre offre" and txt(pg, "#asTotal") == P(ess) and "Faire sonner le téléphone" in fil(pg), f"{vw} px : rechargement : {etape(pg)} · {txt(pg, '#asTotal')} · {fil(pg)[:200]}")
+        # 4. coordonnées, envoi intercepté : Essentiel, aucune option, total du site
+        continuer(pg); n0 = len(captures); coords(pg, "Déneigement Exemple", f"exemple{vw}@exemple.ca"); envoyer(pg); pg.wait_for_timeout(1200)
         d = captures[-1] if len(captures) == n0 + 1 else {"projet": {}}
-        ok(d["projet"].get("depart") == "deneigement-saison" and not {"soumission", "paiements"} & set(d["projet"].get("options") or [1]) and d["projet"].get("totaux", {}).get("avant_taxes") == sans,
-           f"{vw} px : envoi : {json.dumps(d.get('projet', {}).get('options'))} · {d.get('projet', {}).get('totaux')}")
-        ok("Voir ma soumission et payer le dépôt" in txt(pg, "#cfgDone"), f"{vw} px : pas d'écran de soumission : {txt(pg, '#cfgDone')[:200]}")
+        pj = d["projet"]
+        ok(pj.get("depart") == "deneigement-saison" and pj.get("gamme") == "essentiel" and pj.get("options") == [] and pj.get("totaux", {}).get("avant_taxes") == ess and pj.get("domaine") == "deneigementexempletest.ca"
+           and pj.get("forfaits_mensuels") == ["annuel"] and pj.get("mise_en_ligne") == "legale" and pj.get("totaux", {}).get("annuel") == PL["annuel"]["prix"] and pj.get("assistant", {}).get("besoin") == "appels",
+           f"{vw} px : envoi : {json.dumps({k: pj.get(k) for k in ('depart', 'gamme', 'options', 'domaine', 'forfaits_mensuels', 'mise_en_ligne', 'totaux', 'assistant')})}")
+        ok("Voir ma soumission et payer le dépôt" in txt(pg, "#asFin"), f"{vw} px : pas d'écran de soumission : {txt(pg, '#asFin')[:200]}")
         # 5. même onglet : lien Charpentes, puis « Obtenir mon prix » du menu (sans paramètre) : le modèle du lien bat l'ancien projet
         pg.goto(lien(nom="Ébénisterie Exemple", modele="charpente-portfolio", ville="Gatineau")); pg.wait_for_timeout(800)
         cta = ".pg-cta" if pg.locator(".pg-cta").is_visible() else ".pg-dock-cta"
         with pg.expect_navigation(): pg.click(cta)
         pg.wait_for_timeout(1000)
-        ok(pg.locator("#cfgDone").is_hidden(), f"{vw} px : l'écran de fin de l'envoi précédent est revenu")
-        ok(pg.locator('#cfgTpls .tc[data-id="charpente-portfolio"][aria-pressed="true"]').count() == 1 and METIER["charpente-portfolio"] in txt(pg, "#cfgSum .sum-t"), f"{vw} px : mauvais modèle après le lien Charpentes : {txt(pg, '#cfgSum .sum-t')}")
-        ok("deneigementexemple" not in txt(pg, "#cfgSum") and not pg.evaluate("sessionStorage.getItem('lms-domaine')"), f"{vw} px : le domaine de l'autre entreprise a suivi")
-        ok(pg.input_value('#cfgForm input[name="entreprise"]') == "Ébénisterie Exemple", f"{vw} px : nom : {pg.input_value('#cfgForm input[name=entreprise]')}")
-        if vw >= 980: pg.locator("#cfgForm").screenshot(path=f"{DOSSIER}/{nom}-lien-charpentes-{vw}.png")
-        # 6. le dernier modèle choisi par le visiteur gagne ensuite (rechargement, puis de nouveau le bouton du menu)
-        pg.click('#cfgTpls .tc[data-id="toiture-soumission"]'); pg.wait_for_timeout(300); pg.reload(); pg.wait_for_timeout(900)
-        ok(pg.locator('#cfgTpls .tc[data-id="toiture-soumission"][aria-pressed="true"]').count() == 1, f"{vw} px : rechargement : le lien a repris le dessus sur le choix du visiteur")
+        ok(pg.locator("#asFin").is_hidden(), f"{vw} px : l'écran de fin de l'envoi précédent est revenu")
+        ok(METIER["charpente-portfolio"] in fil(pg) and METIER["deneigement-saison"] not in fil(pg) and etape(pg) == "Que doit faire votre site en premier ?", f"{vw} px : mauvais métier après le lien Charpentes : {fil(pg)} · {etape(pg)}")
+        q(pg, "besoin", "appels")
+        if etape(pg) == "Avez-vous déjà un logo ?": q(pg, "logo", "oui")
+        if etape(pg) == "Avez-vous déjà un nom de domaine ?":
+            ok(pg.input_value("#asQ input[name=domaine]") == "", f"{vw} px : le domaine de l'autre entreprise a suivi : " + pg.input_value("#asQ input[name=domaine]")); q(pg, "domaine", "non")
+        if etape(pg) == "Quel budget pour votre site ?": q(pg, "budget", "conseil")
+        ok("deneigementexemple" not in fil(pg) and not pg.evaluate("sessionStorage.getItem('lms-domaine')"), f"{vw} px : le domaine de l'autre entreprise a suivi : {fil(pg)}")
+        continuer(pg)
+        ok(pg.input_value('#asQ input[name="entreprise"]') == "Ébénisterie Exemple", f"{vw} px : nom : {pg.input_value('#asQ input[name=entreprise]')}")
+        if vw >= 980: pg.locator("#asPanneau").screenshot(path=f"{DOSSIER}/{nom}-lien-charpentes-{vw}.png")
+        # 6. le dernier métier choisi par le visiteur gagne ensuite (rechargement, puis de nouveau le bouton du menu)
+        modifier(pg, "metier"); q(pg, "metier", "toiture-soumission"); pg.reload(); pg.wait_for_timeout(900)
+        ok(METIER["toiture-soumission"] in fil(pg), f"{vw} px : rechargement : le lien a repris le dessus sur le choix du visiteur : {fil(pg)}")
         pg.goto(BASE + "sites/"); pg.wait_for_timeout(500)
         with pg.expect_navigation(): pg.click(".pg-cta" if pg.locator(".pg-cta").is_visible() else ".pg-dock-cta")
         pg.wait_for_timeout(900)
-        ok(pg.locator('#cfgTpls .tc[data-id="toiture-soumission"][aria-pressed="true"]').count() == 1, f"{vw} px : menu : le dernier modèle choisi n'a pas gagné")
-        # (options comprises dans le Haut de gamme : voir inclus_gamme, plus bas)
-        print(f"--- {nom} ({vw}px) : options du modèle décochées ({complet} $ → {sans} $, dépôt {fmt_c(depot)}), gardées au rechargement, envoi sans elles ; lien Charpentes gagnant")
+        ok(METIER["toiture-soumission"] in fil(pg), f"{vw} px : menu : le dernier métier choisi n'a pas gagné : {fil(pg)}")
+        print(f"--- {nom} ({vw}px) : modèle complet {P(mini)} (Essentiel pas offert), réponse changée → Essentiel {P(ess)}, dépôt {fmt_c(d_ess)}, gardé au rechargement, envoyé sans option ; lien Charpentes gagnant")
         pg.close()
 
-# ---------------------------------------------------------------- options comprises dans le Haut de gamme (390 et 1440 px, 2 envois : 9e et 10e charges)
-# Électricité (Minimaliste), puis Haut de gamme : Rédaction et Version anglaise cochées d'avance dans « Compris dans le Haut de gamme »,
-# « Comprise dans le Haut de gamme · 0 $ », sans cadenas ni prix barré, décochables. Version anglaise décochée : total inchangé, note
-# « Votre site sera en français seulement » affichée et annoncée, focus gardé ; rechargement : toujours décochée ; Minimaliste : redevient
-# une option payante, décochée ; de retour au Haut de gamme : toujours décochée (la Rédaction, cochée) ; retour arrière : idem ; envoi
-# intercepté : gamme haut, jamais facturée, inclus_retires = ["anglais"] (le serveur le garde : worker/test.mjs, E2E_DIR).
+# ---------------------------------------------------------------- fonctions comprises dans une gamme (390 et 1440 px, 2 envois)
+# Électricité, « Faire sonner le téléphone », Haut de gamme : Rédaction et Version anglaise sont comprises d'office (cochées, non
+# modifiables) ; les trois fonctions (rendez-vous, soumission, paiements) sont comprises mais pas demandées : décochées, « Compris »,
+# jamais de prix barré. Rendez-vous cochée : total inchangé, changement annoncé, focus gardé ; rechargement : toujours cochée ;
+# Minimaliste : la Version anglaise redevient une option payante ; de retour au Haut de gamme : rendez-vous toujours cochée ; retour
+# arrière : idem ; envoi intercepté : gamme haut, rien de facturé en plus, inclus_retires = ["soumission", "paiements"] (le serveur
+# le garde : worker/test.mjs, E2E_DIR).
 def inclus_gamme(b):
     nom = "inclus"
     def ok(cond, msg):
         if not cond: echecs.append("inclus : " + msg)
-    txt = lambda pg, sel: pg.locator(sel).inner_text().replace("\u00a0", " ").replace("\u202f", " ") if pg.locator(sel).count() else ""
-    tc = lambda pg, sel: (pg.locator(sel).text_content() or "").replace("\u00a0", " ") if pg.locator(sel).count() else ""
-    presse = lambda pg, o: pg.get_attribute(f'#cfgOpts [data-o="{o}"]', "aria-pressed")
-    classe = lambda pg, o: pg.get_attribute(f'#cfgOpts [data-o="{o}"]', "class") or ""
-    HAUT = next(g for g in CAT["gammes"] if g["id"] == "haut"); SANS = HAUT["sans_inclus"]
-    OPT = {o["id"]: o for g in CAT["options"] for o in g["items"]}
-    t_haut, _ = totaux_site("haut", [], "legale"); t_mini, _ = totaux_site("minimaliste", [], "legale")
-    P = lambda n: f"{n:,}".replace(",", " ") + " $"      # montant affiché : 1 198 $ (espaces normalisées)
-    def comprise(pg, o, on, vw, quand):
-        r, cls, op = pg.locator(f'#cfgOpts [data-o="{o}"]'), classe(pg, o), tc(pg, f'#cfgOpts [data-o="{o}"] .op')
-        ok(presse(pg, o) == ("true" if on else "false") and r.get_attribute("aria-disabled") is None and "lock" not in cls and "incg" in cls
-           and pg.locator(f'#cfgOpts .og-inc [data-o="{o}"]').count() == 1 and "Comprise dans le Haut de gamme · 0 $" in op and r.locator("s").count() == 0,
-           f"{vw} px, {quand} : {o} pas « comprise, cochée={on}, décochable » : {cls} · {op} · aria-pressed={presse(pg, o)}")
-        note = tc(pg, f'#cfgOpts [data-o="{o}"] .o-sans')
-        ok(note == ("" if on else SANS[o]), f"{vw} px, {quand} : note de {o} : « {note} »")
-        desc = tc(pg, f'#cfgOpts [data-o="{o}"] .ot > small:not(.o-sans)')       # comprise : description de la gamme (Rédaction : toutes les pages)
-        ok(desc == (HAUT.get("desc_inclus") or {}).get(o, OPT[o]["desc"]), f"{vw} px, {quand} : description de {o} : « {desc} »")
+    coche = lambda pg, o: pg.is_checked(f'#asQ [data-o="{o}"]')
+    prix = lambda pg, o: txt(pg, f'#asQ .as-opt:has([data-o="{o}"]) b')
+    HAUT = GAM["haut"]
+    t_haut, _ = totaux("haut"); t_mini, _ = totaux("minimaliste")
+    def comprises(pg, vw, quand, rdv):
+        for o in HAUT["comprend"]:
+            fct = o in ("rdv", "soumission", "paiements"); r = pg.locator(f'#asQ [data-o="{o}"]')
+            ok(prix(pg, o) == "Compris" and r.is_disabled() == (not fct) and coche(pg, o) == ((not fct) or (o == "rdv" and rdv)) and pg.locator(f'#asQ .as-opt:has([data-o="{o}"]) s').count() == 0,
+               f"{vw} px, {quand} : {o} : « {prix(pg, o)} », cochée={coche(pg, o)}, verrouillée={r.is_disabled()}")
+        ok(txt(pg, "#asTotal") == P(t_haut), f"{vw} px, {quand} : total du Haut de gamme ({P(t_haut)}) : {txt(pg, '#asTotal')}")
     for vw in (390, 1440):
-        pg = b.new_page(viewport={"width": vw, "height": 844 if vw < 500 else 900}, is_mobile=vw < 500, has_touch=vw < 500)
-        pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
-        pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "404 (Not Found)" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
-        pg.route("**/*", routeur)
+        pg = page(b, nom, vw, tolere_404=True)
         pg.goto(SOUMISSION); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
-        # 1. Électricité (Minimaliste) : la Version anglaise est une option payante recommandée, décochée ; puis Haut de gamme
+        # 1. Électricité, sans fonction demandée, budget Haut de gamme
         pg.goto(SOUMISSION + "?modele=electricite-local"); pg.wait_for_timeout(900)
-        ok("Étape 2" in txt(pg, "#cfgProg") and presse(pg, "anglais") == "false" and f'{OPT["anglais"]["prix"]} $' in tc(pg, '#cfgOpts [data-o="anglais"] .op'), f"{vw} px : départ Minimaliste : {txt(pg, '#cfgProg')} · {tc(pg, '#cfgOpts [data-o=anglais] .op')}")
-        pg.click('#cfgGammes [data-g="haut"]'); pg.wait_for_timeout(900)      # total animé (650 ms)
-        for o in ("redaction", "anglais", "rdv"): comprise(pg, o, True, vw, "Haut de gamme choisi")
-        # option avancée comprise au choix (décision du 18 déc.) : rendez-vous choisi d'avance, modèle 3D en option payante
-        ok(pg.locator('#cfgOpts .og-inc input[name="cfgAv"]').count() == 2 and pg.is_checked('#cfgOpts input[name="cfgAv"][value="rdv"]')
-           and pg.locator('#cfgOpts .og-inc [data-o="modele3d"]').count() == 0 and presse(pg, "modele3d") == "false"
-           and f'{OPT["modele3d"]["prix"]} $' in tc(pg, '#cfgOpts [data-o="modele3d"] .op'), f"{vw} px : choix de l'option avancée : rendez-vous coché d'avance, 3D en option attendus")
-        ok(P(t_haut) in txt(pg, "#cfgMini") and P(t_haut) in tc(pg, "#sumTot"), f"{vw} px : total du Haut de gamme ({P(t_haut)}) : {txt(pg, '#cfgMini')}")
-        pg.evaluate("document.querySelector('#cfgOpts .og-inc').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
+        ok(etape(pg) == "Que doit faire votre site en premier ?" and "?" not in pg.url, f"{vw} px : départ : {etape(pg)} · {pg.url}")
+        vers_offre(pg, "appels", budget="haut"); ajuster(pg)
+        ok("Site Haut de gamme" in txt(pg, "#asOffre h3"), f"{vw} px : offre : {txt(pg, '#asOffre h3')}")
+        comprises(pg, vw, "Haut de gamme choisi", False)
+        ok("Rédaction des textes : compris" in txt(pg, "#asOffre") and "Version anglaise : compris" in txt(pg, "#asOffre") and "Rendez-vous en ligne" not in txt(pg, "#asOffre"), f"{vw} px : compris de l'offre : {txt(pg, '#asOffre')[:400]}")
+        pg.evaluate("document.querySelector('#asQ .as-plus').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(300)
         pg.screenshot(path=f"{DOSSIER}/{nom}-haut-{vw}.png")
-        # 2. Version anglaise décochée : total inchangé, note affichée et annoncée, focus gardé sur la ligne
-        pg.click('#cfgOpts [data-o="anglais"]'); pg.wait_for_timeout(1100)
-        comprise(pg, "anglais", False, vw, "décochée"); comprise(pg, "redaction", True, vw, "anglais décochée")
-        ok(P(t_haut) in txt(pg, "#cfgMini") and "Version anglaise" not in txt(pg, "#cfgSum"), f"{vw} px : total changé ou anglais au résumé : {txt(pg, '#cfgMini')}")
-        ok("français seulement" in tc(pg, "#cfgLive") and P(t_haut) in tc(pg, "#cfgLive"), f"{vw} px : note pas annoncée : « {tc(pg, '#cfgLive')} »")
-        ok(pg.evaluate("document.activeElement && document.activeElement.dataset && document.activeElement.dataset.o") == "anglais", f"{vw} px : focus perdu")
-        pg.evaluate("document.querySelector('#cfgOpts .og-inc').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
-        pg.screenshot(path=f"{DOSSIER}/{nom}-anglais-retiree-{vw}.png")
-        # 2 bis. option avancée : au clavier (flèche), le modèle 3D devient la comprise ; le rendez-vous redevient une option non cochée
-        pg.focus('#cfgOpts input[name="cfgAv"][value="rdv"]'); pg.keyboard.press("ArrowRight"); pg.wait_for_timeout(1100)
-        comprise(pg, "modele3d", True, vw, "3D choisi au clavier")
-        ok(pg.is_checked('#cfgOpts input[name="cfgAv"][value="modele3d"]') and pg.locator('#cfgOpts .og-inc [data-o="rdv"]').count() == 0 and presse(pg, "rdv") == "false"
-           and P(t_haut) in txt(pg, "#cfgMini") and "comprise" in tc(pg, "#cfgLive")
-           and pg.evaluate("document.activeElement && document.activeElement.name") == "cfgAv", f"{vw} px : 3D choisi : total {txt(pg, '#cfgMini')} · annonce « {tc(pg, '#cfgLive')} »")
-        # 3. rechargement : toujours décochée
+        # 2. Rendez-vous cochée : total inchangé, annoncé, focus gardé ; elle s'ajoute aux « compris » de l'offre
+        pg.check('#asQ [data-o="rdv"]'); pg.wait_for_timeout(500)
+        comprises(pg, vw, "rendez-vous cochée", True)
+        ok("Rendez-vous en ligne : compris" in txt(pg, "#asOffre"), f"{vw} px : rendez-vous absente de l'offre")
+        ok(P(t_haut) in ESP(pg.locator("#asLive").text_content()), f"{vw} px : total pas annoncé : « {pg.locator('#asLive').text_content()} »")
+        ok(pg.evaluate("document.activeElement && document.activeElement.dataset && document.activeElement.dataset.o") == "rdv", f"{vw} px : focus perdu")
+        # 3. rechargement : toujours cochée
         pg.reload(); pg.wait_for_timeout(1100)
-        ok("Étape 2" in txt(pg, "#cfgProg"), f"{vw} px : rechargement : {txt(pg, '#cfgProg')}")
-        comprise(pg, "anglais", False, vw, "rechargement"); comprise(pg, "redaction", True, vw, "rechargement"); comprise(pg, "modele3d", True, vw, "rechargement")
-        # 4. Minimaliste : la Version anglaise redevient une option payante, décochée ; le total suit la gamme
-        pg.click('#cfgGammes [data-g="minimaliste"]'); pg.wait_for_timeout(500)
-        cls = classe(pg, "anglais")
-        ok(presse(pg, "anglais") == "false" and "incg" not in cls and "lock" not in cls and pg.locator("#cfgOpts .og-inc").count() == 0
-           and f'{OPT["anglais"]["prix"]} $' in tc(pg, '#cfgOpts [data-o="anglais"] .op') and presse(pg, "redaction") == "false", f"{vw} px : Minimaliste : {cls} · {tc(pg, '#cfgOpts [data-o=anglais] .op')} · rédaction {presse(pg, 'redaction')}")
-        ok(P(t_mini) in txt(pg, "#cfgMini"), f"{vw} px : total Minimaliste ({P(t_mini)}) : {txt(pg, '#cfgMini')}")
-        ok(tc(pg, '#cfgOpts [data-o="redaction"] .ot > small:not(.o-sans)') == OPT["redaction"]["desc"], f"{vw} px : Minimaliste : description de l'option Rédaction (par page) attendue")
-        pg.evaluate("document.querySelector('#cfgOpts [data-o=anglais]').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
+        ok(etape(pg) == "Votre offre", f"{vw} px : rechargement : {etape(pg)}")
+        comprises(pg, vw, "rechargement", True)
+        # 4. Minimaliste : la Version anglaise redevient une option payante, décochée, modifiable ; le total suit la gamme
+        pg.click('#asQ .as-alt [data-g="minimaliste"]'); pg.wait_for_timeout(500); ajuster(pg)
+        ok(prix(pg, "anglais") == P(OPT["anglais"]["prix"]) and not coche(pg, "anglais") and not pg.locator('#asQ [data-o="anglais"]').is_disabled() and prix(pg, "rdv") == "Compris" and coche(pg, "rdv")
+           and txt(pg, "#asTotal") == P(t_mini), f"{vw} px : Minimaliste : anglais « {prix(pg, 'anglais')} », total {txt(pg, '#asTotal')}")
+        pg.evaluate("document.querySelector('#asQ .as-plus').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(300)
         pg.screenshot(path=f"{DOSSIER}/{nom}-minimaliste-{vw}.png")
-        # 5. de retour au Haut de gamme : la Version anglaise reste retirée, la Rédaction est cochée
-        pg.click('#cfgGammes [data-g="haut"]'); pg.wait_for_timeout(500)
-        comprise(pg, "anglais", False, vw, "retour au Haut de gamme"); comprise(pg, "redaction", True, vw, "retour au Haut de gamme")
-        ok(P(t_haut) in txt(pg, "#cfgMini"), f"{vw} px : retour au Haut de gamme : {txt(pg, '#cfgMini')}")
+        # 5. de retour au Haut de gamme : rendez-vous toujours cochée
+        pg.click('#asQ .as-alt [data-g="haut"]'); pg.wait_for_timeout(500); ajuster(pg)
+        comprises(pg, vw, "retour au Haut de gamme", True)
         # 6. autre page, puis retour arrière : idem
         pg.goto(BASE + "faq/"); pg.wait_for_timeout(500); pg.go_back(); pg.wait_for_timeout(1100)
-        comprise(pg, "anglais", False, vw, "retour arrière")
-        # 7. mise en ligne, domaine, coordonnées, envoi intercepté
-        suivant(pg); pg.fill("#cfgDomIn", f"amperetest{vw}"); pg.wait_for_timeout(1200); suivant(pg)
-        n0 = len(captures); coords(pg, "Ampère Test", f"ampere{vw}@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
+        comprises(pg, vw, "retour arrière", True)
+        # 7. coordonnées, envoi intercepté
+        continuer(pg); n0 = len(captures); coords(pg, "Ampère Test", f"ampere{vw}@exemple.ca"); envoyer(pg); pg.wait_for_timeout(1200)
         d = captures[-1] if len(captures) == n0 + 1 else {"projet": {}}
         pj = d["projet"]
-        ok(pj.get("gamme") == "haut" and pj.get("inclus_retires") == ["anglais"] and pj.get("avancee") == "modele3d" and not {"anglais", "redaction", "modele3d"} & set(pj.get("options") or [])
-           and pj.get("totaux", {}).get("avant_taxes") == t_haut,
-           f"{vw} px : envoi : {json.dumps({k: pj.get(k) for k in ('gamme', 'options', 'inclus_retires', 'avancee', 'totaux')})}")
-        ok("Voir ma soumission et payer le dépôt" in txt(pg, "#cfgDone"), f"{vw} px : pas d'écran de soumission : {txt(pg, '#cfgDone')[:200]}")
+        ok(pj.get("gamme") == "haut" and pj.get("inclus_retires") == ["soumission", "paiements"] and pj.get("options") == [] and pj.get("totaux", {}).get("avant_taxes") == t_haut,
+           f"{vw} px : envoi : {json.dumps({k: pj.get(k) for k in ('gamme', 'options', 'inclus_retires', 'totaux')})}")
+        ok("Voir ma soumission et payer le dépôt" in txt(pg, "#asFin"), f"{vw} px : pas d'écran de soumission : {txt(pg, '#asFin')[:200]}")
         ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"{vw} px : débordement horizontal")
-        print(f"--- {nom} ({vw}px) : Haut de gamme, Version anglaise décochée ({P(t_haut)} inchangé), gardée au rechargement, au changement de gamme ({P(t_mini)} en Minimaliste) et au retour arrière ; envoyée comme retirée")
+        print(f"--- {nom} ({vw}px) : Haut de gamme {P(t_haut)}, fonctions comprises gardées ou non sans changer le prix, tenu au rechargement, au changement de gamme ({P(t_mini)}) et au retour arrière ; envoyé avec inclus_retires")
         pg.close()
 
-# ---------------------------------------------------------------- cohérence d'une commande (cellulaire, 1 envoi : 8e charge)
-# Boutique de dropshipping : la Boutique est verrouillée (« Nécessaire : … », pas décochable) et la seule mise en ligne offerte est la
-# boutique. Boutique locale : Boutique décochée → note propre au modèle (catalogue vitrine), mise en ligne légale, la boutique n'est
-# plus offerte ; recochée → boutique. Déneigement : Paiements seule décochée → légale. Captures d'écran à 390 px (étape 2).
+# ---------------------------------------------------------------- cohérence d'une commande (cellulaire, 3 envois)
+# Boutique de dropshipping : même en répondant « Faire sonner le téléphone », l'offre reste la Boutique en ligne (requise par le
+# modèle), jamais l'Essentiel ; envoyée avec l'option Boutique et la mise en ligne de niveau boutique (déduite, comprise dans le
+# forfait annuel). Déneigement complet : les paiements sont demandés → niveau boutique. Plomberie sans forfait annuel : l'avertissement
+# s'affiche, plus de « chaque année » dans l'offre, aucune mise en ligne ni forfait dans l'envoi ; un forfait mensuel coché suit.
 def coherence(b):
     nom = "coherence"
     def ok(cond, msg):
         if not cond: echecs.append("cohérence : " + msg)
-    txt = lambda pg, sel: pg.locator(sel).inner_text().replace("\u00a0", " ").replace("\u202f", " ") if pg.locator(sel).count() else ""
-    presse = lambda pg, sel: pg.get_attribute(sel, "aria-pressed")
-    mels = lambda pg: [x.get_attribute("data-m") for x in pg.locator("#cfgMel [data-m]").all()]
-    melOn = lambda pg: pg.locator('#cfgMel [data-m][aria-pressed="true"]').get_attribute("data-m") if pg.locator('#cfgMel [data-m][aria-pressed="true"]').count() else None
-    T = {t["id"]: t for t in CAT["templates"]}
-    pg = b.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-    pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
-    pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "404 (Not Found)" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
-    pg.route("**/*", routeur)
+    pg = page(b, nom, 390, tolere_404=True)
     pg.goto(SOUMISSION); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
-    # 1. boutique de dropshipping : Boutique verrouillée avec sa raison, jamais décochée ; total du modèle complet
+    def envoi(ent, courriel):
+        continuer(pg); n0 = len(captures); coords(pg, ent, courriel); envoyer(pg); pg.wait_for_timeout(1200)
+        return captures[-1]["projet"] if len(captures) == n0 + 1 else {}
+    # 1. boutique de dropshipping : boutique requise, Essentiel jamais offert, prix de la boutique
     pg.goto(SOUMISSION + "?modele=boutique-dropshipping"); pg.wait_for_timeout(900)
-    r = pg.locator('#cfgOpts [data-o="boutique"]')
-    ok(presse(pg, '#cfgOpts [data-o="boutique"]') == "true" and r.get_attribute("aria-disabled") == "true" and "lock" in r.get_attribute("class")
-       and f"Nécessaire : {T['boutique-dropshipping']['requises']['boutique']}" in pg.locator('#cfgOpts [data-o="boutique"] .op').text_content().replace("\u00a0", " "),
-       f"Boutique pas verrouillée avec sa raison : {r.get_attribute('class')} · {pg.locator('#cfgOpts [data-o=boutique] .op').text_content()}")
-    r.scroll_into_view_if_needed(); r.click(force=True); pg.wait_for_timeout(300)
-    total, _ = totaux_site("essentiel", ["boutique"], "boutique")
-    ok(presse(pg, '#cfgOpts [data-o="boutique"]') == "true" and f"{total} $" in txt(pg, "#cfgMini"), f"Boutique décochée ou total faux ({total} $) : {txt(pg, '#cfgMini')}")
-    pg.evaluate("document.querySelector('#cfgOpts .og-rec').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
-    pg.screenshot(path=f"{DOSSIER}/{nom}-dropshipping-390.png")
-    suivant(pg)
-    ok(mels(pg) == ["boutique"] and melOn(pg) == "boutique" and "Nécessaire pour vendre en ligne" in txt(pg, "#cfgMelReco"), f"mise en ligne du dropshipping : {mels(pg)} · {melOn(pg)} · {txt(pg, '#cfgMelReco')[:120]}")
-    pg.screenshot(path=f"{DOSSIER}/{nom}-mel-boutique-390.png")
-    pg.fill("#cfgDomIn", "ondetest"); pg.wait_for_timeout(1200); suivant(pg)
-    n0 = len(captures); coords(pg, "Onde Test", "onde@exemple.ca"); suivant(pg); pg.wait_for_timeout(1200)
-    d = captures[-1] if len(captures) == n0 + 1 else {"projet": {}}
-    ok(d["projet"].get("options") == ["boutique"] and d["projet"].get("mise_en_ligne") == "boutique" and d["projet"].get("totaux", {}).get("avant_taxes") == total,
-       f"envoi du dropshipping : {json.dumps(d.get('projet', {}))[:300]}")
-    # 2. boutique locale : Boutique décochée → note « catalogue vitrine », mise en ligne légale (la boutique n'est plus offerte)
-    pg.goto(SOUMISSION + "?modele=boutique-locale"); pg.wait_for_timeout(900)
-    r = pg.locator('#cfgOpts [data-o="boutique"]')
-    ok(r.get_attribute("aria-disabled") is None and "mod" in r.get_attribute("class"), "boutique locale : Boutique pas décochable")
-    r.click(); pg.wait_for_timeout(500)
-    note = txt(pg, '#cfgOpts [data-o="boutique"] .o-sans')
-    ok(presse(pg, '#cfgOpts [data-o="boutique"]') == "false" and note == T["boutique-locale"]["sans_option"]["boutique"], f"boutique locale : note « sans » : {note}")
-    pg.evaluate("document.querySelector('#cfgOpts .og-rec').scrollIntoView({ block: 'center' })"); pg.wait_for_timeout(400)
-    pg.screenshot(path=f"{DOSSIER}/{nom}-boutique-locale-decochee-390.png")
-    suivant(pg)
-    ok("boutique" not in mels(pg) and melOn(pg) == "legale" and "vient avec l'option" in txt(pg, "#cfgMelReco"), f"boutique locale sans Boutique : {mels(pg)} · {melOn(pg)}")
-    pg.click("#cfgPrev"); pg.wait_for_timeout(300); pg.click('#cfgOpts [data-o="boutique"]'); pg.wait_for_timeout(300); suivant(pg)
-    ok(mels(pg) == ["boutique"] and melOn(pg) == "boutique", f"Boutique recochée : {mels(pg)} · {melOn(pg)}")
-    # 3. déneigement : Paiements seule décochée → légale ; recochée → boutique
+    ok(pg.locator('#asQ .as-c-rec[data-v="vente"]').count() == 1, "« Vendre en ligne » pas conseillé pour une boutique")
+    q(pg, "besoin", "appels"); q(pg, "logo", "oui"); q(pg, "domaine", "non")
+    ok("essentiel" not in [x.get_attribute("data-v") for x in pg.locator('#asQ [data-q="budget"]').all()], "boutique : l'Essentiel est offert au budget")
+    q(pg, "budget", "conseil")
+    total = CAT["gammes"][1]["prix"] + OPT["boutique"]["prix"]
+    ok("Boutique en ligne" in txt(pg, "#asOffre h3") and txt(pg, "#asTotal") == P(total) and pg.locator('#asQ .as-alt [data-g="essentiel"]').count() == 0 and pg.locator('#asQ [data-o="boutique"]').count() == 0,
+       f"boutique : offre ou total ({P(total)}) : {txt(pg, '#asOffre h3')} · {txt(pg, '#asTotal')}")
+    pg.locator("#asOffre").screenshot(path=f"{DOSSIER}/{nom}-dropshipping-390.png")
+    pj = envoi("Onde Test", "onde@exemple.ca")
+    ok(pj.get("options") == ["boutique"] and pj.get("mise_en_ligne") == "boutique" and pj.get("gamme") == "minimaliste" and pj.get("totaux", {}).get("avant_taxes") == total, f"envoi du dropshipping : {json.dumps(pj)[:300]}")
+    # 2. déneigement complet (soumission et paiements demandés) : mise en ligne de niveau boutique, déduite
     pg.goto(SOUMISSION + "?modele=deneigement-saison"); pg.wait_for_timeout(900)
-    pg.click('#cfgOpts [data-o="paiements"]'); pg.wait_for_timeout(300); suivant(pg)
-    ok(melOn(pg) == "legale" and set(mels(pg)) == {"express", "legale"}, f"déneigement sans Paiements : {mels(pg)} · {melOn(pg)}")
-    debord = pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"); ok(not debord, "débordement horizontal")
-    print(f"--- {nom} (390px) : Boutique requise du dropshipping ({total} $ avec la mise en ligne boutique), boutique locale sans Boutique → légale, Paiements décochée → légale")
+    vers_offre(pg, "soumissions")
+    pj = envoi("Neige Test", "neige@exemple.ca")
+    ok(pj.get("gamme") == "minimaliste" and pj.get("options") == [] and pj.get("inclus_retires") == ["rdv"] and pj.get("mise_en_ligne") == "boutique", f"envoi du déneigement : {json.dumps(pj)[:300]}")
+    # 3. plomberie sans forfait annuel, avec le référencement local : avertissement, plus de « chaque année », rien à mettre en ligne
+    pg.goto(SOUMISSION + "?modele=plomberie-urgence"); pg.wait_for_timeout(900)
+    vers_offre(pg, "appels")
+    ok("Site Essentiel" in txt(pg, "#asOffre h3") and pg.locator("#asAn").count() == 1 and pg.is_checked("#asAnnuel"), "plomberie : forfait annuel pas compris d'avance dans l'offre")
+    pg.uncheck("#asAnnuel"); pg.wait_for_timeout(400)
+    ok(pg.locator("#asAn").count() == 0 and txt(pg, "#asQ .as-sans") == ESP(PL["annuel"]["sans"]) and pg.evaluate("document.activeElement && document.activeElement.id") == "asAnnuel",
+       f"sans forfait annuel : avertissement absent ou « chaque année » encore affiché : {txt(pg, '#asQ .as-sans')}")
+    ajuster(pg); pg.check('#asQ [data-p="seo"]'); pg.wait_for_timeout(400)
+    ok(f'{P(PL["seo"]["prix"])}/mois' in txt(pg, "#asOffre"), "forfait mensuel coché absent de l'offre : " + txt(pg, "#asOffre")[-200:])
+    pg.locator("#asPanneau").screenshot(path=f"{DOSSIER}/{nom}-sans-annuel-390.png")
+    pj = envoi("Tuyau Test", "tuyau@exemple.ca")
+    ok(pj.get("gamme") == "essentiel" and pj.get("mise_en_ligne") is None and pj.get("forfaits_mensuels") == ["seo"] and pj.get("totaux", {}).get("annuel") == 0 and pj.get("totaux", {}).get("mensuel") == PL["seo"]["prix"],
+       f"envoi sans forfait annuel : {json.dumps(pj)[:300]}")
+    ok("sans forfait annuel, on vous remet ses fichiers" in txt(pg, "#asFin"), "écran de fin sans forfait annuel : " + txt(pg, "#asFin")[-300:])
+    ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), "débordement horizontal")
+    print(f"--- {nom} (390px) : boutique requise ({P(total)}), niveau de mise en ligne déduit, sans forfait annuel → fichiers remis, forfait mensuel suivi")
     pg.close()
 
+# Infolettre (pied de page, fin d'un guide, /infolettre/) et pages « Après la mise en ligne » : la case n'est jamais cochée d'avance,
+# rien ne part sans courriel valide ni case cochée, l'envoi se fait sur place, le texte de la case est celui de data/fidelite.json.
+# Lien de recommandation ?ref=<code> : gardé pour l'onglet, joint à la demande (projet.parrain) ; cette demande n'entre pas dans les charges.
+def infolettre(b):
+    nom = "infolettre"
+    FID = json.loads((pathlib.Path(__file__).resolve().parent.parent / "data/fidelite.json").read_text(encoding="utf-8"))
+    def ok(cond, msg):
+        if not cond: echecs.append("infolettre : " + msg)
+    for vw, mobile in ((1280, False), (390, True)):
+        pg = b.new_page(viewport={"width": vw, "height": 900}, is_mobile=mobile, has_touch=mobile)
+        pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+        pg.on("console", lambda m: m.type == "error" and "net::ERR_FAILED" not in m.text and "429" not in m.text and errs.append(f"{nom} console: {m.text[:200]}"))
+        pg.route("**/*", routeur)
+        for chemin, source, sel in (("", "pied", ".pg-pied-nl"), ("guides/nom-de-domaine-ca/", "guide:guide-domaine", ".gd-nl"), ("infolettre/", "page", ".nl-page")):
+            pg.goto(BASE + chemin); pg.wait_for_timeout(700)
+            f = pg.locator(sel + " form[data-nl]"); f.scroll_into_view_if_needed(); pg.wait_for_timeout(300)
+            ok(f.count() == 1, f"{chemin or 'accueil'} : formulaire introuvable ({sel})")
+            case = f.locator("input[name=consentement]")
+            ok(not case.is_checked(), f"{chemin or 'accueil'} : case cochée d'avance")
+            texte = " ".join(f.locator(".nl-ok span").inner_text().replace("\u00a0", " ").split())
+            ok(texte == FID["consentement"]["texte"], f"{chemin or 'accueil'} : texte de la case différent de data/fidelite.json : {texte}")
+            n0 = len(nl_captures)
+            f.locator("button.nl-b").click(); pg.wait_for_timeout(250)
+            ok("adresse courriel valide" in f.locator(".nl-etat").inner_text() and len(nl_captures) == n0, f"{chemin or 'accueil'} : envoi sans courriel")
+            f.locator("input[name=courriel]").fill("lectrice@exemple.ca"); f.locator("button.nl-b").click(); pg.wait_for_timeout(250)
+            ok("Cochez la case" in f.locator(".nl-etat").inner_text() and len(nl_captures) == n0, f"{chemin or 'accueil'} : envoi sans la case cochée")
+            if vw == 390: f.screenshot(path=f"{DOSSIER}/{nom}-{source.replace(':', '-')}-390-erreur.png")
+            case.check(); f.locator("button.nl-b").click(); pg.wait_for_timeout(600)
+            d = nl_captures[-1] if len(nl_captures) == n0 + 1 else {}
+            ok(d == {"courriel": "lectrice@exemple.ca", "consentement": True, "version": FID["consentement"]["version"], "source": source, "site_web": ""}, f"{chemin or 'accueil'} : envoi reçu : {json.dumps(d, ensure_ascii=False)}")
+            ok("Vérifiez vos courriels" in f.locator(".nl-etat").inner_text() and not f.locator("input[name=courriel]").is_visible(), f"{chemin or 'accueil'} : confirmation absente")
+            ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"{chemin or 'accueil'} ({vw}px) : débordement horizontal")
+            f.screenshot(path=f"{DOSSIER}/{nom}-{source.replace(':', '-')}-{vw}.png")
+        # refus du serveur (limite) : message d'erreur, formulaire gardé
+        pg.goto(BASE + "infolettre/"); pg.wait_for_timeout(600); f = pg.locator(".nl-page form[data-nl]")
+        f.locator("input[name=courriel]").fill("limite@exemple.ca"); f.locator("input[name=consentement]").check(); f.locator("button.nl-b").click(); pg.wait_for_timeout(600)
+        ok("Trop de demandes" in f.locator(".nl-etat").inner_text() and f.locator("input[name=courriel]").is_visible(), "refus du serveur : message absent")
+        pg.screenshot(path=f"{DOSSIER}/{nom}-page-{vw}.png", full_page=True)
+        # pages légales : un lien, aucun formulaire
+        pg.goto(BASE + "confidentialite.html"); pg.wait_for_timeout(400)
+        ok(pg.locator("form").count() == 0 and pg.locator(".pg-pied-nl a[href='infolettre/']").count() == 1, "page légale : formulaire présent ou lien absent")
+        # Après la mise en ligne
+        pg.goto(BASE + "apres-la-mise-en-ligne/"); pg.wait_for_timeout(700)
+        ok(pg.locator("h1").inner_text().strip().replace("\u00a0", " ") == "Après la mise en ligne, on ne disparaît pas" and pg.locator(".ap-c").count() >= 6, "Après la mise en ligne : contenu absent")
+        ok(pg.locator(".pg-pied a[href$='apres-la-mise-en-ligne/']").count() == 1, "pied de page : lien « Après la mise en ligne » absent")
+        ok(not pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"), f"Après la mise en ligne ({vw}px) : débordement horizontal")
+        ok("crédit" not in pg.locator("main").inner_text(), "programme de recommandation annoncé alors qu'il n'est pas actif (data/fidelite.json)")
+        pg.screenshot(path=f"{DOSSIER}/apres-{vw}.png", full_page=True)
+        pg.close()
+    # lien de recommandation : le code suit jusqu'à la demande
+    pg = b.new_page(viewport={"width": 1280, "height": 900}); pg.route("**/*", routeur)
+    pg.on("pageerror", lambda e: errs.append(f"{nom}: {e}"))
+    pg.goto(SOUMISSION); pg.evaluate("localStorage.clear(); sessionStorage.clear()")
+    pg.goto(SOUMISSION + "?ref=abcdefgh"); pg.wait_for_timeout(800)
+    ok(pg.evaluate("sessionStorage.getItem('lms-parrain')") == "ABCDEFGH", "code de recommandation non gardé")
+    pg.goto(BASE + "sites/"); pg.wait_for_timeout(400); pg.goto(SOUMISSION); pg.wait_for_timeout(800)
+    n0 = len(captures); site(pg); pg.wait_for_timeout(1200)
+    d = captures.pop() if len(captures) == n0 + 1 else {"projet": {}}
+    ok(d["projet"].get("parrain") == "ABCDEFGH", f"code de recommandation absent de la demande : {json.dumps(d.get('projet', {}))[:200]}")
+    pg.goto(SOUMISSION + "?ref=0O1I"); pg.evaluate("sessionStorage.clear()"); pg.goto(SOUMISSION + "?ref=<script>"); pg.wait_for_timeout(500)
+    ok(pg.evaluate("sessionStorage.getItem('lms-parrain')") is None, "code de recommandation invalide gardé")
+    pg.close()
+    print(f"--- {nom} : {len(nl_captures)} inscriptions (pied, guide, page ; 1280 et 390 px), case jamais cochée d'avance, rien sans la case, refus du serveur affiché, pages légales sans formulaire, code de recommandation joint à la demande")
+
+
+# E2E_SEULEMENT=liens,apercu : ne lancer que ces sections (mise au point ; le nombre de charges n'est alors pas vérifié)
+SEUL = [x for x in os.environ.get("E2E_SEULEMENT", "").split(",") if x]
+veut = lambda n: not SEUL or n in SEUL
 with sync_playwright() as p:
     b = p.chromium.launch()
-    parcours(b, "site-bureau", 1280, "soumission/", site, "Voir ma soumission et payer le dépôt")
-    parcours(b, "kit-bureau", 1280, "marque/", kit, "Payer et télécharger ma trousse")
-    parcours(b, "site-cell", 390, "soumission/", site, "Voir ma soumission et payer le dépôt")
-    parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger ma trousse")
-    trousse(b)
-    contrat(b)
-    parcours(b, "existant-cell", 390, "forfaits/", existant, "Voir ma soumission et payer")
-    liens(b)
-    apercu(b)
-    options_modele(b)
-    coherence(b)
-    inclus_gamme(b)
-    if os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
+    if veut("site"):
+        parcours(b, "site-bureau", 1280, "soumission/", site, "Voir ma soumission et payer le dépôt")
+        parcours(b, "site-cell", 390, "soumission/", site, "Voir ma soumission et payer le dépôt")
+    if veut("kit"):
+        parcours(b, "kit-bureau", 1280, "marque/", kit, "Payer et télécharger ma trousse")
+        parcours(b, "kit-cell", 390, "marque/", kit, "Payer et télécharger ma trousse")
+    if veut("trousse"): trousse(b)
+    if veut("contrat"): contrat(b)
+    if veut("existant"): parcours(b, "existant-cell", 390, "forfaits/", existant, None)
+    if veut("particulier"): parcours(b, "particulier-cell", 390, "sites/", particulier, None)
+    if veut("liens"): liens(b)
+    if veut("apercu"): apercu(b)
+    if veut("options"): options_modele(b)
+    if veut("coherence"): coherence(b)
+    if veut("inclus"): inclus_gamme(b)
+    if veut("infolettre"): infolettre(b)
+    if veut("fiabilite") and os.environ.get("E2E_FIABILITE", "1") != "0": fiabilite(b)
     b.close()
-    if os.environ.get("E2E_DEFILEMENT", "1") != "0": e2e_defilement.verifier(p, errs, echecs)
-    if os.environ.get("E2E_A11Y", "1") != "0": a11y.verifier(p, errs, echecs, base=BASE)
+    if veut("defilement") and os.environ.get("E2E_DEFILEMENT", "1") != "0": e2e_defilement.verifier(p, errs, echecs)
+    if veut("a11y") and os.environ.get("E2E_A11Y", "1") != "0": a11y.verifier(p, errs, echecs, base=BASE)
 for i, d in enumerate(captures): json.dump(d, open(f"{DOSSIER}/charge-{i}.json", "w"), ensure_ascii=False)
 print("charges capturées :", len(captures), "| erreurs :", errs[:5], "| échecs :", echecs)
-sys.exit(1 if errs or echecs or len(captures) != 10 else 0)
+sys.exit(1 if errs or echecs or (not SEUL and len(captures) != NB_CHARGES) else 0)

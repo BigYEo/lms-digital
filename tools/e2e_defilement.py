@@ -252,28 +252,30 @@ def bfcache(b_cache, V):
             raisons.clear()
         ctx.close()
 
-# 5. /soumission/ : étape 2, plus bas dans la page, rechargement
+# 5. /soumission/ : deuxième question de l'assistant, plus bas dans la page, rechargement
+# (19 déc. 2026 : réécrit pour l'assistant guidé ; même vérification qu'avec le configurateur : la question en cours et la position
+# de lecture tiennent au rechargement, et seule une réponse du visiteur ramène la question suivante à l'écran.)
 def soumission(b, V):
     for app in ("iphone", "bureau"):
         ctx, page = contexte(b, app, V)
         pg = page()
         pg.goto(BASE + "soumission/"); pg.evaluate("localStorage.clear(); sessionStorage.clear()"); pg.reload(); pg.wait_for_timeout(800)
-        pg.locator("#configurateur").scroll_into_view_if_needed()
-        pg.click('#cfgTpls .tc[data-id="toiture-soumission"]'); pg.wait_for_timeout(300); pg.click("#cfgNext"); pg.wait_for_timeout(1200)
-        etape = pg.locator("#cfgProg").inner_text()
+        pg.locator("#assistant").scroll_into_view_if_needed()
+        pg.click('#asQ [data-q="metier"][data-v="toiture-soumission"]'); pg.wait_for_timeout(1200)
+        etape = pg.locator("#asQ h2").inner_text()
         pg.mouse.wheel(0, 700); pg.wait_for_timeout(900)
         avant = pg.evaluate(ICI)
         pg.screenshot(path=f"{DOSSIER}/defilement-{app}-soumission-etape2-avant.png")
         d, apres, F = recharger(pg)
         pg.screenshot(path=f"{DOSSIER}/defilement-{app}-soumission-etape2-apres.png")
-        e2 = pg.locator("#cfgProg").inner_text(); hp = images_hors_place(F, avant["y"])
-        V.ok("Étape 2" in etape and e2 == etape and d and d["etat"] == "retablie" and abs(apres["y"] - avant["y"]) <= TOL and apres["t"] == avant["t"] and not hp,
-             f"{app} /soumission/ étape 2 : {etape} → {e2}, y {avant['y']} → {apres['y']} « {avant['t']} » → « {apres['t']} », images hors place {hp[:3]}")
+        e2 = pg.locator("#asQ h2").inner_text(); hp = images_hors_place(F, avant["y"])
+        V.ok("Que doit faire votre site" in etape and e2 == etape and d and d["etat"] == "retablie" and abs(apres["y"] - avant["y"]) <= TOL and apres["t"] == avant["t"] and not hp,
+             f"{app} /soumission/ question 2 : {etape} → {e2}, y {avant['y']} → {apres['y']} « {avant['t']} » → « {apres['t']} », images hors place {hp[:3]}")
         print(f"--- défilement {app} /soumission/ « {e2} » : y {avant['y']} → {apres['y']} « {apres['t']} »")
-        # le changement d'étape par le visiteur défile encore vers le haut du formulaire (seulement lui)
-        pg.click("#cfgNext"); pg.wait_for_timeout(1200)
-        top = pg.evaluate("Math.round(document.querySelector('#cfgTop').getBoundingClientRect().top)")
-        V.ok("Étape 3" in pg.locator("#cfgProg").inner_text() and -10 < top < 140, f"{app} /soumission/ : « Continuer » ne ramène plus le haut du formulaire ({top} px)")
+        # une réponse du visiteur (ici au clavier, la question étant sortie de l'écran) ramène la question suivante à l'écran (seulement elle)
+        pg.evaluate("document.querySelector('#asQ [data-q=\"besoin\"][data-v=\"soumissions\"]').click()"); pg.wait_for_timeout(1200)
+        top = pg.evaluate("Math.round(document.querySelector('#asQ').getBoundingClientRect().top)"); h = pg.evaluate("innerHeight")
+        V.ok("logo" in pg.locator("#asQ h2").inner_text() and -10 < top < h * .62, f"{app} /soumission/ : une réponse ne ramène plus la question suivante à l'écran ({top} px sur {h})")
         ctx.close()
 
 # 6. fiche de /sites/ choisie, questions ouvertes, mouvement réduit

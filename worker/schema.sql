@@ -278,3 +278,52 @@ CREATE TABLE IF NOT EXISTS desabonnements (
   PRIMARY KEY (site_id, empreinte)
 );
 CREATE INDEX IF NOT EXISTS idx_desabonnements_empreinte ON desabonnements (empreinte);   -- exportation d'une personne (vieprivee.js)
+
+-- Infolettre (src/infolettre.js ; créées aussi automatiquement par le Worker) : inscription à double confirmation, preuve du consentement
+-- (LCAP : date, heure, source, texte exact et version de la case ; empreinte d'IP), préférences, numéros mensuels.
+CREATE TABLE IF NOT EXISTS nl_abonnes (
+  id            TEXT PRIMARY KEY,            -- aléatoire (liens de confirmation signés)
+  empreinte     TEXT NOT NULL UNIQUE,        -- empreinte de l'adresse (desabo.js › dsbEmpreinte)
+  courriel      TEXT,                        -- NULL dès le retrait : l'adresse est effacée tout de suite
+  statut        TEXT NOT NULL,               -- attente (effacée après 7 jours), confirme, retire (effacée après 3 ans)
+  source        TEXT NOT NULL,               -- pied, guide:<clé>, page
+  cree          TEXT NOT NULL,
+  confirme_le   TEXT,
+  retire_le     TEXT,
+  maj           TEXT NOT NULL,
+  confirmations INTEGER NOT NULL DEFAULT 0,  -- courriels de confirmation envoyés (3 au plus)
+  dernier_envoi TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_nl_abonnes_statut ON nl_abonnes (statut, cree);
+CREATE TABLE IF NOT EXISTS nl_preuves (       -- registre du consentement : demande, confirmation, preferences, retrait ; 3 ans après le retrait
+  id INTEGER PRIMARY KEY AUTOINCREMENT, empreinte TEXT NOT NULL, quand TEXT NOT NULL, geste TEXT NOT NULL, source TEXT, version TEXT, texte TEXT, ip_hash TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_nl_preuves_empreinte ON nl_preuves (empreinte, quand);
+CREATE TABLE IF NOT EXISTS nl_prefs (empreinte TEXT PRIMARY KEY, site INTEGER NOT NULL DEFAULT 1, offres INTEGER NOT NULL DEFAULT 1, maj TEXT NOT NULL);   -- centre de préférences : 0 = décoché
+CREATE TABLE IF NOT EXISTS nl_limites (cle TEXT PRIMARY KEY, n INTEGER NOT NULL, expire TEXT NOT NULL);   -- anti-abus : inscriptions par appareil (10 minutes, 24 h)
+CREATE TABLE IF NOT EXISTS nl_numeros (       -- un numéro par mois au plus
+  numero TEXT PRIMARY KEY,                    -- AAAA-MM
+  etat TEXT NOT NULL,                         -- non_branche (rien n'est parti), en_cours, termine, sans_contenu (aucun guide à présenter)
+  guide TEXT, conseil TEXT, offre TEXT, objet TEXT, fournisseur TEXT, cree TEXT NOT NULL, fini TEXT,
+  destinataires INTEGER NOT NULL DEFAULT 0, envoyes INTEGER NOT NULL DEFAULT 0, echecs INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS nl_envois (numero TEXT NOT NULL, abonne TEXT NOT NULL, etat TEXT NOT NULL, quand TEXT NOT NULL, PRIMARY KEY (numero, abonne));   -- pris avant l'envoi : jamais deux fois le même numéro ; 400 jours
+
+-- Fidélisation des clients (src/fidelite.js ; créées aussi automatiquement par le Worker) : messages après la mise en ligne, recommandations.
+CREATE TABLE IF NOT EXISTS fd_envois (
+  cle     TEXT PRIMARY KEY,                   -- <type>|<demande>|<période> : pris avant l'envoi, jamais deux fois
+  demande TEXT NOT NULL,
+  type    TEXT NOT NULL,                      -- j30, bilan, avis, recommandation, forfait
+  periode TEXT NOT NULL,                      -- « 1 », ou l'année du bilan annuel
+  quand   TEXT NOT NULL,
+  etat    TEXT NOT NULL                       -- en_cours, envoye, exclu, sans_consentement, sans_courriel, echec
+);
+CREATE INDEX IF NOT EXISTS idx_fd_envois_demande ON fd_envois (demande, quand);
+CREATE TABLE IF NOT EXISTS fd_parrains (code TEXT PRIMARY KEY, demande TEXT NOT NULL UNIQUE, cree TEXT NOT NULL);   -- code de recommandation d'un client
+CREATE TABLE IF NOT EXISTS fd_recommandations (
+  filleul TEXT PRIMARY KEY,                   -- demande arrivée avec un code
+  parrain TEXT NOT NULL, code TEXT NOT NULL, cree TEXT NOT NULL,
+  etat TEXT NOT NULL,                         -- inscrite, en_cours, accordee, plafond, a_regler
+  credit_cents INTEGER, stripe_id TEXT, essais INTEGER NOT NULL DEFAULT 0, maj TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_fd_recommandations_parrain ON fd_recommandations (parrain, etat);

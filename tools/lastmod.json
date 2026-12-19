@@ -1,122 +1,134 @@
 {
+ "apres-la-mise-en-ligne/index.html": {
+  "d": "2026-12-19",
+  "h": "332debf67a5ae2ba9160704b2ba403f3788e005a3c0358fe92e71b951cec5fab"
+ },
  "boutique/index.html": {
-  "d": "2026-12-18",
-  "h": "3379023e0562c8772e6284e284aafd1bf3d35de8fd74eb75d4e3dc4e57ab3955"
+  "d": "2026-12-19",
+  "h": "1a67615e2350ec07bc9ddbea4987500836979a543c060407be9261b1b4309121"
  },
  "conditions-2026-12-17.html": {
-  "d": "2026-12-17",
-  "h": "b005c40f69fcb5eb4b1205ea2d0f383127617f2f7da74e93002b86f077489768"
+  "d": "2026-12-19",
+  "h": "b3385651fda0e1190517edb90647f4cb87a64e3c40156b1ae7e07f02b6bc4876"
  },
  "conditions-2026-12-18.html": {
-  "d": "2026-12-18",
-  "h": "72fe5a560e4d82195564f05cdbc3e08cdc7a6a1a6e9ded7d8119688779e83cf0"
+  "d": "2026-12-19",
+  "h": "b61964c7824124824d9c4da21662c9ac896ecb42bff73324a6930d5e79292303"
  },
  "conditions-2026-12-19.html": {
-  "d": "2026-12-18",
-  "h": "686af44fa5ec6d100fb1cf792827a505d70c21fdab0b97cd97496508794e83a6"
+  "d": "2026-12-19",
+  "h": "8df44b40af0dcaec6da3d0e835d219006452e567a63e2c6d95ec0da3e8b7ba84"
+ },
+ "conditions-2026-12-20.html": {
+  "d": "2026-12-19",
+  "h": "077fdfe41fe067fe154151cf96b420cf276589a52bd0098b791200eaf8636561"
  },
  "conditions.html": {
-  "d": "2026-12-18",
-  "h": "9a06123b8b389471f0e2076cec667580e22f8f4e6d5f182dc7c5867b60eafd24"
+  "d": "2026-12-19",
+  "h": "3d12735b1de22cb25fa4572c3e88014091a24a5b8430b3e79f44b0659425f182"
  },
  "confidentialite.html": {
-  "d": "2026-12-18",
-  "h": "021528b296240de72f6bb557ac477ba18d620821a7fd0a626e56fadbfcba225e"
+  "d": "2026-12-19",
+  "h": "5b01cfafe7672b781154455c43c7e7fbcc23151d046f880bdf9e0500a92ee66d"
  },
  "faq/index.html": {
-  "d": "2026-12-17",
-  "h": "cece712f9ed488e0bd6d077c27ca9bcdb306429f2ef20c9ba533fd4bbc847703"
+  "d": "2026-12-19",
+  "h": "face202fc22b14eb5a0ddb7b649ae1db91bbcb5e9b048837e4fa2c9d01cb616f"
  },
  "forfaits/index.html": {
-  "d": "2026-12-17",
-  "h": "3f9981ef3fe6b8bda29c7bf3b7fbd07a9a85028127a064b34acca717f7d58410"
+  "d": "2026-12-19",
+  "h": "4ef020a505eedada4501154d7af5a3a82f67253a05244c02fdd132865517e6e7"
  },
  "guides/deneigement-contrats-saison-en-ligne/index.html": {
-  "d": "2026-12-18",
-  "h": "0907c7aa3c350e3905af3c83541d4c0e1193b39c55e5c529e75083750bce397f"
+  "d": "2026-12-19",
+  "h": "ffb7c45d051b9773ff52d375cbc9c8a8b116d429887802e795f533c6d30f446a"
  },
  "guides/fiche-google-seo-local-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "358715a6b8fa47ec000813f884f5f230a2d3ef6eea5f5505230b5321ffecb781"
+  "d": "2026-12-19",
+  "h": "18f33193cf9d269569094e07be4b43c8c1f6a4a708c3d4a7cb26845c641fecf6"
  },
  "guides/index.html": {
-  "d": "2026-12-18",
-  "h": "4a0336af8f51d2936e2808dd2419b6738b28954ac4d8e4b25863293d0067cb0b"
+  "d": "2026-12-19",
+  "h": "56a48e43b047b7a2440322c29350e85b16e9717f18cd8b1490afa42700bd0375"
  },
  "guides/loi-25-site-web/index.html": {
-  "d": "2026-12-18",
-  "h": "f9b10aaf450a1b88e7ba80b5ea8b619ac4fde2f13bb8c9250422822d597242a8"
+  "d": "2026-12-19",
+  "h": "f9716237d7cc9654edd1542e19a0c77cf6d2c37a6ab744fe4a442052018cfe32"
  },
  "guides/nom-de-domaine-ca/index.html": {
-  "d": "2026-12-18",
-  "h": "225192404ea73dee1276ad87b0fc8ce9e39df033dbbdfe801097c3b1884ad45c"
+  "d": "2026-12-19",
+  "h": "81fc464b4299f6d61454dae6630ecbe14acf39788606c5ddb7779db581ac12d0"
  },
  "guides/page-facebook-ou-site-web/index.html": {
-  "d": "2026-12-18",
-  "h": "9770d8e76f8210067a64c5772ad074e98ac67c8123d655ab55e13b5f4d0e3874"
+  "d": "2026-12-19",
+  "h": "acc38da20c58b5835b1f0e629cad4a1842d8cfdb4a94734c1e89527a27a0e4e0"
  },
  "guides/prix-site-web-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "1289525189841ae93ffbf434f26f05d7dfca98da8a24223c272a66457d0f385a"
+  "d": "2026-12-19",
+  "h": "a0a2fe05d215a7de61e63ba2183f4fcf26672d55e4e0afca69363703fd1bf332"
  },
  "guides/site-web-boutique-commerce-local-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "3d768a395898adbfd75a8db1653cb9002b70d69947b24e9d60ca305a4b7d2954"
+  "d": "2026-12-19",
+  "h": "e9c0ce1cda7f1dfed6f76c77edd9682ce734c7f9bd089e9f1d138f075a718b79"
  },
  "guides/site-web-construction-renovation/index.html": {
-  "d": "2026-12-18",
-  "h": "e978145caf3b7f8032b10c54676f17bb29b6cece5af6f89097d0ed0b0a723190"
+  "d": "2026-12-19",
+  "h": "8f9201ec1fb01470152382d337c104d67c51527ebdbec45ea0e6c4feed6aa4b3"
  },
  "guides/site-web-courtier-immobilier-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "ecf1cfa118f51be366731227ff7dd5623c4d879f6f8e3c1036dfdbd86c8057c8"
+  "d": "2026-12-19",
+  "h": "69c8642e1e4eb0ecb492d807acd02c7778e469ca7d87eb87707ba42fa6e443d9"
  },
  "guides/site-web-couvreur-toiture-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "aa5245a7db65867f3096b3720816bb0ed00b29073ef0bd123e91a51c7e94eef6"
+  "d": "2026-12-19",
+  "h": "349781a7ff0ed8ccbaa24ade29356c9633b89f743f8d3da2191d91faee338bf5"
  },
  "guides/site-web-electricien-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "babb33a9a1e80ffe2143d1b6c7129c02089b8f5d4428bbfd7cbad4d347f78f6a"
+  "d": "2026-12-19",
+  "h": "33d178b63229667f3fa127a331d18a105f6e77d9ecc9bf3b1935baafca19d172"
  },
  "guides/site-web-entretien-menager-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "3cf450bea18b1e9c45afc2f55bff01de9f727cc5b45f40b0eb113be07b051daf"
+  "d": "2026-12-19",
+  "h": "d0f31c2b908eb0b77385c80b60b92f5e40d01b24edbdab90b04b7546ff73675e"
  },
  "guides/site-web-paysagiste-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "d6224b04c8caeec6fae6b2f32ec179523fcfe91cdb00f631018fe61fbd2bc23f"
+  "d": "2026-12-19",
+  "h": "4d06f2e9124a1ecd206102fecb34b6da1378ebc8f60b8708b854ec4238916f9e"
  },
  "guides/site-web-plombier-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "1eaa1c647e1f809ec4664b35216b0ce08b267ed5ba05c5f665832b9fc8102526"
+  "d": "2026-12-19",
+  "h": "ae86f9d1601efdbb2fe2e5fb521c2d96b702ca6c0e2d3f71af234b5297ecd126"
  },
  "guides/site-web-restaurant-gatineau/index.html": {
-  "d": "2026-12-18",
-  "h": "57b7295c0c4f78aa1ff97cc687b9897f50b084a958f14ac0b19685eddb4df1cd"
+  "d": "2026-12-19",
+  "h": "30d0fe2d6eb66b17b3648c878c7eb8706d2728772202da377f33140a6b5eb290"
  },
  "index.html": {
   "d": "2026-12-19",
-  "h": "f87f06998d97155273c9ff6326447c37829925376dbe7ff2678c890a2447e2b5"
+  "h": "1ceb7dd565bbfbfa8681c0460765802926555f0b1062e0fc1720d4136c278c63"
+ },
+ "infolettre/index.html": {
+  "d": "2026-12-19",
+  "h": "ce50f4d40fd572ee4fb16a3e17504eac44654f6c35cedb93cc3bfc067ae4fd75"
  },
  "marque/index.html": {
   "d": "2026-12-19",
-  "h": "65f6ecb2f39db5187874cfc56b90ba0b12ac3b864dfba5e1910928b41292ce7d"
+  "h": "c6e2ff236159140c31e306a8f617a867ad1a91d993c83cd70dc405cd0937ff3a"
  },
  "mise-en-ligne/index.html": {
-  "d": "2026-12-18",
-  "h": "0025182ac601b1026b0437a58ee01fd2fb7eb1c882519e62c97e4b2404a7f09a"
+  "d": "2026-12-19",
+  "h": "ebed5bf37ea16894117728fa44e09cd83f95547e8e9cdb6f027998b421e47473"
  },
  "realisations/index.html": {
-  "d": "2026-12-17",
-  "h": "90833556e59e2a662688e2310c055db4d63b5a148d857f74b8a71ba4cd5e5bd2"
+  "d": "2026-12-19",
+  "h": "5bea364c6c859c6baa0fd7da0dacccae8e7907e817f054f8b7981701a27224d6"
  },
  "sites/index.html": {
-  "d": "2026-12-18",
-  "h": "ec56f3214c739d79191374403d18586e6d2fda29844603bc3565bf9eed1745be"
+  "d": "2026-12-19",
+  "h": "dac6c4379860710fcd0f7b02e48d4f33a67b4ebf88da3145b7df34a7a8be1f59"
  },
  "soumission/index.html": {
-  "d": "2026-12-18",
-  "h": "d3716c655fcd403301c6d07476ecbd91db65f26f4ff621deeaced89c62f83dec"
+  "d": "2026-12-19",
+  "h": "215c8a3e91b43c4d2903577ed38f33566e2164d4b54d5e3f7318a3e7b6621740"
  }
 }

@@ -71,18 +71,9 @@
     f();
   }
 
-  /* ------------------------------------------------------------ prix de lancement : jours restants */
-  function promo() {
-    $$(".pg-promo[data-fin]").forEach(p => {
-      const j = Math.ceil((new Date(p.dataset.fin + "T23:59:59") - new Date()) / 864e5);
-      if (!(j > 0)) { p.hidden = true; return; }
-      const b = $(".pg-promo-j", p); if (b) b.textContent = j > 1 ? `${j} jours` : "dernier jour";
-    });
-  }
-
-  /* ------------------------------------------------------------ /soumission/ : la barre du bas laisse la place à celle du configurateur */
+  /* ------------------------------------------------------------ /soumission/ : la barre du bas s'efface devant l'assistant */
   function dock() {
-    const d = $(".pg-dock"), f = $("#cfgForm"); if (!d || !f || !("IntersectionObserver" in window)) return;
+    const d = $(".pg-dock"), f = $("#asPanneau"); if (!d || !f || !("IntersectionObserver" in window)) return;
     new IntersectionObserver(es => es.forEach(e => d.classList.toggle("cache", e.isIntersecting)), { rootMargin: "0px 0px -30% 0px" }).observe(f);
   }
 
@@ -346,6 +337,40 @@
     addEventListener("hashchange", changement);
   }
 
-  defilement(); menu(); entete(); promo();
-  document.addEventListener("DOMContentLoaded", () => { dock(); apparitions(); vignettes(); accueil(); });
+  /* ------------------------------------------------------------ infolettre : inscription envoyée sur place */
+  // Formulaires « data-nl » (pied de page, fin des guides, /infolettre/ ; tools/build.py › nl_formulaire). Sans ce script, le
+  // formulaire part tel quel vers le serveur, qui répond par une page. La case n'est jamais cochée d'avance ; rien n'est gardé ici.
+  function infolettre() {
+    const MSG = { reseau: "L'inscription n'a pas pu être envoyée. Vérifiez votre connexion, puis réessayez.", courriel: "Écrivez une adresse courriel valide.",
+      consentement: "Cochez la case pour recevoir l'infolettre : sans votre accord, nous n'envoyons rien." };
+    $$("form[data-nl]").forEach(f => {
+      const etat = $(".nl-etat", f), b = $(".nl-b", f);
+      const dire = (t, err) => { etat.textContent = t; etat.classList.toggle("err", !!err); };
+      f.noValidate = true;
+      f.addEventListener("submit", async e => {
+        e.preventDefault();
+        const c = f.courriel, k = f.consentement;
+        if (!/^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i.test(c.value.trim())) { dire(MSG.courriel, true); c.setAttribute("aria-invalid", "true"); c.focus(); return; }
+        c.removeAttribute("aria-invalid");
+        if (!k.checked) { dire(MSG.consentement, true); k.focus(); return; }
+        b.disabled = true; dire("Envoi en cours…");
+        try {
+          const r = await fetch(f.action, { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ courriel: c.value.trim(), consentement: true, version: f.version.value, source: f.source.value, site_web: f.site_web.value }) });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok && j.ok) { f.classList.add("fait"); dire(j.message || "Vérifiez vos courriels : un lien de confirmation vous attend."); f.reset(); etat.tabIndex = -1; etat.focus(); }
+          else dire(j.erreur || MSG.reseau, true);
+        } catch (x) { dire(MSG.reseau, true); }
+        b.disabled = false;
+      });
+    });
+  }
+  /* ------------------------------------------------------------ recommandation : code du lien ?ref=<code> */
+  // Gardé pour l'onglet seulement (LMSMemo) et joint à la demande par site.js (projet.parrain). Lu tout de suite : site.js nettoie l'adresse.
+  (function () {
+    try { const r = new URLSearchParams(location.search).get("ref"); if (r && /^[A-HJ-NP-Z2-9]{8}$/.test(r.toUpperCase())) LMSMemo.ecrire("lms-parrain", r.toUpperCase()); } catch (e) { /* adresse illisible */ }
+  })();
+
+  defilement(); menu(); entete();
+  document.addEventListener("DOMContentLoaded", () => { dock(); apparitions(); vignettes(); accueil(); infolettre(); });
 })();

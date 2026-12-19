@@ -24,9 +24,10 @@ Règles (critère WCAG entre parenthèses) :
   la barre du bas (2.4.11, WCAG 2.2, averti), cibles de 24 px ou assez espacées (2.5.8, WCAG 2.2), aucun défilement horizontal à
   320 px (1.4.10), mouvement réduit respecté (prefers-reduced-motion : aucune animation qui bouge ni boucle infinie ; 2.3.3, 2.2.2),
   espacement du texte agrandi sans texte coupé (1.4.12, averti), cliquable à la souris mais pas au clavier (2.1.1, averti).
-Parcours au clavier : configurateur (/soumission/) à 1280 et 390 px, au clavier seulement (Tab, Maj+Tab, Espace, Entrée) : point de
-départ, gamme, option cochée puis décochée, étapes suivantes, erreurs des coordonnées (annoncées, liées au champ, focus sur le
-premier champ en erreur), aucun piège (le focus sort du configurateur et atteint le pied de page) ; questionnaire de démarrage
+Parcours au clavier : assistant (/soumission/) à 1280 et 390 px, au clavier seulement (Tab, Maj+Tab, Espace, Entrée) : métier,
+réponse modifiée, questions suivantes (focus sur chaque nouveau titre), offre changée, option cochée puis décochée, forfait annuel,
+erreurs des coordonnées (annoncées, liées au champ, focus sur le premier champ en erreur), aucun piège (le focus sort de
+l'assistant et atteint le pied de page) ; questionnaire de démarrage
 et soumission : parcours complet au Tab, aucun piège, aucun élément focalisable jamais atteint (2.1.1). Worker vivant : chaque
 formulaire envoyé au clavier seulement, réponse annoncée, erreur liée au champ et focalisée, panier (dialogue modal : focus
 dedans, Tab qui boucle, Échap, focus rendu), marque (« J'approuve la proposition 2 », confirmation, puis « Mes corrections » :
@@ -61,13 +62,13 @@ const W = (await import("data:text/javascript;base64," + Buffer.from(assembler()
 const CAT = JSON.parse(readFileSync(R + "/data/catalogue.json", "utf8")), t = new Date().toISOString(), fin = new Date(Date.now() + 30 * 864e5).toISOString();
 const J = process.env.JETON;
 const site = { id: "LMS-261217-A11Y", recu: t, entreprise: "Déneigement Exemple", nom: "Camille Exemple", contact: "camille@exemple.ca", region: "QC", ajustements: [],
-  donnees: { depart: "deneigement-saison", metier: "Déneigement", gamme: "essentiel", options: ["soumission", "paiements"], mise_en_ligne: "boutique", forfaits_mensuels: ["hebergement", "croissance"], domaine: "deneigementexemple.ca" } };
+  donnees: { depart: "deneigement-saison", metier: "Déneigement", grille: 3, gamme: "minimaliste", options: ["page"], mise_en_ligne: "boutique", forfaits_mensuels: ["annuel", "seo"], domaine: "deneigementexemple.ca" } };
 const adr = { ...site, donnees: { ...site.donnees, adresse_affaires: { rue: "12, rue Exemple", ville: "Gatineau", code_postal: "J8Y 1A1" } } };
 const kit = { id: "LMS-261217-A11K", recu: t, entreprise: "Entreprise Exemple", nom: "Camille Exemple", contact: "camille@exemple.ca", region: "QC", ajustements: [],
   donnees: { depart: "marque", marque: { forfait: "kit", design: { nom: "Exemple Design", slogan: "", perso: "frais", sym: "mono", ico: "maison", pal: 1, ac: "", lay: "h" } } } };
 const s0 = { jeton: J, cree: t, expire: fin, statut: "envoyee", accepte_le: null }, sa = { ...s0, statut: "acceptee", accepte_le: t };
 const env = { env: { STRIPE_KEY: "sk_test_x" } }, dep = "https://api.lmsdigital.ca/s/" + J + "/depart";
-const acc = { besoins: ["google", "meta"], ligne: { google: "attente", meta: "envoye" }, reglages: { google: "acces@exemple.ca", meta: "1234567890123456", source: {}, invalide: {} }, forfaits: ["Croissance"] };
+const acc = { besoins: ["google", "meta"], ligne: { google: "attente", meta: "envoye" }, reglages: { google: "acces@exemple.ca", meta: "1234567890123456", source: {}, invalide: {} }, forfaits: ["Réseaux sociaux"] };
 const l = PT.ptLien(CAT, new URLSearchParams("nom=%C3%89b%C3%A9nisterie+Exemple&modele=charpente-portfolio&ville=Gatineau"));
 const P = {
   "soumission-site": SO.pageSoumission(CAT, site, s0, env),
@@ -101,7 +102,7 @@ def pages_worker():
 # Prise de rendez-vous, espace client, panier des boutiques (sur une page d'exemple d'un site client), désabonnement, demandes de
 # modifications, /admin : le vrai Worker sur une base SQLite avec des données fictives ; formulaires envoyés pour vrai, au clavier.
 API = "https://api.lmsdigital.ca"
-VIVANT_CHEMINS = ("/a11y-v/", "/r/", "/p/", "/m/", "/s/", "/desabonnement", "/boutique.js", "/boutique/", "/admin")
+VIVANT_CHEMINS = ("/a11y-v/", "/r/", "/p/", "/m/", "/s/", "/desabonnement", "/infolettre", "/preferences", "/boutique.js", "/boutique/", "/admin")
 HOTE_BOUTIQUE = "https://poterieexemple.ca/"
 # élément qui a vraiment le focus, même dans un Shadow DOM (tiroir du panier)
 ACTIF = "(() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; })()"
@@ -269,60 +270,79 @@ class Audit:
         ctx.close()
         return len(vus)
 
-    # Configurateur au clavier seulement
+    # Assistant au clavier seulement (19 déc. 2026 : réécrit pour l'assistant guidé qui remplace le configurateur à étapes ; mêmes
+    # exigences : tout se fait au Tab, à Espace et à Entrée, le focus suit chaque nouvelle question, les erreurs sont annoncées et liées,
+    # aucun piège). Lancé avec toutes les pages, ou --pages soumission/.
     def configurateur(self, b, ecran):
         page, c = "soumission/ (clavier)", []
         ok = lambda cond, d, s="", r="clavier", crit="2.1.1": c.append({"r": r, "c": crit, "s": s, "d": d, "g": "e"}) if not cond else None
         ctx, pg = self.ouvrir(b, self.base + "soumission/", ecran)
         pg.evaluate("localStorage.clear(); sessionStorage.clear()"); pg.reload(); pg.wait_for_timeout(600); pg.add_script_tag(content=AUDIT)
-        act = lambda: pg.evaluate("(() => { const a = document.activeElement; return a ? (a.id || '') + '|' + (a.dataset.id || a.dataset.o || a.dataset.g || a.dataset.f || a.dataset.m || a.name || '') + '|' + (a.getAttribute('aria-pressed') || '') + '|' + a.tagName : ''; })()")
         def tab_jusqua(selecteur, max_pas=120, arriere=False):
             for _ in range(max_pas):
                 pg.keyboard.press("Shift+Tab" if arriere else "Tab")
                 if pg.evaluate(f"!!document.activeElement && document.activeElement.matches({json.dumps(selecteur)})"): return True
             return False
-        # 1. point de départ : une carte de modèle, au Tab, puis Entrée
-        ok(tab_jusqua('#cfgTpls .tc[data-id="deneigement-saison"]'), "carte du modèle Déneigement jamais atteinte au Tab", "#cfgTpls")
+        Q = lambda i, v: f'#asQ [data-q="{i}"][data-v="{v}"]'
+        titre = lambda: pg.inner_text("#asQ h2")
+        sur_titre = lambda: pg.evaluate("!!document.activeElement && document.activeElement.matches('#asQ h2')")
+        def repondre(i, v, touche, attendu):
+            ok(tab_jusqua(Q(i, v)), f"réponse « {v} » jamais atteinte au Tab", Q(i, v))
+            pg.keyboard.press(touche); pg.wait_for_timeout(400)
+            ok(attendu in titre(), f"{'Entrée' if touche == 'Enter' else 'Espace'} sur « {v} » ne mène pas à « {attendu} » : {titre()}", Q(i, v))
+            ok(sur_titre(), f"à la question « {attendu} », le focus n'est pas mis sur son titre (perdu pour le lecteur d'écran)", "#asQ h2", "focus", "2.4.3")
+        # 1. première question : un métier, au Tab, puis Entrée ; la réponse se modifie au clavier (bouton « Modifier » du fil), Espace choisit
+        repondre("metier", "deneigement-saison", "Enter", "Que doit faire votre site")
+        ok(tab_jusqua('#asFil [data-mod="metier"]', 40, arriere=True), "bouton « Modifier » de la réponse jamais atteint au Tab", "#asFil")
+        pg.keyboard.press(" "); pg.wait_for_timeout(400)
+        ok("métier" in titre() and pg.locator(Q("metier", "deneigement-saison") + '[aria-pressed="true"]').count() == 1, "« Modifier » ne ramène pas à la question, réponse marquée (aria-pressed) : " + titre(), "#asFil [data-mod]")
+        repondre("metier", "toiture-soumission", " ", "Que doit faire votre site")
+        # 2. les questions suivantes, jusqu'à l'offre
+        repondre("besoin", "soumissions", "Enter", "logo"); repondre("logo", "oui", " ", "nom de domaine")
+        repondre("domaine", "non", "Enter", "budget"); repondre("budget", "conseil", "Enter", "Votre offre")
+        # chaque écran de l'assistant est audité comme une page (structure, contrastes, cibles) : la page de départ n'en montre que le premier
+        def ecran_audit(nomE):
+            for f in ("structure()", "contrastes(40)", "cibles()"): self.note(f"soumission/ ({nomE})", ecran, pg.evaluate("__a11y." + f))
+            if pg.evaluate("document.documentElement.scrollWidth > innerWidth + 1"): ok(False, f"débordement horizontal à l'écran « {nomE} »", "#asQ", "reflow", "1.4.10")
+        ecran_audit("offre")
+        # 3. l'offre au clavier : offre plus complète (Espace), « Ajuster mon offre » (Entrée), option cochée puis décochée (Espace) sans perdre sa place
+        ok(tab_jusqua('#asQ .as-alt [data-g="haut"]'), "offre plus complète jamais atteinte au Tab", "#asQ .as-alt")
+        pg.keyboard.press(" "); pg.wait_for_timeout(400)
+        ok("Haut de gamme" in pg.inner_text("#asOffre h3") and sur_titre(), "Espace ne change pas d'offre, ou le focus n'est pas remis sur le titre", "#asQ .as-alt", "focus", "2.4.3")
+        ok(tab_jusqua('#asQ .as-alt [data-g="minimaliste"]'), "offre plus simple jamais atteinte au Tab", "#asQ .as-alt"); pg.keyboard.press("Enter"); pg.wait_for_timeout(400)
+        ok("Minimaliste" in pg.inner_text("#asOffre h3"), "Entrée ne revient pas à l'offre plus simple", "#asQ .as-alt")
+        ok(tab_jusqua("#asQ .as-plus summary"), "« Ajuster mon offre » jamais atteint au Tab", "#asQ .as-plus")
         pg.keyboard.press("Enter"); pg.wait_for_timeout(300)
-        ok(pg.locator('#cfgTpls .tc[data-id="deneigement-saison"][aria-pressed="true"]').count() == 1, "Entrée ne choisit pas le modèle (aria-pressed)", "#cfgTpls .tc")
-        # Espace : un autre modèle, puis retour au premier
-        ok(tab_jusqua('#cfgTpls .tc[data-id="toiture-soumission"]', 30, arriere=True) or tab_jusqua('#cfgTpls .tc[data-id="toiture-soumission"]', 30), "carte Toiture jamais atteinte", "#cfgTpls")
-        pg.keyboard.press(" "); pg.wait_for_timeout(300)
-        ok(pg.locator('#cfgTpls .tc[data-id="toiture-soumission"][aria-pressed="true"]').count() == 1, "Espace ne choisit pas le modèle", "#cfgTpls .tc")
-        # 2. Continuer, au Tab puis Entrée
-        ok(tab_jusqua("#cfgNext"), "bouton « Continuer » jamais atteint au Tab", "#cfgNext")
-        pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
-        ok("Étape 2" in pg.inner_text("#cfgProg"), "Entrée sur « Continuer » ne passe pas à l'étape 2 : " + pg.inner_text("#cfgProg"), "#cfgProg")
-        foc = pg.evaluate("document.activeElement && document.activeElement.matches('.cfg-pane.on .cfg-q')")
-        ok(foc, "à l'étape suivante, le focus n'est pas mis sur son titre (perdu pour le lecteur d'écran)", "#cfgForm .cfg-q", "focus", "2.4.3")
-        # gamme et option au clavier : Tab jusqu'à la gamme Minimaliste, Espace ; option « page » cochée puis décochée
-        ok(tab_jusqua('#cfgGammes [data-g="minimaliste"]'), "gamme Minimaliste jamais atteinte au Tab", "#cfgGammes")
-        pg.keyboard.press(" "); pg.wait_for_timeout(300)
-        ok(pg.locator('#cfgGammes [data-g="minimaliste"][aria-pressed="true"]').count() == 1, "Espace ne choisit pas la gamme", "#cfgGammes")
-        ok(tab_jusqua('#cfgOpts [data-o="page"]'), "option « Page supplémentaire » jamais atteinte au Tab", "#cfgOpts")
-        pg.keyboard.press(" "); pg.wait_for_timeout(300)
-        coche = pg.locator('#cfgOpts [data-o="page"]').get_attribute("aria-pressed")
-        foc_opt = pg.evaluate("document.activeElement && document.activeElement.matches('#cfgOpts [data-o=\"page\"]')")
-        pg.keyboard.press("Enter"); pg.wait_for_timeout(300)
-        decoche = pg.locator('#cfgOpts [data-o="page"]').get_attribute("aria-pressed")
-        ok(coche == "true" and decoche == "false", f"option au clavier : Espace → {coche}, Entrée → {decoche} (attendu true puis false)", "#cfgOpts [data-o=page]")
-        ok(foc_opt, "le focus quitte l'option cochée (re-rendu) : le clavier perd sa place", "#cfgOpts [data-o=page]", "focus", "2.4.3")
-        # 3. étapes suivantes jusqu'aux coordonnées
-        for _ in range(3):
-            if pg.locator('.cfg-pane.on[data-k="coords"]').count(): break
-            ok(tab_jusqua("#cfgNext"), "« Continuer » jamais atteint", "#cfgNext"); pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
-        ok(pg.locator('.cfg-pane.on[data-k="coords"]').count() == 1, "étape des coordonnées jamais atteinte au clavier", "#cfgForm")
-        # 4. erreurs : envoi à vide → message annoncé (role=alert), champs invalides liés à leur message, focus sur le premier
-        ok(tab_jusqua("#cfgNext"), "bouton d'envoi jamais atteint", "#cfgNext"); pg.keyboard.press("Enter"); pg.wait_for_timeout(400)
-        e = pg.evaluate("""(() => { const err = document.getElementById('cfgErr'), a = document.activeElement;
-          const inv = [...document.querySelectorAll('.cfg-pane.on [aria-invalid="true"]')].map(f => ({ n: f.name, msg: (f.getAttribute('aria-describedby') || '').split(/\\s+/).map(i => (document.getElementById(i) || {}).textContent || '').join(' ').trim() }));
+        ok(pg.evaluate("document.querySelector('#asQ .as-plus').open"), "Entrée n'ouvre pas « Ajuster mon offre »", "#asQ .as-plus summary")
+        ok(tab_jusqua('#asQ [data-o="page"]'), "option « Page supplémentaire » jamais atteinte au Tab", "#asQ .as-plus")
+        pg.keyboard.press(" "); pg.wait_for_timeout(400)
+        coche = pg.is_checked('#asQ [data-o="page"]'); foc_opt = pg.evaluate("document.activeElement && document.activeElement.matches('#asQ [data-o=\"page\"]')")
+        annonce = pg.evaluate("document.getElementById('asLive').textContent")
+        pg.keyboard.press(" "); pg.wait_for_timeout(400)
+        ok(coche and not pg.is_checked('#asQ [data-o="page"]'), "option au clavier : Espace ne coche pas puis ne décoche pas", "#asQ [data-o=page]")
+        ok(foc_opt, "le focus quitte l'option cochée (re-rendu) : le clavier perd sa place", "#asQ [data-o=page]", "focus", "2.4.3")
+        ok("Prix du site" in annonce, f"nouveau prix pas annoncé (aria-live) : « {annonce} »", "#asLive", "annonce", "4.1.3")
+        # forfait annuel décoché puis recoché (Espace) : l'avertissement est annoncé, le focus reste sur la case
+        ok(tab_jusqua("#asAnnuel", 60, arriere=True), "case du forfait annuel jamais atteinte au Tab", "#asAnnuel")
+        pg.keyboard.press(" "); pg.wait_for_timeout(400)
+        ok(pg.locator("#asQ .as-sans[role=status]").count() == 1 and pg.evaluate("document.activeElement && document.activeElement.id") == "asAnnuel", "sans forfait annuel : avertissement sans rôle, ou focus perdu", "#asAnnuel", "focus", "2.4.3 / 4.1.3")
+        pg.keyboard.press(" "); pg.wait_for_timeout(400)
+        # 4. bouton principal, puis les coordonnées
+        ok(tab_jusqua("#asQ .as-suite button"), "bouton « Continuer avec cette offre » jamais atteint", "#asQ .as-suite"); pg.keyboard.press("Enter"); pg.wait_for_timeout(500)
+        ok("coordonnées" in titre() and sur_titre(), "étape des coordonnées jamais atteinte au clavier, ou focus pas sur son titre : " + titre(), "#asQ", "focus", "2.4.3")
+        ecran_audit("coordonnées")
+        # 5. erreurs : envoi à vide → message annoncé (role=alert), champs invalides liés à leur message, focus sur le premier
+        ok(tab_jusqua("#asEnvoyer"), "bouton d'envoi jamais atteint", "#asEnvoyer"); pg.keyboard.press("Enter"); pg.wait_for_timeout(400)
+        e = pg.evaluate("""(() => { const err = document.getElementById('asErr'), a = document.activeElement;
+          const inv = [...document.querySelectorAll('#asQ [aria-invalid="true"]')].map(f => ({ n: f.name, msg: (f.getAttribute('aria-describedby') || '').split(/\\s+/).map(i => (document.getElementById(i) || {}).textContent || '').join(' ').trim() }));
           return { texte: err.textContent.trim(), role: err.getAttribute('role') || err.closest('[aria-live]') && 'live', focus: a && a.name, inv }; })()""")
-        ok(e["texte"] and e["role"], f"erreur à l'envoi non annoncée : « {e['texte']} » role={e['role']}", "#cfgErr", "erreur-annonce", "3.3.1 / 4.1.3")
-        ok(len(e["inv"]) >= 3 and all(x["msg"] for x in e["inv"]), f"champs invalides sans message lié : {e['inv']}", "#cfgForm", "erreur-liee", "3.3.1")
-        ok(e["focus"] == "nom", f"focus après l'erreur sur « {e['focus']} » (attendu : le premier champ en erreur, nom)", "#cfgForm", "focus", "3.3.1")
-        # 5. aucun piège : Tab sort du configurateur jusqu'au pied de page ; Maj+Tab revient
-        ok(tab_jusqua("footer a, .pg-pied a, .ft a", 200), "le focus ne sort pas du configurateur (pied de page jamais atteint)", "#configurateur", "piege-clavier", "2.1.2")
-        ok(tab_jusqua("#cfgNext", 200, arriere=True), "Maj+Tab ne revient pas au configurateur", "#configurateur", "piege-clavier", "2.1.2")
+        ok(e["texte"] and e["role"], f"erreur à l'envoi non annoncée : « {e['texte']} » role={e['role']}", "#asErr", "erreur-annonce", "3.3.1 / 4.1.3")
+        ok(len(e["inv"]) >= 3 and all(x["msg"] for x in e["inv"]), f"champs invalides sans message lié : {e['inv']}", "#asQ", "erreur-liee", "3.3.1")
+        ok(e["focus"] == "nom", f"focus après l'erreur sur « {e['focus']} » (attendu : le premier champ en erreur, nom)", "#asQ", "focus", "3.3.1")
+        ecran_audit("coordonnées en erreur")
+        # 6. aucun piège : Tab sort de l'assistant jusqu'au pied de page ; Maj+Tab revient
+        ok(tab_jusqua("footer a, .pg-pied a, .ft a", 200), "le focus ne sort pas de l'assistant (pied de page jamais atteint)", "#assistant", "piege-clavier", "2.1.2")
+        ok(tab_jusqua("#asEnvoyer", 200, arriere=True), "Maj+Tab ne revient pas à l'assistant", "#assistant", "piege-clavier", "2.1.2")
         pg.screenshot(path=f"{DOSSIER}/a11y-clavier-{ecran}.png")
         ctx.close()
         self.note(page, ecran, c)
@@ -672,7 +692,7 @@ def verifier(p, errs, echecs, pages=None, rapide=False, base=None, dossier=None,
             for pg in liste[:3]: a.tab_complet(b, pg)
         if clavier:
             # formulaires au Tab de bout en bout (aucun piège, rien d'oublié), puis chaque formulaire envoyé au clavier seulement
-            for w in ("v:rdv", "v:portail-connexion", "v:portail-espace", "v:portail-admin", "v:portail-admin-client", "v:desabo", "v:modif", "v:boutique", "v:admin", "v:marque-propositions", "v:marque-hors-forfait"): a.tab_complet(b, w)
+            for w in ("v:rdv", "v:portail-connexion", "v:portail-espace", "v:portail-admin", "v:portail-admin-client", "v:desabo", "v:preferences", "v:infolettre-confirmer", "v:modif", "v:boutique", "v:admin", "v:marque-propositions", "v:marque-hors-forfait"): a.tab_complet(b, w)
             a.tab_complet(b, "v:rdv", "cell")
             a.vivants(b)
     finally:

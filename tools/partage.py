@@ -46,7 +46,7 @@ def logo(clair=True):
 
 # ---------------------------------------------------------------- cartes : ce que montre chaque image
 def _sous(p):
-    """Sous-titre court d'une page : sa carte ou son menu, sans montant (un prix changerait au 1er avril, l'image non)."""
+    """Sous-titre court d'une page : sa carte ou son menu, sans montant (un prix peut changer, l'image partagée non)."""
     for k in ("carte", "menu", "sous"):
         v = (p.get(k) or "").strip()
         if v and "{{" not in v and "$" not in v: return v
@@ -225,7 +225,7 @@ def page_section(c):
         cartes = "".join(f'<div style="display:flex;align-items:center;gap:18px;padding:22px 24px;border-radius:22px;background:{"#FF5B23" if i == 0 else "#1B1F26"};color:{"#121417" if i == 0 else PAPIER};'
                          f'box-shadow:0 0 0 1px rgba(255,255,255,.08),0 30px 60px -30px rgba(0,0,0,.7)"><b style="font:700 30px \'Bricolage Grotesque\';letter-spacing:-.02em">{E(n)}</b>'
                          f'<span style="margin-left:auto;font:600 19px \'Instrument Sans\';opacity:.8">{E(d)}</span></div>'
-                         for i, (n, d) in enumerate((("Hébergement", "chaque mois"), ("Courriel pro", "à votre nom"), ("Référencement local", "sur Google"), ("Réseaux sociaux", "faits pour vous"))))
+                         for i, (n, d) in enumerate((("Forfait annuel", "site en ligne, .ca compris"), ("Référencement local", "sur Google"), ("Réseaux sociaux", "faits pour vous"))))
         visuel = f'<div style="position:absolute;left:660px;top:104px;width:470px;display:grid;gap:16px">{cartes}</div>'
     elif cle == "faq":
         bulles = "".join(f'<div style="justify-self:{"end" if i % 2 else "start"};max-width:440px;padding:18px 24px;border-radius:26px;border-{"bottom-right" if i % 2 else "bottom-left"}-radius:8px;'

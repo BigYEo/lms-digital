@@ -1,25 +1,28 @@
 <!--page
 cle: forfaits
 chemin: forfaits/
-nom: Forfaits mensuels
+nom: Forfaits
 nav: Forfaits
-menu: Hébergement, courriel, référencement local, réseaux sociaux.
+menu: Un forfait annuel pour rester en ligne, deux forfaits pour attirer des clients.
 carte: Garder mon site en ligne et attirer des clients.
-titre: Hébergement et référencement local, dès {{HEB_MOIS}} par mois | LMS Digital
-og_titre: Forfaits mensuels sans engagement : hébergement, référencement local, réseaux sociaux
-description: Hébergement, courriel pro, entretien, référencement local (SEO) et réseaux sociaux, dès {{PL_MIN}} par mois. Sans engagement, annulables en tout temps.
-h1: Forfaits mensuels, sans engagement
-sous: Gardez votre site en ligne et attirez plus de clients. Ajoutez un forfait à votre projet ; vous l'annulez quand vous voulez.
-sujets: g-en-ligne=Garder votre site en ligne ; g-clients=Attirer plus de clients ; questions=Questions
+titre: Hébergement et nom de domaine, {{ANNUEL}} par année | LMS Digital
+og_titre: Un forfait annuel pour votre site, deux forfaits mensuels pour attirer des clients
+description: Forfait annuel à {{ANNUEL}} par année : hébergement, nom de domaine .ca, sécurité et surveillance. Référencement local et réseaux sociaux, {{PL_MIN}} par mois, sans engagement.
+h1: Trois forfaits, pas un de plus
+sous: Le forfait annuel garde votre site en ligne. Deux forfaits mensuels, sans engagement, vous amènent des clients.
+sujets: annuel=Le forfait annuel ; clients=Attirer plus de clients ; questions=Questions
 suite: realisations
 faq_titre: Questions sur les forfaits
 -->
-<!-- FORFAITS MENSUELS, en deux familles -->
+<!-- LES 3 FORFAITS : le forfait annuel (avec chaque site) et les 2 forfaits mensuels -->
 <section class="fm-s wrap" aria-label="Les forfaits">
-  {{FORFAITS_CARTES}}
-  <p class="fm-note">Prix avant taxes, facturés au début de chaque mois, à partir de la mise en ligne. Annulables en tout temps, sans frais. Votre domaine reste à votre nom.</p>
+  <div class="fm-g" id="annuel"><h2 class="pg-h2">Garder votre site en ligne, attirer plus de clients</h2><p class="fm-sous">Le forfait annuel se paie une fois par année. Les deux autres, au mois : vous les arrêtez quand vous voulez.</p><span id="clients"></span>{{FORFAITS_CARTES}}</div>
+  <p class="fm-note">Prix avant taxes, facturés à partir de la mise en ligne. Forfait annuel : la facture arrive une fois par année par courriel, rien n'est prélevé sans vous. Forfaits mensuels : annulables en tout temps, sans frais. Votre domaine reste à votre nom.</p>
+  <aside class="ex-lien" aria-labelledby="sans-t">
+    <p><b id="sans-t">Et sans le forfait annuel ?</b> {{ANNUEL_SANS}}</p>
+  </aside>
   <aside class="ex-lien" aria-labelledby="ex-lien-t">
-    <p><b id="ex-lien-t">Vous avez déjà un site ?</b> Fait avec WordPress, Wix ou par un neveu : dites-nous ce que vous voulez en faire. On vous dit tout de suite ce qui est possible, et à quel prix.</p>
+    <p><b id="ex-lien-t">Vous avez déjà un site ?</b> Fait avec WordPress, Wix ou par un neveu : dites-nous ce que vous voulez en faire. On le regarde, et vous recevez un prix ferme en 24 h.</p>
     <a class="btn btn-o" href="{{R}}soumission/?existant=1">J'ai déjà un site</a>
   </aside>
 </section>

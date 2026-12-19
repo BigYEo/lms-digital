@@ -51,7 +51,7 @@ database_id = "b268ed99-dcc7-43e8-9a55-3148ab83d5e0"
 # Nettoyage quotidien (rétention de 12 mois, voir la politique de confidentialité)
 # et synchronisation automatique du catalogue vers Stripe aux 5 minutes (ne fait rien si tout est à jour)
 [triggers]
-crons = ["17 7 * * *", "*/5 * * * *"]
+crons = ["17 7 * * *", "*/5 * * * *", "43 * * * *"]
 
 # Secrets à créer avec « wrangler secret put » ou dans le tableau de bord Cloudflare :
 #   ADMIN_KEY    clé longue et aléatoire pour la page /admin

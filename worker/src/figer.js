@@ -3,7 +3,8 @@
  *
  * Au moment où la soumission est émise au client (index.js, assurerSoumission), on fige ses lignes chiffrées :
  * articles, quantités, montants unitaires, sous-total, taxes (taux et montants), dépôt et solde, mensualités,
- * version du catalogue et période (lancement ou régulier), description de chaque ligne et version des conditions de service
+ * forfait annuel, version du catalogue et période (« unique » : un seul prix par article ; « lancement » pour les soumissions
+ * figées avant le 19 déc. 2026, pendant les prix de lancement), description de chaque ligne et version des conditions de service
  * (conditions : entreprise.legal_maj, AAAA-MM-JJ ; adresse permanente publiée par tools/build.py), notée à l'émission et gardée à
  * l'acceptation : c'est la version que le client accepte (LPC, art. 54.6 ; conditions, art. 17).
  * Table prix_figes, une ligne par soumission (clé « <demande>|<émise le> »,
@@ -15,8 +16,7 @@
  *   - acceptée, ou facturée (dépôt, paiement complet ou solde), elle les garde jusqu'à la livraison (engage_le) ;
  *   - échue sans acceptation ni facture : ses prix ne valent plus ; la nouvelle soumission est chiffrée au catalogue
  *     du jour et dit au client qu'elle remplace l'ancienne (champ remplace).
- * La période suit la date de réception de la demande, comme le disent les conditions (prix de lancement pour les
- * demandes reçues jusqu'au solde.fin inclusivement), et ne change jamais après coup.
+ * La période notée ne change jamais après coup : une soumission figée aux prix de lancement les garde.
  *
  * Le dépôt, le solde, les factures Stripe et les mensualités de démarrage lisent d.fige (lignesProjet, option fige) ;
  * les ajustements de /admin/ajustements s'ajoutent toujours par-dessus, au moment du calcul.
@@ -28,7 +28,7 @@
  *
  * Tous les noms de ce module commencent par « fg » ou « FG_ » (le Worker est assemblé en un seul fichier).
  */
-import { lignesProjet, enSolde, validerAjustements, descriptionLigne, taxesLignes, facturesCents } from "./stripe.js";
+import { lignesProjet, validerAjustements, descriptionLigne, taxesLignes, facturesCents } from "./stripe.js";
 
 const FG_COLS = "cle, demande, emise, fige_le, garanti_jusqu, engage_le, version, periode, source, prix";
 export const FG_SQL = [
@@ -56,10 +56,25 @@ const FG_SQL_INDICES = "SELECT s.cree, s.expire, s.statut, s.accepte_le, " +
   "FROM (SELECT 1) AS un LEFT JOIN soumissions s ON s.demande = ?1 ORDER BY s.cree DESC LIMIT 1";
 
 /**
- * Grilles de prix des catalogues d'avant (pour la migration seulement) : [prix, régulier] ou [prix, régulier, mensuel, mensuel régulier].
- * 2026-12-16d à 2026-12-16g : même grille (en ligne avant la grille 2026-12-16h).
+ * Grilles de prix des catalogues d'avant (pour la migration seulement) : [prix de lancement, prix régulier] ou
+ * [lancement, régulier, mensuel de lancement, mensuel régulier]. Toutes ces demandes datent des prix de lancement (avant le
+ * 19 déc. 2026) : c'est le premier montant qui compte. Un article retiré du catalogue depuis (ex. forfait Hébergement mensuel) ne se
+ * rechiffre plus : la demande est figée au catalogue du jour, et le journal le dit (migration_jour).
+ * 2026-12-16d à 2026-12-16g : même grille (en ligne avant la grille 2026-12-16h) ; 2026-12-16h : en ligne jusqu'à la grille 2026-12-19a.
  */
 export const FG_HISTORIQUE = [{
+  version: "2026-12-16h", versions: ["2026-12-16h"],
+  grille: {
+    gamme_essentiel: [129, 259], gamme_minimaliste: [349, 699], gamme_haut: [999, 1999],
+    opt_page: [59, 119], opt_anglais: [119, 239], opt_redaction: [29, 59], opt_migration: [119, 239],
+    opt_rdv: [89, 179], opt_evenements: [109, 219], opt_soumission: [149, 299], opt_paiements: [129, 259], opt_boutique: [399, 799],
+    opt_import: [79, 159], opt_fournisseur: [149, 299], opt_anim2d: [149, 299], opt_modele3d: [399, 799], opt_config3d: [799, 1599],
+    opt_chat: [149, 299, 19, 39], opt_app: [99, 199], opt_portail: [599, 1199, 19, 39], opt_gestion: [1299, 2599, 49, 99],
+    opt_logo: [129, 259], opt_marque: [349, 699], mel_express: [149, 299], mel_legale: [199, 399], mel_boutique: [349, 699],
+    marque_kit: [35, 79], marque_logo: [129, 259], marque_marque: [349, 699],
+    forfait_seo: [149, 299], forfait_reseaux: [149, 299]
+  }
+}, {
   version: "2026-12-16g", versions: ["2026-12-16d", "2026-12-16e", "2026-12-16f", "2026-12-16g"],
   grille: {
     gamme_essentiel: [79, 199], gamme_minimaliste: [199, 499], gamme_haut: [499, 1299],
@@ -74,12 +89,13 @@ export const FG_HISTORIQUE = [{
   }
 }];
 
-const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "base", "remplace", "conditions"];
+const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "annuels", "base", "remplace", "conditions"];
 /** Version des conditions en vigueur (catalogue › entreprise.legal_maj). */
 export const fgConditions = cat => (cat.entreprise && cat.entreprise.legal_maj) || null;
-const FG_PRODUIT = /_(mensuel_)?(lancement|regulier)$/;               // lms_opt_chat_mensuel_lancement → lms_opt_chat
+const FG_PRODUIT = /_(?:(?:mensuel_)?(?:lancement|regulier)|mensuel|annuel)$/;     // lms_opt_chat_mensuel → lms_opt_chat ; lms_forfait_annuel_annuel → lms_forfait_annuel
 const fgSomme = a => a.reduce((t, x) => t + x, 0);
-export const fgPeriode = (cat, d) => (enSolde(cat, d.recu) ? "lancement" : "regulier");
+/** Période de prix notée avec les lignes figées : « unique » (un seul prix par article depuis le 19 déc. 2026). */
+export const fgPeriode = () => "unique";
 /** Clé des prix d'une soumission : la demande et la date d'émission (jamais le jeton du lien). */
 export const fgCle = (demande, emise) => demande + "|" + emise;
 
@@ -90,20 +106,23 @@ export async function fgTables(env) { for (const q of FG_SQL) await env.DB.prepa
  * Montants des lignes en dollars (comme lignesProjet) ; base : sous-total, taxes, total, premier paiement et solde, en cents.
  */
 export function fgCalculer(cat, d, periode) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: periode === "regulier" });
+  const calc = lignesProjet(cat, d.donnees);
   const type = calc.site ? "depot" : "complet";
   const desc = cle => descriptionLigne(cat, cle, d.donnees);                         // ce que le client achète, tel qu'il l'a lu (LPC, art. 54.4 d)
   const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant, desc: desc(l.cle) }));
-  const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant, desc: desc(m.cle) }));
-  return fgAvecTaxes(cat, { v: 1, site: calc.site, type, lignes, mensuels }, d.region);
+  const rec = m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant, desc: desc(m.cle) });
+  const mensuels = calc.mensuels.map(rec), annuels = (calc.annuels || []).map(rec);
+  return fgAvecTaxes(cat, { v: 1, site: calc.site, type, lignes, mensuels, ...(annuels.length ? { annuels } : {}) }, d.region);
 }
 /** Taux et montants de taxes de la province (QC ou ON) sur des lignes figées : sous-total, taxes, total, premier paiement et solde, en cents.
  *  Même calcul que les factures et la soumission (stripe.js › facturesCents) : total = premier + solde, au cent près. */
 function fgAvecTaxes(cat, prix, region) {
   const r = region === "ON" ? "ON" : "QC", taux = ((cat.taxes && cat.taxes[r]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]), type = prix.type;
   const fc = facturesCents(taux, prix.lignes.map(l => l.montant), type), cm = (prix.mensuels || []).map(m => Math.round(m.montant * 100)), txM = taxesLignes(taux, cm);
+  const ca = (prix.annuels || []).map(m => Math.round(m.montant * 100)), txA = taxesLignes(taux, ca);
   return { ...prix, region: r, taux,
-    base: { sous_total: fc.sous, taxes: fc.tx, total: fc.total, premier: fc.premier.total, solde: fc.solde.total, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) } };
+    base: { sous_total: fc.sous, taxes: fc.tx, total: fc.total, premier: fc.premier.total, solde: fc.solde.total, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)),
+      ...(ca.length ? { annuel_sous_total: fgSomme(ca), annuel_taxes: txA, annuel_total: fgSomme(ca) + fgSomme(txA.map(t => t.montant)) } : {}) } };
 }
 
 /** Premier paiement (dépôt ou complet), taxes incluses, ajustements compris : comme soumission.js › chiffrer. */
@@ -115,7 +134,7 @@ function fgPremier(prix, ajustements, type) {
 /** Catalogue d'avant : le catalogue du jour avec les prix d'une grille de FG_HISTORIQUE. */
 function fgGrille(cat, h) {
   const g = h.grille;
-  const px = (o, k) => { const v = g[k]; if (!v) return o; const n = { ...o, prix: v[0], regulier: v[1] }; if (v.length > 2) { n.mensuel = v[2]; n.mensuel_regulier = v[3]; } return n; };
+  const px = (o, k) => { const v = g[k]; if (!v) return o; const n = { ...o, prix: v[0] }; if (v.length > 2) n.mensuel = v[2]; return n; };
   return {
     ...cat, version: h.version,
     gammes: cat.gammes.map(x => px(x, "gamme_" + x.id)),
@@ -192,8 +211,9 @@ export async function fgAttacher(env, cat, d, maintenant = new Date()) {
 async function fgMigrer(env, cat, d, maintenant) {
   const x = await env.DB.prepare(FG_SQL_INDICES).bind(d.id).first();
   if (!x || (!x.cree && !Number(x.fg_nf))) return null;                 // ni soumission ni facture : rien n'a encore été promis
-  const periode = fgPeriode(cat, d);
-  let choix; try { choix = fgEnVigueur(cat, d, periode, x); } catch (e) { console.log(`Prix figés : migration impossible pour ${d.id} (${e && e.message}).`); return null; }
+  let choix; try { choix = fgEnVigueur(cat, d, fgPeriode(cat, d), x); } catch (e) { console.log(`Prix figés : migration impossible pour ${d.id} (${e && e.message}).`); return null; }
+  // une grille d'avant (FG_HISTORIQUE) date des prix de lancement : la soumission le dit encore (« Prix de lancement garantis… »)
+  const periode = choix.version !== cat.version ? "lancement" : fgPeriode(cat, d);
   const engage = x.cree && x.statut === "acceptee" ? x.accepte_le || x.cree : Number(x.fg_nf) ? x.fg_premiere || maintenant.toISOString() : null;
   const f = { cle: x.cree ? fgCle(d.id, x.cree) : "d:" + d.id, demande: d.id, emise: x.cree || null, fige_le: maintenant.toISOString(),
     garanti_jusqu: x.cree ? x.expire : null, engage_le: engage, version: choix.version, periode, source: choix.source, ...choix.prix };

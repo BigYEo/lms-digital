@@ -34,15 +34,17 @@
  * Tâches planifiées          07 h 17 UTC : détruit les demandes non retenues de plus de 12 mois (politique de confidentialité) ;
  *                            surveillance : rappels de renouvellement des domaines et rapport mensuel aux clients (le 1er).
  *                            Aux 5 minutes : synchronise le catalogue vers Stripe, un lot à la fois, seulement s'il a changé
- *                            (et passe aux prix réguliers après la fin des prix de lancement) ; vérifie 8 sites clients (rotation).
+ *                            (un seul prix par article ; les prix périmés sont retirés de la vente) ; vérifie 8 sites clients (rotation).
  *
  * Secrets (jamais dans le code) : ADMIN_KEY, SEL_IP, ZEPTO_TOKEN (optionnel),
  *                                 STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
  * Variables (non secrètes) : TPS_NO, TVQ_NO (numéros de taxes imprimés sur les factures).
  * Plafond commun des courriels (src/envois.js) : COURRIELS_JOUR (100 par défaut), seuils COURRIELS_SEUIL_BAS / _NORMAL / _ALERTE (%).
  */
-const courriels = {"version":"2026-12-16","note":"Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).","expediteur":{"nom":"LMS Digital","adresse":"info@lmsdigital.ca","repondre_a":"info@lmsdigital.ca"},"pied":"—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html","modeles":[{"id":"accuse_reception","declencheur":"Demande reçue par le configurateur","delai":"Immédiat","objet":"Demande {code} reçue : votre soumission arrive d'ici 24 h","texte":"Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (le prix exact est celui de votre soumission)\n\nLa suite :\n1. On vérifie votre projet.\n2. Vous recevez votre soumission écrite d'ici 24 h, avec un lien pour l'accepter.\n3. Vous l'acceptez et payez en ligne le dépôt de 50 % (le montant complet pour une commande de marque seule). Pour un site, vous remplissez ensuite le questionnaire de démarrage : la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"},{"id":"maquette_prete","declencheur":"Maquette publiée","delai":"48 h maximum après la demande","objet":"Votre maquette {entreprise} est prête","texte":"Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix : {total_avant_taxes} avant taxes, garanti jusqu'au {date_validite}.\n\nElle vous plaît ? Acceptez-la et payez le dépôt de 50 % ({montant_depot} taxes incluses), et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"},{"id":"relance_maquette","declencheur":"Maquette sans réponse","delai":"3 jours après « maquette_prete », une seule fois","objet":"Votre maquette vous attend toujours","texte":"Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"},{"id":"recu_depot","declencheur":"Paiement du dépôt confirmé","delai":"Immédiat","objet":"Reçu : dépôt de {montant_paye} pour {entreprise}","texte":"Bonjour {prenom},\n\nMerci, votre dépôt est reçu. Prochaine étape : le questionnaire de démarrage. La production de votre site commence dès qu'on le reçoit.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nLe délai de {delai} compte à partir de la réception du questionnaire. Remplissez-le dès que possible :\n{lien_questionnaire}\nVous y donnez vos textes (ou dites-nous si on les rédige), vos photos, votre logo et les accès dont on a besoin, s'il y a lieu.\n\nL'équipe LMS Digital"},{"id":"site_pret","declencheur":"Site terminé, avant mise en ligne","delai":"À la fin de la production","objet":"Votre site est prêt : dernière étape avant la mise en ligne","texte":"Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Approuvez votre site sur votre page de suivi :\n{lien_approbation}\nEnsuite, vous payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine}.\n\nIl reste une correction ? Répondez à ce courriel avec la liste, en une seule fois. Il vous reste {rondes_restantes} série(s) de corrections incluse(s).\n\nL'équipe LMS Digital"},{"id":"site_en_ligne","declencheur":"Mise en ligne terminée","delai":"Immédiat","objet":"{domaine} est en ligne !","texte":"Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"},{"id":"kit_marque_livre","declencheur":"Achat de la Trousse de marque payé","delai":"Immédiat","objet":"Vos fichiers de marque {nom_marque} sont prêts","texte":"Bonjour {prenom},\n\nMerci pour votre achat ! Votre Trousse de marque, sans filigrane, se télécharge tout de suite sur la page de votre commande :\n{lien_telechargement}\n(Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicône\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"},{"id":"rappel_renouvellement","declencheur":"Renouvellement annuel à venir (domaine ou abonnement annuel)","delai":"60 jours, puis 45 jours avant l'échéance (domaines : worker/src/domaines.js)","objet":"Renouvellement de {element} le {date_renouvellement}","texte":"Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"},{"id":"echec_paiement","declencheur":"Paiement d'abonnement refusé","delai":"Immédiat, puis 3 et 7 jours après","objet":"Paiement refusé pour {element}","texte":"Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"}]};
-const catalogue = {"version":"2026-12-16h","devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-19","legal_maj_texte":"19 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":129,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Profil d'entreprise Google optimisé","Référencement de base"],"regulier":259},{"id":"minimaliste","nom":"Minimaliste","prix":349,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site sobre, élégant et rapide.","inclus":["Jusqu'à 5 pages","Design sur mesure, épuré","Référencement local page par page","Statistiques de visite sans témoins","Liens vers vos réseaux sociaux"],"regulier":699},{"id":"haut","nom":"Haut de gamme","prix":999,"plus":true,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement (parallaxe, 3D)","Rédaction des textes incluse","Version anglaise incluse","1 option avancée au choix : rendez-vous en ligne ou modèle 3D de base"],"sans_inclus":{"redaction":"Vous fournissez vos textes ; on les met en page.","anglais":"Votre site sera en français seulement.","rdv":"Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.","modele3d":"Pas de modèle 3D : vos photos présentent vos produits."},"desc_inclus":{"redaction":"On écrit les textes de toutes vos pages, pensés pour Google.","anglais":"Tout le site traduit en anglais, avec un bouton FR / EN.","rdv":"Vos clients réservent en ligne, avec confirmation et rappel par courriel.","modele3d":"Un modèle 3D de base, fait en code à partir de votre fichier 3D ou d'un objet simple. Un modèle plus complexe se fait sur soumission."},"regulier":1999}],"options":[{"groupe":"Contenu","items":[{"id":"page","nom":"Page supplémentaire","prix":59,"regulier":119,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":119,"regulier":239,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":29,"regulier":59,"desc":"On écrit les textes d'une page pour vous, pensés pour Google."},{"id":"galerie","nom":"Galerie avant/après","prix":79,"regulier":159,"desc":"Vos réalisations en photos, avec un curseur avant / après."},{"id":"migration","nom":"Migration d'un ancien site","prix":119,"regulier":239,"desc":"On récupère les textes et les photos de votre ancien site."}]},{"groupe":"Calendrier et réservation","items":[{"id":"rdv","nom":"Rendez-vous en ligne","prix":89,"regulier":179,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"evenements","nom":"Calendrier d'événements","prix":109,"regulier":219,"desc":"Un calendrier public de vos activités, cours ou événements."}]},{"groupe":"Ventes","items":[{"id":"soumission","nom":"Soumission avec calcul","prix":149,"regulier":299,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":129,"regulier":259,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."},{"id":"boutique","nom":"Boutique en ligne","prix":399,"regulier":799,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."},{"id":"import","nom":"Importation de produits (jusqu'à 50)","prix":79,"regulier":159,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions."},{"id":"fournisseur","nom":"Connexion fournisseur en livraison directe","prix":149,"regulier":299,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true}]},{"groupe":"Animations 2D et 3D","items":[{"id":"anim2d","nom":"Animations 2D","prix":149,"regulier":299,"desc":"Apparitions et mouvements au défilement, comme sur ce site."},{"id":"modele3d","nom":"Modèle 3D interactif","prix":399,"des":true,"regulier":799,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur 3D","prix":799,"des":true,"regulier":1599,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true}]},{"groupe":"Applications intégrées","items":[{"id":"chat","nom":"Assistant de clavardage IA","prix":149,"mensuel":19,"regulier":299,"mensuel_regulier":39,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image."},{"id":"app","nom":"Intégration d'une application","prix":99,"regulier":199,"desc":"On branche votre outil : agenda, gestion de la relation client, infolettre, comptabilité."},{"id":"portail","nom":"Portail client","prix":599,"des":true,"mensuel":19,"regulier":1199,"mensuel_regulier":39,"desc":"Un espace client sécurisé : factures, historique, documents."},{"id":"gestion","nom":"Application de gestion sur mesure","prix":1299,"des":true,"mensuel":49,"regulier":2599,"mensuel_regulier":99,"desc":"Une application faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true}]},{"groupe":"Marque","items":[{"id":"logo","nom":"Logo express","prix":129,"regulier":259,"desc":"Nous peaufinons votre logo : 3 propositions, 2 séries de corrections."},{"id":"marque","nom":"Image de marque complète","prix":349,"regulier":699,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]}],"forfaits":[{"id":"hebergement","nom":"Hébergement","prix":19,"texte":"Hébergement, certificat SSL, renouvellement du domaine .ca (autres extensions au prix coûtant du registraire, ex. .com : environ 11,17 $ US, soit environ 17 $ CA par année), surveillance.","regulier":39},{"id":"courriel","nom":"Courriel pro","prix":9,"texte":"Par boîte. Votre adresse @votredomaine, configurée sur votre cellulaire.","regulier":15},{"id":"tranquillite","nom":"Tranquillité","prix":39,"texte":"Hébergement, sauvegardes et 30 minutes de modifications par mois.","regulier":79},{"id":"seo","nom":"Référencement local","prix":149,"texte":"Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.","regulier":299},{"id":"reseaux","nom":"Réseaux sociaux","prix":149,"texte":"4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).","regulier":299},{"id":"croissance","nom":"Croissance","prix":349,"texte":"Référencement local + 8 publications par mois sur 2 réseaux + 1 courte vidéo par mois. Accès à vos comptes requis.","regulier":699}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Trousse autonome","prix":35,"delai":"Téléchargé tout de suite après le paiement","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicône","Fiche couleurs et polices"],"livraison":"téléchargement sur la page privée de votre commande, tout de suite après le paiement (fichiers fabriqués dans votre navigateur, réunis dans un fichier .zip)","formats":["logo en SVG, PNG et PDF, versions claire et foncée","icônes en SVG et PNG (Facebook, Instagram, favicône)","fiche couleurs et polices en PDF"],"regulier":79},{"id":"logo","option":"logo","nom":"Logo express","prix":129,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 séries de corrections","Tous les fichiers de la trousse autonome","Fichiers livrés par lien de téléchargement privé (SVG, PNG, PDF)"],"propositions":3,"corrections":2,"delai_final":"2 jours ouvrables","livraison":"lien de téléchargement privé, envoyé par courriel (fichiers réunis dans un fichier .zip)","formats":["logo en SVG, PNG et PDF, versions claire et foncée","icônes en SVG et PNG (Facebook, Instagram, favicône)","fiche couleurs et polices en PDF"],"regulier":259},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":349,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes : 3 propositions, 2 séries de corrections","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule : maquette et fichier à l'échelle pour votre lettreur","Fichiers livrés par lien de téléchargement privé (SVG, PNG, PDF)"],"propositions":3,"corrections":2,"delai_final":"2 jours ouvrables","livraison":"lien de téléchargement privé, envoyé par courriel (fichiers réunis dans un fichier .zip)","formats":["logo et ses variantes en SVG, PNG et PDF, versions claire et foncée","icônes en SVG et PNG (Facebook, Instagram, favicône)","guide de marque en PDF","cartes d'affaires et en-tête de lettre en PDF prêts à imprimer","gabarits de publications en PNG et SVG, carrés et verticaux, pour Facebook et Instagram","lettrage de véhicule : maquette et fichier vectoriel à l'échelle 1:1 en PDF, dimensions à confirmer avec votre lettreur avant l'impression"],"regulier":699}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":["galerie"],"recommandees":["page","modele3d","redaction"],"sans_option":{"galerie":"Vos réalisations s'afficheront en 3 à 6 photos fixes avec une légende, sans filtre ni curseur avant/après."},"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"essentiel","inclus":["soumission"],"recommandees":["galerie","page"],"sans_option":{"soumission":"Le site affichera un formulaire « Demander une soumission » (adresse, type de toit, précisions) : vous répondez avec votre prix."},"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé pour Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Profil d'entreprise Google optimisé","Service d'urgence 24 h/24, 7 j/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","chat","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Page d'urgence pour vos annonces","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["chat","page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"essentiel","inclus":["paiements"],"recommandees":["redaction","galerie"],"sans_option":{"paiements":"Vos forfaits gardent leur prix affiché : le bouton « Réserver ma date » mène à un formulaire, et le dépôt se paie selon vos modes habituels."},"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["modele3d","config3d","rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["paiements","galerie"],"sans_option":{"rdv":"Le site affichera un formulaire « Demander une visite » : vous confirmez la date au client."},"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","modele3d","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (application)","Rappels automatiques"],"gamme":"essentiel","inclus":["soumission","paiements"],"recommandees":["gestion"],"sans_option":{"soumission":"Le site affichera un tableau de vos prix et un formulaire « Réserver ma place ».","paiements":"Vos clients réservent par le formulaire ou au téléphone et vous paient selon vos modes habituels (virement, chèque), sans paiement ni signature en ligne."},"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"essentiel","inclus":["rdv"],"recommandees":["boutique","evenements"],"sans_option":{"rdv":"Le site affichera un bouton « Réserver » qui appelle le restaurant, et un formulaire de demande de réservation si vous le voulez."},"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"essentiel","inclus":["rdv","paiements"],"recommandees":["portail","chat"],"sans_option":{"rdv":"Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.","paiements":"Vos prix par forfait restent affichés : vos clients paient après le service, selon vos modes de paiement."},"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (livraison directe)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"essentiel","inclus":["boutique"],"recommandees":["fournisseur","import","anim2d"],"requises":{"boutique":"c'est la boutique en ligne de ce modèle"},"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["import","anglais","marque"],"sans_option":{"boutique":"Votre catalogue sera une vitrine : réservation par téléphone ou formulaire, paiement en boutique."},"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"solde":{"titre":"Prix de lancement","fin":"2027-03-31","fin_texte":"31 mars 2027","texte":"Tout est automatisé : vous payez le résultat, pas nos heures."},"domaines":{"note":"Prix coûtants indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026), et taux fixe prudent pour les estimer en $ CA (LPC, art. 54.4) : au-dessus du taux de change du jour et des frais de conversion de la carte. Estimation = prix en $ US x taux, arrondie au dollar supérieur. Changer un prix ou le taux change les conditions (art. 6) : nouvelle version datée (entreprise.legal_maj), et revoir forfaits[hebergement].texte (test.mjs le vérifie).","prix_usd":{"ca":9.19,"com":11.17},"taux_usd_cad":1.45,"taux_date":"2026-12-17"},"mise_en_ligne":{"texte":"Le site est prêt ? On le met en ligne pour vous, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":149,"regulier":299,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Recherche et réservation du domaine (.ca ou .com, 1re année incluse)","Domaine enregistré à votre nom","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","1 adresse courriel pro configurée","Google : Search Console, plan du site, profil d'entreprise Google","Politique de confidentialité de base (Loi 25) et avis sous le formulaire"]},{"id":"legale","nom":"Mise en ligne légale","prix":199,"regulier":399,"delai":"En ligne en 48 h","pop":true,"texte":"Tout l'Express, plus les pages légales complètes d'un site d'entreprise au Québec.","inclus":["Tout le forfait Express","Politique de confidentialité complète (Loi 25) : sécurité, incidents, évaluation des fournisseurs","Sans témoins de suivi ; bandeau de consentement si vous en ajoutez un jour","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"]},{"id":"boutique","nom":"Mise en ligne boutique","prix":349,"regulier":699,"delai":"En ligne en 72 h","texte":"Tout le forfait légal, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout le forfait légal","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"]}]},"existant":{"titre":"J'ai déjà un site","texte":"Le refaire sur un modèle, le déménager chez nous, le faire trouver sur Google ou le faire entretenir.","buts":[{"id":"refaire","nom":"Le refaire, plus moderne","texte":"Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel.","option":"migration"},{"id":"heberger","nom":"Le déménager chez nous","texte":"Tel quel, à votre nom : hébergement, cadenas HTTPS et surveillance.","mise_en_ligne":"express","forfaits":["hebergement"]},{"id":"google","nom":"Être trouvé sur Google","texte":"Référencement local : fiche Google suivie, une page ou un article par mois, rapport mensuel.","mise_en_ligne":"express","forfaits":["hebergement","seo"],"note":"Pour ajouter une page ou un article à votre site chaque mois, on l'héberge chez nous : c'est le forfait Hébergement.","ailleurs":"Le référencement local se fait en partie dans votre site : une page ou un article chaque mois. Pour un site hébergé ailleurs, on vérifie d'abord qu'on peut y publier."},{"id":"entretenir","nom":"Le faire entretenir","texte":"Tranquillité : hébergement, sauvegardes et 30 minutes de modifications par mois.","mise_en_ligne":"express","forfaits":["tranquillite"]}],"plateformes":[{"id":"html","nom":"Des fichiers HTML","texte":"Codé à la main, sans tableau de bord pour le modifier."},{"id":"wordpress","nom":"WordPress","texte":"Avec un tableau de bord WordPress.","pourquoi":"WordPress a besoin d'un serveur PHP et d'une base de données. Nos sites tournent sur une plateforme statique, plus rapide et plus sûre, qui ne fait pas tourner WordPress : on ne peut pas l'héberger tel quel."},{"id":"constructeur","nom":"Wix, Squarespace, GoDaddy ou Shopify","texte":"Un constructeur de site en ligne, avec abonnement.","pourquoi":"Ces plateformes ne laissent pas emporter un site : il ne fonctionne que chez elles. On ne peut donc pas le déménager tel quel."},{"id":"inconnu","nom":"Je ne sais pas","texte":"Aucun problème : on regarde pour vous.","pourquoi":"Sans savoir comment votre site est fait, on ne peut pas vous promettre de le déménager tel quel."}],"hebergent":["hebergement","tranquillite"],"demenagement":["Votre site copié tel quel, plus la politique de confidentialité et l'avis sous le formulaire s'il en a un (Loi 25)","Votre domaine transféré à votre nom (.ca ou .com : 1re année incluse)","Cadenas HTTPS (certificat SSL)","1 adresse courriel pro configurée","Google Search Console et profil d'entreprise Google"],"verification":"Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.","etude":"On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."}};
+const courriels = {"version":"2026-12-16","note":"Modèles des courriels automatiques du parcours client. Variables entre accolades, remplies par le serveur d'envoi. Ton : vouvoiement, phrases courtes, une seule action par courriel. Le pied de page est ajouté à chaque courriel (identification et désabonnement exigés par la Loi canadienne anti-pourriel).","expediteur":{"nom":"LMS Digital","adresse":"info@lmsdigital.ca","repondre_a":"info@lmsdigital.ca"},"pied":"—\nLMS Digital · nom utilisé par 13952983 Canada inc. (NEQ 1177624757)\n1 Lanctot, Gatineau (Québec) J8Y 1B5 · 819 921-2085 · info@lmsdigital.ca\nVous recevez ce courriel à cause de votre demande {code}. Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».\nPolitique de confidentialité : https://lmsdigital.ca/confidentialite.html","modeles":[{"id":"accuse_reception","declencheur":"Demande reçue par l'assistant de /soumission/","delai":"Immédiat","objet":"Demande {code} reçue : votre soumission arrive d'ici 24 h","texte":"Bonjour {prenom},\n\nMerci ! Nous avons bien reçu le projet de {entreprise}.\n\nVotre code : {code}\nPoint de départ : {depart}\nTotal estimé : {total_avant_taxes} avant taxes (le prix exact est celui de votre soumission)\n\nLa suite :\n1. On vérifie votre projet.\n2. Vous recevez votre soumission écrite d'ici 24 h, avec un lien pour l'accepter.\n3. Vous l'acceptez et payez en ligne le dépôt de 50 % (le montant complet pour une commande de marque seule). Pour un site, vous remplissez ensuite le questionnaire de démarrage : la production commence.\n\nUne précision à ajouter ? Répondez simplement à ce courriel.\n\nL'équipe LMS Digital"},{"id":"maquette_prete","declencheur":"Maquette publiée","delai":"48 h maximum après la demande","objet":"Votre maquette {entreprise} est prête","texte":"Bonjour {prenom},\n\nVotre maquette est prête. Regardez-la sur ordinateur et sur cellulaire :\n{lien_maquette}\n\nVotre soumission écrite : {lien_soumission}\nPrix : {total_avant_taxes} avant taxes, garanti jusqu'au {date_validite}.\n\nElle vous plaît ? Acceptez-la et payez le dépôt de 50 % ({montant_depot} taxes incluses), et on commence :\n{lien_paiement_depot}\n\nVous voulez changer quelque chose avant ? Répondez à ce courriel avec vos commentaires.\n\nL'équipe LMS Digital"},{"id":"relance_maquette","declencheur":"Maquette sans réponse","delai":"3 jours après « maquette_prete », une seule fois","objet":"Votre maquette vous attend toujours","texte":"Bonjour {prenom},\n\nPetit rappel : la maquette de {entreprise} est prête depuis quelques jours.\n{lien_maquette}\n\nLe prix de {total_avant_taxes} reste garanti jusqu'au {date_validite}.\n\nSi le projet n'est plus d'actualité, aucun problème : on ne vous relancera plus.\n\nL'équipe LMS Digital"},{"id":"recu_depot","declencheur":"Paiement du dépôt confirmé","delai":"Immédiat","objet":"Reçu : dépôt de {montant_paye} pour {entreprise}","texte":"Bonjour {prenom},\n\nMerci, votre dépôt est reçu. Prochaine étape : le questionnaire de démarrage. La production de votre site commence dès qu'on le reçoit.\n\nReçu n° {numero_recu}\nMontant avant taxes : {montant_avant_taxes}\nTPS (n° {numero_tps}) : {tps}\nTVQ (n° {numero_tvq}) : {tvq}\nTotal payé : {montant_paye}\n\nLe délai de {delai} compte à partir de la réception du questionnaire. Remplissez-le dès que possible :\n{lien_questionnaire}\nVous y donnez vos textes (ou dites-nous si on les rédige), vos photos, votre logo et les accès dont on a besoin, s'il y a lieu.\n\nL'équipe LMS Digital"},{"id":"site_pret","declencheur":"Site terminé, avant mise en ligne","delai":"À la fin de la production","objet":"Votre site est prêt : dernière étape avant la mise en ligne","texte":"Bonjour {prenom},\n\nVotre site est terminé. Faites un dernier tour :\n{lien_apercu}\n\nTout est beau ? Approuvez votre site sur votre page de suivi :\n{lien_approbation}\nEnsuite, vous payez le solde ({montant_solde} taxes incluses) et on le met en ligne à {domaine}.\n\nIl reste une correction ? Répondez à ce courriel avec la liste, en une seule fois. Il vous reste {rondes_restantes} série(s) de corrections incluse(s).\n\nL'équipe LMS Digital"},{"id":"site_en_ligne","declencheur":"Mise en ligne terminée","delai":"Immédiat","objet":"{domaine} est en ligne !","texte":"Bonjour {prenom},\n\nC'est fait : votre site est en ligne à https://{domaine}\n\nCe qui est en place :\n- Domaine à votre nom et cadenas HTTPS\n- {resume_mise_en_ligne}\n- Abonnements : {abonnements}\n\nGarantie : pendant 30 jours, on corrige sans frais tout défaut (lien brisé, formulaire, affichage).\n\nUn petit service ? Si vous êtes satisfait, un avis Google nous aide beaucoup :\n{lien_avis_google}\n\nMerci de nous avoir fait confiance,\nL'équipe LMS Digital"},{"id":"kit_marque_livre","declencheur":"Achat de la Trousse de marque payé","delai":"Immédiat","objet":"Vos fichiers de marque {nom_marque} sont prêts","texte":"Bonjour {prenom},\n\nMerci pour votre achat ! Votre Trousse de marque, sans filigrane, se télécharge tout de suite sur la page de votre commande :\n{lien_telechargement}\n(Gardez une copie des fichiers.)\n\nDans le dossier :\n- Logo en SVG, PNG et PDF, versions claire et foncée\n- Icône pour Facebook, Instagram et favicône\n- Fiche couleurs et polices\n\nReçu n° {numero_recu} · Total payé : {montant_paye} (TPS {tps}, TVQ {tvq})\n\nBesoin d'un site assorti ? Vos couleurs et votre logo sont déjà prêts : {lien_configurateur}\n\nL'équipe LMS Digital"},{"id":"rappel_renouvellement","declencheur":"Renouvellement annuel à venir (domaine ou abonnement annuel)","delai":"60 jours, puis 45 jours avant l'échéance (domaines : worker/src/domaines.js)","objet":"Renouvellement de {element} le {date_renouvellement}","texte":"Bonjour {prenom},\n\n{element} se renouvelle automatiquement le {date_renouvellement}, au montant de {montant} avant taxes.\n\nRien à faire si tout vous convient. Pour modifier ou annuler, répondez à ce courriel avant cette date.\n\nL'équipe LMS Digital"},{"id":"echec_paiement","declencheur":"Paiement d'abonnement refusé","delai":"Immédiat, puis 3 et 7 jours après","objet":"Paiement refusé pour {element}","texte":"Bonjour {prenom},\n\nLe paiement de {montant} pour {element} n'est pas passé. Votre site reste en ligne pour l'instant.\n\nMettez votre carte à jour ici :\n{lien_mise_a_jour_paiement}\n\nUne question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.\n\nL'équipe LMS Digital"}]};
+const catalogue = {"version":"2026-12-19a","grille":3,"devise":"CAD","taxes":{"QC":[["TPS",5],["TVQ",9.975]],"ON":[["TVH",13]]},"contact":{"courriel":"info@lmsdigital.ca","telephone":"819 921-2085","telephone_lien":"+18199212085","ville":"Gatineau, Québec","endpoint":"https://api.lmsdigital.ca/demande"},"entreprise":{"nom_commercial":"LMS Digital","raison_sociale":"13952983 Canada inc.","neq":"1177624757","adresse":"1 Lanctot","ville":"Gatineau","province":"Québec","province_code":"QC","code_postal":"J8Y 1B5","responsable_rp":"Simon Martel","legal_maj":"2026-12-20","legal_maj_texte":"20 décembre 2026"},"gammes":[{"id":"essentiel","nom":"Essentiel","prix":299,"delai":"7 jours ouvrables","corrections":1,"pour":"Pour le travailleur autonome ou le commerce qui veut être trouvé, vite.","inclus":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Fiche Google optimisée et référencement de base","Politique de confidentialité et mentions légales (Loi 25)"],"base":["1 page complète, en sections","Adapté au cellulaire","Formulaire de contact et carte","Profil d'entreprise Google optimisé","Référencement de base","Politique de confidentialité et mentions légales (Loi 25)"],"comprend":[]},{"id":"minimaliste","nom":"Minimaliste","prix":799,"delai":"10 jours ouvrables","corrections":2,"pour":"Pour la PME qui veut un site complet, qui travaille pour elle.","inclus":["Jusqu'à 5 pages, design épuré à vos couleurs","Les fonctions de votre modèle comprises : rendez-vous en ligne, soumission avec calcul, paiements et dépôts","Référencement local page par page","Statistiques de visite sans témoins","Pages légales complètes (Loi 25)"],"base":["Jusqu'à 5 pages","Design épuré à vos couleurs","Référencement local page par page","Statistiques de visite sans témoins","Liens vers vos réseaux sociaux","Pages légales complètes (Loi 25)"],"comprend":["rdv","soumission","paiements"],"sans_inclus":{"rdv":"Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.","soumission":"Le site affichera un formulaire « Demander une soumission » : vous répondez avec votre prix.","paiements":"Aucun paiement en ligne : vous facturez vos clients comme aujourd'hui."},"desc_inclus":{"rdv":"Vos clients réservent en ligne, avec confirmation et rappel par courriel.","soumission":"Le client entre ses mesures et voit tout de suite une fourchette de prix.","paiements":"Dépôts et paiements par carte, Apple Pay et Google Pay, versés dans votre compte Stripe."}},{"id":"haut","nom":"Haut de gamme","prix":1999,"delai":"3 à 5 semaines","corrections":3,"pour":"Pour l'entreprise qui veut se démarquer, avec des animations comme ce site.","inclus":["8 à 15 pages, design signature","Animations au défilement","Rédaction des textes et version anglaise comprises","Toutes les fonctions du Minimaliste comprises","Pages légales complètes (Loi 25)"],"base":["8 à 15 pages","Design signature","Animations au défilement","Référencement local page par page","Statistiques de visite sans témoins","Pages légales complètes (Loi 25)"],"comprend":["redaction","anglais","rdv","soumission","paiements"],"sans_inclus":{"redaction":"Vous fournissez vos textes ; on les met en page.","anglais":"Votre site sera en français seulement.","rdv":"Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.","soumission":"Le site affichera un formulaire « Demander une soumission » : vous répondez avec votre prix.","paiements":"Aucun paiement en ligne : vous facturez vos clients comme aujourd'hui.","modele3d":"Pas de modèle 3D : vos photos présentent vos produits."},"desc_inclus":{"redaction":"On écrit les textes de toutes vos pages, pensés pour Google.","anglais":"Tout le site traduit en anglais, avec un bouton FR / EN.","rdv":"Vos clients réservent en ligne, avec confirmation et rappel par courriel.","soumission":"Le client entre ses mesures et voit tout de suite une fourchette de prix.","paiements":"Dépôts et paiements par carte, Apple Pay et Google Pay, versés dans votre compte Stripe.","modele3d":"Un modèle 3D de base, fait en code à partir de votre fichier 3D ou d'un objet simple. Un modèle plus complexe se fait sur soumission."}}],"options":[{"groupe":"Options","items":[{"id":"page","nom":"Page supplémentaire","prix":99,"desc":"Une page de plus : un service, un secteur desservi ou un projet."},{"id":"anglais","nom":"Version anglaise","prix":249,"desc":"Tout le site traduit en anglais, avec un bouton FR / EN."},{"id":"redaction","nom":"Rédaction des textes","prix":149,"desc":"On écrit les textes de votre site pour vous, pensés pour Google."},{"id":"rdv","nom":"Rendez-vous en ligne","prix":199,"desc":"Vos clients réservent un créneau en ligne et reçoivent un rappel."},{"id":"soumission","nom":"Soumission avec calcul","prix":299,"desc":"Le client entre ses mesures et voit tout de suite une fourchette de prix."},{"id":"paiements","nom":"Paiements et dépôts","prix":249,"desc":"Dépôts et paiements par carte, Apple Pay et Google Pay."}]},{"groupe":"Boutique","technique":true,"items":[{"id":"boutique","nom":"Boutique en ligne","prix":500,"desc":"Catalogue, panier, paiement sécurisé et gestion des commandes."}]},{"groupe":"Marque","technique":true,"items":[{"id":"logo","nom":"Logo express","prix":249,"desc":"Nous peaufinons votre logo : 3 propositions, 2 séries de corrections."},{"id":"marque","nom":"Image de marque complète","prix":599,"desc":"Logo, guide de marque, cartes d'affaires et gabarits pour les réseaux."}]},{"groupe":"Site actuel","technique":true,"items":[{"id":"migration","nom":"Reprise de votre site actuel","prix":0,"comprise":true,"desc":"On récupère les textes et les photos de votre site actuel. Compris, sans frais."}]},{"groupe":"Sur mesure","technique":true,"items":[{"id":"modele3d","nom":"Modèle 3D interactif","prix":799,"des":true,"desc":"Un objet ou une pièce en 3D que le visiteur fait tourner.","etude":true,"sur_mesure":true},{"id":"config3d","nom":"Configurateur 3D","prix":1599,"des":true,"desc":"Le client choisit couleurs et matériaux et voit le résultat en 3D.","etude":true,"sur_mesure":true},{"id":"portail","nom":"Portail client","prix":1199,"des":true,"mensuel":39,"desc":"Un espace client sécurisé : factures, historique, documents.","etude":true,"sur_mesure":true},{"id":"gestion","nom":"Application de gestion sur mesure","prix":2599,"des":true,"mensuel":99,"desc":"Une application faite pour vos opérations, comme LMStrack pour le déneigement.","etude":true,"sur_mesure":true},{"id":"chat","nom":"Assistant de clavardage IA","prix":299,"des":true,"mensuel":39,"desc":"Un assistant qui répond à vos clients jour et nuit, à votre image.","etude":true,"sur_mesure":true},{"id":"app","nom":"Intégration d'une application","prix":199,"des":true,"desc":"On branche votre outil : agenda, gestion de la relation client, infolettre, comptabilité.","etude":true,"sur_mesure":true},{"id":"evenements","nom":"Calendrier d'événements","prix":219,"des":true,"desc":"Un calendrier public de vos activités, cours ou événements.","etude":true,"sur_mesure":true},{"id":"anim2d","nom":"Animations 2D","prix":299,"des":true,"desc":"Apparitions et mouvements au défilement, comme sur ce site.","etude":true,"sur_mesure":true},{"id":"import","nom":"Importation de produits (jusqu'à 50)","prix":159,"des":true,"desc":"On ajoute jusqu'à 50 produits : photos, prix et descriptions.","etude":true,"sur_mesure":true},{"id":"fournisseur","nom":"Connexion fournisseur en livraison directe","prix":299,"des":true,"desc":"Produits, stocks et commandes synchronisés avec votre fournisseur.","etude":true,"sur_mesure":true}]}],"boutique":{"nom":"Boutique en ligne","gamme":"minimaliste","option":"boutique","texte":"Votre boutique complète, prête à vendre : le site, le catalogue, le panier et le paiement.","inclus":["Site Minimaliste de 5 pages compris","Catalogue, panier et paiement sécurisé (carte, Apple Pay, Google Pay)","Gestion des commandes et reçus par courriel","TPS et TVQ configurées, conditions de vente et politique de retours","Achat-test réel avant l'ouverture"]},"sur_mesure":{"titre":"J'ai un besoin particulier","texte":"3D, portail client, application de gestion, configurateur : on étudie votre projet et on vous envoie un prix ferme d'ici 24 h.","delai":"24 h","besoins":[{"id":"gestion","nom":"Application de gestion","texte":"Un outil fait pour vos opérations : routes, contrats, suivi."},{"id":"portail","nom":"Portail client","texte":"Un espace sécurisé : factures, documents, historique."},{"id":"modele3d","nom":"Modèle 3D","texte":"Un produit ou une pièce que le visiteur fait tourner."},{"id":"config3d","nom":"Configurateur","texte":"Le client choisit couleurs et matériaux et voit le résultat."},{"id":"chat","nom":"Assistant IA","texte":"Un assistant qui répond à vos clients jour et nuit."},{"id":"app","nom":"Brancher un outil","texte":"Agenda, comptabilité, infolettre, gestion de la relation client."},{"id":"autre","nom":"Autre chose","texte":"Décrivez-le en quelques mots : on vous répond."}],"budgets":[{"id":"moins-2000","nom":"Moins de 2 000 $"},{"id":"2000-5000","nom":"De 2 000 $ à 5 000 $"},{"id":"plus-5000","nom":"Plus de 5 000 $"},{"id":"inconnu","nom":"Je ne sais pas encore"}]},"forfaits":[{"id":"annuel","nom":"Forfait annuel","prix":149,"periode":"annee","texte":"Hébergement, nom de domaine .ca (enregistrement et renouvellement), sécurité (certificat SSL, HTTPS) et surveillance aux 5 minutes avec rapport mensuel. Autre extension : au prix coûtant du registraire en plus (ex. .com : environ 11,17 $ US, soit environ 17 $ CA par année).","inclus":["Hébergement de votre site","Nom de domaine .ca, enregistré à votre nom et renouvelé","Sécurité : certificat SSL (cadenas HTTPS)","Surveillance aux 5 minutes et rapport mensuel","Mise en ligne comprise : domaine branché, Google Search Console, fiche Google"],"sans":"Sans le forfait annuel, nous ne mettons pas le site en ligne : nous vous remettons ses fichiers après le paiement du solde et vous l'hébergez vous-même. Aucun nom de domaine, aucune surveillance ; les fonctions qui passent par notre serveur (formulaire, rendez-vous, soumission avec calcul, paiements) ne fonctionnent pas ailleurs."},{"id":"seo","nom":"Référencement local","prix":199,"periode":"mois","texte":"Fiche Google suivie, 1 publication Google par mois, 1 page ou article par mois, rapport mensuel.","inclus":["Fiche Google suivie chaque semaine","1 publication Google par mois","1 page ou article ajouté à votre site chaque mois","Rapport mensuel"]},{"id":"reseaux","nom":"Réseaux sociaux","prix":199,"periode":"mois","texte":"4 publications par mois sur 2 réseaux (Facebook et Instagram), visuels à vos couleurs. Vous nous donnez accès à vos pages (jamais vos mots de passe).","inclus":["4 publications par mois","Sur Facebook et Instagram","Visuels à vos couleurs","Calendrier approuvé par vous avant publication"]}],"createur_marque":{"filigrane":"Aperçu · LMS Digital","forfaits":[{"id":"kit","nom":"Trousse autonome","prix":49,"delai":"Téléchargé tout de suite après le paiement","texte":"Les fichiers de la marque que vous avez créée, sans filigrane.","inclus":["Logo en SVG, PNG et PDF (clair et foncé)","Icône pour Facebook, Instagram et favicône","Fiche couleurs et polices"],"livraison":"téléchargement sur la page privée de votre commande, tout de suite après le paiement (fichiers fabriqués dans votre navigateur, réunis dans un fichier .zip)","formats":["logo en SVG, PNG et PDF, versions claire et foncée","icônes en SVG et PNG (Facebook, Instagram, favicône)","fiche couleurs et polices en PDF"]},{"id":"logo","option":"logo","nom":"Logo express","prix":249,"delai":"5 jours ouvrables","texte":"Nous partons de votre création et la peaufinons.","inclus":["3 propositions à partir de votre création","2 séries de corrections","Tous les fichiers de la trousse autonome","Fichiers livrés par lien de téléchargement privé (SVG, PNG, PDF)"],"propositions":3,"corrections":2,"delai_final":"2 jours ouvrables","livraison":"lien de téléchargement privé, envoyé par courriel (fichiers réunis dans un fichier .zip)","formats":["logo en SVG, PNG et PDF, versions claire et foncée","icônes en SVG et PNG (Facebook, Instagram, favicône)","fiche couleurs et polices en PDF"]},{"id":"marque","option":"marque","nom":"Image de marque complète","prix":599,"delai":"10 jours ouvrables","texte":"Votre identité complète, prête pour le site, le camion et les réseaux.","inclus":["Logo peaufiné et ses variantes : 3 propositions, 2 séries de corrections","Guide de marque (couleurs, polices, usages)","Cartes d'affaires et papeterie","Gabarits de publications pour les réseaux sociaux","Lettrage de véhicule : maquette et fichier à l'échelle pour votre lettreur","Fichiers livrés par lien de téléchargement privé (SVG, PNG, PDF)"],"propositions":3,"corrections":2,"delai_final":"2 jours ouvrables","livraison":"lien de téléchargement privé, envoyé par courriel (fichiers réunis dans un fichier .zip)","formats":["logo et ses variantes en SVG, PNG et PDF, versions claire et foncée","icônes en SVG et PNG (Facebook, Instagram, favicône)","guide de marque en PDF","cartes d'affaires et en-tête de lettre en PDF prêts à imprimer","gabarits de publications en PNG et SVG, carrés et verticaux, pour Facebook et Instagram","lettrage de véhicule : maquette et fichier vectoriel à l'échelle 1:1 en PDF, dimensions à confirmer avec votre lettreur avant l'impression"]}],"personnalites":[{"id":"solide","nom":"Solide","texte":"Fiable, robuste, chantier","police":"archivo","texte_police":"instrument","couleurs":["#1C1A16","#C4602A","#F2EEE6"]},{"id":"artisan","nom":"Artisan","texte":"Fait main, chaleureux","police":"fraunces","texte_police":"instrument","couleurs":["#2A2521","#B4633D","#F5F0E8"]},{"id":"elegant","nom":"Élégant","texte":"Haut de gamme, épuré","police":"instrumentserif","texte_police":"instrument","couleurs":["#1D1A17","#8A6A4E","#EFE9E1"]},{"id":"techno","nom":"Technologique","texte":"Précis, moderne","police":"space","texte_police":"instrument","couleurs":["#0C1730","#2F6BFF","#F4F7FF"]},{"id":"frais","nom":"Frais","texte":"Propre, accueillant","police":"bricolage","texte_police":"instrument","couleurs":["#0F2E2A","#1FA889","#F6FAF9"]},{"id":"audacieux","nom":"Audacieux","texte":"Énergique, qui se remarque","police":"syne","texte_police":"instrument","couleurs":["#111111","#FF5B23","#FFF4EC"]}]},"categories":[{"id":"construction","nom":"Construction et rénovation"},{"id":"services","nom":"Services"},{"id":"commerce","nom":"Commerce et restauration"}],"templates":[{"id":"charpente-portfolio","categorie":"construction","metier":"Construction et charpente","type":"Portfolio de chantiers","accroche":"Vos chantiers parlent pour vous.","texte":"Chaque projet devient une fiche avant/après, classée par type de travaux. Le client voit votre qualité avant même d'appeler.","objectifs":["Demandes de soumission qualifiées","Confiance avant le premier appel","Trouvé sur Google par type de travaux"],"sections":["Accueil plein écran avec vos meilleurs projets","Galerie filtrée par type de travaux","Fiche projet avant/après","Processus en 4 étapes","Licence RBQ, assurances et avis","Formulaire de soumission"],"gamme":"minimaliste","inclus":[],"recommandees":["page","redaction"],"apercu":{"mise":"portfolio","marque":"Charpente Boréal","pal":["#F2EEE6","#1C1A16","#C4602A","#6F6A60"],"polices":["archivo","instrument"],"photos":["1676802037786-3697d60497ae","1587582423116-ec07293f0395","1704742950992-9815a104820c","1774869174949-9fd84ba6cc0c","1773430272653-375174373c4f","1777105939822-21228c81916d"]}},{"id":"toiture-soumission","categorie":"construction","metier":"Toiture","type":"Générateur de soumissions","accroche":"Des soumissions qui rentrent, même le dimanche.","texte":"Le client entre son adresse et son type de toit, voit une fourchette de prix, et vous recevez une demande déjà qualifiée.","objectifs":["Soumissions reçues 24 h sur 24","Clients déjà informés du prix","Moins d'appels pour rien"],"sections":["Calculateur selon le type de toit","Fourchette de prix instantanée","Galerie de réalisations","Garanties et assurances","Avis Google","Zone desservie"],"gamme":"minimaliste","inclus":["soumission"],"recommandees":["page"],"sans_option":{"soumission":"Le site affichera un formulaire « Demander une soumission » (adresse, type de toit, précisions) : vous répondez avec votre prix."},"apercu":{"mise":"devis","marque":"Toitures Cap-Nord","pal":["#14171C","#F4F2EE","#F2C230","#9AA0A8"],"polices":["archivo","instrument"],"photos":["1635424709961-f3a150459ad4","1635424824849-1b09bdcc55b1","1763665814538-8ba04597286c","1643225523483-e2c434191bba"]}},{"id":"electricite-local","categorie":"services","metier":"Électricité","type":"Site local optimisé pour Google","accroche":"Quand ça saute, c'est vous qu'on trouve.","texte":"Une page par service et par secteur (Hull, Aylmer, Gatineau, Ottawa), une fiche Google soignée et un bouton d'appel toujours visible.","objectifs":["Premier résultat dans votre secteur","Appels directs depuis Google","Une page par ville desservie"],"sections":["Bouton d'appel toujours visible","Une page par service","Une page par secteur desservi","Profil d'entreprise Google optimisé","Service d'urgence 24 h/24, 7 j/7","Licences et certifications"],"gamme":"minimaliste","inclus":[],"recommandees":["page","anglais"],"apercu":{"mise":"local","marque":"Ampère Électrique","pal":["#FFFFFF","#0C1730","#2F6BFF","#5B6478"],"polices":["bricolage","instrument"],"photos":["1621905251189-08b45d6a269e","1758101755915-462eddc23f57","1544724569-5f546fd6f2b5"]}},{"id":"plomberie-urgence","categorie":"services","metier":"Plomberie","type":"Page d'urgence pour vos annonces","accroche":"Une fuite à 22 h ? On vous appelle en un clic.","texte":"Une page faite pour vos annonces Google : gros bouton d'appel, zone desservie, délai d'arrivée, et un assistant qui répond la nuit.","objectifs":["Appels en moins de 10 secondes","Coût par appel plus bas en publicité","Réponse même la nuit"],"sections":["Gros bouton d'appel","Délai d'arrivée affiché","Zone desservie","Prix du déplacement affiché","Assistant qui répond la nuit","Conçue pour les annonces Google"],"gamme":"essentiel","inclus":[],"recommandees":["page"],"apercu":{"mise":"urgence","marque":"Plomberie Rivière","pal":["#F3F8FA","#062A33","#0AA5C2","#557079"],"polices":["bricolage","instrument"],"photos":["1676210134188-4c05dd172f89","1749532125405-70950966b0e5","1542013936693-884638332954"]}},{"id":"finition-vente","categorie":"construction","metier":"Finition (gypse, peinture, plancher)","type":"Page de vente","accroche":"Vendez vos forfaits, prix affichés.","texte":"Gypse, peinture, plancher : une page de vente par forfait, avec les étapes, la garantie, des photos, et un dépôt payable en ligne.","objectifs":["Dépôts encaissés en ligne","Moins de négociation sur le prix","Clients prêts à signer"],"sections":["Forfaits avec prix affichés","Étapes du chantier","Garantie écrite","Galerie avant/après","Dépôt payable en ligne","Questions fréquentes"],"gamme":"minimaliste","inclus":["paiements"],"recommandees":["redaction"],"sans_option":{"paiements":"Vos forfaits gardent leur prix affiché : le bouton « Réserver ma date » mène à un formulaire, et le dépôt se paie selon vos modes habituels."},"apercu":{"mise":"vente","marque":"Finitions Lumen","pal":["#FBF7F1","#251E19","#2F5D50","#7A6F66"],"polices":["fraunces","instrument"],"photos":["1562259949-e8e7689d7828","1511822148790-e7b58ba14c72","1693985120993-e9b203ce7631","1583847268964-b28dc8f51f92"]}},{"id":"design-luxe","categorie":"services","metier":"Design intérieur","type":"Portfolio haut de gamme","accroche":"Vos clients se promènent dans vos projets.","texte":"Une visite 3D de vos pièces, vos planches d'ambiance et un formulaire de consultation, pour une clientèle qui achète le beau.","objectifs":["Clientèle haut de gamme","Consultations réservées en ligne","Image de marque forte"],"sections":["Accueil éditorial plein écran","Projets racontés en images","Planches d'ambiance","Visite 3D d'une pièce","Réservation de consultation","Presse et distinctions"],"gamme":"haut","inclus":[],"recommandees":["rdv"],"apercu":{"mise":"luxe","marque":"Studio Alma","pal":["#EFE9E1","#1D1A17","#8A6A4E","#7D746B"],"polices":["fraunces","instrument"],"photos":["1774199496664-a9690967be5a","1618221195710-dd6b41faaea6","1600210491892-03d54c0aaf87","1618221381711-42ca8ab6e908","1586023492125-27b2c045efd7"]}},{"id":"paysagement-reservation","categorie":"construction","metier":"Paysagement","type":"Site de réservation","accroche":"Un calendrier plein dès le printemps.","texte":"Vos clients choisissent une date de visite en ligne et laissent un dépôt. Vos réalisations défilent saison par saison.","objectifs":["Saison réservée d'avance","Dépôts à la réservation","Moins d'allers-retours au téléphone"],"sections":["Calendrier de visites en ligne","Dépôt à la réservation","Réalisations saison par saison","Forfaits d'entretien","Avis clients","Secteurs desservis"],"gamme":"minimaliste","inclus":["rdv"],"recommandees":["paiements"],"sans_option":{"rdv":"Le site affichera un formulaire « Demander une visite » : vous confirmez la date au client."},"apercu":{"mise":"reservation","marque":"Verdure et Pierre","pal":["#F4F1E8","#1E3528","#5E8C4A","#6B7368"],"polices":["fraunces","instrument"],"photos":["1772040942277-b194d9d0b648","1719324924230-63781a3f18b9","1777539638731-162153332dc5","1749803915455-a7642520d0d3"]}},{"id":"immobilier-propriete","categorie":"services","metier":"Courtier immobilier","type":"Pages de propriétés","accroche":"Une page qui vend chaque inscription.","texte":"Chaque propriété a sa page : photos, visite 3D, carte du quartier, et un formulaire d'évaluation gratuite qui vous amène des vendeurs.","objectifs":["Plus de mandats vendeurs","Visites mieux qualifiées","Votre nom, pas celui d'un portail"],"sections":["Fiche propriété avec galerie","Visite 3D","Carte du quartier","Calculatrice hypothécaire","Évaluation gratuite pour vendeurs","Profil et témoignages"],"gamme":"minimaliste","inclus":[],"recommandees":["page","anglais"],"apercu":{"mise":"propriete","marque":"Rive Immobilier","pal":["#FFFFFF","#111C33","#B8935A","#5F6675"],"polices":["fraunces","instrument"],"photos":["1757524492552-d47a66a2b63e","1580587771525-78b9dba3b914","1613977257363-707ba9348227","1721815693498-cc28507c0ba2","1600210491892-03d54c0aaf87"]}},{"id":"deneigement-saison","categorie":"services","metier":"Déneigement","type":"Contrats de saison en ligne","accroche":"Vos contrats signés avant la première neige.","texte":"Vos clients achètent leur saison en ligne, au prix de leur entrée. Vos opérateurs suivent leur route sur leur téléphone.","objectifs":["Contrats signés en ligne","Paiements en versements","Routes remplies par secteur"],"sections":["Prix selon la taille de l'entrée","Contrat signé en ligne","Paiement en 1, 2 ou 3 versements","Places limitées par secteur","Suivi des passages (application)","Rappels automatiques"],"gamme":"minimaliste","inclus":["soumission","paiements"],"recommandees":[],"sans_option":{"soumission":"Le site affichera un tableau de vos prix et un formulaire « Réserver ma place ».","paiements":"Vos clients réservent par le formulaire ou au téléphone et vous paient selon vos modes habituels (virement, chèque), sans paiement ni signature en ligne."},"apercu":{"mise":"saison","marque":"Polaire Déneigement","pal":["#EEF3F8","#0B1A2E","#FF6A1F","#5C6B7E"],"polices":["archivo","instrument"],"photos":["1771547733567-db0d92768db6","1771865200759-a5817d2d64da"]}},{"id":"resto-reservation","categorie":"commerce","metier":"Restaurant et café","type":"Réservations et commandes","accroche":"Des tables réservées pendant que vous cuisinez.","texte":"Menu à jour, réservations en ligne, commandes pour emporter et cartes-cadeaux, avec votre fil Instagram.","objectifs":["Tables réservées sans téléphone","Ventes de cartes-cadeaux","Clients qui reviennent"],"sections":["Menu toujours à jour","Réservation de tables","Commande pour emporter","Cartes-cadeaux","Fil Instagram","Horaires et accès"],"gamme":"minimaliste","inclus":["rdv"],"recommandees":[],"sans_option":{"rdv":"Le site affichera un bouton « Réserver » qui appelle le restaurant, et un formulaire de demande de réservation si vous le voulez."},"apercu":{"mise":"resto","marque":"Sel et Braise","pal":["#17120E","#F3E9DC","#D2502F","#A8998A"],"polices":["fraunces","instrument"],"photos":["1565895405227-31cffbe0cf86","1641209751671-d1cd7bedcd86","1683771419613-0a608d8f5cf6","1593954134618-5f29b4bd5433"]}},{"id":"services-portail","categorie":"services","metier":"Services à domicile","type":"Réservation et portail client","accroche":"Vos clients réservent, vous roulez.","texte":"Rendez-vous en ligne, paiements, et un portail où chaque client retrouve ses factures et son historique.","objectifs":["Agenda rempli en ligne","Paiements sans relance","Clients fidèles"],"sections":["Réservation par service","Prix par forfait","Paiement en ligne","Portail client : factures et historique","Rappels par courriel","Avis vérifiés"],"gamme":"minimaliste","inclus":["rdv","paiements"],"recommandees":[],"sans_option":{"rdv":"Le site affichera un formulaire « Demander un rendez-vous » : vous confirmez l'heure au client.","paiements":"Vos prix par forfait restent affichés : vos clients paient après le service, selon vos modes de paiement."},"apercu":{"mise":"portail","marque":"Éclat Maison","pal":["#F6FAF9","#0F2E2A","#1FA889","#5D7270"],"polices":["bricolage","instrument"],"photos":["1758273238415-01ec03d9ef27","1646980241033-cd7abda2ee88","1773579305267-8d75e0af5be4"]}},{"id":"boutique-dropshipping","categorie":"commerce","metier":"Boutique en ligne (livraison directe)","vedette":true,"type":"Boutique 1 produit","accroche":"Un produit, une page, des ventes.","texte":"Une page produit pensée pour convertir les visiteurs de vos publicités : offres groupées, avis avec photos et paiement en deux touches.","objectifs":["Taux de conversion élevé","Panier moyen plus haut","Paiement en deux touches"],"sections":["Page produit qui convertit","Offres groupées (1, 2 ou 3)","Avis clients avec photos","Paiement Apple Pay et Google Pay","Suggestion d'ajout au panier","Suivi de commande"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":[],"requises":{"boutique":"c'est la boutique en ligne de ce modèle"},"apercu":{"mise":"dropship","marque":"ONDE","pal":["#FFFFFF","#111111","#FFD23F","#6B6B6B"],"polices":["bricolage","instrument"],"photos":["1505740106531-4243f3831c78","1505740420928-5e560c06d30e","1583394838336-acd977736f90"]}},{"id":"boutique-locale","categorie":"commerce","metier":"Commerce local","vedette":true,"type":"Boutique en ligne et cueillette","accroche":"Votre boutique, ouverte 24 h sur 24.","texte":"Votre catalogue en ligne, avec cueillette en magasin ou livraison locale, cartes-cadeaux et infolettre. Votre pignon sur web.","objectifs":["Ventes en dehors des heures d'ouverture","Cueillette en magasin","Clients de quartier fidélisés"],"sections":["Catalogue par catégories","Cueillette en magasin ou livraison locale","Cartes-cadeaux","Inventaire à jour","Infolettre et promotions","Horaires et itinéraire"],"gamme":"minimaliste","inclus":["boutique"],"recommandees":["anglais"],"apercu":{"mise":"boutique","marque":"Maison Grès","pal":["#F5F0E8","#2A2521","#B4633D","#7C726A"],"polices":["fraunces","instrument"],"photos":["1610128361323-6e941c97f023","1610701596007-11502861dcfa","1536936812504-0e77dc3f0b40","1607448885122-b3d4cf451587","1577576223085-3eb295cd414f","1643122966676-29e8597257f7","1595351298020-038700609878"]},"requises":{"boutique":"c'est la boutique en ligne de ce modèle"}}],"indexable":false,"statistiques":{"outil":"Cloudflare Web Analytics (sans témoins)","jeton_public":"e3af6327ce574f17980ae48ea35b070e"},"domaines":{"note":"Prix coûtants indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026), et taux fixe prudent pour les estimer en $ CA (LPC, art. 54.4) : au-dessus du taux de change du jour et des frais de conversion de la carte. Estimation = prix en $ US x taux, arrondie au dollar supérieur. Changer un prix ou le taux change les conditions (art. 6) : nouvelle version datée (entreprise.legal_maj), et revoir forfaits[annuel].texte (test.mjs le vérifie).","prix_usd":{"ca":9.19,"com":11.17},"taux_usd_cad":1.45,"taux_date":"2026-12-17"},"mise_en_ligne":{"texte":"La mise en ligne est comprise avec le forfait annuel : votre site en ligne, à votre nom et dans les règles.","avertissement":"Les documents légaux sont rédigés à partir de modèles adaptés au Québec. Ils ne remplacent pas l'avis d'un juriste.","forfaits":[{"id":"express","nom":"Mise en ligne Express","prix":0,"delai":"En ligne en 24 h","texte":"Votre site en ligne, à votre nom, sécurisé.","inclus":["Domaine .ca enregistré à votre nom (compris dans le forfait annuel)","Certificat SSL (cadenas HTTPS)","Hébergement et DNS configurés","Google : Search Console, plan du site, profil d'entreprise Google","Politique de confidentialité de base (Loi 25) et avis sous le formulaire"],"comprise":true},{"id":"legale","nom":"Mise en ligne légale","prix":0,"delai":"En ligne en 48 h","texte":"Votre site en ligne, à votre nom, avec les pages légales complètes d'un site d'entreprise au Québec.","inclus":["Domaine .ca enregistré à votre nom (compris dans le forfait annuel)","Certificat SSL (cadenas HTTPS), hébergement et DNS configurés","Google : Search Console, plan du site, profil d'entreprise Google","Politique de confidentialité complète (Loi 25) : sécurité, incidents, évaluation des fournisseurs","Sans témoins de suivi ; bandeau de consentement si vous en ajoutez un jour","Site en français (Charte de la langue française)","Mentions légales : nom légal, NEQ, coordonnées","Conditions d'utilisation","Formulaires conformes à la Loi anti-pourriel"],"comprise":true},{"id":"boutique","nom":"Mise en ligne boutique","prix":0,"delai":"En ligne en 72 h","texte":"Tout ce que comprend la mise en ligne légale, plus ce qu'il faut pour vendre en ligne.","inclus":["Tout ce que comprend la mise en ligne légale","Conditions de vente et politique de retours et remboursements","Mentions obligatoires de la vente à distance (Loi sur la protection du consommateur)","TPS et TVQ configurées, numéros sur les reçus","Paiement sécurisé branché et reçus par courriel","Achat-test réel avant l'ouverture"],"comprise":true}]},"existant":{"titre":"J'ai déjà un site","texte":"Le refaire sur un modèle, le déménager chez nous ou le faire trouver sur Google.","buts":[{"id":"refaire","nom":"Le refaire, plus moderne","texte":"Sur un modèle pensé pour votre métier. On récupère les textes et les photos de votre site actuel, sans frais.","option":"migration"},{"id":"heberger","nom":"Le déménager chez nous","texte":"Tel quel, à votre nom. On regarde d'abord comment il est fait : prix ferme d'ici 24 h.","forfaits":["annuel"]},{"id":"google","nom":"Être trouvé sur Google","texte":"Référencement local chaque mois. On vérifie d'abord qu'on peut publier dans votre site : réponse d'ici 24 h.","forfaits":["seo"]}],"plateformes":[{"id":"html","nom":"Des fichiers HTML","texte":"Codé à la main, sans tableau de bord pour le modifier."},{"id":"wordpress","nom":"WordPress","texte":"Avec un tableau de bord WordPress.","pourquoi":"WordPress a besoin d'un serveur PHP et d'une base de données. Nos sites tournent sur une plateforme statique, plus rapide et plus sûre, qui ne fait pas tourner WordPress : on ne peut pas l'héberger tel quel."},{"id":"constructeur","nom":"Wix, Squarespace, GoDaddy ou Shopify","texte":"Un constructeur de site en ligne, avec abonnement.","pourquoi":"Ces plateformes ne laissent pas emporter un site : il ne fonctionne que chez elles. On ne peut donc pas le déménager tel quel."},{"id":"inconnu","nom":"Je ne sais pas","texte":"Aucun problème : on regarde pour vous.","pourquoi":"Sans savoir comment votre site est fait, on ne peut pas vous promettre de le déménager tel quel."}],"hebergent":["annuel"],"demenagement":["Votre site copié tel quel, plus la politique de confidentialité et l'avis sous le formulaire s'il en a un (Loi 25)","Votre domaine branché, à votre nom","Cadenas HTTPS (certificat SSL)","Google Search Console et profil d'entreprise Google"],"verification":"Avant tout travail, on vérifie que votre site est bien fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), on vous le dit : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.","etude":"On regarde votre site et on vous envoie votre soumission d'ici 24 h, avec le prix exact. Rien à payer d'ici là."}};
+const fidelite = {"version":"2026-12-19","note":"Infolettre et fidélisation : textes et réglages partagés par le site (tools/build.py) et par le serveur (worker/src/infolettre.js, worker/src/fidelite.js). Le texte de la case de consentement est une preuve (Loi canadienne anti-pourriel, Loi 25) : le changer exige une nouvelle « version », jamais une retouche de l'ancienne. Gabarits à faire relire par un juriste.","consentement":{"version":"2026-12-19","texte":"J'accepte de recevoir par courriel l'infolettre de LMS Digital : au plus un envoi par mois, avec un guide, un conseil pratique et une offre de LMS Digital. Je peux me désabonner en tout temps.","finalite":"Votre adresse sert seulement à vous envoyer l'infolettre. Sans confirmation de votre part, elle est effacée après 7 jours.","expediteur":"LMS Digital (13952983 Canada inc.), 1 Lanctot, Gatineau (Québec) J8Y 1B5 · info@lmsdigital.ca"},"infolettre":{"nom":"L'infolettre de LMS Digital","cadence":"Au plus un envoi par mois","offres":["tranquillite","seo","hebergement","courriel","reseaux","croissance"]},"categories":[{"id":"conseils","nom":"Conseils mensuels","texte":"L'infolettre : un guide, un conseil pratique, au plus une fois par mois."},{"id":"site","nom":"Suivi de votre site","texte":"Le bilan des 30 premiers jours et le bilan annuel du site que nous avons livré."},{"id":"offres","nom":"Offres et invitations","texte":"L'offre du mois dans l'infolettre, la demande d'avis, le programme de recommandation et les forfaits."}],"recommandation":{"actif":false,"credit_cents":0,"max_par_an":6,"note":"Décision de Simon. « actif » à true ET « credit_cents » supérieur à 0 : le programme est annoncé (page Après la mise en ligne, invitation aux clients) et le crédit est porté automatiquement au solde Stripe du client qui recommande, quand le projet recommandé est payé au complet. Tant que c'est false ou 0 : aucun code, aucune invitation, aucune mention d'un montant."}};
+const infolettre = {"note":"Fichier généré par tools/build.py à partir de src/guides : ne pas modifier à la main. Lu par worker/src/infolettre.js (numéro mensuel).","guides":[{"cle":"guide-prix","chemin":"guides/prix-site-web-gatineau/","titre":"Combien coûte un site web à Gatineau en 2027 ?","resume":"Les fourchettes publiées par le marché, ce qui fait varier le prix, les frais de chaque année et nos prix affichés.","sujet":"Prix","publie":"2026-12-17","maj":"2026-12-19","ordre":1,"lecture":4,"conseil":{"titre":"Le nombre de pages.","texte":"Une page bien faite suffit souvent à un travailleur autonome. Une PME qui offre plusieurs services a besoin d'une page par service."}},{"cle":"guide-loi-25","chemin":"guides/loi-25-site-web/","titre":"Loi 25 : ce que votre site doit avoir","resume":"Politique de confidentialité, responsable, témoins et formulaires : les règles en clair, avec les sources officielles.","sujet":"Loi 25","publie":"2026-12-17","maj":"2026-12-19","ordre":2,"lecture":5,"conseil":null},{"cle":"guide-construction","chemin":"guides/site-web-construction-renovation/","titre":"Un site pour votre entreprise de construction ou de rénovation : quoi mettre","resume":"Licence RBQ, zone desservie, photos de chantiers et soumission en ligne : ce qui pousse un client à vous appeler.","sujet":"Construction et rénovation","publie":"2026-12-17","maj":"2026-12-19","ordre":3,"lecture":4,"conseil":null},{"cle":"guide-google","chemin":"guides/fiche-google-seo-local-gatineau/","titre":"Être trouvé sur Google à Gatineau : la fiche Google et le référencement local","resume":"Profil d'entreprise Google, avis, coordonnées identiques partout et une page par service, selon les règles de Google.","sujet":"Google","publie":"2026-12-17","maj":"2026-12-19","ordre":4,"lecture":5,"conseil":{"titre":"La pertinence.","texte":"Votre fiche correspond-elle à ce que la personne cherche ? Une fiche complète aide Google à le comprendre."}},{"cle":"guide-facebook","chemin":"guides/page-facebook-ou-site-web/","titre":"Page Facebook ou site web : ce qu'un site ajoute","resume":"Gardez votre page Facebook. Ce qu'un site ajoute : Google, votre propre adresse, vos formulaires, et comment relier les deux.","sujet":"Facebook","publie":"2026-12-17","maj":"2026-12-19","ordre":5,"lecture":5,"conseil":{"titre":"Publiez sur Facebook, détaillez sur le site.","texte":"Chaque publication peut mener à la bonne page : le service, le formulaire, la réservation."}},{"cle":"guide-domaine","chemin":"guides/nom-de-domaine-ca/","titre":"Votre nom de domaine .ca : le choisir et le garder","resume":"Qui peut avoir un .ca, pourquoi le domaine doit être à votre nom, le renouvellement et le courriel à votre nom.","sujet":"Nom de domaine","publie":"2026-12-17","maj":"2026-12-19","ordre":6,"lecture":6,"conseil":{"titre":"Court et facile à dire au téléphone.","texte":"Si vous devez l'épeler chaque fois, il est trop long."}},{"cle":"guide-resto","chemin":"guides/site-web-restaurant-gatineau/","titre":"Un site pour votre restaurant : menu, réservations et horaires","resume":"Un menu facile à mettre à jour, la réservation en ligne, des horaires exacts et une fiche Google qui mène au site.","sujet":"Restaurants","publie":"2026-12-17","maj":"2026-12-19","ordre":7,"lecture":5,"conseil":{"titre":"Les prix à jour.","texte":"Un prix en ligne qui ne correspond plus à la facture crée un malaise à la table."}},{"cle":"guide-deneigement","chemin":"guides/deneigement-contrats-saison-en-ligne/","titre":"Vendre vos contrats de déneigement en ligne","resume":"Un prix calculé selon l'entrée, un contrat clair signé en ligne, des paiements bien placés et des routes pleines par secteur.","sujet":"Déneigement","publie":"2026-12-17","maj":"2026-12-19","ordre":8,"lecture":6,"conseil":null},{"cle":"guide-paysagiste","chemin":"guides/site-web-paysagiste-gatineau/","titre":"Un site pour votre entreprise de paysagement : saisons, contrats et réservations","resume":"Un site qui suit les saisons, des contrats d'entretien clairs, de vraies réalisations et des visites réservées en ligne.","sujet":"Paysagement","publie":"2026-12-17","maj":"2026-12-19","ordre":9,"lecture":7,"conseil":{"titre":"Jamais de photos d'une banque d'images présentées comme vos travaux.","texte":"Une photo d'ambiance peut décorer une page ; elle ne doit pas passer pour votre travail."}},{"cle":"guide-plombier","chemin":"guides/site-web-plombier-gatineau/","titre":"Un site pour votre entreprise de plomberie : urgences, appels et licences","resume":"Un bouton d'appel, des délais honnêtes, vos secteurs, une fiche Google exacte et le logo de la CMMTQ au bon endroit.","sujet":"Plomberie","publie":"2026-12-17","maj":"2026-12-19","ordre":10,"lecture":8,"conseil":{"titre":"Le numéro de licence de la RBQ : facultatif.","texte":"Selon la Régie du bâtiment du Québec (RBQ), les membres de la CMMTQ n'ont pas à l'afficher, parce que le logo de leur corporation les identifie. Si vous l'affichez quand même, suivez le format de la RBQ : « Licence RBQ : XXXX-XXXX-XX »."}},{"cle":"guide-electricien","chemin":"guides/site-web-electricien-gatineau/","titre":"Un site pour votre entreprise d'électricité : services, CMEQ et soumissions","resume":"Une page par service, le nom exact de votre licence et le logo de la CMEQ, des soumissions détaillées et les règles pour Ottawa.","sujet":"Électricité","publie":"2026-12-17","maj":"2026-12-19","ordre":11,"lecture":7,"conseil":{"titre":"Le nom exact de votre licence.","texte":"Selon la CMEQ, tout document et toute publicité, imprimée ou en ligne, doivent identifier l'entreprise sous le nom exact du titulaire de la licence, tel quel. Cela vaut aussi pour le site de l'entreprise. Un autre nom commercial ? Il faut d'abord le faire ajouter à votre licence."}},{"cle":"guide-entretien","chemin":"guides/site-web-entretien-menager-gatineau/","titre":"Un site pour votre entreprise d'entretien ménager : confiance, forfaits et réservations","resume":"Des forfaits clairs, la réservation en ligne, des visites qui se répètent, les aînés bien informés et des clés bien gardées.","sujet":"Entretien ménager","publie":"2026-12-18","maj":"2026-12-19","ordre":12,"lecture":8,"conseil":{"titre":"Jamais de code d'alarme ou de porte dans un formulaire Web.","texte":"Prenez-le au téléphone ou en personne, et gardez-le à part, accessible seulement à l'employé qui en a besoin."}},{"cle":"guide-courtier","chemin":"guides/site-web-courtier-immobilier-gatineau/","titre":"Un site pour votre pratique de courtier immobilier : propriétés, vendeurs et règles de l'OACIQ","resume":"Les mentions exigées par l'OACIQ, une page par propriété, le « Vendu » bien affiché et des vendeurs qui vous écrivent.","sujet":"Courtage immobilier","publie":"2026-12-18","maj":"2026-12-19","ordre":13,"lecture":7,"conseil":null},{"cle":"guide-toiture","chemin":"guides/site-web-couvreur-toiture-gatineau/","titre":"Un site pour votre entreprise de toiture : soumissions, confiance et contrats clairs","resume":"Une fourchette de prix en ligne, la licence bien affichée, des extras prévus au contrat et les règles de la vente à domicile.","sujet":"Toiture","publie":"2026-12-18","maj":"2026-12-19","ordre":14,"lecture":6,"conseil":{"titre":"Un prix annoncé est tout inclus.","texte":"L'OPC le rappelle : un prix annoncé doit comprendre toutes les sommes que le client paiera, sauf certaines, comme les taxes. Les frais de conteneur ou de disposition des débris en font partie."}},{"cle":"guide-boutique","chemin":"guides/site-web-boutique-commerce-local-gatineau/","titre":"Une boutique en ligne pour votre commerce : cueillette, livraison et règles à connaître","resume":"Cueillette en magasin, livraison locale, retours, cartes-cadeaux et taxes selon la province : vendre en ligne dans les règles.","sujet":"Commerce local","publie":"2026-12-18","maj":"2026-12-19","ordre":15,"lecture":6,"conseil":null}]};
 // typo.js en premier : chat.js, boutique.js, acces.js, depart.js et kitpage.js s'en servent au chargement (TYPO_CLIENT)
 /* ---- typo.js (intégré) ---- */
 /**
@@ -84,13 +86,16 @@ const TYPO_CLIENT = "var lmsFr = (function () { var R = null, M = " + typoAscii(
  * LMS Digital — Stripe : catalogue, factures, abonnements et webhook.
  *
  * Tout part de data/catalogue.json (la même source que le site) :
- *   - synchroniser()  crée ou met à jour les produits et les prix Stripe (prix de lancement et prix régulier),
- *                     repérés par des clés stables (« lookup keys ») : lms_<article>_lancement / _regulier.
+ *   - synchroniser()  crée ou met à jour les produits et les prix Stripe (un seul prix par article, jamais de solde),
+ *                     repérés par des clés stables (« lookup keys ») : lms_<article>_unique (payé une fois),
+ *                     lms_<article>_mensuel (chaque mois) ou lms_<article>_annuel (chaque année) ; puis retire de la vente
+ *                     les prix que le catalogue ne connaît plus (anciens prix de lancement et réguliers, articles retirés).
  *   - lignesProjet()  recalcule côté serveur les lignes d'une demande (jamais les montants envoyés par le navigateur),
  *                     ou reprend les lignes figées à l'émission de la soumission (option fige, voir figer.js).
  *   - facturer()      crée la facture Stripe (dépôt 50 %, solde ou paiement complet) avec TPS/TVQ ou TVH ;
  *                     Stripe l'envoie par courriel au client avec un lien de paiement.
- *   - abonner()       démarre les forfaits mensuels (facture envoyée chaque mois par Stripe).
+ *   - abonner()       démarre les abonnements : le forfait annuel (facture envoyée chaque année) et les forfaits mensuels
+ *                     (chaque mois), un abonnement Stripe par périodicité.
  *   - verifierSignature() valide les événements reçus de Stripe (webhook).
  *
  * Secrets (jamais dans le code) : STRIPE_KEY (clé restreinte), STRIPE_WEBHOOK_SECRET.
@@ -132,49 +137,74 @@ const cents = x => Math.round(Number(x) * 100);
 const nombre = x => typeof x === "number" && isFinite(x) && x >= 0;
 const idProduit = cle => "lms_" + cle.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
 
-/** Tous les articles vendables du catalogue, avec une clé stable. */
-function articles(cat) {
+/** Périodicité d'un forfait du catalogue (forfaits[].periode) : « annee » (forfait annuel) ou « mois ». Rend l'intervalle Stripe. */
+const intervalle = f => (f && f.periode === "annee" ? "year" : "month");
+/** Suffixe de la clé d'un prix récurrent, selon son intervalle Stripe. */
+const SUFFIXE = { month: "_mensuel", year: "_annuel" };
+
+/**
+ * Tous les articles du catalogue, avec une clé stable (gamme_…, opt_…, mel_…, marque_…, forfait_…), y compris ceux qui sont compris
+ * sans frais (prix de 0 $ : mise en ligne, reprise d'un site actuel) : les lignes d'une soumission sur étude les nomment (retours.js).
+ */
+function articlesCatalogue(cat) {
   const a = [];
-  for (const g of cat.gammes) a.push({ cle: "gamme_" + g.id, nom: "Site " + g.nom, desc: g.pour, prix: g.prix, regulier: g.regulier });
+  for (const g of cat.gammes) a.push({ cle: "gamme_" + g.id, nom: "Site " + g.nom, desc: g.pour, prix: g.prix });
   for (const grp of cat.options) for (const o of grp.items) {
-    a.push({ cle: "opt_" + o.id, nom: o.nom, desc: o.desc, prix: o.prix, regulier: o.regulier, mensuel: o.mensuel, mensuel_regulier: o.mensuel_regulier });
+    a.push({ cle: "opt_" + o.id, nom: o.nom, desc: o.desc, prix: o.prix, mensuel: o.mensuel });
   }
-  for (const m of cat.mise_en_ligne.forfaits) a.push({ cle: "mel_" + m.id, nom: m.nom, desc: m.texte, prix: m.prix, regulier: m.regulier });
-  for (const f of cat.createur_marque.forfaits) if (!f.option) a.push({ cle: "marque_" + f.id, nom: "Marque : " + f.nom, desc: f.texte, prix: f.prix, regulier: f.regulier });
-  for (const f of cat.forfaits) a.push({ cle: "forfait_" + f.id, nom: "Forfait " + f.nom, desc: f.texte, recurrent: true, prix: f.prix, regulier: f.regulier });
+  for (const m of cat.mise_en_ligne.forfaits) a.push({ cle: "mel_" + m.id, nom: m.nom, desc: m.texte, prix: m.prix });
+  for (const f of cat.createur_marque.forfaits) if (!f.option) a.push({ cle: "marque_" + f.id, nom: "Marque : " + f.nom, desc: f.texte, prix: f.prix });
+  for (const f of cat.forfaits) a.push({ cle: "forfait_" + f.id, nom: f.periode === "annee" ? f.nom : "Forfait " + f.nom, desc: f.texte, recurrent: intervalle(f), prix: f.prix });
   return a;
 }
+/** Les articles vendus dans Stripe : un article compris sans frais (0 $) n'y a ni produit ni prix, il n'est jamais facturé. */
+const articles = cat => articlesCatalogue(cat).filter(x => (nombre(x.prix) && x.prix > 0) || (nombre(x.mensuel) && x.mensuel > 0));
 
-/** Les prix voulus pour un article : lancement et régulier, ponctuels ou mensuels. */
+/** Clé Stripe d'un forfait (annuel ou mensuel) et des frais mensuels d'une option : les seules qu'un abonnement lit. */
+const cleForfait = f => `lms_forfait_${f.id}${SUFFIXE[intervalle(f)]}`;
+const cleMensuelOption = o => `lms_opt_${o.id}_mensuel`;
+
+/** Les prix voulus pour un article : un seul prix (payé une fois, ou récurrent pour un forfait), plus les frais mensuels d'une option. */
 function prixVoulus(a) {
   const p = [];
-  const ajouter = (suffixe, montant, mensuel, libelle) => {
-    if (!nombre(montant)) return;
-    p.push({ cle: `lms_${a.cle}${suffixe}`, montant: cents(montant), mensuel, libelle });
+  const ajouter = (suffixe, montant, inter, libelle) => {
+    if (!nombre(montant) || montant <= 0) return;
+    p.push({ cle: `lms_${a.cle}${suffixe}`, montant: cents(montant), intervalle: inter, mensuel: inter === "month", libelle });
   };
-  ajouter("_lancement", a.prix, !!a.recurrent, "Prix de lancement");
-  ajouter("_regulier", nombre(a.regulier) ? a.regulier : a.prix, !!a.recurrent, "Prix régulier");
-  if (nombre(a.mensuel)) {
-    ajouter("_mensuel_lancement", a.mensuel, true, "Mensuel, prix de lancement");
-    ajouter("_mensuel_regulier", nombre(a.mensuel_regulier) ? a.mensuel_regulier : a.mensuel, true, "Mensuel, prix régulier");
-  }
+  if (a.recurrent) ajouter(SUFFIXE[a.recurrent], a.prix, a.recurrent, a.recurrent === "year" ? "Par année" : "Par mois");
+  else ajouter("_unique", a.prix, null, "Prix");
+  if (nombre(a.mensuel)) ajouter("_mensuel", a.mensuel, "month", "Par mois");
   return p;
 }
 
-/** Date du jour au Québec (AAAA-MM-JJ) : les prix réguliers commencent le lendemain de solde.fin, heure de l'Est. */
+/** Date du jour au Québec (AAAA-MM-JJ). */
 const dateQc = d => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-const enSolde = (cat, quand) => dateQc(quand ? new Date(quand) : new Date()) <= cat.solde.fin;
 
+const SYNC_RETRAITS = 30;       // prix retirés de la vente par appel (reste sous la limite de 50 sous-requêtes du plan gratuit)
 /**
  * Synchronise un lot d'articles (4 par appel : reste sous la limite de 50 sous-requêtes du plan gratuit).
  * Retourne { suivant } : rappeler avec depart = suivant jusqu'à ce que suivant soit null.
+ * Après le dernier article (depart ≥ nombre d'articles) : le ménage. Tout prix actif de LMS (clé « lms_… », métadonnée
+ * « catalogue ») que le catalogue ne veut plus est retiré de la vente (active = false), 30 par appel : anciens prix de lancement et
+ * réguliers, articles retirés du catalogue. Rien n'est supprimé : les abonnements déjà vendus gardent leur prix, les factures aussi,
+ * et les produits restent (une soumission figée peut encore démarrer un abonnement à son prix : abonner, price_data).
  */
-async function synchroniser(env, cat, { depart = 0, taille = 4, maintenant = new Date() } = {}) {
+async function synchroniser(env, cat, { depart = 0, taille = 4 } = {}) {
   const tous = articles(cat);
   const lot = tous.slice(depart, depart + taille);
-  const solde = enSolde(cat, maintenant.toISOString());
   const bilan = { total: tous.length, traites: lot.map(a => a.cle), produits_crees: 0, produits_maj: 0, prix_crees: 0, prix_retires: 0 };
-  if (!lot.length) return { ...bilan, suivant: null };
+  if (!lot.length) {
+    const voulues = new Set(tous.flatMap(a => prixVoulus(a).map(p => p.cle)));
+    const perimes = [];
+    for (let apres = null, page = 0; page < 3; page++) {
+      const r = await appel(env, "GET", "prices", { active: "true", limit: 100, ...(apres ? { starting_after: apres } : {}) });
+      for (const p of r.data || []) if (typeof p.lookup_key === "string" && p.lookup_key.startsWith("lms_") && p.metadata && p.metadata.catalogue && !voulues.has(p.lookup_key)) perimes.push(p);
+      if (!r.has_more || !(r.data || []).length) break;
+      apres = r.data[r.data.length - 1].id;
+    }
+    for (const p of perimes.slice(0, SYNC_RETRAITS)) { await appel(env, "POST", "prices/" + p.id, { active: "false" }); bilan.prix_retires++; }
+    return { ...bilan, menage: true, suivant: perimes.length > SYNC_RETRAITS ? depart + 1 : null };
+  }
 
   const existants = new Map();
   const l = await appel(env, "GET", "products", { ids: lot.map(a => idProduit(a.cle)), limit: 100 });
@@ -198,33 +228,28 @@ async function synchroniser(env, cat, { depart = 0, taille = 4, maintenant = new
       produit = await appel(env, "POST", "products/" + id, { ...champs, active: "true" });
       bilan.produits_maj++;
     }
-    const ids = {};
-    for (const v of prixVoulus(a)) {
+    const ids = {}, vs = prixVoulus(a);
+    for (const v of vs) {
       const e = parCle.get(v.cle);
       const ok = e && e.active && e.product === id && e.currency === "cad" && e.unit_amount === v.montant &&
-        (v.mensuel ? e.recurring && e.recurring.interval === "month" : !e.recurring);
+        (v.intervalle ? e.recurring && e.recurring.interval === v.intervalle : !e.recurring);
       if (ok) { ids[v.cle] = e.id; continue; }
       const n = await appel(env, "POST", "prices", {
         product: id, currency: "cad", unit_amount: v.montant, lookup_key: v.cle, transfer_lookup_key: "true",
-        nickname: v.libelle, tax_behavior: "exclusive", recurring: v.mensuel ? { interval: "month" } : undefined,
+        nickname: v.libelle, tax_behavior: "exclusive", recurring: v.intervalle ? { interval: v.intervalle } : undefined,
         metadata: { catalogue: a.cle }
-      }, { idem: `lms-prix-${v.cle}-${v.montant}-${v.mensuel ? "m" : "u"}-${cat.version}` });
+      }, { idem: `lms-prix-${v.cle}-${v.montant}-${v.intervalle ? v.intervalle[0] : "u"}-${cat.version}` });
       ids[v.cle] = n.id; bilan.prix_crees++;
       if (e && e.active && e.id !== n.id) { await appel(env, "POST", "prices/" + e.id, { active: "false" }); bilan.prix_retires++; }
     }
-    const defaut = ids[`lms_${a.cle}_${solde ? "lancement" : "regulier"}`];
+    const defaut = vs.length ? ids[vs[0].cle] : null;          // le prix de l'article (les frais mensuels d'une option viennent après)
     const actuel = produit.default_price && typeof produit.default_price === "object" ? produit.default_price.id : produit.default_price;
     if (defaut && actuel !== defaut) await appel(env, "POST", "products/" + id, { default_price: defaut });
   }
-  const suivant = depart + taille < tous.length ? depart + taille : null;
-  return { ...bilan, suivant };
+  return { ...bilan, suivant: depart + taille < tous.length ? depart + taille : tous.length };
 }
 
 /* ------------------------------------------------------------------ lignes d'un projet */
-/**
- * Recalcule les lignes d'une demande à partir du catalogue, comme le configurateur du site.
- * prixRegulier : vrai si la demande est arrivée après la fin des prix de lancement.
- */
 /** Ajustements saisis dans /admin (supplément ou rabais) : [{ nom, montant }], montant en dollars, ± 100 000 $. */
 function validerAjustements(liste) {
   if (!Array.isArray(liste) || liste.length > 10) return null;
@@ -249,16 +274,21 @@ function urlExistant(v) {
 }
 /**
  * Comment se chiffre une demande « J'ai déjà un site » (null pour les autres points de départ) :
- *  - « refaire »   : une gamme est choisie : un site comme les autres (dépôt de 50 %), avec l'option Migration ;
- *  - « demenager » : site fait de fichiers HTML (ou étude terminée par la production) : mise en ligne + forfait d'hébergement, payés comptant ;
- *  - « etude »     : WordPress, Wix et cie, plateforme inconnue, ou étude demandée : pas de prix tout de suite, soumission en 24 h (parcours.js).
- * Un site WordPress ou Wix ne se déménage jamais tel quel sans étude : le Worker de LMS ne sert que des fichiers statiques.
+ *  - « refaire »   : une gamme est choisie : un site comme les autres (dépôt de 50 %), avec la reprise de ses textes et photos (comprise) ;
+ *  - « etude »     : tout le reste (le déménager chez nous, le faire trouver sur Google) : on regarde d'abord le site, pas de prix tout de
+ *                    suite, soumission en 24 h (parcours.js). Un site WordPress ou Wix ne se déménage jamais tel quel : le Worker de LMS
+ *                    ne sert que des fichiers statiques ;
+ *  - « demenager » : après l'étude de la production (panier_client) : mise en ligne comprise, forfait annuel, et le prix du déménagement
+ *                    en ligne sur mesure, payés comptant.
+ * Demande d'avant la grille 3 (sans projet.grille) : un site fait de fichiers HTML se déménageait sans étude, au prix de la mise en
+ * ligne d'alors ; ces demandes gardent cette règle (prix figés) jusqu'à leur livraison.
  */
 function modeExistant(p) {
   if (!p || p.depart !== "existant") return null;
   if (p.gamme) return "refaire";
   const e = p.existant && typeof p.existant === "object" ? p.existant : {};
   if (p.panier_client) return p.mise_en_ligne ? "demenager" : "etude";      // après l'étude : les lignes de la production font foi
+  if (p.grille === 3) return "etude";
   return e.plateforme === "html" && e.voie !== "etude" && p.mise_en_ligne ? "demenager" : "etude";
 }
 /** Site actuel valide : adresse, but et plateforme connus du catalogue. Lance une ErreurStripe (400) sinon. */
@@ -271,18 +301,31 @@ function validerExistant(cat, p) {
   if (e.voie != null && e.voie !== "refaire" && e.voie !== "etude") non("voie inconnue « " + String(e.voie).slice(0, 40) + " »");
 }
 
-/** Options comprises dans une gamme, sans coût (même règle que le site : site.js › INCL_GAMME) : jamais facturées en plus. */
-const OPTIONS_DE_GAMME = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
 /**
- * Option avancée comprise au choix (décision de Simon du 18 déc. 2026 : Haut de gamme, rendez-vous en ligne ou modèle 3D de base ;
- * le portail reste en option). Même liste que site.js › AVANCEE_GAMME. Le client choisit (projet.avancee) ; absente ou inconnue : la
- * première. Elle se comporte comme les autres options comprises : jamais facturée, retirable (inclus_retires).
+ * Grille de prix d'une demande. 3 (projet.grille, envoyée par l'assistant du site depuis le 19 déc. 2026) : un seul prix par article,
+ * gammes qui comprennent les fonctions du modèle, mise en ligne comprise avec le forfait annuel. Sans ce champ : une demande d'avant
+ * (prix de lancement), dont les règles d'alors restent valides jusqu'à sa livraison (options comprises, option avancée, mise en ligne payée).
  */
+const GRILLE = 3;
+const grille3 = p => !!p && p.grille === GRILLE;
+/**
+ * Options comprises dans une gamme, sans coût, jamais facturées en plus (catalogue : gammes[].comprend ; test.mjs vérifie que les
+ * deux disent la même chose ; même règle que le site : site.js › comprisG). Le Minimaliste comprend les fonctions du modèle
+ * (rendez-vous en ligne, soumission avec calcul, paiements et dépôts) ; le Haut de gamme y ajoute la rédaction et la version anglaise.
+ * Le client garde celles dont il a besoin (projet.inclus_retires : les autres), sans changer le prix.
+ */
+const FONCTIONS = Object.freeze(["rdv", "soumission", "paiements"]);
+const OPTIONS_DE_GAMME = Object.freeze({ minimaliste: FONCTIONS, haut: Object.freeze(["redaction", "anglais", ...FONCTIONS]) });
+/** Demandes d'avant la grille 3 : Haut de gamme, rédaction et version anglaise comprises, plus 1 option avancée au choix (projet.avancee). */
+const OPTIONS_DE_GAMME_AVANT = Object.freeze({ haut: Object.freeze(["redaction", "anglais"]) });
 const AVANCEE_DE_GAMME = Object.freeze({ haut: Object.freeze(["rdv", "modele3d"]) });
 const deTable = (T, g) => (typeof g === "string" && Object.prototype.hasOwnProperty.call(T, g) ? T[g] : null);     // « toString » n'est pas une gamme
-const avanceeDe = p => { const L = deTable(AVANCEE_DE_GAMME, p && p.gamme); return L ? (L.includes(p.avancee) ? p.avancee : L[0]) : null; };
-/** Options comprises dans la gamme g ; avec le projet p (de cette gamme), son option avancée choisie en plus. */
-const optionsDeGamme = (g, p) => { const base = deTable(OPTIONS_DE_GAMME, g) || [], a = p && p.gamme === g ? avanceeDe(p) : null; return a ? [...base, a] : base; };
+const avanceeDe = p => { const L = grille3(p) ? null : deTable(AVANCEE_DE_GAMME, p && p.gamme); return L ? (L.includes(p.avancee) ? p.avancee : L[0]) : null; };
+/** Options comprises dans la gamme g du projet p (grille 3 : celles du catalogue ; avant : celles d'alors, plus l'option avancée choisie). */
+const optionsDeGamme = (g, p) => {
+  if (grille3(p)) return [...(deTable(OPTIONS_DE_GAMME, g) || [])];
+  const base = deTable(OPTIONS_DE_GAMME_AVANT, g) || [], a = p && p.gamme === g ? avanceeDe(p) : null; return a ? [...base, a] : base;
+};
 /**
  * Options comprises dans la gamme que le client a retirées dans le configurateur (projet.inclus_retires, ex. ["anglais"] : site en
  * français seulement ; ["redaction"] : le client fournit ses textes). Seules comptent celles que sa gamme comprend vraiment ; tout le
@@ -298,8 +341,14 @@ const OPTIONS_VENTE = Object.freeze(["boutique", "paiements"]);
 const modeleDe = (cat, p) => (p && typeof p.depart === "string" ? (cat.templates || []).find(x => x.id === p.depart) || null : null);
 /** Options sans lesquelles le modèle n'a plus de sens (catalogue : templates[].requises, ex. la Boutique de la boutique en livraison directe). */
 const requisesDe = (cat, p) => { const t = modeleDe(cat, p); return t && t.requises && typeof t.requises === "object" ? Object.keys(t.requises) : []; };
-/** Site produit par LMS (gamme, options, mise en ligne) : ni marque seule, ni site actuel déménagé tel quel ou à l'étude. */
-const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude"); };
+/** Projet sur mesure sans gamme (assistant du site, « J'ai un besoin particulier ») : toujours à l'étude, chiffré par des lignes d'ajustement. */
+const PARTICULIER = "particulier";
+const estParticulier = p => !!(p && p.depart === PARTICULIER);
+/** Site produit par LMS (gamme, options, mise en ligne) : ni marque seule, ni projet sur mesure sans gamme, ni site actuel déménagé tel quel ou à l'étude. */
+const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.depart !== "marque" && !(estParticulier(p) && !p.gamme) && ex !== "demenager" && ex !== "etude"); };
+/** Forfaits qui hébergent le site (catalogue : existant.hebergent ; le forfait annuel). */
+const hebergent = cat => (cat.existant || {}).hebergent || ["annuel"];
+const plansDe = p => (Array.isArray(p && p.forfaits_mensuels) ? p.forfaits_mensuels : []);
 
 /**
  * Options facturées d'une demande : exactement celles que le client a gardées, sans doublon. Celles d'un modèle (inclus) sont des
@@ -321,10 +370,12 @@ function optionsEffectives(cat, p) {
 }
 
 /**
- * Mise en ligne d'un site, selon la même règle que le configurateur (site.js › melCoherente) :
- *  - vente en ligne (option Boutique ou Paiements) : la mise en ligne boutique est nécessaire (conditions de vente, retours,
- *    TPS et TVQ sur les reçus, paiement branché, achat-test), comme quand on coche la Boutique sur le site ;
- *  - mise en ligne boutique sans vente en ligne : rien à brancher, la légale, comme quand on décoche la Boutique.
+ * Mise en ligne d'un site, selon la même règle que l'assistant du site (site.js › melDe).
+ * Grille 3 : elle est comprise avec le forfait annuel (domaine, hébergement), jamais facturée à part :
+ *  - sans forfait annuel : aucune mise en ligne par LMS (null) ; le client reçoit les fichiers de son site (catalogue : forfaits[annuel].sans) ;
+ *  - vente en ligne (option Boutique ou Paiements, payée ou comprise dans la gamme et gardée) : niveau « boutique » (conditions de
+ *    vente, retours, TPS et TVQ sur les reçus, paiement branché, achat-test) ; sinon niveau « legale » (pages légales complètes).
+ * Demandes d'avant : la mise en ligne payée suit la vente en ligne (boutique avec Boutique ou Paiements ; sinon pas de boutique).
  * Hors site (marque, site actuel déménagé ou à l'étude) et après l'étude de la production (panier_client) : inchangée.
  * Une mise en ligne inconnue reste telle quelle (lignesProjet la refuse : 400).
  * Rend { mise_en_ligne, demandee, vente } : demandee = celle de la demande ; vente = options qui vendent.
@@ -332,6 +383,12 @@ function optionsEffectives(cat, p) {
 function miseEnLigneCoherente(cat, p) {
   const m = p && p.mise_en_ligne != null ? p.mise_en_ligne : null, MEL = cat.mise_en_ligne.forfaits.map(f => f.id);
   if (!estSite(p) || p.panier_client || (m !== null && !MEL.includes(m))) return { mise_en_ligne: m, demandee: m, vente: [] };
+  if (grille3(p)) {
+    const gardees = optionsDeGamme(p.gamme, p).filter(id => !inclusRetires(p).includes(id));
+    const vente = [...new Set([...optionsEffectives(cat, p).opts, ...gardees])].filter(id => OPTIONS_VENTE.includes(id));
+    const annuel = plansDe(p).some(id => hebergent(cat).includes(id));
+    return { mise_en_ligne: !annuel ? null : vente.length && MEL.includes("boutique") ? "boutique" : "legale", demandee: m, vente, sans_forfait: !annuel };
+  }
   const vente = optionsEffectives(cat, p).opts.filter(id => OPTIONS_VENTE.includes(id));
   if (vente.length && m !== "boutique" && MEL.includes("boutique")) return { mise_en_ligne: "boutique", demandee: m, vente };
   if (!vente.length && m === "boutique" && MEL.includes("legale")) return { mise_en_ligne: "legale", demandee: m, vente };
@@ -339,7 +396,7 @@ function miseEnLigneCoherente(cat, p) {
 }
 
 /** Forfaits qui travaillent sur le site ou les comptes du client chaque mois (accès requis). */
-const FORFAITS_ACCES = ["seo", "reseaux", "croissance"];
+const FORFAITS_ACCES = ["seo", "reseaux", "croissance"];      // « croissance » : forfait d'avant la grille 3, gardé pour ses abonnés
 /** Provinces et territoires, pour l'alerte d'un client établi hors du Québec (mêmes noms que soumission.js › ADR_NOMS). */
 const ALERTE_PROVINCES = { QC: "Québec", ON: "Ontario", NL: "Terre-Neuve-et-Labrador", NS: "Nouvelle-Écosse", PE: "Île-du-Prince-Édouard", NB: "Nouveau-Brunswick",
   MB: "Manitoba", SK: "Saskatchewan", AB: "Alberta", BC: "Colombie-Britannique", NT: "Territoires du Nord-Ouest", NU: "Nunavut", YT: "Yukon" };
@@ -361,15 +418,19 @@ function alertesCommande(cat, p, region = null) {
     for (const id of optionsEffectives(cat, p).ajoutees.filter(id => requisesDe(cat, p).includes(id)))
       A.push(`${nomO(id)} ajoutée d'office : elle est nécessaire au modèle « ${t.metier} » (${t.requises[id]}), et la demande ne l'avait pas. Le configurateur la verrouille : demande à vérifier avec le client.`);
     const mc = miseEnLigneCoherente(cat, p);
-    if (mc.mise_en_ligne !== mc.demandee) A.push(mc.mise_en_ligne === "boutique"
+    if (grille3(p)) {
+      // comprise avec le forfait annuel : rien n'est facturé, mais la production doit savoir quel niveau produire
+      if (mc.mise_en_ligne && mc.demandee && mc.mise_en_ligne !== mc.demandee) A.push(`Mise en ligne à produire : ${nomM(mc.mise_en_ligne)} (demandée : ${nomM(mc.demandee)})${mc.vente.length ? `, à cause de la vente en ligne (${mc.vente.map(nomO).join(", ")})` : " : aucune option ne vend en ligne"}. L'assistant du site envoie toujours le bon niveau : demande à vérifier avec le client.`);
+    } else if (mc.mise_en_ligne !== mc.demandee) A.push(mc.mise_en_ligne === "boutique"
       ? `Mise en ligne facturée : ${nomM("boutique")} (demandée : ${nomM(mc.demandee)}). La vente en ligne (${mc.vente.map(nomO).join(", ")}) exige les conditions de vente, les taxes sur les reçus et le paiement branché. Le configurateur ne permet pas cette combinaison : demande à vérifier avec le client.`
       : `Mise en ligne facturée : ${nomM("legale")} (demandée : ${nomM(mc.demandee)}). Aucune option ne vend en ligne (Boutique ou Paiements) : rien à brancher. Le configurateur ne permet pas cette combinaison : demande à vérifier avec le client.`);
   }
   const plans = [...new Set(Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : [])].filter(id => typeof id === "string" && Object.prototype.hasOwnProperty.call(PL, id));
-  const heb = (cat.existant || {}).hebergent || ["hebergement", "tranquillite"], hebNoms = heb.filter(id => PL[id]).map(id => PL[id].nom).join(" ou ");
+  const heb = hebergent(cat), hebNoms = heb.filter(id => PL[id]).map(id => PL[id].nom).join(" ou ");
   const acces = plans.filter(id => FORFAITS_ACCES.includes(id));
   if (!plans.some(id => heb.includes(id))) {
-    if (acces.length) A.push(`Forfait ${acces.map(id => PL[id].nom).join(" et ")} sans forfait qui héberge le site (${hebNoms}) : le site reste chez l'hébergeur du client, ce n'est pas une erreur. Avant le premier mois, demander au client l'accès à son site (publier la page ou l'article du mois, ajouter les liens) et le nom de son hébergeur, ou lui proposer l'Hébergement.`);
+    if (acces.length) A.push(`Forfait ${acces.map(id => PL[id].nom).join(" et ")} sans forfait qui héberge le site (${hebNoms}) : le site reste chez l'hébergeur du client, ce n'est pas une erreur. Avant le premier mois, demander au client l'accès à son site (publier la page ou l'article du mois, ajouter les liens) et le nom de son hébergeur, ou lui proposer le forfait annuel.`);
+    else if (estSite(p) && grille3(p)) A.push(`Sans le ${(hebNoms || "forfait annuel").toLowerCase()} : le client a choisi de ne pas le prendre. Aucune mise en ligne par LMS, aucun nom de domaine, aucune surveillance : après l'approbation et le solde, lui remettre les fichiers de son site (archive de sites/<id>/) et lui rappeler que les fonctions qui passent par notre serveur (formulaire, rendez-vous, soumission, paiements) ne fonctionnent pas ailleurs. Lui proposer une dernière fois le forfait annuel avant.`);
     else if (estSite(p)) A.push(`Aucun forfait qui héberge le site (${hebNoms}) : personne ne paie l'hébergement ni le renouvellement du domaine après la première année. Demander au client où le site sera hébergé, ou lui proposer l'Hébergement, avant la mise en ligne.`);
   }
   // Client établi hors du Québec, mise en ligne légale ou boutique (celle qui est facturée) : les gabarits légaux (lms-sites, annexe A.1 à A.4)
@@ -432,7 +493,8 @@ const ligneInclusGardes = gi => (gi && gi.inclus_gardes.length
  * Nom court et genre de chaque option comprise dans une gamme (OPTIONS_DE_GAMME, AVANCEE_DE_GAMME), pour dire ce que la ligne de la gamme
  * comprend. Le modèle 3D compris est « de base » (catalogue : gammes[].inclus et desc_inclus), pas l'option payante « Modèle 3D interactif ».
  */
-const NOMS_COMPRIS = Object.freeze({ redaction: ["rédaction des textes", "f"], anglais: ["version anglaise", "f"], rdv: ["rendez-vous en ligne", "m"], modele3d: ["modèle 3D de base", "m"] });
+const NOMS_COMPRIS = Object.freeze({ redaction: ["rédaction des textes", "f"], anglais: ["version anglaise", "f"], rdv: ["rendez-vous en ligne", "m"], soumission: ["soumission avec calcul", "f"],
+  paiements: ["paiements et dépôts", "m"], modele3d: ["modèle 3D de base", "m"] });
 const nomCompris = (id, majuscule = false) => { const n = (NOMS_COMPRIS[id] || [String(id)])[0]; return majuscule ? n.charAt(0).toUpperCase() + n.slice(1) : n; };
 const comprisFem = id => (NOMS_COMPRIS[id] || [])[1] === "f";
 const comprisListe = (L, et = "et") => (L.length > 1 ? L.slice(0, -1).join(", ") + ` ${et} ` + L.at(-1) : L[0] || "");
@@ -446,7 +508,9 @@ const comprisListe = (L, et = "et") => (L.length > 1 ? L.slice(0, -1).join(", ")
 function nomLigneGamme(cat, g, p) {
   const base = `Design : gamme ${g.nom}`, gi = p && p.gamme === g.id ? inclusGamme(cat, p) : null;
   if (!gi) return base;
-  const G = gi.inclus_gardes, R = gi.inclus_retires;
+  // grille 3 : les fonctions du modèle dont le client n'a pas besoin ne sont pas nommées (il ne les a jamais demandées)
+  const G = gi.inclus_gardes, R = grille3(p) ? gi.inclus_retires.filter(id => !FONCTIONS.includes(id)) : gi.inclus_retires;
+  if (!G.length && !R.length) return base;
   const compris = G.length ? `${comprisListe(G.map(id => nomCompris(id)))} ${G.every(comprisFem) ? (G.length > 1 ? "comprises" : "comprise") : "compris"}` : "";
   return `${base} (${[compris, R.length ? "sans " + comprisListe(R.map(id => nomCompris(id)), "ni") : ""].filter(Boolean).join(", ")})`;
 }
@@ -466,7 +530,7 @@ function conditionsVersion(cat, d) {
  * (la Trousse avec le nom du logo commandé), forfait mensuel. "" pour un ajustement. p : le projet (d.donnees).
  */
 function descriptionLigne(cat, cle, p) {
-  const k = String(cle || ""), m = k.match(/^(gamme|opt|mel|marque)_(.+)$/) || k.match(/^lms_(forfait|opt)_(.+?)_(?:mensuel_)?(?:lancement|regulier)$/);
+  const k = String(cle || ""), m = k.match(/^(gamme|opt|mel|marque)_(.+)$/) || k.match(/^lms_(forfait|opt)_(.+?)_(?:(?:mensuel_)?(?:lancement|regulier)|mensuel|annuel)$/);
   if (!m) return "";
   const [, t, id] = m, un = (L, x) => (L || []).find(o => o && o.id === x);
   if (t === "forfait") return (un(cat.forfaits, id) || {}).texte || "";
@@ -475,15 +539,15 @@ function descriptionLigne(cat, cle, p) {
     // comprises dans la gamme mais retirées par le client (inclusGamme) : la phrase qu'il a lue à la place (« Votre site sera en français seulement. »)
     const gi = p && p.gamme === id ? inclusGamme(cat, p) : null, OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
     const g = un(cat.gammes, id) || {}, ret = gi ? gi.inclus_retires.filter(x => OPT[x]) : [];
-    // l'option avancée au choix (« 1 option avancée au choix : … ») devient celle que le client a choisie, avec ce qu'elle comprend
-    // (gammes[].desc_inclus, le texte lu dans le configurateur) ; retirée, elle disparaît (sa phrase « sans » suit, comme les autres)
-    const av = gi && gi.avancee, di = av && g.desc_inclus && typeof g.desc_inclus[av] === "string" ? g.desc_inclus[av].replace(/\.$/, "") : "";
-    const choisie = av ? `${nomCompris(av, true)} inclus${comprisFem(av) ? "e" : ""} (option avancée choisie)${di ? " : " + di.charAt(0).toLowerCase() + di.slice(1) : ""}` : "";
-    const inc = (g.inclus || []).filter(x => !ret.some(r => x.startsWith(OPT[r].nom)))
-      .flatMap(x => (av && /option avancée/i.test(x) ? (ret.includes(av) ? [] : [choisie]) : [x]));
-    return [...inc, ...ret.map(r => (gi.sans_inclus[r] || "").replace(/\.$/, "")).filter(Boolean)].join(" · ");
+    // Ce que la gamme comprend toujours (gammes[].base), ce que le client garde de ses options comprises, puis la phrase lue à la place
+    // d'une option retirée. Grille 3 : les fonctions du modèle dont il n'a pas besoin ne sont pas nommées (il ne les a jamais demandées).
+    const maj = x => x.charAt(0).toUpperCase() + x.slice(1), gardees = gi ? gi.inclus_gardes : [], muettes = grille3(p) ? FONCTIONS : [];
+    // demande d'avant la grille 3 : l'option avancée choisie, avec ce qu'elle comprend (gammes[].desc_inclus, le texte lu dans le configurateur)
+    const avDesc = x => { const di = g.desc_inclus && typeof g.desc_inclus[x] === "string" ? g.desc_inclus[x].replace(/\.$/, "") : ""; return di ? " : " + di.charAt(0).toLowerCase() + di.slice(1) : ""; };
+    return [...(g.base || g.inclus || []), ...gardees.map(x => `${maj(nomCompris(x))} compris${comprisFem(x) ? "e" : ""}${x === (gi && gi.avancee) ? " (option avancée choisie)" + avDesc(x) : ""}`),
+      ...ret.filter(x => !muettes.includes(x)).map(r => (gi.sans_inclus[r] || "").replace(/\.$/, "")).filter(Boolean)].join(" · ");
   }
-  if (t === "mel") { const f = un(cat.mise_en_ligne.forfaits, id); return f ? `${f.delai} · ${f.texte}` : ""; }
+  if (t === "mel") { const f = un(cat.mise_en_ligne.forfaits, id); return f ? `${f.delai} · ${f.texte}${f.comprise ? " Comprise avec le forfait annuel." : ""}` : ""; }
   const fm = (cat.createur_marque.forfaits || []).find(f => (t === "marque" && f.id === id) || (t === "opt" && !k.startsWith("lms_") && f.option === id));
   if (fm) {
     const ds = p && p.marque && p.marque.forfait === fm.id && p.marque.design && typeof p.marque.design.nom === "string" ? p.marque.design.nom.trim().slice(0, 60) : "";
@@ -519,7 +583,12 @@ function livraisonMarque(fm, { site = false } = {}) {
     `puis les fichiers finaux ${site ? "après votre approbation et le paiement du solde de votre site" : fm.delai_final + " après votre approbation"}, par ${fm.livraison}${formats ? " : " + formats : ""}.`;
 }
 
-function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fige = null } = {}) {
+/**
+ * Recalcule les lignes d'une demande à partir du catalogue, comme l'assistant du site : un seul prix par article.
+ * Rend { lignes, mensuels, annuels, total, site } : lignes payées une fois (un article compris sans frais reste une ligne à 0 $) ;
+ * mensuels : forfaits et frais facturés chaque mois ; annuels : le forfait annuel, facturé chaque année (stripe.js › abonner).
+ */
+function lignesProjet(cat, projet, { ajustements = [], fige = null } = {}) {
   if (fige && Array.isArray(fige.lignes)) return lignesFigees(fige, ajustements, cat, projet);
   const p = projet || {};
   // dictionnaires sans prototype : « toString » ou « __proto__ » envoyés comme article sont inconnus (400), pas une ligne sans prix
@@ -529,12 +598,13 @@ function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fig
   const MEL = sansProto(Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f])));
   const FM = sansProto(Object.fromEntries(cat.createur_marque.forfaits.map(f => [f.id, f])));
   const PL = sansProto(Object.fromEntries(cat.forfaits.map(f => [f.id, f])));
-  const px = o => (prixRegulier && nombre(o.regulier) ? o.regulier : o.prix);
+  const px = o => o.prix;
   const inconnu = quoi => { throw new ErreurStripe("Article inconnu dans la demande : " + quoi, 400, "article_inconnu"); };
-  const lignes = [], mensuels = [];
+  const lignes = [], mensuels = [], annuels = [];
   const ex = modeExistant(p);
   if (ex) validerExistant(cat, p);
   const site = p.depart && p.depart !== "marque" && ex !== "demenager" && ex !== "etude";
+  const particulier = estParticulier(p) && !p.gamme;          // projet sur mesure sans gamme : ses options (prix de départ), puis les ajustements de l'étude
   // Options : exactement celles que le client a gardées, plus les exceptions du site (optionsEffectives : option requise par le
   // modèle, Migration d'un site actuel refait ; jamais une option comprise dans la gamme). Une option envoyée deux fois compte une fois.
   // Mise en ligne d'un site : celle qui suit la vente en ligne (miseEnLigneCoherente, même règle que le configurateur).
@@ -544,23 +614,24 @@ function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fig
     for (const id of opts) {
       const o = OPT[id] || inconnu("option " + id);
       lignes.push({ cle: "opt_" + o.id, nom: o.nom + (o.des ? " (prix de départ)" : ""), montant: px(o) });
-      if (nombre(o.mensuel)) mensuels.push({ cle: `lms_opt_${o.id}_mensuel_${prixRegulier ? "regulier" : "lancement"}`, nom: o.nom + " (mensuel)", montant: prixRegulier && nombre(o.mensuel_regulier) ? o.mensuel_regulier : o.mensuel });
+      if (nombre(o.mensuel) && o.mensuel > 0) mensuels.push({ cle: cleMensuelOption(o), nom: o.nom + " (mensuel)", montant: o.mensuel });
     }
   };
   const miseEnLigne = () => { if (mel) { const m = MEL[mel] || inconnu("mise en ligne " + mel); lignes.push({ cle: "mel_" + m.id, nom: m.nom, montant: px(m) }); } };
   const forfaits = () => {
-    for (const id of Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : []) {
+    for (const id of [...new Set(plansDe(p))]) {
       const f = PL[id] || inconnu("forfait " + id);
-      mensuels.push({ cle: `lms_forfait_${f.id}_${prixRegulier ? "regulier" : "lancement"}`, nom: "Forfait " + f.nom, montant: px(f) });
+      (f.periode === "annee" ? annuels : mensuels).push({ cle: cleForfait(f), nom: f.periode === "annee" ? f.nom : "Forfait " + f.nom, montant: px(f) });
     }
   };
-  if (site) {
+  if (particulier) { options(); forfaits(); }
+  else if (site) {
     const g = GAM[p.gamme] || inconnu("gamme " + p.gamme);
     lignes.push({ cle: "gamme_" + g.id, nom: nomLigneGamme(cat, g, p), montant: px(g) });      // ce que la gamme comprend, selon les choix du client
     options(); miseEnLigne(); forfaits();
   } else if (ex === "demenager") {
     // Site actuel déménagé tel quel : il reste en ligne chez LMS seulement avec un forfait qui l'héberge.
-    const heb = (cat.existant || {}).hebergent || ["hebergement", "tranquillite"];
+    const heb = hebergent(cat);
     if (!(Array.isArray(p.forfaits_mensuels) && p.forfaits_mensuels.some(id => heb.includes(id))))
       throw new ErreurStripe("Site actuel déménagé : il faut un forfait qui l'héberge (" + heb.join(" ou ") + ").", 400, "existant_hebergement");
     options(); miseEnLigne(); forfaits();
@@ -571,7 +642,7 @@ function lignesProjet(cat, projet, { prixRegulier = false, ajustements = [], fig
   }
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
   const total = Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100;
-  return { lignes, mensuels, total, site: !!site };
+  return { lignes, mensuels, annuels, total, site: !!site };
 }
 
 /** Lignes figées à l'émission de la soumission (figer.js), plus les ajustements de /admin : le catalogue du jour ne compte plus.
@@ -582,9 +653,10 @@ function lignesFigees(fige, ajustements, cat, p) {
   const nom = l => { const g = cat && p && typeof l.cle === "string" && l.cle.startsWith("gamme_") ? (cat.gammes || []).find(x => "gamme_" + x.id === l.cle) : null;
     return g && l.nom === `Design : gamme ${g.nom}` ? nomLigneGamme(cat, g, p) : l.nom; };
   const lignes = fige.lignes.map(l => ({ cle: l.cle, nom: nom(l), montant: l.montant, ...desc(l) }));
-  const mensuels = (fige.mensuels || []).map(m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true, ...desc(m) }));
+  const rec = m => ({ cle: m.cle, nom: m.nom, montant: m.montant, produit: m.produit, fige: true, ...desc(m) });
+  const mensuels = (fige.mensuels || []).map(rec), annuels = (fige.annuels || []).map(rec);
   for (const [i, a] of (validerAjustements(ajustements) || []).entries()) lignes.push({ cle: "ajustement_" + (i + 1), nom: a.nom, montant: a.montant, ajustement: true });
-  return { lignes, mensuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
+  return { lignes, mensuels, annuels, total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100, site: !!fige.site, fige: true };
 }
 
 /** Part d'une ligne, en cents, selon le type de facture. Dépôt + solde = total exact, au cent près. */
@@ -656,7 +728,7 @@ const TITRES = {
  */
 async function facturer(env, cat, d, type, { client, note = "" } = {}) {
   if (!TITRES[type]) throw new ErreurStripe("Type de facture inconnu.", 400, "type");
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: d.fige });
+  const calc = lignesProjet(cat, d.donnees, { ajustements: d.ajustements, fige: d.fige });
   if (!calc.lignes.length) throw new ErreurStripe("Aucun article à facturer pour cette demande.", 400, "vide");
   if (calc.total <= 0) throw new ErreurStripe("Le total après ajustements doit être positif.", 400, "total");
   if (type !== "complet" && !calc.site) throw new ErreurStripe("Une commande de marque seule se facture en un seul paiement (complet).", 400, "type");
@@ -690,32 +762,42 @@ async function facturer(env, cat, d, type, { client, note = "" } = {}) {
 }
 
 /**
- * Démarre les forfaits mensuels de la demande (prix repérés par leurs clés).
+ * Démarre les abonnements de la demande (prix repérés par leurs clés) : le forfait annuel (facture envoyée chaque année) et les
+ * forfaits mensuels (chaque mois). Stripe n'accepte qu'une périodicité par abonnement : un abonnement par périodicité, chacun avec
+ * sa clé d'idempotence (lms-abonnement-<demande> pour les mensuels, comme avant ; …-annuel pour l'annuel).
  * Prix figés (d.fige) : le prix Stripe de la clé s'il a encore le montant figé, sinon un prix propre à cet abonnement (price_data).
+ * Rend { abonnement, abonnements, client } : abonnements = [{ periode: "annee" | "mois", abonnement }] ; abonnement = le premier.
  */
 async function abonner(env, cat, d, { client } = {}) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), fige: d.fige });
-  if (!calc.mensuels.length) throw new ErreurStripe("Aucun forfait mensuel dans cette demande.", 400, "vide");
-  const r = await appel(env, "GET", "prices", { lookup_keys: calc.mensuels.map(m => m.cle), active: "true", limit: 100 });
+  const calc = lignesProjet(cat, d.donnees, { fige: d.fige });
+  const rec = [...(calc.annuels || []).map(m => ({ ...m, inter: "year" })), ...calc.mensuels.map(m => ({ ...m, inter: "month" }))];
+  if (!rec.length) throw new ErreurStripe("Aucun forfait annuel ni mensuel dans cette demande.", 400, "vide");
+  const r = await appel(env, "GET", "prices", { lookup_keys: rec.map(m => m.cle), active: "true", limit: 100 });
   const parCle = new Map((r.data || []).map(p => [p.lookup_key, p]));
   const item = m => {
     const p = parCle.get(m.cle), montant = cents(m.montant);
-    if (p && (!m.fige || p.unit_amount === montant)) return { price: p.id };
-    if (m.fige && m.produit) return { price_data: { currency: "cad", product: m.produit, unit_amount: montant, recurring: { interval: "month" }, tax_behavior: "exclusive" } };
+    if (p && p.recurring && p.recurring.interval === m.inter && (!m.fige || p.unit_amount === montant)) return { price: p.id };
+    if (m.fige && m.produit) return { price_data: { currency: "cad", product: m.produit, unit_amount: montant, recurring: { interval: m.inter }, tax_behavior: "exclusive" } };
     return null;
   };
-  const items = calc.mensuels.map(item);
-  const manquants = calc.mensuels.filter((m, i) => !items[i]).map(m => m.cle);
+  const items = rec.map(item);
+  const manquants = rec.filter((m, i) => !items[i]).map(m => m.cle);
   if (manquants.length) throw new ErreurStripe("Prix introuvables : synchronisez d'abord le catalogue (" + manquants.join(", ") + ").", 409, "sync");
   const taxes = await tauxTaxes(env, d.region);
   const cl = client || (await creerClient(env, d)).id;
-  const s = await appel(env, "POST", "subscriptions", {
-    customer: cl, collection_method: "send_invoice", days_until_due: 7,
-    items,
-    default_tax_rates: taxes, description: `Forfaits mensuels · ${d.entreprise}`,
-    metadata: { demande: d.id, type: "abonnement" }
-  }, { idem: `lms-abonnement-${d.id}` });
-  return { abonnement: s, client: cl };
+  const abonnements = [];
+  for (const [inter, periode, titre, suffixe] of [["year", "annee", "Forfait annuel", "-annuel"], ["month", "mois", "Forfaits mensuels", ""]]) {
+    const its = items.filter((x, i) => rec[i].inter === inter);
+    if (!its.length) continue;
+    const s = await appel(env, "POST", "subscriptions", {
+      customer: cl, collection_method: "send_invoice", days_until_due: 7,
+      items: its,
+      default_tax_rates: taxes, description: `${titre} · ${d.entreprise}`,
+      metadata: { demande: d.id, type: "abonnement", periode }
+    }, { idem: `lms-abonnement-${d.id}${suffixe}` });
+    abonnements.push({ periode, abonnement: s });
+  }
+  return { abonnement: abonnements[0].abonnement, abonnements, client: cl };
 }
 
 /* ------------------------------------------------------------------ webhook */
@@ -866,12 +948,12 @@ h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}.sub{colo
 <script>
 {
 const S=["nouvelle","etude","maquette","soumission","client","fermee"],SN={nouvelle:"Nouvelle",etude:"À l'étude",maquette:"Maquette",soumission:"Soumission",client:"Client",fermee:"Fermée"};
-const T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Forfaits mensuels",mensuel:"Mensualité",autre:"Facture"};
+const T={depot:"Dépôt 50 %",solde:"Solde",complet:"Paiement complet",abonnement:"Abonnement",mensuel:"Mensualité",autre:"Facture"};
 const FS={open:"À payer",paid:"Payée",echec:"Paiement échoué",void:"Annulée",uncollectible:"Irrécouvrable",active:"Actif",canceled:"Annulé",past_due:"En retard",draft:"Brouillon",incomplete:"Incomplet"};
 const e=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $m=x=>Number(x||0).toLocaleString("fr-CA",{style:"currency",currency:"CAD"});
 const el=id=>document.getElementById(id);
-let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null,DESABO=null;
+let K="",D=[],F="actives",Q="",STRIPE=false,SYNC=null,MAIL=false,PROD=null,MAILV=null,MAILQ=null,DESABO=null,FID=null;
 try{K=localStorage.getItem("lms-admin")||sessionStorage.getItem("lms-admin")||""}catch(x){}
 el("retour").href="__URL_CENTRE__";
 function garder(k,m){try{localStorage.removeItem("lms-admin");sessionStorage.removeItem("lms-admin");(m?localStorage:sessionStorage).setItem("lms-admin",k)}catch(x){}}
@@ -881,7 +963,7 @@ async function api(u,b){const r=await fetch(u,{method:b?"POST":"GET",headers:Obj
 function montrer(conn){el("login").hidden=conn;el("app").hidden=!conn;el("out").hidden=!conn}
 async function charger(){const j=await api("/admin/demandes");if(j.status===401){oublier();K="";montrer(false);el("err").textContent=D.length?"Session expirée : entre ta clé de nouveau.":"Clé invalide.";return false}
 if(!j.ok){toast(j.erreur||"Erreur de chargement.");return false}
-D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;DESABO=j.desabonnements||null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
+D=j.demandes||[];STRIPE=!!j.stripe;SYNC=j.sync||null;MAIL=!!j.courriel;MAILV=j.courriel_verif||null;MAILQ=j.courriels||null;DESABO=j.desabonnements||null;FID=j.infolettre?{i:j.infolettre,f:j.fidelite||{}}:null;PROD=j.production||null;montrer(true);rendre();svCharger();return true}
 const actif=f=>f.statut!=="void";
 function stats(){const fs=D.flatMap(d=>d.factures||[]);const m=new Date();
 const paye=fs.filter(f=>f.statut==="paid"&&f.type!=="abonnement").reduce((t,f)=>t+(+f.montant||0),0);
@@ -890,7 +972,7 @@ const mens=fs.filter(f=>f.type==="abonnement"&&(f.statut==="active"||f.statut===
 const nv=D.filter(d=>d.statut==="nouvelle"||d.statut==="etude").length,cours=D.filter(d=>d.statut==="maquette"||d.statut==="soumission").length;
 return [["hl",nv,"Nouvelles ou à l'étude"],["",cours,"En maquette ou soumission"],["",D.filter(d=>d.statut==="client").length,"Clients"],["",$m(ouvert),"Factures à payer"],["",$m(paye),"Encaissé (taxes incl.)"],["",$m(mens)+" /mois","Forfaits actifs (avant taxes)"]]}
 function filtre(d){if(F==="actives"&&d.statut==="fermee")return false;if(F!=="actives"&&F!=="toutes"&&d.statut!==F)return false;if(!Q)return true;const h=(d.entreprise+" "+d.nom+" "+d.contact+" "+d.id).toLowerCase();return h.includes(Q)}
-function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&actif(f)),c=d.calcul||{},site=c.site,ms=c.mensuels||[];
+function carte(d){const fs=d.factures||[],a=t=>fs.some(f=>f.type===t&&actif(f)),c=d.calcul||{},site=c.site,ms=[...(c.annuels||[]),...(c.mensuels||[])];
 const em=/@/.test(d.contact),ct=em?'<a href="mailto:'+e(d.contact)+'">'+e(d.contact)+'</a>':'<a href="tel:'+e(String(d.contact).replace(/[^\d+]/g,""))+'">'+e(d.contact)+'</a>';
 const lignes=(c.lignes||[]).map(l=>'<li><span>'+e(l.nom)+'</span><span>'+e($m(l.montant))+'</span></li>').join("")+(c.lignes&&c.lignes.length?'<li class="t"><span>Total avant taxes</span><span>'+e($m(c.total))+'</span></li>':"")+ms.map(x=>'<li><span>'+e(x.nom)+'</span><span>'+e($m(x.montant))+' /mois</span></li>').join("");
 const so=d.soumission,dt=x=>new Date(x).toLocaleDateString("fr-CA",{dateStyle:"long"});
@@ -905,7 +987,7 @@ const mq=d.marque,jl=x=>new Date(String(x).length===10?x+"T12:00:00":x).toLocale
 const mqTxt=mq&&paye?'<p class="f"><span class="p '+(mq.derniere&&mq.derniere.etape==="finale"?"paid":"open")+'">'+e(mqEt)+'</span>'+e(mq.nom)+(mq.questionnaire?' · questionnaire reçu le '+e(jl(mq.questionnaire)):' · en attente du questionnaire'+(estSite?"":' · <a href="'+e(so?so.url+"/depart":"#")+'" target="_blank" rel="noopener">ouvrir</a>'))+(mq.echeance_propositions&&!mq.derniere?' · <b>propositions au plus tard le '+e(jl(mq.echeance_propositions))+'</b>':"")+(mq.derniere?' · livré le '+e(jl(mq.derniere.le)):"")+(mq.reponse?(mq.reponse.type==="approbation"?' · <b>approuvée le '+e(jl(mq.reponse.le))+(mq.reponse.echeance_finale?' : fichiers finaux au plus tard le '+e(jl(mq.reponse.echeance_finale)):"")+'</b>':' · <b>corrections reçues (série '+e(mq.reponse.serie)+(mq.reponse.comprise?"":", hors forfait : prix à proposer")+')</b>'):"")+'</p>':"";
 const enl=d.en_ligne,enlTxt=enl?'<p class="f"><span class="p paid">En ligne</span>Site en ligne depuis le '+e(dt(enl.en_ligne_le))+(enl.url?' · <a href="'+e(enl.url)+'" target="_blank" rel="noopener">'+e(enl.domaine||enl.url)+'</a>':'')+(enl.domaine_expire_le?' · domaine jusqu\'au '+e(dt(enl.domaine_expire_le+"T12:00:00Z"))+'':'')+' · retour de la production</p>':"";
 const b=[],et=d.etude||[];if(c.lignes&&c.lignes.length&&(!so||so.expiree))b.push(et.length&&!so?'<button class="btn so" data-soenv>Envoyer la soumission</button>':'<button class="btn so" data-so>'+(so?"Nouvelle soumission en ligne":"Créer la soumission en ligne")+'</button>');if(site){b.push('<button class="btn" data-f="depot" '+(a("depot")||!STRIPE?"disabled":"")+'>Facturer le dépôt (50 %)</button>');b.push('<button class="btn" data-f="solde" '+(a("solde")||!a("depot")||!STRIPE?"disabled":"")+'>Facturer le solde</button>')}else if(c.lignes&&c.lignes.length){b.push('<button class="btn" data-f="complet" '+(a("complet")||!STRIPE?"disabled":"")+'>Facturer la commande</button>')}
-if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les forfaits mensuels</button>');
+if(ms.length)b.push('<button class="btn" data-ab '+(a("abonnement")||!STRIPE?"disabled":"")+'>Démarrer les abonnements</button>');
 const ajT=(c.lignes||[]).filter(l=>l.ajustement).reduce((t,l)=>t+l.montant,0),base=c.total!=null?Math.round((c.total-ajT)*100)/100:null;
 const ecart=base!=null&&d.total!=null&&Math.abs(base-d.total)>.01?'<p class="w">Le site a affiché '+e($m(d.total))+', le catalogue donne '+e($m(base))+' avant taxes : la facture utilisera le prix du catalogue.</p>':"";
 const p=d.donnees||{};
@@ -923,7 +1005,9 @@ const ml=MAIL&&MAILV&&!MAILV.ok?' · <i class="w"></i>Courriels : échec de l\'e
 const pr=PROD?(PROD.branche?' · <i class="ok"></i>File de production branchée'+(PROD.en_attente?" ("+PROD.en_attente+" fichier"+(PROD.en_attente>1?"s":"")+" en attente)":""):(PROD.en_attente?' · <i class="w"></i>'+PROD.en_attente+' fichier'+(PROD.en_attente>1?"s":"")+' en attente : colle GITHUB_TOKEN pour la file de production':'')):"";
 const cq=MAIL&&MAILQ?' · <i class="'+(MAILQ.aujourd_hui>=(MAILQ.seuils&&MAILQ.seuils.alerte||MAILQ.plafond)?"w":"ok")+'"></i>Courriels aujourd\'hui : '+e(String(MAILQ.aujourd_hui))+' sur '+e(String(MAILQ.plafond))+(MAILQ.attente?' · '+e(String(MAILQ.attente))+' en file (partent demain)':''):"";
 const ds=DESABO&&DESABO.total?' · <i class="ok"></i>Désabonnements : '+e(String(DESABO.total))+' ('+DESABO.sites.map(x=>e(x.nom)+' '+e(String(x.n))).join(", ")+')':"";
-el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq+ds;
+const fm=FID?Object.values(FID.f.messages||{}).reduce((t,x)=>t+(x.envoye||0),0):0;
+const nl=FID?' · <i class="'+(FID.i.fournisseur.branche?"ok":"w")+'"></i>Infolettre : '+e(String(FID.i.confirmes))+' inscrit'+(FID.i.confirmes>1?"s":"")+', '+e(String(FID.i.attente))+' en attente, '+e(String(FID.i.retires))+' retiré'+(FID.i.retires>1?"s":"")+(FID.i.fournisseur.branche?' · envoi par '+e(FID.i.fournisseur.nom):' · fournisseur d\'envoi non branché : rien ne part')+' · suivi des clients : '+e(String(fm))+' message'+(fm>1?"s":"")+' parti'+(fm>1?"s":""):"";
+el("z").innerHTML=pr+sy+(STRIPE?' <button class="btn" id="sy" style="min-height:30px;padding:0 10px;font-size:13px">Synchroniser maintenant</button>':"")+ml+cq+ds+nl;
 const n=s=>D.filter(d=>d.statut===s).length;
 const CN={nouvelle:"Nouvelles",etude:"À l'étude",maquette:"Maquettes",soumission:"Soumissions",client:"Clients",fermee:"Fermées"};
 el("chips").innerHTML=[["actives","En cours",D.filter(d=>d.statut!=="fermee").length]].concat(S.map(s=>[s,CN[s],n(s)])).concat([["toutes","Toutes",D.length]]).map(([k,t,c])=>'<button class="chip'+(F===k?" on":"")+'" data-ch="'+k+'">'+e(t)+'<small>'+c+'</small></button>').join("");
@@ -946,7 +1030,7 @@ if(j.envoye)toast("Soumission envoyée à "+j.a+" : il l'accepte en ligne et pai
 const sb=ev.target.closest("[data-so]");if(sb){sb.disabled=true;const id=sb.closest(".c").dataset.id;const j=await api("/admin/soumission",{id});if(!j.ok){toast(j.erreur||"Erreur.");sb.disabled=false;return}
 try{await navigator.clipboard.writeText(j.url);toast("Soumission créée et lien copié : envoie-le au client. Il l'accepte en ligne et paie le dépôt.")}catch(x){prompt("Soumission créée. Copie ce lien pour le client :",j.url)}charger();return}
 const bt=ev.target.closest("[data-f],[data-ab]");if(!bt)return;const id=bt.closest(".c").dataset.id,ab=bt.dataset.ab!==undefined;
-const q=ab?"Démarrer les forfaits mensuels de "+id+" ? Stripe enverra une facture au client chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
+const q=ab?"Démarrer les abonnements de "+id+" (forfait annuel, forfaits mensuels) ? Stripe enverra les factures au client, chaque année ou chaque mois.":"Créer et envoyer la facture « "+bt.textContent+" » pour "+id+" ? Stripe l'enverra au client par courriel.";if(!confirm(q))return;
 bt.disabled=true;const j=ab?await api("/admin/abonner",{id}):await api("/admin/facturer",{id,type:bt.dataset.f});
 if(!j.ok){toast(j.erreur||"Erreur.");bt.disabled=false;return}
 if(j.facture&&!j.envoyee){try{await navigator.clipboard.writeText(j.facture.url)}catch(x){}alert("Facture créée. Le contact n'est pas un courriel : envoie ce lien au client par texto (copié si possible) :\n"+j.facture.url)}else toast(ab?"Forfaits mensuels démarrés.":"Facture envoyée au client par Stripe.");charger()});
@@ -1337,7 +1421,7 @@ function adrNomsTaxes(cat, region) {
  *  facture ; total = premier + reste, et tx = taxes des deux factures additionnées (sous + tx = total), au cent près. */
 function chiffrer(cat, d) {
   const f = d.fige && Array.isArray(d.fige.lignes) ? d.fige : null;
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements, fige: f });
+  const calc = lignesProjet(cat, d.donnees, { ajustements: d.ajustements, fige: f });
   const taux = f && Array.isArray(f.taux) && (f.region === "ON" ? "ON" : "QC") === (d.region === "ON" ? "ON" : "QC") ? f.taux : tauxDe(cat, d.region);
   const type = calc.site ? "depot" : "complet";
   const lignes = calc.lignes.map(l => ({ ...l, cents: Math.round(l.montant * 100) }));
@@ -1345,7 +1429,12 @@ function chiffrer(cat, d) {
   const mensuels = calc.mensuels.map(m => ({ ...m, cents: Math.round(m.montant * 100) }));
   const sousM = mensuels.reduce((t, m) => t + m.cents, 0);
   const txM = taxesLignes(taux, mensuels.map(m => m.cents));
-  return { calc, type, lignes, sous: fc.sous, tx: fc.tx, total: fc.total, premier: fc.premier.total, reste: fc.solde.total, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0) };
+  // forfait annuel (facturé chaque année à partir de la mise en ligne) : à part des mensualités, mêmes taxes ligne par ligne
+  const annuels = (calc.annuels || []).map(m => ({ ...m, cents: Math.round(m.montant * 100) }));
+  const sousA = annuels.reduce((t, m) => t + m.cents, 0);
+  const txA = taxesLignes(taux, annuels.map(m => m.cents));
+  return { calc, type, lignes, sous: fc.sous, tx: fc.tx, total: fc.total, premier: fc.premier.total, reste: fc.solde.total, mensuels, sousM, txM, totalM: sousM + txM.reduce((t, x) => t + x.montant, 0),
+    annuels, sousA, txA, totalA: sousA + txA.reduce((t, x) => t + x.montant, 0) };
 }
 
 /**
@@ -1358,9 +1447,10 @@ function soTexteCalcul(cat, d, acceptee = false) {
   const revoir = `écrivez à ${courriel} (objet : « Revoir ma soumission »)`;
   if (p.panier_client && typeof p.panier_client === "object") return { titre: "Comment cette soumission a été préparée.",
     texte: `Votre projet sur mesure a été étudié et chiffré par notre outil d'intelligence artificielle, à partir de votre message et de votre panier${p.depart === "existant" && p.existant ? " et de votre site actuel" : ""}, sans intervention humaine. Sur demande, on vous dit quels renseignements ont servi et les principaux facteurs du prix, vous pouvez faire corriger ces renseignements, et le président de ${nom} revoit votre soumission : ${revoir}.${acceptee ? "" : " Rien n'est à payer avant votre acceptation."}` };
-  const lancement = d.fige && d.fige.periode ? d.fige.periode === "lancement" : enSolde(cat, d.recu);
+  // soumission figée pendant les prix de lancement (avant le 19 déc. 2026) : elle le dit encore ; depuis, un seul prix par article
+  const lancement = !!(d.fige && d.fige.periode === "lancement");
   return { titre: "Comment ce prix est calculé.",
-    texte: `Ce prix est calculé automatiquement à partir des choix de votre panier${(d.ajustements || []).length ? " et des ajustements indiqués" : ""}, aux ${lancement ? "prix de lancement" : "prix réguliers"} de notre catalogue (selon la date de réception de votre demande), plus les taxes ${d.region === "ON" ? "de l'Ontario" : "du Québec"}. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : ${revoir}.` };
+    texte: `Ce prix est calculé automatiquement à partir des choix de votre panier${(d.ajustements || []).length ? " et des ajustements indiqués" : ""}, aux ${lancement ? "prix de lancement de notre catalogue (selon la date de réception de votre demande)" : "prix de notre catalogue"}, plus les taxes ${d.region === "ON" ? "de l'Ontario" : "du Québec"}. Sur demande, on vous explique le calcul ligne par ligne, et une personne de notre équipe peut revoir votre soumission : ${revoir}.` };
 }
 
 /** Trousse de marque fabriquée dans le navigateur (design enregistré avec la commande). */
@@ -1393,6 +1483,7 @@ function soAnnulation(cat, d, c) {
   else if (!soAvecKit(d)) L.push("avant le début du travail, vous pouvez annuler et être remboursé en entier ; ensuite, on garde seulement le prix du travail fait");
   if (soAvecKit(d)) L.push("la Trousse de marque est livrée tout de suite après le paiement, à votre demande : une fois ses fichiers téléchargés, elle n'est ni reprise ni remboursée, sauf si elle est défectueuse ou ne correspond pas à la description");
   if (c.lignes.some(l => /^mel_/.test(l.cle))) L.push("les frais payés à des tiers en votre nom, comme l'enregistrement du nom de domaine, ne sont pas remboursables");
+  if (c.annuels && c.annuels.length) L.push("le forfait annuel se résilie en tout temps : on vous rembourse les mois entiers qui restent de l'année payée, moins les frais déjà payés à des tiers en votre nom (nom de domaine)");
   if (c.mensuels.length) L.push("les mensualités se résilient en tout temps, sans frais, pour la fin du mois payé");
   return L;
 }
@@ -1516,6 +1607,7 @@ function blocChangement(cat, d, c, changement) {
       <p>${escS(nv.charAt(0).toUpperCase() + nv.slice(1))} ${plusieurs ? "remplacent" : "remplace"} ${escS(an)} : pour un service, c'est la province de l'adresse de l'entreprise qui compte (Agence du revenu du Canada).</p>
       <ul><li>Total : <b>${enDollars(c.total)}</b> taxes incluses (au lieu de ${enDollars(av.total)})</li>
       <li>${site ? "Dépôt aujourd'hui" : "À payer aujourd'hui"} : <b>${enDollars(c.premier)}</b> (au lieu de ${enDollars(av.premier)})</li>
+      ${c.annuels && c.annuels.length ? `<li>Par année : ${enDollars(c.totalA)} taxes incluses (au lieu de ${enDollars(av.totalA)})</li>` : ""}
       ${c.mensuels.length ? `<li>Par mois : ${enDollars(c.totalM)} taxes incluses (au lieu de ${enDollars(av.totalM)})</li>` : ""}</ul>
       <p>Vérifiez votre adresse ci-dessous, puis confirmez.</p></div>`;
 }
@@ -1537,7 +1629,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   const expiree = !acceptee && new Date(s.expire) < new Date();
   // Prix figés (figer.js) : garantis jusqu'à l'échéance de la soumission, puis jusqu'à la livraison une fois acceptée ou facturée.
   const fg = d.fige || null, engage = acceptee || !!(fg && fg.engage_le), garanti = (fg && fg.garanti_jusqu) || s.expire;
-  const lancement = fg ? fg.periode === "lancement" : enSolde(cat, d.recu);
+  const lancement = !!(fg && fg.periode === "lancement");          // soumission figée pendant les prix de lancement (avant le 19 déc. 2026)
   const remplace = fg && fg.remplace && fg.remplace.emise && fg.remplace.expiree && !expiree && !acceptee
     ? `<p class="projet">Cette soumission remplace celle du ${escS(dateLongue(fg.remplace.emise))}, expirée le ${escS(dateLongue(fg.remplace.expiree))} sans avoir été acceptée : elle est calculée aux prix en vigueur le ${escS(dateLongue(fg.emise || s.cree))}.</p>` : "";
   paye = paye || !!(f && f.statut === "paid");
@@ -1556,9 +1648,14 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   const etapes = ici < 0 ? "" : `<ol class="etapes" aria-label="Étapes">${soEtapes(c, d).map((t, i) =>
     `<li class="${i < ici ? "fait" : i === ici ? "ici" : ""}"${i === ici ? ' aria-current="step"' : ""}><span class="n" aria-hidden="true">${i < ici ? ICO.coche : i + 1}</span>${i < ici ? '<span class="vh">Fait : </span>' : ""}${escS(t)}</li>`).join("")}</ol>`;
 
-  const lignes = c.lignes.map(l => (x => `<tr><td>${escS(l.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(l.cents)}</td></tr>`)(soDescription(cat, d, l))).join("");
+  // un article compris sans frais (mise en ligne avec le forfait annuel, reprise du site actuel) : « Compris », jamais « 0,00 $ »
+  const lignes = c.lignes.map(l => (x => `<tr><td>${escS(l.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${l.cents === 0 && !l.ajustement ? "Compris" : enDollars(l.cents)}</td></tr>`)(soDescription(cat, d, l))).join("");
   const tx = c.tx.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)}</td></tr>`).join("");
   const paie = `<div class="paie"><div class="auj"><span>${site ? "Aujourd'hui : dépôt de 50&nbsp;%" : "À payer aujourd'hui"}<small>taxes incluses</small></span><b>${enDollars(c.premier)}</b></div>${site ? `<div><span>Solde, à l'approbation du site<small>avant la mise en ligne, taxes incluses</small></span><span>${enDollars(c.reste)}</span></div>` : ""}</div>`;
+  const ann = c.annuels && c.annuels.length ? `<h2>Chaque année, à part</h2><p class="mut small">Facturé une fois par année à partir de la mise en ligne : la facture arrive par courriel, rien n'est prélevé sans vous. Résiliable en tout temps ; on vous rembourse les mois entiers qui restent, moins les frais payés à des tiers en votre nom (nom de domaine).</p>
+    <table>${c.annuels.map(m => (x => `<tr><td>${escS(m.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(m.cents)} /an</td></tr>`)(soDescription(cat, d, m))).join("")}
+    ${c.txA.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)} /an</td></tr>`).join("")}
+    <tr class="tot"><td>Total par année, taxes incluses</td><td>${enDollars(c.totalA)} /an</td></tr></table>` : "";
   const mens = c.mensuels.length ? `<h2>Mensualités, à part</h2><p class="mut small">Facturées chaque mois à partir de la mise en ligne, sans engagement : annulables en tout temps, pour la fin du mois payé.</p>
     <table>${c.mensuels.map(m => (x => `<tr><td>${escS(m.nom)}${x ? `<small class="desc">${escS(x)}</small>` : ""}</td><td>${enDollars(m.cents)} /mois</td></tr>`)(soDescription(cat, d, m))).join("")}
     ${c.txM.map((t, i) => `<tr class="st${i ? "" : " st1"}"><td>${escS(t.nom)} (${String(t.pct).replace(".", ",")}&nbsp;%)</td><td>${enDollars(t.montant)} /mois</td></tr>`).join("")}
@@ -1584,7 +1681,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
     ${!site && soAvecKit(d) ? `<li>${ICO.horloge}<span>Trousse de marque téléchargeable ici tout de suite après le paiement.</span></li>` : ""}
     ${mq ? `<li>${ICO.horloge}<span>Juste après le paiement, un questionnaire de marque de 5 minutes. Puis ${escS(fm.propositions)} propositions en ${escS(fm.delai)}, ${escS(fm.corrections)} série${sP(fm.corrections)} de corrections, et vos fichiers par lien de téléchargement privé.</span></li>`
       : fm && !soAvecKit(d) && fm.delai ? `<li>${ICO.horloge}<span>Délai : ${escS(fm.delai)} après le paiement.</span></li>` : ""}
-    ${melD ? `<li>${ICO.horloge}<span>${escS(melD.delai)} après la réception de vos accès (domaine et fichiers du site). Les mensualités commencent à la mise en ligne.</span></li>` : ""}
+    ${melD ? `<li>${ICO.horloge}<span>${escS(melD.delai)} après la réception de vos accès (domaine et fichiers du site). Le forfait annuel et les mensualités commencent à la mise en ligne.</span></li>` : ""}
     <li>${ICO.doc}<span>Facture officielle envoyée par courriel${numeros ? ` (${numeros})` : ""}.</span></li>
   </ul>`;
   const valide = `<p class="valide">${engage ? "Prix garantis jusqu'à la livraison." : `Prix garantis jusqu'au ${escS(dateLongue(garanti))}.`}</p>`;
@@ -1650,7 +1747,7 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
       <li>Nous vous écrivons pour l'accès à votre domaine${exH ? ` (${escS(exH)})` : ""} et aux fichiers de votre site.</li>
       <li>Nous vérifions que votre site est fait de fichiers HTML, puis l'installons chez nous, avec le cadenas HTTPS. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25).</li>
       <li>Nous branchons votre domaine : votre site actuel reste en ligne jusque-là.</li>
-      <li>Les mensualités commencent à la mise en ligne, sans engagement.</li></ol>`
+      <li>Le forfait annuel et les mensualités commencent à la mise en ligne.</li></ol>`
     : "") : "";
 
   return page(`Soumission ${no}`, `<div class="doc">
@@ -1664,17 +1761,19 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
   <h2>${enHaut ? "Détail de la soumission" : "1. Vérifier"}</h2>
   <table>${lignes}<tr class="st st1"><td>Sous-total</td><td>${enDollars(c.sous)}</td></tr>${tx}<tr class="tot"><td>Total</td><td>${enDollars(c.total)}</td></tr></table>
   ${paie}
+  ${ann}
   ${mens}
   ${calcul}
   ${enHaut ? "" : bloc}
   ${apres}
   <h2>Bon à savoir</h2><ul class="bon">
-    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près${site ? " : le dépôt et le solde, chacun avec ses taxes, font exactement le total" : ""}. ${lancement ? "Prix de lancement" : "Prix réguliers"} ${engage ? `garantis jusqu'à la livraison : le solde et les mensualités de démarrage suivent cette soumission, même si nos prix changent${lancement ? ` ou que le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`
+    <li>Prix en dollars canadiens ; taxes arrondies ligne par ligne, la facture fait foi au cent près${site ? " : le dépôt et le solde, chacun avec ses taxes, font exactement le total" : ""}. ${lancement ? "Prix de lancement" : "Prix"} ${engage ? `garantis jusqu'à la livraison : le solde, le forfait annuel et les mensualités de démarrage suivent cette soumission, même si nos prix changent.`
       : expiree ? `garantis jusqu'au ${escS(dateLongue(garanti))}, échéance de cette soumission.`
-      : `garantis jusqu'au ${escS(dateLongue(garanti))}. Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison${lancement ? `, même si le travail se termine après le ${escS(cat.solde.fin_texte)}` : ""}.`}</li>
+      : `garantis jusqu'au ${escS(dateLongue(garanti))}. Une fois la soumission acceptée, ils ne changent plus jusqu'à la livraison.`}</li>
     ${des}
     ${dem && cat.existant && cat.existant.verification ? `<li>${escS(cat.existant.verification)}</li>` : ""}
-    ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre domaine est enregistré à votre nom.</li>" : ""}
+    ${site ? "<li>Le site et son contenu vous appartiennent une fois le solde payé ; votre nom de domaine est enregistré à votre nom et reste le vôtre.</li>" : ""}
+    ${site && !(c.annuels && c.annuels.length) && p.grille === 3 && (cat.forfaits.find(x => x.id === "annuel") || {}).sans ? `<li>${escS(cat.forfaits.find(x => x.id === "annuel").sans)}</li>` : ""}
     ${avant ? "" : `${livr ? `<li>Livraison${site ? " de votre marque" : ""} : ${escS(livr)}</li>` : ""}<li>Annulation et remboursement : ${escS(annul)}</li>`}
     <li>Conditions de service et de vente${acceptee ? " acceptées" : ""} : ${lienCond}. Vos renseignements : voir la <a href="https://lmsdigital.ca/confidentialite.html" target="_blank" rel="noopener">politique de confidentialité</a>.</li>
   </ul>
@@ -1698,8 +1797,8 @@ function pageSoumission(cat, d, s, { f = null, env = {}, erreur = "", kit = "", 
 const DESIGN_EXEMPLE = { nom: "Polaire Déneigement", slogan: "Entrées dégagées avant 7 h", perso: "solide", sym: "icone", ico: "flocon", pal: 1, ac: "", lay: "h" };
 
 const escK = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-/** Prix de la Trousse autonome affiché : prix de lancement jusqu'à solde.fin, prix régulier ensuite (comme le site et Stripe). */
-const kitPrix = (cat, quand) => { const k = cat.createur_marque.forfaits.find(f => f.id === "kit") || {}; return enSolde(cat, quand) ? k.prix : (k.regulier ?? k.prix); };
+/** Prix de la Trousse autonome affiché : celui du catalogue (un seul prix, comme le site et Stripe). */
+const kitPrix = cat => (cat.createur_marque.forfaits.find(f => f.id === "kit") || {}).prix;
 const enJson = o => JSON.stringify(o).replace(/</g, "\\u003c");
 
 /**
@@ -2369,7 +2468,7 @@ function pageDepart(cat, d, jeton, dep, fs, acc = null) {
   // sans rédaction payée : « Écrivez-les pour moi » n'est pas offert ; l'option et son prix du jour (catalogue) sont dits ;
   // comprise dans la gamme mais retirée par le client : il écrit ses textes, on lui rappelle qu'elle reste comprise s'il change d'idée
   const oR = cat.options.flatMap(g => g.items).find(o => o.id === "redaction");
-  const prixR = oR ? (enSolde(cat) || typeof oR.regulier !== "number" ? oR.prix : oR.regulier) : null;
+  const prixR = oR ? oR.prix : null;
   const qs = questionsDe(p), rep = x.modele && typeof x.modele === "object" ? x.modele : {};
   const dureeC = DUREES_CONSERVATION.includes(Number(x.conservation_mois)) ? Number(x.conservation_mois) : DUREE_CONSERVATION_DEFAUT;
   // rédaction commandée (option ou Haut de gamme) : « Écrivez-les pour moi » est coché d'avance, comme la commande ; la réponse gardée l'emporte
@@ -6154,13 +6253,32 @@ const paPied = (courriels, code) => "\n\n" + paRemplir(courriels.pied, { code })
 /** Options « sur étude » du panier (sites seulement : les options d'une marque seule ne sont pas facturées).
  *  « J'ai déjà un site » qu'on ne peut pas chiffrer tout de suite (WordPress, Wix, plateforme inconnue) : l'étude du site actuel. */
 const PA_EXISTANT = "existant";
+const PA_PARTICULIER = "particulier";
 function paEtude(cat, p) {
   if (!p || !p.depart || p.depart === "marque") return [];
   const opt = {}; for (const g of cat.options) for (const o of g.items) opt[o.id] = o;
   const L = [...new Set(Array.isArray(p.options) ? p.options : [])].map(id => opt[id]).filter(o => o && o.etude);
+  // « J'ai un besoin particulier » (assistant du site) : toujours à l'étude, même sans option du catalogue (besoin « autre »)
+  if (estParticulier(p) && !L.length) L.push({ id: PA_PARTICULIER, nom: "Projet sur mesure", prix: null, mensuel: null, desc: (cat.sur_mesure || {}).texte || "" });
   if (modeExistant(p) === "etude") L.unshift({ id: PA_EXISTANT, nom: "Étude de votre site actuel", prix: null, mensuel: null, desc: (cat.existant || {}).etude || "" });
   return L;
 }
+/**
+ * Le besoin structuré d'un projet sur mesure (assistant du site, « J'ai un besoin particulier » : projet.sur_mesure), validé et mis en
+ * clair avec les textes du catalogue (sur_mesure.besoins, sur_mesure.budgets), ou null. Rien de ce que le navigateur envoie n'est repris
+ * tel quel sauf la description (texte, 1 500 caractères), l'échéance (80) et l'adresse du site actuel (validée).
+ */
+function paSurMesure(cat, p) {
+  const x = p && estParticulier(p) && p.sur_mesure && typeof p.sur_mesure === "object" && !Array.isArray(p.sur_mesure) ? p.sur_mesure : null;
+  if (!x) return null;
+  const sm = cat.sur_mesure || {}, txt = (v, n) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim().slice(0, n) : "");
+  const besoins = [...new Set(Array.isArray(x.besoins) ? x.besoins : [])].map(id => (sm.besoins || []).find(b => b.id === id)).filter(Boolean).slice(0, 10);
+  const budget = (sm.budgets || []).find(b => b.id === x.budget) || null;
+  return { besoins: besoins.map(b => b.id), besoins_noms: besoins.map(b => b.nom), description: txt(x.description, 1500), budget: budget ? budget.id : null, budget_nom: budget ? budget.nom : null,
+    echeance: txt(x.echeance, 80) || null, site_actuel: urlExistant(x.site_actuel) };
+}
+/** Le besoin sur mesure en lignes de texte (avis à LMS). */
+const paSurMesureTexte = sm => (sm ? [`Besoin : ${sm.besoins_noms.join(", ") || "—"}`, `Description : ${sm.description || "—"}`, `Budget : ${sm.budget_nom || "—"} · Échéance souhaitée : ${sm.echeance || "—"} · Site actuel : ${sm.site_actuel || "—"}`] : []);
 /** Le site actuel d'une demande « J'ai déjà un site » (adresse, but, plateforme, en clair), ou null. */
 function paSiteActuel(cat, p) {
   if (!p || p.depart !== "existant" || !p.existant) return null;
@@ -6192,7 +6310,7 @@ function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
   const quatre = site ? "4. Remplir le questionnaire de démarrage : textes, services, photos et domaine (environ 15 minutes)."
     : et[3] === "Télécharger" ? "4. Télécharger votre Trousse de marque, sur la même page, tout de suite après le paiement."
       : et[3] === "Questionnaire" ? (fm => `4. Remplir le questionnaire de marque (environ 5 minutes), juste après le paiement. Puis ${fm.propositions} propositions en ${fm.delai}, vos corrections, et vos fichiers par lien de téléchargement privé.`)(forfaitMarque(cat, d.donnees || {}, true) || { propositions: 3, delai: "quelques jours" })
-      : sa ? `4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (${sa.domaine || "site actuel"}), puis nous le mettons en ligne chez nous. Les mensualités commencent à la mise en ligne.`
+      : sa ? `4. Démarrage : nous vous écrivons pour l'accès à votre domaine et aux fichiers de votre site (${sa.domaine || "site actuel"}), puis nous le mettons en ligne chez nous. Le forfait annuel et les mensualités commencent à la mise en ligne.`
         : "4. Démarrage : nous commençons votre projet et vous écrivons pour la suite.";
   const corps = [
     `Bonjour ${paPrenom(d)},`, "",
@@ -6223,7 +6341,8 @@ function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
 /** Accusé de réception d'un panier sur mesure : délai de 24 h, ce qui se passe ensuite. */
 function paCourrielEtude(cat, d, etude) {
   const sa = etude.some(o => o.id === PA_EXISTANT) ? paSiteActuel(cat, d.donnees) : null;
-  const noms = etude.filter(o => o.id !== PA_EXISTANT).map(o => o.nom);
+  const noms = etude.filter(o => o.id !== PA_EXISTANT && o.id !== PA_PARTICULIER).map(o => o.nom);
+  const part = paSurMesure(cat, d.donnees);          // « J'ai un besoin particulier » : ni panier, ni questionnaire de site
   const pourquoi = sa ? [`Votre demande : ${sa.but_nom || "votre site actuel"} (${sa.url || "adresse à confirmer"}). Avant de vous donner un prix ferme, nous examinons votre site : comment il est fait, ce qu'on peut reprendre et la meilleure façon d'avancer. Rien à payer d'ici là.`] : [];
   return {
     objet: `Demande ${d.id} reçue : votre soumission d'ici ${PA_ETUDE_H} h`,
@@ -6231,12 +6350,13 @@ function paCourrielEtude(cat, d, etude) {
       `Bonjour ${paPrenom(d)},`, "",
       `Merci ! Nous avons bien reçu le projet de ${d.entreprise} (code ${d.id}).`, "",
       ...(sa ? [...pourquoi, ""] : []),
-      ...(noms.length ? [`Votre panier comprend du sur mesure : ${noms.join(", ")}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, ""] : []),
+      ...(part ? [`Votre besoin : ${part.besoins_noms.join(", ") || "un projet sur mesure"}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, ""]
+        : noms.length ? [`Votre panier comprend du sur mesure : ${noms.join(", ")}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, ""] : []),
       "La suite :",
       `1. D'ici ${PA_ETUDE_H} h, vous recevez votre soumission par courriel, avec le prix exact et un seul lien.`,
       "2. Vous la vérifiez et l'acceptez en ligne.",
       sa ? "3. Vous payez en ligne par carte, sur la page sécurisée de Stripe (le dépôt de 50 % si on refait votre site)." : "3. Vous payez le dépôt de 50 % par carte, sur la page sécurisée de Stripe.",
-      sa ? "4. On s'occupe du reste et on vous écrit à chaque étape." : "4. Vous remplissez le questionnaire de démarrage (textes, photos, domaine), et la production commence.", "",
+      sa || part ? "4. On s'occupe du reste et on vous écrit à chaque étape." : "4. Vous remplissez le questionnaire de démarrage (textes, photos, domaine), et la production commence.", "",
       "Un détail utile pour l'étude (logiciels que vous utilisez, nombre d'utilisateurs, exemples que vous aimez) ? Répondez simplement à ce courriel.", "",
       "L'équipe LMS Digital"
     ].join("\n")
@@ -6272,9 +6392,11 @@ function paContrat(cat, d, so, c, { paye = null, numero = "" } = {}) {
     ...c.lignes.flatMap(l => { const x = soDescription(cat, d, l); return [`- ${l.nom} · ${enDollars(l.cents)}`, ...(x ? [`  ${x}`] : [])]; }),
     `Sous-total : ${enDollars(c.sous)}`, ...taxes(c.tx), `Total : ${enDollars(c.total)}, taxes incluses`,
     site ? `Dépôt de 50 % payé : ${paiement} · Solde, payable à l'approbation du site : ${enDollars(c.reste)}` : `Payé : ${paiement}`,
+    ...(c.annuels && c.annuels.length ? ["", `Chaque année, à partir de la mise en ligne : ${enDollars(c.totalA)} par année, taxes incluses (facture envoyée par courriel, rien n'est prélevé sans vous)`,
+      ...c.annuels.flatMap(m => { const x = soDescription(cat, d, m); return [`- ${m.nom} · ${enDollars(m.cents)} par année`, ...(x ? [`  ${x}`] : [])]; })] : []),
     ...(c.mensuels.length ? ["", `Mensualités, à partir de la mise en ligne, sans engagement : ${enDollars(c.totalM)} par mois, taxes incluses`,
       ...c.mensuels.flatMap(m => { const x = soDescription(cat, d, m); return [`- ${m.nom} · ${enDollars(m.cents)} par mois`, ...(x ? [`  ${x}`] : [])]; })] : []), "",
-    `Paiement : par carte, sur la page sécurisée de Stripe ; facture officielle par courriel. Prix en dollars canadiens${site || c.mensuels.length ? ", garantis jusqu'à la livraison (solde et mensualités compris)" : ""}.`,
+    `Paiement : par carte, sur la page sécurisée de Stripe ; facture officielle par courriel. Prix en dollars canadiens${site || c.mensuels.length || (c.annuels && c.annuels.length) ? ", garantis jusqu'à la livraison (solde, forfait annuel et mensualités de démarrage compris)" : ""}.`,
     ...(delai ? [`Délai : ${delai}.`] : []),
     ...(livr ? [`${site ? "Livraison de votre marque" : "Délai et livraison"} : ${site ? livraisonMarque(fmP, { site }) : livr}`] : []),
     `Annulation et remboursement : ${soAnnulationTexte(soAnnulation(cat, d, c))}`,
@@ -6300,7 +6422,7 @@ function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine = PA_ORI
     suite = [`Prochaine étape : d'ici un jour ouvrable, nous vous écrivons pour l'accès à votre domaine${sa.domaine ? ` (${sa.domaine})` : ""} et aux fichiers de votre site. Votre site actuel reste en ligne jusqu'au branchement.`, "",
       "Avant tout travail, nous vérifions que votre site est fait de fichiers HTML. S'il a besoin d'un serveur (PHP, base de données), nous vous le disons : vous choisissez alors de le refaire sur un modèle ou d'être remboursé en entier.", "",
       "Votre site est copié tel quel. S'il a un formulaire, nous y ajoutons la politique de confidentialité et l'avis sous le formulaire (Loi 25) : nous vous demanderons alors le nom, le titre et le courriel de la personne responsable des renseignements personnels de votre entreprise.", "",
-      "Les mensualités commencent seulement à la mise en ligne."];
+      "Le forfait annuel et les mensualités commencent seulement à la mise en ligne."];
   } else if (site) {
     suite = ["Prochaine étape : remplissez le questionnaire de démarrage (textes, services, photos, domaine). Comptez une quinzaine de minutes ; vos réponses sont gardées à mesure.",
       u + "/depart", "", "Dès qu'il est envoyé, nous produisons votre site et vous écrivons quand l'aperçu est prêt."];
@@ -6323,7 +6445,7 @@ function paCourrielPaye(cat, d, so, { montant = 0, numero = "", origine = PA_ORI
 
 /** Fiche de l'étude pour la production quotidienne de Claude (clients/<demande>/etude.json). */
 function paFicheEtude(cat, d, etude, maintenant = new Date()) {
-  let calcul = null; try { calcul = lignesProjet(cat, d.donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
+  let calcul = null; try { calcul = lignesProjet(cat, d.donnees, { ajustements: d.ajustements || [] }); } catch { /* calcul indisponible */ }
   const { message, ...panier } = d.donnees || {};
   return {
     type: "etude", demande: d.id, recu: d.recu, echeance: new Date(+maintenant + PA_ETUDE_H * 3600e3).toISOString(),
@@ -6332,9 +6454,11 @@ function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     options_etude: etude.map(o => ({ id: o.id, nom: o.nom, prix_depart: o.prix, mensuel_depart: o.mensuel ?? null, description: o.desc })),
     panier, calcul, alertes: alertesCommande(cat, d.donnees, d.region),        // à vérifier (stripe.js), comme dans commande.json
     ...(paSiteActuel(cat, d.donnees) ? { site_actuel: paSiteActuel(cat, d.donnees) } : {}),
+    ...(paSurMesure(cat, d.donnees) ? { sur_mesure: paSurMesure(cat, d.donnees) } : {}),      // besoin structuré de l'assistant (validé)
     ...((gi => gi ? { gamme: gi } : {})(inclusGamme(cat, d.donnees))),   // comprises dans la gamme, gardées ou retirées (comme dans commande.json)
     a_faire: [
-      ...(etude.some(o => o.id === PA_EXISTANT) ? [`Examiner le site actuel (${(paSiteActuel(cat, d.donnees) || {}).url || "adresse dans panier.existant"}) : plateforme, hébergeur, nombre de pages. Fichiers statiques (HTML) : le déménager tel quel, lignes mel_express et forfait_hebergement (ou forfait_tranquillite ; forfait_seo pour le but « google »), sans gamme. Sinon : le refaire, lignes gamme_…, opt_migration, mel_… et les forfaits voulus. Une conversion sur mesure (ex. WordPress exporté en fichiers statiques) : une ligne sur mesure, avec la mise en ligne et un forfait qui l'héberge.`] : []),
+      ...(etude.some(o => o.id === PA_EXISTANT) ? [`Examiner le site actuel (${(paSiteActuel(cat, d.donnees) || {}).url || "adresse dans panier.existant"}) : plateforme, hébergeur, nombre de pages. Fichiers statiques (HTML) : le déménager tel quel, lignes mel_express (comprise) et forfait_annuel (forfait_seo en plus pour le but « google »), plus une ligne sur mesure pour le déménagement, sans gamme. Sinon : le refaire, lignes gamme_…, opt_migration, mel_… et les forfaits voulus. Une conversion sur mesure (ex. WordPress exporté en fichiers statiques) : une ligne sur mesure, avec la mise en ligne et un forfait qui l'héberge.`] : []),
+      ...(estParticulier(d.donnees) ? [`Projet sur mesure (« J'ai un besoin particulier ») : le besoin structuré est dans panier.sur_mesure (besoins, description, budget, échéance, site actuel). Les options du panier sont au prix de départ : chiffrer le vrai prix avec des lignes sur mesure { "description", "montant" }. Aucun prix n'a été montré au client.`] : []),
       `Rédiger le cadrage dans clients/${d.id}/cadrage.md : besoins, livrables, hypothèses, exclusions, prix proposé et pourquoi.`,
       `Envoyer la soumission par un fichier retours/<AAAA-MM-JJ>-etude_soumission-${d.id}.json dans le dépôt lms-production (README de lms-production, section Retours ; jamais de route /admin) : { "demande": "${d.id}", "lignes": [articles du catalogue SANS prix, et lignes sur mesure { "description", "montant" } avant taxes], "message" }. Le serveur crée la soumission et envoie le lien au client.`,
       `Échéance promise au client : ${PA_ETUDE_H} h après la demande.`
@@ -6365,6 +6489,7 @@ async function paMettreAlEtude(env, d, etude, o, ctx) {
     ...((L => (L.length ? [...L, ""] : []))([ligneInclusGardes(fiche.gamme), ligneInclusRetires(fiche.gamme)].filter(Boolean))),
     ...(paSiteActuel(o.catalogue, p) ? (sa => [`Site actuel : ${sa.url || "—"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`, ""])(paSiteActuel(o.catalogue, p)) : []),
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
+    ...paSurMesureTexte(paSurMesure(o.catalogue, p)),
     `Point de départ : ${p.metier || "—"}`, `Total estimé (prix de départ) : ${fiche.calcul ? fiche.calcul.total + " $ avant taxes" : "—"}`, "",
     `Message : ${p.message || "—"}`, "",
     `Le panier et le message sont dans la file de production : ${cheminClient(d.id)}/etude.json.`,
@@ -8540,7 +8665,7 @@ function rtValider(o, cat, nom = "", maintenant = new Date()) {
   } else if (o.type === "etude_soumission") {
     rtCles(o, ["type", "demande", "lignes", "message"], ["demande", "lignes"], erreurs);
     if (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande)) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
-    const connus = new Set(articles(cat).map(a => a.cle));
+    const connus = new Set(articlesCatalogue(cat).map(a => a.cle));
     const r = { gamme: [], options: [], mise_en_ligne: [], forfaits: [], sur_mesure: [] }, vus = new Set();
     if (!Array.isArray(o.lignes) || !o.lignes.length || o.lignes.length > RT_MAX_LIGNES) erreurs.push(`« lignes » : liste de 1 à ${RT_MAX_LIGNES} lignes`);
     else o.lignes.forEach((l, i) => {
@@ -8550,7 +8675,7 @@ function rtValider(o, cat, nom = "", maintenant = new Date()) {
         rtCles(l, ["article"], ["article"], erreurs, ou);
         const a = typeof l.article === "string" ? l.article : "";
         if (/^marque_/.test(a)) erreurs.push(ou + "la marque de la demande est reprise telle quelle : ne la mets pas dans les lignes");
-        else if (!connus.has(a)) erreurs.push(ou + `article inconnu du catalogue « ${String(l.article).slice(0, 60)} » (ex. gamme_essentiel, opt_page, mel_legale, forfait_hebergement)`);
+        else if (!connus.has(a)) erreurs.push(ou + `article inconnu du catalogue « ${String(l.article).slice(0, 60)} » (ex. gamme_essentiel, opt_page, mel_legale, forfait_annuel)`);
         else if (vus.has(a)) erreurs.push(ou + `article en double « ${a} » (une ligne sur mesure pour une quantité)`);
         else { vus.add(a); const [, pre, id] = a.match(/^(gamme|opt|mel|forfait)_(.+)$/); r[{ gamme: "gamme", opt: "options", mel: "mise_en_ligne", forfait: "forfaits" }[pre]].push(id); }
         return;
@@ -8562,8 +8687,9 @@ function rtValider(o, cat, nom = "", maintenant = new Date()) {
       else if (desc) r.sur_mesure.push({ nom: desc, montant: Math.round(mt * 100) / 100 });
     });
     if (Array.isArray(o.lignes) && o.lignes.length) {
-      // Sans gamme : seulement un site actuel déménagé tel quel (« J'ai déjà un site ») : une mise en ligne, vérifiée avec la demande.
-      if (r.gamme.length > 1 || (!r.gamme.length && !r.mise_en_ligne.length)) erreurs.push("il faut exactement une gamme (article gamme_…) ; sans gamme, seulement pour un site actuel déménagé tel quel : une mise en ligne (mel_…) et un forfait qui l'héberge");
+      // Sans gamme : un site actuel déménagé tel quel (« J'ai déjà un site ») : une mise en ligne ; ou un projet sur mesure sans site
+      // (« J'ai un besoin particulier ») : au moins une ligne sur mesure. Vérifié avec la demande à l'application (rtEtude).
+      if (r.gamme.length > 1 || (!r.gamme.length && !r.mise_en_ligne.length && !r.sur_mesure.length)) erreurs.push("il faut exactement une gamme (article gamme_…) ; sans gamme, seulement pour un site actuel déménagé tel quel : une mise en ligne (mel_…) et un forfait qui l'héberge, ou pour un projet sur mesure : au moins une ligne { description, montant }");
       if (r.mise_en_ligne.length > 1) erreurs.push("une seule mise en ligne (article mel_…)");
       if (r.sur_mesure.length > 10) erreurs.push("10 lignes sur mesure au plus");
     }
@@ -8618,7 +8744,8 @@ function rtValider(o, cat, nom = "", maintenant = new Date()) {
     if ((o.demande === undefined) === (o.site === undefined)) erreurs.push("indique « demande » (code LMS-…) ou « site » (id de la fiche), un seul des deux");
     if (o.demande !== undefined && (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande))) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
     if (o.site !== undefined && (typeof o.site !== "string" || !ID_SITE.test(o.site))) erreurs.push("« site » : id de la fiche du site (minuscules, chiffres, traits d'union)");
-    if (!cat.forfaits.some(f => f.id === o.service)) erreurs.push("« service » : forfait mensuel du catalogue (" + cat.forfaits.map(f => f.id).join(", ") + ")");
+    // forfaits mensuels seulement : le forfait annuel (hébergement, domaine, surveillance) n'a pas de livraison du mois, son rapport part tout seul
+    if (!cat.forfaits.some(f => f.id === o.service && f.periode !== "annee")) erreurs.push("« service » : forfait mensuel du catalogue (" + cat.forfaits.filter(f => f.periode !== "annee").map(f => f.id).join(", ") + ")");
     const mm = typeof o.mois === "string" ? RT_MOIS.exec(o.mois) : null;
     const courant = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit" }).format(maintenant).slice(0, 7);
     if (!mm) erreurs.push("« mois » : AAAA-MM");
@@ -8716,7 +8843,7 @@ async function rtEtude(env, o, v, f) {
   let d = await o.lireDemande(env, v.demande);
   if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
   if (!rtProjetSite(d)) return { rejet: ["cette demande n'est pas un projet de site : pas de soumission sur étude"] };
-  if (!v.gamme && d.donnees.depart !== "existant") return { rejet: ["il faut exactement une gamme (article gamme_…) : sans gamme, seulement pour un site actuel (« J'ai déjà un site ») déménagé tel quel"] };
+  if (!v.gamme && d.donnees.depart !== "existant" && !estParticulier(d.donnees)) return { rejet: ["il faut exactement une gamme (article gamme_…) : sans gamme, seulement pour un site actuel (« J'ai déjà un site ») déménagé tel quel ou un projet sur mesure (« J'ai un besoin particulier »)"] };
   if (!f.etapes.maj) {
     if (d.statut === "client" || d.statut === "fermee") return { rejet: [`la demande est « ${d.statut} » : sa soumission ne peut plus changer`] };
     const fs = await o.facturesDe(env, d.id);
@@ -8726,7 +8853,7 @@ async function rtEtude(env, o, v, f) {
       panier_client: p.panier_client || { gamme: p.gamme ?? null, options: p.options || [], mise_en_ligne: p.mise_en_ligne ?? null, forfaits_mensuels: p.forfaits_mensuels || [] } };
     if (v.mise_en_ligne) donnees.mise_en_ligne = v.mise_en_ligne; else delete donnees.mise_en_ligne;
     let calc;
-    try { calc = lignesProjet(cat, donnees, { prixRegulier: !enSolde(cat, d.recu), ajustements: v.sur_mesure }); } catch (e) { return { rejet: [String(e && e.message || e)] }; }
+    try { calc = lignesProjet(cat, donnees, { ajustements: v.sur_mesure }); } catch (e) { return { rejet: [String(e && e.message || e)] }; }
     const cles = calc.lignes.map(l => l.cle), double = cles.find((c, i) => cles.indexOf(c) !== i);
     if (double) return { rejet: [`ligne en double dans la soumission : ${double} (déjà dans la demande comme forfait de marque)`] };
     if (!(calc.total > 0)) return { rejet: ["le total avant taxes doit être positif"] };
@@ -8871,10 +8998,11 @@ function rtModele(m, vars) {
 function rtCourrielEnLigne(cat, courriels, d, v, forfaits, lienAvis) {
   const m = ((courriels && courriels.modeles) || []).find(x => x.id === "site_en_ligne");
   if (!m) return null;
-  let mens = [];
-  try { mens = chiffrer(cat, d).mensuels; } catch { /* commande illisible : pas de liste des abonnements */ }
+  let mens = [], ann = [];
+  try { const c = chiffrer(cat, d); mens = c.mensuels; ann = c.annuels || []; } catch { /* commande illisible : pas de liste des abonnements */ }
   const f = forfaits && forfaits.etat, demarres = f === "demarres" || f === "deja";
-  const abonnements = mens.length ? mens.map(x => `${x.nom} (${enDollars(x.cents)} par mois avant taxes)`).join(", ") + (demarres ? " : la facture arrive chaque mois par courriel" : "") : "";
+  const abonnements = [ann.length ? ann.map(x => `${x.nom} (${enDollars(x.cents)} par année avant taxes)`).join(", ") + (demarres ? " : la facture arrive une fois par année par courriel" : "") : "",
+    mens.length ? mens.map(x => `${x.nom} (${enDollars(x.cents)} par mois avant taxes)`).join(", ") + (demarres ? " : la facture arrive chaque mois par courriel" : "") : ""].filter(Boolean).join(" ; ");
   const avis = typeof lienAvis === "string" && /^https:\/\/[^\s]+$/.test(lienAvis) ? lienAvis : "";
   const echeance = new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: "UTC" }).format(new Date(v.domaine_expire_le + "T12:00:00Z"));
   const r = rtModele(m, { prenom: rtPrenom(d.nom), domaine: v.domaine, entreprise: d.entreprise, abonnements, lien_avis_google: avis,
@@ -8884,11 +9012,11 @@ function rtCourrielEnLigne(cat, courriels, d, v, forfaits, lienAvis) {
 }
 
 const rtTexteForfaits = (fo, d) => !fo ? "" :
-  fo.etat === "demarres" ? `Forfaits mensuels démarrés (abonnement Stripe ${fo.id}, ${enDollars(Math.round((fo.mensuel || 0) * 100))} par mois avant taxes) : rien à faire dans /admin.`
-  : fo.etat === "deja" ? `Forfaits mensuels déjà démarrés (${fo.statut}) : rien de changé.`
-  : fo.etat === "aucun" ? "Aucun forfait mensuel dans la commande."
-  : fo.etat === "stripe_absent" ? `Forfaits mensuels NON démarrés : Stripe n'est pas branché (STRIPE_KEY). Démarre-les dans /admin (« Démarrer les forfaits mensuels » de ${d.id}) dès qu'il l'est.`
-  : `Forfaits mensuels NON démarrés : ${fo.detail || "erreur Stripe"}. Corrige, puis /admin › « Démarrer les forfaits mensuels » de ${d.id}.`;
+  fo.etat === "demarres" ? `Abonnements démarrés (Stripe ${(fo.ids || [fo.id]).join(", ")}${fo.annuel ? `, ${enDollars(Math.round(fo.annuel * 100))} par année avant taxes` : ""}${fo.mensuel ? `, ${enDollars(Math.round(fo.mensuel * 100))} par mois avant taxes` : ""}) : rien à faire dans /admin.`
+  : fo.etat === "deja" ? `Abonnements déjà démarrés (${fo.statut}) : rien de changé.`
+  : fo.etat === "aucun" ? "Aucun forfait annuel ni mensuel dans la commande."
+  : fo.etat === "stripe_absent" ? `Abonnements NON démarrés : Stripe n'est pas branché (STRIPE_KEY). Démarre-les dans /admin (« Démarrer les forfaits mensuels » de ${d.id}) dès qu'il l'est.`
+  : `Abonnements NON démarrés : ${fo.detail || "erreur Stripe"}. Corrige, puis /admin › « Démarrer les forfaits mensuels » de ${d.id}.`;
 
 /**
  * mise_en_ligne_faite : site marqué en ligne (trace « en_ligne » : /admin et page de suivi), échéance du domaine inscrite
@@ -8924,7 +9052,7 @@ async function rtEnLigne(env, o, v, f) {
     if (ab) forfaits = { etat: "deja", statut: ab.statut };
     else {
       try {
-        const demarres = a => ({ etat: "demarres", id: a.id, statut: a.statut, mensuel: a.mensuel_avant_taxes });
+        const demarres = a => ({ etat: "demarres", id: a.id, ids: a.ids, statut: a.statut, mensuel: a.mensuel_avant_taxes, annuel: a.annuel_avant_taxes });
         const r = await o.demarrerForfaits(env, d, fs, { ensuite: a => [f.noter({ forfaits: demarres(a) })] });   // facture et étape dans le même lot
         if (r.abonnement) { forfaits = null; f.etapes.forfaits = demarres(r.abonnement); } else forfaits = { etat: "deja", statut: r.deja.statut };
       } catch (e) {
@@ -9212,7 +9340,7 @@ async function rtFeuVert(env, maintenant = new Date()) {
 function rtFicheMiseEnLigne(demande, a, solde) {
   return { type: "mise_en_ligne", demande, approuve_le: a.approuve_le || null, apercu: a.apercu || null, ronde: a.ronde ?? null, solde,
     consigne: "Le client a approuvé son site" + (solde === "paye" ? " et payé le solde" : "") + " : mets-le en ligne (procédure du dépôt lms-sites), puis écris production.json avec « statut »: « en_ligne »" +
-      " et le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) : le serveur démarre les forfaits mensuels, inscrit l'échéance du domaine et avise le client (README de lms-production ; jamais de route /admin)." };
+      " et le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) : le serveur démarre le forfait annuel et les forfaits mensuels, inscrit l'échéance du domaine et avise le client (README de lms-production ; jamais de route /admin)." };
 }
 
 /** Tâche quotidienne : journal des fichiers (90 jours), traces (400 jours), réponses et fiches déjà poussées. */
@@ -9637,7 +9765,7 @@ const DOM_LOT = 5;                        // courriels aux clients par jour au p
 /** Prix coûtant indicatifs de Cloudflare Registrar, en $ US par année (relevés en décembre 2026) ; variable DOMAINES_PRIX_USD (JSON) pour les changer.
  *  Les mêmes que data/catalogue.json › domaines.prix_usd (test.mjs le vérifie), d'où vient aussi le taux de l'estimation en $ CA (domCad). */
 const DOM_PRIX_USD = { ca: 9.19, com: 11.17 };
-const DOM_FORFAITS = ["tranquillite", "hebergement"];   // forfaits qui comprennent l'hébergement (Tranquillité d'abord : il le comprend)
+const DOM_FORFAITS = ["annuel", "tranquillite", "hebergement"];   // forfaits qui comprennent l'hébergement : le forfait annuel ; Tranquillité et Hébergement (mensuels, d'avant le 19 déc. 2026) pour leurs abonnés
 const DOM_ACTIFS = ["active", "trialing", "past_due"];  // statuts Stripe d'un abonnement encore en vigueur
 const DOM_RETENTION_JOURS = 400;
 const DOM_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,255}\.[a-z]{2,24}$/i;
@@ -9706,7 +9834,8 @@ function domLigne(env, x, aujourdhui, catalogue) {
   if (x.force === "actif" || x.force === "inactif") { statut = x.force; source = "force"; }
   else if (!x.demande) { statut = "inconnu"; source = "sans_demande"; }
   else { statut = forfait && abonnements.some(s => DOM_ACTIFS.includes(s)) ? "actif" : "inactif"; source = "abonnement"; }
-  const nomForfait = forfait ? ((catalogue && catalogue.forfaits || []).find(f => f.id === forfait) || {}).nom || forfait : null;
+  // forfaits mensuels d'avant le 19 déc. 2026, retirés du catalogue : leurs abonnés gardent leur nom dans les courriels
+  const nomForfait = forfait ? ((catalogue && catalogue.forfaits || []).find(f => f.id === forfait) || {}).nom || { tranquillite: "Tranquillité", hebergement: "Hébergement" }[forfait] || forfait : null;
   const a = x.demande && DOM_COURRIEL.test(x.contact || "") ? x.contact : DOM_COURRIEL.test(x.courriel || "") ? x.courriel : "";
   return {
     site_id: x.id, nom: x.nom, entreprise: x.entreprise || x.nom, actif: Number(x.actif) === 1, domaine, tld,
@@ -9730,10 +9859,12 @@ function domCourrielClient(l) {
   const prix = l.prix_usd != null ? `environ ${domUsd(l.prix_usd)} par année${l.prix_cad ? `, soit environ ${l.prix_cad}\u00a0$\u00a0CA, facturés en dollars canadiens au taux du jour` : ""}` : "au prix du registraire";
   const pied = ["", "Une question ? Répondez simplement à ce courriel ou appelez-nous au 819 921-2085.", "", "L'équipe LMS Digital", "info@lmsdigital.ca · 819 921-2085"];
   if (l.statut === "actif") return {
-    objet: `Votre domaine ${l.domaine} sera renouvelé · rien à faire`,
+    objet: l.compris && l.forfait === "annuel" ? `Votre domaine ${l.domaine} et votre forfait annuel se renouvellent bientôt` : `Votre domaine ${l.domaine} sera renouvelé · rien à faire`,
     corps: [`Bonjour${l.client_nom ? " " + domPrenom(l.client_nom) : ""},`, "",
       `Votre nom de domaine ${l.domaine} arrive à échéance le ${domDate(l.expire)}. Nous le renouvelons pour vous, pour un an, quelques semaines avant cette date : votre site et vos adresses courriel continuent de fonctionner sans interruption.`, "",
-      l.compris ? `Ce renouvellement est compris dans votre abonnement ${l.forfait_nom || "d'hébergement"} : rien à faire, rien à payer de plus.`
+      l.compris ? (l.forfait === "annuel"
+        ? `Ce renouvellement est compris dans votre forfait annuel, qui se renouvelle lui aussi vers cette date : vous recevrez sa facture par courriel, payable en ligne. Rien n'est prélevé sans vous. Pour ne pas renouveler, répondez simplement à ce courriel avant le ${domDate(domDecale(l.expire, -(DOM_DEBIT_JOURS + 1)))} : votre domaine reste à votre nom et on vous aide à le transférer.`
+        : `Ce renouvellement est compris dans votre abonnement ${l.forfait_nom || "d'hébergement"} : rien à faire, rien à payer de plus.`)
         : `Rien à faire de votre côté. Comme le prévoient nos conditions (article 6), le renouvellement d'un domaine autre que .ca est facturé au prix coûtant du registraire, sans frais ajoutés (${prix}).`, "",
       "Le domaine reste enregistré à votre nom.", ...pied].join("\n")
   };
@@ -9850,7 +9981,8 @@ async function domRouter(req, env, ctx, o) {
  *
  * Au moment où la soumission est émise au client (index.js, assurerSoumission), on fige ses lignes chiffrées :
  * articles, quantités, montants unitaires, sous-total, taxes (taux et montants), dépôt et solde, mensualités,
- * version du catalogue et période (lancement ou régulier), description de chaque ligne et version des conditions de service
+ * forfait annuel, version du catalogue et période (« unique » : un seul prix par article ; « lancement » pour les soumissions
+ * figées avant le 19 déc. 2026, pendant les prix de lancement), description de chaque ligne et version des conditions de service
  * (conditions : entreprise.legal_maj, AAAA-MM-JJ ; adresse permanente publiée par tools/build.py), notée à l'émission et gardée à
  * l'acceptation : c'est la version que le client accepte (LPC, art. 54.6 ; conditions, art. 17).
  * Table prix_figes, une ligne par soumission (clé « <demande>|<émise le> »,
@@ -9862,8 +9994,7 @@ async function domRouter(req, env, ctx, o) {
  *   - acceptée, ou facturée (dépôt, paiement complet ou solde), elle les garde jusqu'à la livraison (engage_le) ;
  *   - échue sans acceptation ni facture : ses prix ne valent plus ; la nouvelle soumission est chiffrée au catalogue
  *     du jour et dit au client qu'elle remplace l'ancienne (champ remplace).
- * La période suit la date de réception de la demande, comme le disent les conditions (prix de lancement pour les
- * demandes reçues jusqu'au solde.fin inclusivement), et ne change jamais après coup.
+ * La période notée ne change jamais après coup : une soumission figée aux prix de lancement les garde.
  *
  * Le dépôt, le solde, les factures Stripe et les mensualités de démarrage lisent d.fige (lignesProjet, option fige) ;
  * les ajustements de /admin/ajustements s'ajoutent toujours par-dessus, au moment du calcul.
@@ -9902,10 +10033,25 @@ const FG_SQL_INDICES = "SELECT s.cree, s.expire, s.statut, s.accepte_le, " +
   "FROM (SELECT 1) AS un LEFT JOIN soumissions s ON s.demande = ?1 ORDER BY s.cree DESC LIMIT 1";
 
 /**
- * Grilles de prix des catalogues d'avant (pour la migration seulement) : [prix, régulier] ou [prix, régulier, mensuel, mensuel régulier].
- * 2026-12-16d à 2026-12-16g : même grille (en ligne avant la grille 2026-12-16h).
+ * Grilles de prix des catalogues d'avant (pour la migration seulement) : [prix de lancement, prix régulier] ou
+ * [lancement, régulier, mensuel de lancement, mensuel régulier]. Toutes ces demandes datent des prix de lancement (avant le
+ * 19 déc. 2026) : c'est le premier montant qui compte. Un article retiré du catalogue depuis (ex. forfait Hébergement mensuel) ne se
+ * rechiffre plus : la demande est figée au catalogue du jour, et le journal le dit (migration_jour).
+ * 2026-12-16d à 2026-12-16g : même grille (en ligne avant la grille 2026-12-16h) ; 2026-12-16h : en ligne jusqu'à la grille 2026-12-19a.
  */
 const FG_HISTORIQUE = [{
+  version: "2026-12-16h", versions: ["2026-12-16h"],
+  grille: {
+    gamme_essentiel: [129, 259], gamme_minimaliste: [349, 699], gamme_haut: [999, 1999],
+    opt_page: [59, 119], opt_anglais: [119, 239], opt_redaction: [29, 59], opt_migration: [119, 239],
+    opt_rdv: [89, 179], opt_evenements: [109, 219], opt_soumission: [149, 299], opt_paiements: [129, 259], opt_boutique: [399, 799],
+    opt_import: [79, 159], opt_fournisseur: [149, 299], opt_anim2d: [149, 299], opt_modele3d: [399, 799], opt_config3d: [799, 1599],
+    opt_chat: [149, 299, 19, 39], opt_app: [99, 199], opt_portail: [599, 1199, 19, 39], opt_gestion: [1299, 2599, 49, 99],
+    opt_logo: [129, 259], opt_marque: [349, 699], mel_express: [149, 299], mel_legale: [199, 399], mel_boutique: [349, 699],
+    marque_kit: [35, 79], marque_logo: [129, 259], marque_marque: [349, 699],
+    forfait_seo: [149, 299], forfait_reseaux: [149, 299]
+  }
+}, {
   version: "2026-12-16g", versions: ["2026-12-16d", "2026-12-16e", "2026-12-16f", "2026-12-16g"],
   grille: {
     gamme_essentiel: [79, 199], gamme_minimaliste: [199, 499], gamme_haut: [499, 1299],
@@ -9920,12 +10066,13 @@ const FG_HISTORIQUE = [{
   }
 }];
 
-const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "base", "remplace", "conditions"];
+const FG_CHAMPS = ["v", "site", "type", "region", "taux", "lignes", "mensuels", "annuels", "base", "remplace", "conditions"];
 /** Version des conditions en vigueur (catalogue › entreprise.legal_maj). */
 const fgConditions = cat => (cat.entreprise && cat.entreprise.legal_maj) || null;
-const FG_PRODUIT = /_(mensuel_)?(lancement|regulier)$/;               // lms_opt_chat_mensuel_lancement → lms_opt_chat
+const FG_PRODUIT = /_(?:(?:mensuel_)?(?:lancement|regulier)|mensuel|annuel)$/;     // lms_opt_chat_mensuel → lms_opt_chat ; lms_forfait_annuel_annuel → lms_forfait_annuel
 const fgSomme = a => a.reduce((t, x) => t + x, 0);
-const fgPeriode = (cat, d) => (enSolde(cat, d.recu) ? "lancement" : "regulier");
+/** Période de prix notée avec les lignes figées : « unique » (un seul prix par article depuis le 19 déc. 2026). */
+const fgPeriode = () => "unique";
 /** Clé des prix d'une soumission : la demande et la date d'émission (jamais le jeton du lien). */
 const fgCle = (demande, emise) => demande + "|" + emise;
 
@@ -9936,20 +10083,23 @@ async function fgTables(env) { for (const q of FG_SQL) await env.DB.prepare(q).r
  * Montants des lignes en dollars (comme lignesProjet) ; base : sous-total, taxes, total, premier paiement et solde, en cents.
  */
 function fgCalculer(cat, d, periode) {
-  const calc = lignesProjet(cat, d.donnees, { prixRegulier: periode === "regulier" });
+  const calc = lignesProjet(cat, d.donnees);
   const type = calc.site ? "depot" : "complet";
   const desc = cle => descriptionLigne(cat, cle, d.donnees);                         // ce que le client achète, tel qu'il l'a lu (LPC, art. 54.4 d)
   const lignes = calc.lignes.map(l => ({ cle: l.cle, nom: l.nom, quantite: 1, unitaire: l.montant, montant: l.montant, desc: desc(l.cle) }));
-  const mensuels = calc.mensuels.map(m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant, desc: desc(m.cle) }));
-  return fgAvecTaxes(cat, { v: 1, site: calc.site, type, lignes, mensuels }, d.region);
+  const rec = m => ({ cle: m.cle, produit: m.cle.replace(FG_PRODUIT, ""), nom: m.nom, quantite: 1, unitaire: m.montant, montant: m.montant, desc: desc(m.cle) });
+  const mensuels = calc.mensuels.map(rec), annuels = (calc.annuels || []).map(rec);
+  return fgAvecTaxes(cat, { v: 1, site: calc.site, type, lignes, mensuels, ...(annuels.length ? { annuels } : {}) }, d.region);
 }
 /** Taux et montants de taxes de la province (QC ou ON) sur des lignes figées : sous-total, taxes, total, premier paiement et solde, en cents.
  *  Même calcul que les factures et la soumission (stripe.js › facturesCents) : total = premier + solde, au cent près. */
 function fgAvecTaxes(cat, prix, region) {
   const r = region === "ON" ? "ON" : "QC", taux = ((cat.taxes && cat.taxes[r]) || cat.taxes.QC).map(([nom, pct]) => [nom, pct]), type = prix.type;
   const fc = facturesCents(taux, prix.lignes.map(l => l.montant), type), cm = (prix.mensuels || []).map(m => Math.round(m.montant * 100)), txM = taxesLignes(taux, cm);
+  const ca = (prix.annuels || []).map(m => Math.round(m.montant * 100)), txA = taxesLignes(taux, ca);
   return { ...prix, region: r, taux,
-    base: { sous_total: fc.sous, taxes: fc.tx, total: fc.total, premier: fc.premier.total, solde: fc.solde.total, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)) } };
+    base: { sous_total: fc.sous, taxes: fc.tx, total: fc.total, premier: fc.premier.total, solde: fc.solde.total, mensuel_sous_total: fgSomme(cm), mensuel_taxes: txM, mensuel_total: fgSomme(cm) + fgSomme(txM.map(t => t.montant)),
+      ...(ca.length ? { annuel_sous_total: fgSomme(ca), annuel_taxes: txA, annuel_total: fgSomme(ca) + fgSomme(txA.map(t => t.montant)) } : {}) } };
 }
 
 /** Premier paiement (dépôt ou complet), taxes incluses, ajustements compris : comme soumission.js › chiffrer. */
@@ -9961,7 +10111,7 @@ function fgPremier(prix, ajustements, type) {
 /** Catalogue d'avant : le catalogue du jour avec les prix d'une grille de FG_HISTORIQUE. */
 function fgGrille(cat, h) {
   const g = h.grille;
-  const px = (o, k) => { const v = g[k]; if (!v) return o; const n = { ...o, prix: v[0], regulier: v[1] }; if (v.length > 2) { n.mensuel = v[2]; n.mensuel_regulier = v[3]; } return n; };
+  const px = (o, k) => { const v = g[k]; if (!v) return o; const n = { ...o, prix: v[0] }; if (v.length > 2) n.mensuel = v[2]; return n; };
   return {
     ...cat, version: h.version,
     gammes: cat.gammes.map(x => px(x, "gamme_" + x.id)),
@@ -10038,8 +10188,9 @@ async function fgAttacher(env, cat, d, maintenant = new Date()) {
 async function fgMigrer(env, cat, d, maintenant) {
   const x = await env.DB.prepare(FG_SQL_INDICES).bind(d.id).first();
   if (!x || (!x.cree && !Number(x.fg_nf))) return null;                 // ni soumission ni facture : rien n'a encore été promis
-  const periode = fgPeriode(cat, d);
-  let choix; try { choix = fgEnVigueur(cat, d, periode, x); } catch (e) { console.log(`Prix figés : migration impossible pour ${d.id} (${e && e.message}).`); return null; }
+  let choix; try { choix = fgEnVigueur(cat, d, fgPeriode(cat, d), x); } catch (e) { console.log(`Prix figés : migration impossible pour ${d.id} (${e && e.message}).`); return null; }
+  // une grille d'avant (FG_HISTORIQUE) date des prix de lancement : la soumission le dit encore (« Prix de lancement garantis… »)
+  const periode = choix.version !== cat.version ? "lancement" : fgPeriode(cat, d);
   const engage = x.cree && x.statut === "acceptee" ? x.accepte_le || x.cree : Number(x.fg_nf) ? x.fg_premiere || maintenant.toISOString() : null;
   const f = { cle: x.cree ? fgCle(d.id, x.cree) : "d:" + d.id, demande: d.id, emise: x.cree || null, fige_le: maintenant.toISOString(),
     garanti_jusqu: x.cree ? x.expire : null, engage_le: engage, version: choix.version, periode, source: choix.source, ...choix.prix };
@@ -10177,7 +10328,7 @@ async function fgPurger(env) { await env.DB.prepare(FG_SQL_PURGER).run(); }
  */
 
 /** Version du schéma D1. À monter (AAAA-MM-JJ-n) à chaque création ajoutée ou changée dans assurerTables (index.js et modules). */
-const VERSION_SCHEMA = "2026-12-17-4";
+const VERSION_SCHEMA = "2026-12-19-1";
 
 const FI_DOUBLON_MIN = 30;                 // même référence, même appareil : doublon pendant 30 minutes
 const FI_LIMITE_MIN = 10;                  // fenêtre de la limite anti-abus par appareil (LIMITE_PAR_IP, index.js)
@@ -10392,6 +10543,10 @@ const CS_MODIF_JOURS = MODIF_RETENTION_JOURS;   // dossier GitHub d'une demande 
 const CS_MODIF_AVANCE_JOURS = 7;             // notée dans cs_github 7 jours avant que modif.js n'efface la demande (passages manqués)
 const CS_FISCAL_ANS = 6;              // factures et pièces comptables, après la fin de l'exercice
 const CS_FIN_EXERCICE = "12-31";
+const CS_INFOLETTRE_ATTENTE_JOURS = 7;   // infolettre (infolettre.js) : inscription jamais confirmée, effacée
+const CS_INFOLETTRE_PREUVE_ANS = 3;     // infolettre : preuve du consentement (et empreinte de l'adresse) gardée après le retrait
+const CS_INFOLETTRE_ENVOIS_JOURS = 400; // infolettre : trace « numéro envoyé à tel inscrit » (jamais deux fois le même numéro)
+const CS_FIDELITE_RELATION_JOURS = 730; // fidélisation (fidelite.js) : relation d'affaires en cours, 2 ans après le dernier paiement (LCAP, art. 10(10))
 const CS_LOT = 10;                    // demandes détruites, fermées ou archives échues, par passage et par règle
 const CS_GH_LOT = 20;                 // dossiers retirés du dépôt par commit
 const CS_GH_GARDE = 25;               // garde-fou du dépôt (voir plus haut)
@@ -10573,7 +10728,8 @@ function csLimiteFiscale(maintenant, fin = CS_FIN_EXERCICE) {
 function csRegles(env, maintenant = new Date()) {
   const fin = csFinExercice(env);
   return { demande_jours: CS_DEMANDE_JOURS, fermeture_jours: CS_FERMETURE_JOURS, abandon_jours: CS_ABANDON_JOURS, destruction_jours: CS_DESTRUCTION_JOURS, avis_jours: CS_AVIS_JOURS,
-    modification_jours: CS_MODIF_JOURS, fiscal_ans: CS_FISCAL_ANS, fin_exercice: fin, limite_fiscale: csLimiteFiscale(maintenant, fin), lot: CS_LOT, lot_github: CS_GH_LOT };
+    modification_jours: CS_MODIF_JOURS, infolettre_attente_jours: CS_INFOLETTRE_ATTENTE_JOURS, infolettre_preuve_ans: CS_INFOLETTRE_PREUVE_ANS,
+    infolettre_envois_jours: CS_INFOLETTRE_ENVOIS_JOURS, fidelite_relation_jours: CS_FIDELITE_RELATION_JOURS, fiscal_ans: CS_FISCAL_ANS, fin_exercice: fin, limite_fiscale: csLimiteFiscale(maintenant, fin), lot: CS_LOT, lot_github: CS_GH_LOT };
 }
 
 /* ------------------------------------------------------------------ passage quotidien */
@@ -11023,6 +11179,10 @@ async function vpExporter(env, id, maintenant = new Date()) {
  *  sur tous les sites. Jamais de jeton ni d'empreinte d'IP. */
 const VP_SQL_PERSONNE = [
   ["desabonnements", VP_SQL_DESABO, "e"],
+  // Infolettre (infolettre.js) : l'inscription et la preuve du consentement, par l'empreinte de l'adresse ; jamais l'empreinte d'IP.
+  ["infolettre", "SELECT statut, source, cree, confirme_le, retire_le FROM nl_abonnes WHERE empreinte = ?1" + VP_L, "e"],
+  ["infolettre_preuves", "SELECT quand, geste, source, version, texte FROM nl_preuves WHERE empreinte = ?1 ORDER BY quand" + VP_L, "e"],
+  ["preferences", "SELECT site AS suivi_du_site, offres, maj FROM nl_prefs WHERE empreinte = ?1" + VP_L, "e"],
   ["rendez_vous", "SELECT r.site_id, s.nom AS site_nom, r.service, r.debut, r.fin, r.nom, r.courriel, r.telephone, r.note, r.statut, r.rappel_envoye, r.cree FROM rdv r LEFT JOIN sites s ON s.id = r.site_id WHERE r.courriel = ?1 ORDER BY r.debut" + VP_L, "c"],
   ["espace_client", "SELECT c.site_id, s.nom AS site_nom, c.id, c.nom, c.courriel, c.cree, c.retire, c.avise_le FROM portail_clients c LEFT JOIN sites s ON s.id = c.site_id WHERE c.courriel = ?1 ORDER BY c.cree" + VP_L, "c"],
   ["formulaire_messages", "SELECT m.site, s.nom AS site_nom, m.recu, m.donnees, m.envoye FROM messages m LEFT JOIN sites s ON s.id = m.site " +
@@ -11324,7 +11484,9 @@ const DSB_TYPES = {
   // Courriels de LMS Digital à ses propres clients (site « _lms »). Sans msg.desabo, un courriel de LMS est essentiel (accusé de
   // réception, soumission, factures, paiements, questionnaire, liens privés, avis de destruction, rappels de domaine) : il garde le lien.
   lms_rapport_mensuel: false,    // rapport mensuel du site (surveillance.js)
-  lms_rappel_soumission: false   // rappel doux d'une soumission ni payée ni expirée, 48 h après (parcours.js › paRappels)
+  lms_rappel_soumission: false,  // rappel doux d'une soumission ni payée ni expirée, 48 h après (parcours.js › paRappels)
+  lms_infolettre_confirmation: true,   // courriel de confirmation de l'inscription à l'infolettre, demandé à l'instant (infolettre.js)
+  lms_suivi_site: false          // « votre site a 30 jours », bilan annuel du site livré (fidelite.js)
 };
 const dsbEssentiel = type => DSB_TYPES[type] === true;
 
@@ -11460,7 +11622,7 @@ function dsbPage(titre, corps, status = 200) {
 /** Ce qui s'arrête et ce qui continue, selon qui envoie. */
 function dsbQui(site, nom) {
   if (site === DSB_LMS) return { nom: "LMS Digital",
-    arret: "les courriels non essentiels de LMS Digital, comme le rappel d'une soumission ou le rapport mensuel de votre site",
+    arret: "les courriels non essentiels de LMS Digital : l'infolettre, le suivi et le bilan annuel de votre site, les offres, le rappel d'une soumission et le rapport mensuel de votre site",
     continue: "Les messages nécessaires à un service en cours continuent : factures, paiements, liens que vous demandez et avis exigés par la loi." };
   const n = nom || "ce commerce";
   return { nom: n,
@@ -11532,6 +11694,918 @@ async function dsbRouter(req, env, ctx, o) {
 }
 
 /* ---- fin de desabo.js ---- */
+/* ---- infolettre.js (intégré) ---- */
+/**
+ * LMS Digital — infolettre : inscription à double confirmation, preuve du consentement, centre de préférences, numéro mensuel.
+ * Information juridique, pas un avis (gabarits à faire relire) : Loi canadienne anti-pourriel (LCAP, art. 6, 10 et 11 ; Règlement du
+ * CRTC) et Loi 25 du Québec (finalité annoncée, consentement manifeste, case jamais cochée d'avance, conservation limitée, retrait).
+ *
+ *   POST /infolettre            { courriel, consentement: true, version, source, site_web (champ piège) } en JSON (script du site) ou
+ *                               en formulaire HTML (sans script : redirection 303 vers lmsdigital.ca/infolettre/?etat=…).
+ *                               Enregistre « en attente », garde la preuve (date, heure, source, texte exact et version de la case,
+ *                               empreinte d'IP) et envoie le courriel de confirmation (transactionnel : ZeptoMail).
+ *                               Même réponse que l'adresse soit nouvelle, en attente ou déjà inscrite (rien ne se devine).
+ *   GET  /infolettre/confirmer?i=<id>&x=<expiration>&t=<signature>   page « Confirmer » ; le GET ne change rien (les antivirus et
+ *                               les aperçus ouvrent les liens tout seuls). POST : inscription confirmée, preuve notée.
+ *   GET/POST /preferences?e=<empreinte>&x=…&t=…   centre de préférences, par lien signé, sans mot de passe : conseils mensuels,
+ *                               suivi du site, offres ; ou « Me retirer de tout » (exclusion de desabo.js, site « _lms »).
+ *   GET  /admin/infolettre      (clé ADMIN_KEY) compteurs seulement : inscrits confirmés, en attente, retirés, numéros, envois.
+ *
+ * Deux canaux, jamais mêlés :
+ *   a) transactionnel (ZeptoMail, index.js › envoyerCourriel) : le courriel de confirmation, demandé à l'instant par la personne ;
+ *   b) promotionnel (l'infolettre elle-même, et les offres de fidelite.js) : ZeptoMail ne l'accepte pas (voir worker/README.md,
+ *      « Infolettre et fidélisation »). Il part par nlFournisseur : INFOLETTRE_FOURNISSEUR (« brevo » ou « resend ») et le secret
+ *      INFOLETTRE_CLE. Sans les deux : mode « non branché » : rien ne part, le numéro du mois est noté « non_branche » avec son
+ *      contenu et le nombre de destinataires, et le journal le dit une fois par mois.
+ *
+ * Numéro mensuel (nlMensuel, tâche horaire NL_CRON) : au plus un par mois, à partir du premier mardi, de 9 h à 16 h (heure du Québec),
+ * NL_LOT destinataires par passage. Contenu assemblé tout seul à partir de data/infolettre.json (fait par tools/build.py depuis
+ * src/guides) et du catalogue : le guide du mois (jamais présenté, ou mis à jour depuis), un conseil tiré d'un autre guide, une offre
+ * réelle du catalogue (nom et description ; jamais de montant dans le courriel : le prix se lit sur le site). Aucun guide à présenter : pas de numéro ce mois-là (« sans_contenu »). Aucun pixel de suivi,
+ * aucun lien de suivi. Chaque destinataire est pris une seule fois (nl_envois, clé primaire) AVANT l'envoi : jamais deux fois le même numéro.
+ *
+ * Désabonnement : le lien « Se désabonner » de l'infolettre est celui de desabo.js (site « _lms », en un clic : RFC 8058). L'exclusion
+ * prend effet tout de suite : chaque envoi relit desabonnements (NL_SQL_RETIRER en tête de chaque passage, et la jointure de la prise).
+ * Une nouvelle inscription confirmée APRÈS une exclusion vaut un nouveau consentement exprès, pour l'infolettre seulement.
+ * Retrait : l'adresse est effacée tout de suite (courriel NULL) ; restent l'empreinte et la preuve, CS_INFOLETTRE_PREUVE_ANS ans.
+ *
+ * Tous les noms de ce module commencent par « nl » ou « NL_ » (le Worker est assemblé en un seul fichier).
+ */
+
+const NL_ORIGINE = "https://api.lmsdigital.ca";
+const NL_SITE = "https://lmsdigital.ca";
+const NL_CRON = "43 * * * *";                // tâche horaire de l'infolettre et de la fidélisation (ses propres 50 sous-requêtes)
+const NL_LOT = 20;                           // destinataires par passage (un appel au fournisseur chacun)
+const NL_HEURES = [9, 16];                   // fenêtre d'envoi, heure du Québec
+const NL_LIMITE_10MIN = 5;                   // inscriptions par appareil sur 10 minutes
+const NL_LIMITE_JOUR = 20;                   // inscriptions par appareil sur 24 h
+const NL_RENVOI_MIN = 10;                    // même adresse : pas de nouveau courriel de confirmation avant 10 minutes
+const NL_CONFIRMATIONS_MAX = 3;              // courriels de confirmation par adresse tant qu'elle est en attente
+const NL_CATEGORIES = ["conseils", "site", "offres"];
+const NL_FOURNISSEURS = ["brevo", "resend"];
+const NL_FUSEAU = "America/Toronto";
+const NL_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,190}\.[a-z]{2,24}$/i;
+const NL_HEX = /^[0-9a-f]{32}$/;
+const NL_SOURCE = /^[a-z0-9][a-z0-9:\/._-]{0,79}$/;
+const NL_MAX_OCTETS = 4096;
+
+const NL_SQL_TABLES = [
+  "CREATE TABLE IF NOT EXISTS nl_abonnes (id TEXT PRIMARY KEY, empreinte TEXT NOT NULL UNIQUE, courriel TEXT, statut TEXT NOT NULL, source TEXT NOT NULL, cree TEXT NOT NULL, confirme_le TEXT, retire_le TEXT, maj TEXT NOT NULL, confirmations INTEGER NOT NULL DEFAULT 0, dernier_envoi TEXT)",
+  "CREATE INDEX IF NOT EXISTS idx_nl_abonnes_statut ON nl_abonnes (statut, cree)",
+  "CREATE TABLE IF NOT EXISTS nl_preuves (id INTEGER PRIMARY KEY AUTOINCREMENT, empreinte TEXT NOT NULL, quand TEXT NOT NULL, geste TEXT NOT NULL, source TEXT, version TEXT, texte TEXT, ip_hash TEXT)",
+  "CREATE INDEX IF NOT EXISTS idx_nl_preuves_empreinte ON nl_preuves (empreinte, quand)",
+  "CREATE TABLE IF NOT EXISTS nl_prefs (empreinte TEXT PRIMARY KEY, site INTEGER NOT NULL DEFAULT 1, offres INTEGER NOT NULL DEFAULT 1, maj TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS nl_limites (cle TEXT PRIMARY KEY, n INTEGER NOT NULL, expire TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS nl_numeros (numero TEXT PRIMARY KEY, etat TEXT NOT NULL, guide TEXT, conseil TEXT, offre TEXT, objet TEXT, fournisseur TEXT, cree TEXT NOT NULL, fini TEXT, destinataires INTEGER NOT NULL DEFAULT 0, envoyes INTEGER NOT NULL DEFAULT 0, echecs INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS nl_envois (numero TEXT NOT NULL, abonne TEXT NOT NULL, etat TEXT NOT NULL, quand TEXT NOT NULL, PRIMARY KEY (numero, abonne))"
+];
+// Limite par appareil : un compteur par fenêtre, pris de façon atomique (la ligne revient seulement si la place est prise).
+const NL_SQL_LIMITE = "INSERT INTO nl_limites (cle, n, expire) VALUES (?1, 1, ?2) ON CONFLICT(cle) DO UPDATE SET n = CASE WHEN nl_limites.expire < ?3 THEN 1 ELSE nl_limites.n + 1 END, " +
+  "expire = CASE WHEN nl_limites.expire < ?3 THEN excluded.expire ELSE nl_limites.expire END RETURNING n";
+const NL_SQL_ABONNE = "SELECT id, empreinte, courriel, statut, cree, confirme_le, retire_le, confirmations, dernier_envoi FROM nl_abonnes WHERE empreinte = ?1";
+const NL_SQL_ABONNE_ID = "SELECT id, empreinte, courriel, statut, cree, confirme_le, retire_le FROM nl_abonnes WHERE id = ?1";
+// Inscription : nouvelle ligne, ou retour « en attente » d'une adresse retirée ou jamais confirmée. Une adresse confirmée n'est pas touchée.
+const NL_SQL_INSCRIRE = "INSERT INTO nl_abonnes (id, empreinte, courriel, statut, source, cree, maj, confirmations, dernier_envoi) VALUES (?1, ?2, ?3, 'attente', ?4, ?5, ?5, 1, ?5) " +
+  "ON CONFLICT(empreinte) DO UPDATE SET courriel = excluded.courriel, statut = 'attente', source = excluded.source, maj = excluded.maj, retire_le = NULL, " +
+  "cree = CASE WHEN nl_abonnes.statut = 'retire' THEN excluded.cree ELSE nl_abonnes.cree END, " +
+  "confirmations = CASE WHEN nl_abonnes.statut = 'retire' THEN 1 ELSE nl_abonnes.confirmations + 1 END, dernier_envoi = excluded.dernier_envoi WHERE nl_abonnes.statut <> 'confirme'";
+const NL_SQL_PREUVE = "INSERT INTO nl_preuves (empreinte, quand, geste, source, version, texte, ip_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+const NL_SQL_CONFIRMER = "UPDATE nl_abonnes SET statut = 'confirme', confirme_le = ?2, maj = ?2 WHERE id = ?1 AND statut = 'attente' AND courriel IS NOT NULL";
+const NL_SQL_RETIRER_UN = "UPDATE nl_abonnes SET statut = 'retire', courriel = NULL, retire_le = ?2, maj = ?2 WHERE empreinte = ?1 AND statut <> 'retire'";
+// Exclusion de desabo.js (lien « Se désabonner », un clic, « Me retirer de tout », réponse « désabonner » notée) plus récente que la confirmation : retrait.
+const NL_SQL_RETIRER = "UPDATE nl_abonnes SET statut = 'retire', courriel = NULL, retire_le = ?1, maj = ?1 WHERE statut <> 'retire' AND EXISTS " +
+  "(SELECT 1 FROM desabonnements d WHERE d.site_id = '" + DSB_LMS + "' AND d.empreinte = nl_abonnes.empreinte AND d.quand >= COALESCE(nl_abonnes.confirme_le, nl_abonnes.cree))";
+const NL_SQL_PREFS = "SELECT (SELECT quand FROM desabonnements WHERE site_id = '" + DSB_LMS + "' AND empreinte = ?1) AS exclu, (SELECT site FROM nl_prefs WHERE empreinte = ?1) AS site, " +
+  "(SELECT offres FROM nl_prefs WHERE empreinte = ?1) AS offres, (SELECT statut FROM nl_abonnes WHERE empreinte = ?1) AS statut, (SELECT confirme_le FROM nl_abonnes WHERE empreinte = ?1) AS confirme_le";
+const NL_SQL_PREFS_ECRIRE = "INSERT INTO nl_prefs (empreinte, site, offres, maj) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(empreinte) DO UPDATE SET site = excluded.site, offres = excluded.offres, maj = excluded.maj";
+const NL_SQL_NUMERO = "SELECT numero, etat, guide, conseil, offre, objet, fournisseur, cree, destinataires, envoyes, echecs FROM nl_numeros WHERE numero = ?1";
+const NL_SQL_PRESENTES = "SELECT guide, MAX(cree) AS quand FROM nl_numeros WHERE etat IN ('en_cours', 'termine') AND guide IS NOT NULL GROUP BY guide";
+const NL_SQL_NB_CONFIRMES = "SELECT COUNT(*) AS n FROM nl_abonnes WHERE statut = 'confirme' AND courriel IS NOT NULL";
+const NL_SQL_NUMERO_CREER = "INSERT OR IGNORE INTO nl_numeros (numero, etat, guide, conseil, offre, objet, fournisseur, cree, destinataires) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+const NL_SQL_NUMERO_ETAT = "UPDATE nl_numeros SET etat = ?2, fournisseur = ?3, destinataires = ?4 WHERE numero = ?1";
+const NL_SQL_NUMERO_FINI = "UPDATE nl_numeros SET etat = 'termine', fini = ?2 WHERE numero = ?1 AND etat = 'en_cours'";
+const NL_SQL_NUMERO_COMPTER = "UPDATE nl_numeros SET envoyes = envoyes + ?2, echecs = echecs + ?3 WHERE numero = ?1";
+// Destinataires : confirmés avant la création du numéro, pas encore pris pour ce numéro, sans exclusion plus récente que leur confirmation.
+const NL_SQL_A_ENVOYER = "SELECT a.id, a.courriel, a.empreinte, a.confirme_le, (SELECT offres FROM nl_prefs p WHERE p.empreinte = a.empreinte) AS offres FROM nl_abonnes a " +
+  "WHERE a.statut = 'confirme' AND a.courriel IS NOT NULL AND NOT EXISTS (SELECT 1 FROM nl_envois e WHERE e.numero = ?1 AND e.abonne = a.id) " +
+  "AND NOT EXISTS (SELECT 1 FROM desabonnements d WHERE d.site_id = '" + DSB_LMS + "' AND d.empreinte = a.empreinte AND d.quand >= a.confirme_le) ORDER BY a.confirme_le, a.id LIMIT ?2";
+const NL_SQL_PRENDRE = "INSERT OR IGNORE INTO nl_envois (numero, abonne, etat, quand) VALUES (?1, ?2, 'en_cours', ?3)";
+const NL_SQL_NOTER = "UPDATE nl_envois SET etat = ?3, quand = ?4 WHERE numero = ?1 AND abonne = ?2";
+const NL_SQL_COMPTEURS = "SELECT (SELECT COUNT(*) FROM nl_abonnes WHERE statut = 'confirme') AS confirmes, (SELECT COUNT(*) FROM nl_abonnes WHERE statut = 'attente') AS attente, " +
+  "(SELECT COUNT(*) FROM nl_abonnes WHERE statut = 'retire') AS retires, (SELECT COUNT(*) FROM nl_envois WHERE etat = 'envoye' AND quand > ?1) AS envois_30j, " +
+  "(SELECT COUNT(*) FROM nl_prefs WHERE site = 0) AS sans_suivi, (SELECT COUNT(*) FROM nl_prefs WHERE offres = 0) AS sans_offres, (SELECT COUNT(*) FROM nl_preuves) AS preuves";
+const NL_SQL_NUMEROS = "SELECT numero, etat, guide, offre, fournisseur, cree, fini, destinataires, envoyes, echecs FROM nl_numeros ORDER BY numero DESC LIMIT 12";
+/** Purge quotidienne (nlPurger) : [SQL, paramètres] ; a = inscriptions jamais confirmées, p = preuves et retraits, m = maintenant, e = envois. */
+const NL_SQL_PURGE = [
+  ["DELETE FROM nl_abonnes WHERE statut = 'attente' AND cree < ?1", "a"],
+  ["DELETE FROM nl_abonnes WHERE statut = 'retire' AND retire_le < ?1", "p"],
+  ["DELETE FROM nl_preuves WHERE quand < ?1 AND empreinte NOT IN (SELECT empreinte FROM nl_abonnes WHERE statut = 'confirme')", "p"],
+  ["DELETE FROM nl_preuves WHERE geste = 'demande' AND quand < ?1 AND empreinte NOT IN (SELECT empreinte FROM nl_abonnes)", "a"],
+  ["DELETE FROM nl_limites WHERE expire < ?1", "m"],
+  ["DELETE FROM nl_envois WHERE quand < ?1", "e"]
+];
+
+async function nlLot(env, q) {
+  if (typeof env.DB.batch === "function") return env.DB.batch(q);
+  const out = []; for (const x of q) out.push(await x.all()); return out;
+}
+const nlLignes = r => (r && r.results) || [];
+/** Tables et index : appelé par assurerTables (index.js › creerTables), en un seul aller-retour. */
+async function nlTables(env) { await nlLot(env, NL_SQL_TABLES.map(s => env.DB.prepare(s))); }
+
+/* ------------------------------------------------------------------ signatures et liens */
+const nlHex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+const nlCles = new Map();
+async function nlSigner(env, texte) {
+  const secret = String((env && env.SEL_IP) || "");
+  if (!secret) return "";
+  let k = nlCles.get(secret);
+  if (!k) {
+    k = await crypto.subtle.importKey("raw", new TextEncoder().encode("infolettre|" + secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    if (nlCles.size > 4) nlCles.clear();
+    nlCles.set(secret, k);
+  }
+  return nlHex(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(texte))).slice(0, 32);
+}
+const nlEgal = (a, b) => { if (a.length !== b.length || !a.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+const nlSec = (maintenant, jours) => Math.floor(+maintenant / 1000) + jours * 86400;
+/** Lien de confirmation (valide CS_INFOLETTRE_ATTENTE_JOURS jours). "" sans secret SEL_IP. */
+async function nlLienConfirmer(env, id, maintenant = Date.now()) {
+  if (!env.SEL_IP || !NL_HEX.test(String(id))) return "";
+  const x = nlSec(maintenant, CS_INFOLETTRE_ATTENTE_JOURS);
+  return `${NL_ORIGINE}/infolettre/confirmer?i=${id}&x=${x}&t=${await nlSigner(env, `confirmer|${id}|${x}`)}`;
+}
+/** Lien du centre de préférences d'une adresse (valide DSB_JOURS jours, comme le lien de désabonnement). "" sans secret ou sans adresse. */
+async function nlLienPreferences(env, courriel, maintenant = Date.now()) {
+  if (!env || !env.SEL_IP || !String(courriel || "").trim()) return "";
+  const e = await dsbEmpreinte(courriel), x = nlSec(maintenant, DSB_JOURS);
+  return `${NL_ORIGINE}/preferences?e=${e}&x=${x}&t=${await nlSigner(env, `preferences|${e}|${x}`)}`;
+}
+async function nlVerifier(env, p, quoi, cle) {
+  const v = p.get(cle) || "", x = p.get("x") || "", t = p.get("t") || "";
+  if (!NL_HEX.test(v) || !/^\d{9,11}$/.test(x) || !NL_HEX.test(t)) return { erreur: "invalide" };
+  if (!nlEgal(await nlSigner(env, `${quoi}|${v}|${x}`), t)) return { erreur: "invalide" };
+  if (Number(x) * 1000 < Date.now()) return { erreur: "expire" };
+  return { v };
+}
+
+/* ------------------------------------------------------------------ pages publiques (aucun script, aucun témoin) */
+const nlEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const NL_STYLE = `:root{color-scheme:light;--bg:#F4F1EA;--card:#fff;--ink:#14161A;--mut:#5C5C66;--line:#E3DFD5;--ac:#FF5B23;--acd:#C2410C;--ok:#18794E;--oks:#E9F6EF;--err:#A11A1F;--errs:#FDECEC}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:580px;margin:0 auto;padding:clamp(20px,6vh,64px) 16px 40px}.carte{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:clamp(20px,5vw,34px)}
+h1{font-size:clamp(24px,6vw,32px);line-height:1.12;letter-spacing:-.02em;margin:2px 0 12px}p{margin:10px 0}.mut{color:var(--mut)}.small{font-size:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:8px 28px;border-radius:999px;border:0;background:var(--ac);color:#14161A;font:inherit;font-weight:700;cursor:pointer;margin-top:10px}
+.btn.sec{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}:focus-visible{outline:3px solid var(--acd);outline-offset:2px}
+.etat{background:var(--oks);color:var(--ok);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}.err{background:var(--errs);color:var(--err);border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:700}
+fieldset{border:0;padding:0;margin:16px 0 6px}legend{font-weight:700;padding:0;margin-bottom:6px}label.ch{display:grid;grid-template-columns:28px 1fr;gap:4px 10px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
+label.ch input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--acd)}label.ch b{display:block}label.ch span{grid-column:2;color:var(--mut);font-size:14px}
+hr{border:0;border-top:1px solid var(--line);margin:22px 0 8px}a{color:var(--acd)}footer{margin-top:16px;text-align:center;font-size:13px;color:var(--mut)}footer a{color:inherit}`;
+const NL_POLITIQUE = NL_SITE + "/confidentialite.html#infolettre";
+function nlPage(titre, corps, status = 200) {
+  const nonce = nlHex(crypto.getRandomValues(new Uint8Array(16)));
+  const html = `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">` +
+    `<title>${nlEsc(titre)}</title><style nonce="${nonce}">${NL_STYLE}</style></head><body><main><div class="carte">${corps}</div>` +
+    `<footer><a href="${NL_SITE}">LMS Digital</a> · 13952983 Canada inc., 1 Lanctot, Gatineau (Québec) J8Y 1B5 · <a href="${NL_POLITIQUE}">Politique de confidentialité</a></footer></main></body></html>`;
+  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin",
+    "Content-Security-Policy": `default-src 'none'; style-src 'nonce-${nonce}'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'` } });
+}
+const nlJson = (data, status = 200, extra = {}) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...extra } });
+const nlDate = iso => { try { return new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: NL_FUSEAU }).format(new Date(iso)); } catch { return ""; } };
+const NL_AUTRE_MOYEN = "Vous pouvez aussi écrire à info@lmsdigital.ca : votre demande sera traitée dans les 10 jours ouvrables.";
+const nlLienMort = (v, quoi) => v.erreur === "expire"
+  ? nlPage("Lien expiré", `<p class="err" role="alert">Lien expiré</p><h1>Ce lien a expiré</h1><p>${nlEsc(quoi)}</p><p class="mut small">${nlEsc(NL_AUTRE_MOYEN)}</p>`, 410)
+  : nlPage("Lien invalide", `<p class="err" role="alert">Lien invalide</p><h1>Ce lien n'est pas valide</h1><p>Il est incomplet ou a été modifié (un logiciel de courriel coupe parfois les longues adresses).</p><p class="mut small">${nlEsc(NL_AUTRE_MOYEN)}</p>`, 400);
+
+/* ------------------------------------------------------------------ inscription */
+function nlOrigines(env) { return String(env.ALLOWED_ORIGINS || "").split(",").map(s => s.trim()).filter(Boolean); }
+function nlCors(req, env) {
+  const o = req.headers.get("Origin") || "";
+  if (!nlOrigines(env).includes(o)) return null;
+  return { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400", "Vary": "Origin" };
+}
+const NL_MESSAGES = {
+  envoye: "Vérifiez vos courriels : un lien de confirmation vous attend. Il est valide 7 jours ; sans confirmation, votre adresse est effacée.",
+  courriel: "Écrivez une adresse courriel valide.",
+  consentement: "Cochez la case pour recevoir l'infolettre : sans votre accord, nous n'envoyons rien.",
+  version: "Le texte de la case a changé : rechargez la page, puis recommencez.",
+  limite: "Trop de demandes pour le moment. Réessayez dans quelques minutes.",
+  indisponible: "L'inscription n'est pas disponible pour le moment. Réessayez plus tard."
+};
+/** Courriel de confirmation (transactionnel : demandé à l'instant). */
+function nlCourrielConfirmation(cfg, lien) {
+  return { objet: "Confirmez votre inscription à l'infolettre de LMS Digital", corps: [
+    "Bonjour,", "",
+    "Vous avez demandé à recevoir l'infolettre de LMS Digital : au plus un courriel par mois, avec un guide, un conseil pratique et une offre de LMS Digital.", "",
+    "Pour confirmer, ouvrez ce lien, puis appuyez sur « Confirmer mon inscription » :", lien, "",
+    `Ce lien est valide ${CS_INFOLETTRE_ATTENTE_JOURS} jours. Vous n'avez rien demandé ? Ignorez ce courriel : sans confirmation, votre adresse est effacée après ${CS_INFOLETTRE_ATTENTE_JOURS} jours et vous ne recevrez rien d'autre.`, "",
+    "L'équipe LMS Digital"].join("\n") };
+}
+async function nlInscrire(req, env, ctx, o) {
+  const formulaire = !/application\/json/i.test(req.headers.get("Content-Type") || "");
+  const cors = nlCors(req, env);
+  // Réponse : JSON au script du site ; formulaire sans script : une page (aucun script, aucun témoin), avec le retour au site.
+  const rep = (etat, status) => formulaire
+    ? nlPage(etat === "envoye" ? "Vérifiez vos courriels" : "Inscription à l'infolettre", (etat === "envoye"
+      ? `<p class="etat" role="status">Presque fini</p><h1>Vérifiez vos courriels</h1><p>${nlEsc(NL_MESSAGES.envoye)}</p>`
+      : `<p class="err" role="alert">Inscription non faite</p><h1>L'inscription n'est pas faite</h1><p>${nlEsc(NL_MESSAGES[etat])}</p>`) +
+      `<p><a href="${NL_SITE}/infolettre/">Revenir à lmsdigital.ca</a></p>`, status)
+    : nlJson(etat === "envoye" ? { ok: true, message: NL_MESSAGES.envoye } : { ok: false, etat, erreur: NL_MESSAGES[etat] }, status, cors || {});
+  if (!cors) return nlJson({ ok: false, erreur: "Origine non permise." }, 403);
+  const brut = await fiLireBorne(req, NL_MAX_OCTETS);
+  if (brut == null) return rep("courriel", 413);
+  let b = {};
+  try { b = formulaire ? Object.fromEntries(new URLSearchParams(brut)) : JSON.parse(brut); } catch { b = {}; }
+  if (!b || typeof b !== "object" || Array.isArray(b)) b = {};
+  const cfg = o.fidelite.consentement;
+  if (typeof b.site_web === "string" && b.site_web.trim()) return rep("envoye", 200);          // champ piège rempli : un robot ; rien n'est gardé
+  const courriel = typeof b.courriel === "string" ? b.courriel.trim().toLowerCase() : "";
+  if (!NL_COURRIEL.test(courriel) || /@lmsdigital\.ca$/.test(courriel)) return rep("courriel", 400);
+  if (!(b.consentement === true || b.consentement === "1" || b.consentement === "on")) return rep("consentement", 400);
+  if (String(b.version || "") !== cfg.version) return rep("version", 409);                     // la preuve garde le texte que la personne a vu
+  if (!env.ZEPTO_TOKEN || !env.SEL_IP) return rep("indisponible", 503);                        // sans courriel de confirmation, pas d'inscription
+  const source = typeof b.source === "string" && NL_SOURCE.test(b.source.trim().toLowerCase()) ? b.source.trim().toLowerCase() : "site";
+  await o.assurerTables(env);
+  const maintenant = new Date(), iso = maintenant.toISOString(), P = s => env.DB.prepare(s);
+  const ip = await o.hacher(fiIp(req), env.SEL_IP), e = await dsbEmpreinte(courriel);
+  const dans = min => new Date(+maintenant + min * 6e4).toISOString();
+  const r1 = await nlLot(env, [P(NL_SQL_LIMITE).bind("10|" + ip, dans(10), iso), P(NL_SQL_LIMITE).bind("j|" + ip, dans(1440), iso), P(NL_SQL_ABONNE).bind(e)]);
+  const n10 = (nlLignes(r1[0])[0] || {}).n || 0, nj = (nlLignes(r1[1])[0] || {}).n || 0, a = nlLignes(r1[2])[0] || null;
+  if (n10 > NL_LIMITE_10MIN || nj > NL_LIMITE_JOUR) return rep("limite", 429);
+  // Déjà inscrite : rien à faire. En attente : pas plus de NL_CONFIRMATIONS_MAX courriels, ni deux en NL_RENVOI_MIN minutes
+  // (personne ne peut se servir du formulaire pour inonder la boîte de quelqu'un d'autre). Même réponse dans tous les cas.
+  if (a && a.statut === "confirme") return rep("envoye", 200);
+  if (a && a.statut === "attente" && (a.confirmations >= NL_CONFIRMATIONS_MAX || (a.dernier_envoi && Date.parse(a.dernier_envoi) > +maintenant - NL_RENVOI_MIN * 6e4))) return rep("envoye", 200);
+  const id = a ? a.id : nlHex(crypto.getRandomValues(new Uint8Array(16)));
+  await nlLot(env, [P(NL_SQL_INSCRIRE).bind(id, e, courriel, source, iso), P(NL_SQL_PREUVE).bind(e, iso, "demande", source, cfg.version, cfg.texte, ip)]);
+  const m = nlCourrielConfirmation(cfg, await nlLienConfirmer(env, id, +maintenant));
+  const r = await o.envoyerCourriel(env, { a: courriel, objet: m.objet, corps: m.corps, priorite: "normal", public: true, differer: false, desabo: { site: DSB_LMS, type: "lms_infolettre_confirmation" } }).catch(() => null);
+  if (!r || !r.ok) { console.log("Infolettre : courriel de confirmation non parti (" + ((r && (r.plafond ? "plafond du jour" : r.status)) || "erreur") + ")."); return rep("indisponible", 503); }
+  return rep("envoye", 200);
+}
+
+/* ------------------------------------------------------------------ confirmation */
+async function nlConfirmer(req, env, o) {
+  if (!["GET", "HEAD", "POST"].includes(req.method)) return nlPage("Méthode non permise", "<h1>Méthode non permise</h1>", 405);
+  const url = new URL(req.url), v = await nlVerifier(env, url.searchParams, "confirmer", "i");
+  if (v.erreur) return nlLienMort(v, `Le lien de confirmation est valide ${CS_INFOLETTRE_ATTENTE_JOURS} jours. Recommencez l'inscription sur lmsdigital.ca : un nouveau lien vous sera envoyé.`);
+  await o.assurerTables(env);
+  const P = s => env.DB.prepare(s), iso = new Date().toISOString();
+  let a = await P(NL_SQL_ABONNE_ID).bind(v.v).first();
+  const absent = () => nlPage("Inscription introuvable", `<p class="err" role="alert">Inscription introuvable</p><h1>Cette inscription n'existe plus</h1>` +
+    `<p>Elle a été effacée (jamais confirmée après ${CS_INFOLETTRE_ATTENTE_JOURS} jours) ou retirée. Pour vous inscrire de nouveau : <a href="${NL_SITE}/infolettre/">lmsdigital.ca/infolettre</a>.</p>`, 404);
+  if (!a || a.statut === "retire" || !a.courriel) return absent();
+  const prefs = await nlLienPreferences(env, a.courriel);
+  const fait = () => nlPage("Inscription confirmée", `<p class="etat" role="status">C'est confirmé</p><h1>Vous êtes inscrit à l'infolettre</h1>` +
+    `<p>Vous recevrez au plus un courriel par mois : un guide, un conseil pratique et une offre de LMS Digital.</p>` +
+    `<p><a href="${nlEsc(prefs)}">Choisir ce que vous recevez</a></p><p><a href="${NL_SITE}/guides/">Lire les guides déjà parus</a></p>` +
+    `<p class="mut small">Chaque envoi contient un lien pour vous désabonner en un clic.</p>`);
+  if (a.statut === "confirme") return fait();
+  if (req.method !== "POST") return nlPage("Confirmer mon inscription", `<p class="mut small">L'infolettre de LMS Digital</p><h1>Confirmer mon inscription</h1>` +
+    `<p>${nlEsc(o.fidelite.consentement.texte)}</p><form method="post" action="${nlEsc("/infolettre/confirmer" + url.search)}"><button class="btn">Confirmer mon inscription</button></form>` +
+    `<p class="mut small">Vous n'avez rien demandé ? Fermez cette page : sans confirmation, votre adresse est effacée après ${CS_INFOLETTRE_ATTENTE_JOURS} jours.</p>`);
+  await fiLireBorne(req, 2048);
+  const ip = env.SEL_IP ? await o.hacher(fiIp(req), env.SEL_IP) : null, cfg = o.fidelite.consentement;
+  const r = await nlLot(env, [P(NL_SQL_CONFIRMER).bind(a.id, iso), P(NL_SQL_PREUVE).bind(a.empreinte, iso, "confirmation", "lien du courriel", cfg.version, cfg.texte, ip)]);
+  if (!(r[0] && r[0].meta && r[0].meta.changes)) { a = await P(NL_SQL_ABONNE_ID).bind(v.v).first(); if (!a || a.statut !== "confirme") return absent(); }
+  console.log("Infolettre : inscription confirmée.");                                          // jamais l'adresse au journal
+  return fait();
+}
+
+/* ------------------------------------------------------------------ centre de préférences */
+async function nlPreferences(req, env, o) {
+  if (!["GET", "HEAD", "POST"].includes(req.method)) return nlPage("Méthode non permise", "<h1>Méthode non permise</h1>", 405);
+  const url = new URL(req.url), v = await nlVerifier(env, url.searchParams, "preferences", "e");
+  if (v.erreur) return nlLienMort(v, "Le lien du courriel le plus récent marche toujours.");
+  await o.assurerTables(env);
+  const P = s => env.DB.prepare(s), e = v.v, action = "/preferences" + url.search, cats = Object.fromEntries(o.fidelite.categories.map(c => [c.id, c]));
+  let message = "";
+  if (req.method === "POST") {
+    const f = new URLSearchParams((await fiLireBorne(req, 2048)) || ""), iso = new Date().toISOString();
+    const ip = env.SEL_IP ? await o.hacher(fiIp(req), env.SEL_IP) : null;
+    if (f.get("geste") === "tout") {
+      // Retrait de tout : l'exclusion de desabo.js (lue avant chaque courriel non essentiel de LMS) et le retrait de l'infolettre, tout de suite.
+      await nlLot(env, [P(DSB_SQL_NOTER).bind(DSB_LMS, e, iso, "preferences"), P(NL_SQL_RETIRER_UN).bind(e, iso), P(NL_SQL_PREFS_ECRIRE).bind(e, 0, 0, iso),
+        P(NL_SQL_PREUVE).bind(e, iso, "retrait", "centre de préférences : tout", null, null, ip)]);
+      console.log("Préférences : retrait de tout.");
+    } else {
+      const x = (await P(NL_SQL_PREFS).bind(e).first()) || {};
+      if (!x.exclu) {
+        const lot = [P(NL_SQL_PREFS_ECRIRE).bind(e, f.get("site") ? 1 : 0, f.get("offres") ? 1 : 0, iso)];
+        if (x.statut === "confirme" && !f.get("conseils")) lot.push(P(NL_SQL_RETIRER_UN).bind(e, iso), P(NL_SQL_PREUVE).bind(e, iso, "retrait", "centre de préférences : conseils", null, null, ip));
+        else lot.push(P(NL_SQL_PREUVE).bind(e, iso, "preferences", `site=${f.get("site") ? 1 : 0} offres=${f.get("offres") ? 1 : 0}`, null, null, ip));
+        await nlLot(env, lot);
+        message = `<p class="etat" role="status">C'est enregistré</p>`;
+      }
+    }
+  }
+  const x = (await P(NL_SQL_PREFS).bind(e).first()) || {};
+  if (x.exclu) return nlPage("Vous êtes retiré de tout", `<p class="etat" role="status">C'est fait</p><h1>Vous ne recevez plus rien de non essentiel</h1>` +
+    `<p>Depuis le ${nlEsc(nlDate(x.exclu))}, LMS Digital ne vous envoie plus ni infolettre, ni suivi, ni offre, ni rappel. C'est en vigueur tout de suite.</p>` +
+    `<p class="mut small">Les messages nécessaires à un service en cours continuent : factures, paiements, liens que vous demandez et avis exigés par la loi.</p>` +
+    `<p class="mut small">Nous gardons seulement une empreinte de votre adresse courriel (pas l'adresse elle-même) : c'est ce qui nous empêche de vous écrire de nouveau. Pour revenir : <a href="${NL_SITE}/infolettre/">lmsdigital.ca/infolettre</a>.</p>`);
+  const inscrit = x.statut === "confirme";
+  const ligne = (id, coche, extra = "") => `<label class="ch"><input type="checkbox" name="${id}" value="1"${coche ? " checked" : ""}${extra}><b>${nlEsc(cats[id].nom)}</b><span>${nlEsc(cats[id].texte)}</span></label>`;
+  return nlPage("Vos préférences · LMS Digital", `${message}<p class="mut small">LMS Digital</p><h1>Ce que vous recevez</h1>` +
+    `<form method="post" action="${nlEsc(action)}"><fieldset><legend>Cochez ce que vous voulez recevoir</legend>` +
+    (inscrit ? ligne("conseils", true) : `<p class="mut small">Conseils mensuels : vous n'êtes pas inscrit à l'infolettre. <a href="${NL_SITE}/infolettre/">S'inscrire</a></p>`) +
+    ligne("site", x.site == null ? true : Number(x.site) === 1) + ligne("offres", x.offres == null ? true : Number(x.offres) === 1) +
+    `</fieldset><button class="btn">Enregistrer mes choix</button></form>` +
+    `<p class="mut small">Le rapport mensuel d'un site hébergé et le rappel d'une soumission s'arrêtent avec « Me retirer de tout ».</p><hr>` +
+    `<form method="post" action="${nlEsc(action)}"><input type="hidden" name="geste" value="tout"><button class="btn sec">Me retirer de tout</button></form>` +
+    `<p class="mut small">Les messages nécessaires à un service en cours continuent : factures, paiements, liens que vous demandez et avis exigés par la loi. Aucun témoin sur cette page.</p>`);
+}
+
+/* ------------------------------------------------------------------ fournisseur d'envoi promotionnel (interface unique) */
+const nlTexteErreur = async r => { try { const j = await r.json(); return String(j.message || j.error || j.name || "").slice(0, 200); } catch { return ""; } };
+const NL_ADAPTATEURS = {
+  // Brevo : POST https://api.brevo.com/v3/smtp/email, en-tête « api-key » ; 201 { messageId }.
+  brevo: async (env, m) => {
+    const r = await fetch(env.INFOLETTRE_API || "https://api.brevo.com/v3/smtp/email", { method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "api-key": String(env.INFOLETTRE_CLE).trim() },
+      body: JSON.stringify({ sender: { email: m.de, name: m.deNom }, to: [{ email: m.a }], replyTo: { email: m.repondreA, name: m.deNom }, subject: m.objet, htmlContent: m.html, textContent: m.texte,
+        headers: m.entetes || {}, tags: [m.etiquette] }) });
+    return { ok: r.ok, status: r.status, detail: r.ok ? "" : await nlTexteErreur(r) };
+  },
+  // Resend : POST https://api.resend.com/emails, « Authorization: Bearer » ; Idempotency-Key : jamais deux fois le même envoi.
+  resend: async (env, m) => {
+    const r = await fetch(env.INFOLETTRE_API || "https://api.resend.com/emails", { method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + String(env.INFOLETTRE_CLE).trim(), ...(m.idem ? { "Idempotency-Key": m.idem } : {}) },
+      body: JSON.stringify({ from: `${m.deNom} <${m.de}>`, to: [m.a], reply_to: m.repondreA, subject: m.objet, html: m.html, text: m.texte, headers: m.entetes || {}, tags: [{ name: "type", value: m.etiquette }] }) });
+    return { ok: r.ok, status: r.status, detail: r.ok ? "" : await nlTexteErreur(r) };
+  }
+};
+/**
+ * Le fournisseur des envois promotionnels : { nom, branche, envoyer(m) }. m : { a, objet, texte, html, entetes, etiquette, idem }.
+ * Non branché (INFOLETTRE_FOURNISSEUR absent ou inconnu, ou secret INFOLETTRE_CLE absent) : envoyer ne fait AUCUN appel réseau et rend
+ * { ok: false, non_branche: true }. Typographie québécoise appliquée ici, comme pour ZeptoMail (index.js › envoyerZepto).
+ */
+function nlFournisseur(env, courriels) {
+  const nom = String(env.INFOLETTRE_FOURNISSEUR || "").trim().toLowerCase(), f = NL_ADAPTATEURS[nom];
+  const branche = !!(f && env.INFOLETTRE_CLE);
+  return { nom: f ? nom : "", branche, async envoyer(m) {
+    if (!branche) return { ok: false, non_branche: true };
+    const exp = (courriels && courriels.expediteur) || {};
+    try {
+      return await f(env, { ...m, objet: typoTexte(m.objet), texte: typoTexte(m.texte), html: typoHtml(m.html), de: exp.adresse || "info@lmsdigital.ca", deNom: exp.nom || "LMS Digital", repondreA: exp.repondre_a || exp.adresse || "info@lmsdigital.ca" });
+    } catch (e) { return { ok: false, status: 0, detail: String((e && e.message) || e).slice(0, 200) }; }
+  } };
+}
+
+/* ------------------------------------------------------------------ contenu du numéro */
+const NL_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+let NL_FMT = null;
+/** Date et heure du Québec : { jour: "AAAA-MM-JJ", mois: "AAAA-MM", h, jsem (0 = dimanche), j }. */
+function nlQuand(d = new Date()) {
+  const f = NL_FMT || (NL_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: NL_FUSEAU, year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", hourCycle: "h23", weekday: "short" }));
+  const p = Object.fromEntries(f.formatToParts(d).map(x => [x.type, x.value]));
+  return { jour: `${p.year}-${p.month}-${p.day}`, mois: `${p.year}-${p.month}`, h: Number(p.hour), j: Number(p.day), jsem: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday) };
+}
+/** Le premier mardi du mois est-il arrivé ? (j : jour du mois, jsem : jour de la semaine d'aujourd'hui) */
+const nlApresPremierMardi = q => q.j >= 1 + ((2 - ((q.jsem - (q.j - 1)) % 7 + 7) % 7 + 7) % 7);
+const nlNomMois = mois => { const [a, m] = String(mois).split("-"); return `${NL_MOIS[Number(m) - 1]} ${a}`; };
+/**
+ * Choix du contenu d'un mois. guides : data/infolettre.json › guides ; presentes : { cle du guide: date ISO de son dernier numéro }.
+ * Guide : jamais présenté, ou mis à jour (maj) depuis ; le plus récent d'abord (publie, puis ordre). Aucun : null (pas de numéro).
+ * Conseil : celui d'un AUTRE guide, à tour de rôle. Offre : un forfait du catalogue, à tour de rôle (liste de data/fidelite.json).
+ */
+function nlChoisir(guides, presentes, cat, cfg, mois, maintenant = new Date()) {
+  const dus = (guides || []).filter(g => !presentes[g.cle] || String(g.maj || "") > String(presentes[g.cle]).slice(0, 10))
+    .sort((a, b) => String(b.publie).localeCompare(String(a.publie)) || (a.ordre || 99) - (b.ordre || 99));
+  const guide = dus[0];
+  if (!guide) return null;
+  const [an, m] = mois.split("-").map(Number), tour = an * 12 + (m - 1);
+  const avecConseil = guides.filter(g => g.cle !== guide.cle && g.conseil && g.conseil.texte);
+  const conseil = avecConseil.length ? avecConseil[tour % avecConseil.length] : null;
+  // Forfaits de la liste de data/fidelite.json encore au catalogue ; aucun (catalogue refait) : tous les forfaits du catalogue.
+  const voulus = ((cfg.infolettre && cfg.infolettre.offres) || []).map(id => (cat.forfaits || []).find(f => f.id === id)).filter(Boolean);
+  const forfaits = voulus.length ? voulus : (cat.forfaits || []);
+  const f = forfaits.length ? forfaits[tour % forfaits.length] : null;
+  const offre = f ? { id: f.id, nom: f.nom, texte: f.texte } : null;       // jamais de montant ici : le prix se lit sur le site, toujours à jour
+  return { guide, conseil, offre };
+}
+const NL_HTML_STYLE = "margin:0;padding:0;background:#F4F1EA;color:#14161A;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55";
+/**
+ * Le numéro : { objet, texte, html }. c : nlChoisir ; liens : { prefs, desabo } ; avecOffre : faux si la personne a décoché « Offres ».
+ * Sobre : une colonne, aucune image, aucun suivi. Identification de l'expéditeur, raison de l'envoi, préférences et désabonnement
+ * dans le pied (LCAP, art. 6(2) et 11).
+ */
+function nlNumero(c, mois, liens, { avecOffre = true, inscrit = "" } = {}) {
+  const g = c.guide, k = c.conseil, f = avecOffre ? c.offre : null, url = p => NL_SITE + "/" + p;
+  const titreMois = nlNomMois(mois), noteF = "Son prix du jour est affiché sur le site.";
+  const raison = `Vous recevez ce courriel parce que vous vous êtes inscrit à l'infolettre de LMS Digital${inscrit ? " le " + nlDate(inscrit) : ""}.`;
+  const texte = [
+    `L'infolettre de LMS Digital · ${titreMois}`, "",
+    "LE GUIDE DU MOIS", g.titre, g.resume, `${g.lecture} min de lecture : ${url(g.chemin)}`, "",
+    ...(k ? ["LE CONSEIL DU MOIS", k.conseil.titre ? `${k.conseil.titre} ${k.conseil.texte}` : k.conseil.texte, `Tiré du guide « ${k.titre} » : ${url(k.chemin)}`, ""] : []),
+    ...(f ? ["L'OFFRE DU MOIS", `Forfait ${f.nom}`, f.texte, `${noteF} Les forfaits et leurs prix : ${url("forfaits/")}`, ""] : []),
+    "—", LMS_IDENT, raison,
+    liens.prefs ? `Choisir ce que vous recevez : ${liens.prefs}` : null,
+    liens.desabo ? `Se désabonner : ${liens.desabo}` : "Pour vous désabonner, répondez « désabonner » à ce courriel.",
+    `Politique de confidentialité : ${NL_SITE}/confidentialite.html`
+  ].filter(x => x !== null).join("\n");
+  const e = nlEsc, bloc = (sur, titre, corps, lien, libelle) => `<tr><td style="padding:26px 28px 6px;border-top:1px solid #E3DFD5">` +
+    `<p style="margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#5C5C66">${e(sur)}</p>` +
+    `<h2 style="margin:0 0 8px;font-size:22px;line-height:1.2;letter-spacing:-.01em">${titre}</h2>${corps}` +
+    `<p style="margin:14px 0 22px"><a href="${e(lien)}" style="color:#C2410C;font-weight:700">${e(libelle)}</a></p></td></tr>`;
+  const p = t => `<p style="margin:0 0 8px">${e(t)}</p>`;
+  const html = `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e("L'infolettre de LMS Digital · " + titreMois)}</title></head>` +
+    `<body style="${NL_HTML_STYLE}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F1EA"><tr><td align="center" style="padding:24px 12px">` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:16px;text-align:left">` +
+    `<tr><td style="padding:28px 28px 22px"><p style="margin:0;font-size:14px;color:#5C5C66">LMS Digital · ${e(titreMois)}</p>` +
+    `<h1 style="margin:6px 0 0;font-size:30px;line-height:1.08;letter-spacing:-.02em">L'infolettre</h1></td></tr>` +
+    bloc("Le guide du mois", e(g.titre), p(g.resume) + `<p style="margin:0;color:#5C5C66;font-size:14px">${e(g.lecture + " min de lecture")}</p>`, url(g.chemin), "Lire le guide") +
+    (k ? bloc("Le conseil du mois", e(k.conseil.titre || "À retenir"), p(k.conseil.texte), url(k.chemin), "Tiré du guide « " + k.titre + " »") : "") +
+    (f ? bloc("L'offre du mois", e(`Forfait ${f.nom}`), p(f.texte) + `<p style="margin:0;color:#5C5C66;font-size:14px">${e(noteF)}</p>`, url("forfaits/"), "Voir les forfaits et leurs prix") : "") +
+    `<tr><td style="padding:22px 28px 28px;border-top:1px solid #E3DFD5;font-size:13px;line-height:1.5;color:#5C5C66">` +
+    LMS_IDENT.split("\n").map(l => `<p style="margin:0">${e(l)}</p>`).join("") + `<p style="margin:10px 0 0">${e(raison)}</p><p style="margin:10px 0 0">` +
+    (liens.prefs ? `<a href="${e(liens.prefs)}" style="color:#5C5C66">Choisir ce que vous recevez</a> · ` : "") +
+    (liens.desabo ? `<a href="${e(liens.desabo)}" style="color:#5C5C66">Se désabonner</a> · ` : "") +
+    `<a href="${NL_SITE}/confidentialite.html" style="color:#5C5C66">Politique de confidentialité</a></p></td></tr></table></td></tr></table></body></html>`;
+  return { objet: `${g.titre} · L'infolettre de LMS Digital, ${titreMois}`, texte, html };
+}
+
+/* ------------------------------------------------------------------ numéro mensuel (tâche horaire) */
+/**
+ * Un passage. o : { catalogue, courriels, fidelite, guides (data/infolettre.json › guides) }. Rend un bilan sans donnée nominative.
+ * Sous-requêtes : 1 (retraits, numéro, guides déjà présentés, nombre d'inscrits) + 1 (création ou état) + 1 (prise du lot) + NL_LOT + 1 (notes).
+ */
+async function nlMensuel(env, o, maintenant = new Date()) {
+  const q = nlQuand(maintenant), iso = maintenant.toISOString(), P = s => env.DB.prepare(s);
+  const r0 = await nlLot(env, [P(NL_SQL_RETIRER).bind(iso), P(NL_SQL_NUMERO).bind(q.mois), P(NL_SQL_PRESENTES), P(NL_SQL_NB_CONFIRMES)]);
+  const retires = (r0[0] && r0[0].meta && r0[0].meta.changes) || 0;
+  let num = nlLignes(r0[1])[0] || null;
+  const nb = (nlLignes(r0[3])[0] || {}).n || 0, base = retires ? { retires } : {};
+  if (num && ["termine", "sans_contenu"].includes(num.etat)) return { ...base, numero: q.mois, etat: num.etat };
+  if (!nlApresPremierMardi(q)) return { ...base, saute: "avant_premier_mardi" };
+  if (q.h < NL_HEURES[0] || q.h >= NL_HEURES[1]) return { ...base, saute: "hors_heures" };
+  const presentes = Object.fromEntries(nlLignes(r0[2]).map(x => [x.guide, x.quand]));
+  const four = nlFournisseur(env, o.courriels);
+  let c;
+  if (!num) {
+    c = nlChoisir(o.guides, presentes, o.catalogue, o.fidelite, q.mois, maintenant);
+    if (!c) { await P(NL_SQL_NUMERO_CREER).bind(q.mois, "sans_contenu", null, null, null, null, four.nom || null, iso, nb).run(); console.log(`Infolettre ${q.mois} : aucun guide nouveau ou mis à jour, pas de numéro ce mois-ci.`); return { ...base, numero: q.mois, etat: "sans_contenu" }; }
+    const etat = !four.branche ? "non_branche" : nb ? "en_cours" : "termine";
+    const objet = nlNumero(c, q.mois, {}).objet;
+    await P(NL_SQL_NUMERO_CREER).bind(q.mois, etat, c.guide.cle, c.conseil ? c.conseil.cle : null, c.offre ? c.offre.id : null, objet, four.nom || null, iso, nb).run();
+    if (etat === "non_branche") console.log(`Infolettre ${q.mois} : fournisseur d'envoi non branché (INFOLETTRE_FOURNISSEUR, INFOLETTRE_CLE). Rien n'est parti : ${nb} destinataire(s), guide « ${c.guide.cle} ».`);
+    if (etat !== "en_cours") return { ...base, numero: q.mois, etat, destinataires: nb, guide: c.guide.cle };
+    num = { numero: q.mois, etat, guide: c.guide.cle, conseil: c.conseil ? c.conseil.cle : null, offre: c.offre ? c.offre.id : null, cree: iso };
+  } else {
+    if (!four.branche) return { ...base, numero: q.mois, etat: "non_branche", destinataires: nb };
+    if (num.etat === "non_branche") await P(NL_SQL_NUMERO_ETAT).bind(q.mois, "en_cours", four.nom, nb).run();      // branché depuis : le numéro du mois part
+    // Le contenu noté à la création du numéro : tous les destinataires reçoivent le même, même si un guide est publié entre deux passages.
+    const par = Object.fromEntries((o.guides || []).map(g => [g.cle, g])), guide = par[num.guide];
+    if (!guide) { await P(NL_SQL_NUMERO_FINI).bind(q.mois, iso).run(); console.log(`Infolettre ${q.mois} : guide « ${num.guide} » retiré du site, numéro arrêté.`); return { ...base, numero: q.mois, etat: "termine" }; }
+    const fo = (o.catalogue.forfaits || []).find(f => f.id === num.offre);
+    c = { guide, conseil: par[num.conseil] && par[num.conseil].conseil ? par[num.conseil] : null, offre: fo ? { id: fo.id, nom: fo.nom, texte: fo.texte } : null };
+  }
+  // Prise du lot AVANT l'envoi (clé primaire numéro + abonné) : un passage interrompu n'envoie jamais deux fois le même numéro.
+  const lot = nlLignes(await P(NL_SQL_A_ENVOYER).bind(q.mois, NL_LOT).all());
+  if (!lot.length) { await P(NL_SQL_NUMERO_FINI).bind(q.mois, iso).run(); return { ...base, numero: q.mois, etat: "termine" }; }
+  const pris = await nlLot(env, lot.map(a => P(NL_SQL_PRENDRE).bind(q.mois, a.id, iso)));
+  let envoyes = 0, echecs = 0; const notes = [];
+  for (let i = 0; i < lot.length; i++) {
+    if (!(pris[i] && pris[i].meta && pris[i].meta.changes)) continue;                          // déjà pris par un autre passage
+    const a = lot[i], desabo = await dsbLien(env, DSB_LMS, a.courriel, +maintenant), prefs = await nlLienPreferences(env, a.courriel, +maintenant);
+    const n = nlNumero(c, q.mois, { prefs, desabo }, { avecOffre: a.offres == null || Number(a.offres) === 1, inscrit: a.confirme_le });
+    const r = await four.envoyer({ a: a.courriel, objet: n.objet, texte: n.texte, html: n.html, entetes: desabo ? dsbEntetes(desabo) : {}, etiquette: "infolettre", idem: `lms-infolettre-${q.mois}-${a.id}` });
+    if (r.ok) envoyes++; else echecs++;
+    notes.push(P(NL_SQL_NOTER).bind(q.mois, a.id, r.ok ? "envoye" : "echec", iso));
+  }
+  notes.push(P(NL_SQL_NUMERO_COMPTER).bind(q.mois, envoyes, echecs));
+  await nlLot(env, notes);
+  if (echecs) console.log(`Infolettre ${q.mois} : ${echecs} envoi(s) refusé(s) par ${four.nom} (non repris : jamais deux fois le même numéro).`);
+  return { ...base, numero: q.mois, etat: "en_cours", envoyes, echecs };
+}
+
+/** Purge quotidienne, un aller-retour : inscriptions jamais confirmées, retraits et preuves échus, compteurs anti-abus, envois. */
+async function nlPurger(env, maintenant = new Date()) {
+  const il = j => new Date(+maintenant - j * 864e5).toISOString(), iso = maintenant.toISOString();
+  const p = { a: il(CS_INFOLETTRE_ATTENTE_JOURS), p: il(CS_INFOLETTRE_PREUVE_ANS * 365.25), m: iso, e: il(CS_INFOLETTRE_ENVOIS_JOURS) };
+  const r = await nlLot(env, [env.DB.prepare(NL_SQL_RETIRER).bind(iso), ...NL_SQL_PURGE.map(([s, k]) => env.DB.prepare(s).bind(p[k]))]);
+  const n = i => (r[i] && r[i].meta && r[i].meta.changes) || 0;
+  const bilan = { retires: n(0), jamais_confirmees: n(1), retraits_echus: n(2), preuves: n(3) + n(4) };
+  if (bilan.retires || bilan.jamais_confirmees || bilan.retraits_echus || bilan.preuves) console.log("Infolettre (purge) :", JSON.stringify(bilan));
+  return bilan;
+}
+
+/** Compteurs pour /admin : aucun courriel, aucune empreinte. Tables pas encore créées : zéros. */
+async function nlCompteurs(env, courriels, maintenant = new Date()) {
+  const four = nlFournisseur(env, courriels);
+  let c = {}, numeros = [];
+  try {
+    const r = await nlLot(env, [env.DB.prepare(NL_SQL_COMPTEURS).bind(new Date(+maintenant - 30 * 864e5).toISOString()), env.DB.prepare(NL_SQL_NUMEROS)]);
+    c = nlLignes(r[0])[0] || {}; numeros = nlLignes(r[1]);
+  } catch { /* tables pas encore créées */ }
+  const z = k => Number(c[k]) || 0;
+  return { confirmes: z("confirmes"), attente: z("attente"), retires: z("retires"), envois_30j: z("envois_30j"), preuves: z("preuves"),
+    preferences: { sans_suivi: z("sans_suivi"), sans_offres: z("sans_offres") },
+    fournisseur: { nom: four.nom || null, branche: four.branche, courriel_confirmation: !!env.ZEPTO_TOKEN },
+    numeros: numeros.map(x => ({ numero: x.numero, etat: x.etat, guide: x.guide, offre: x.offre, fournisseur: x.fournisseur, cree: x.cree, fini: x.fini, destinataires: Number(x.destinataires) || 0, envoyes: Number(x.envoyes) || 0, echecs: Number(x.echecs) || 0 })) };
+}
+
+/** Routeur du module : null si la route n'est pas à lui. o : { autorise, assurerTables, envoyerCourriel, hacher, fidelite, courriels }. */
+async function nlRouter(req, env, ctx, o) {
+  const p = new URL(req.url).pathname;
+  if (p === "/infolettre") {
+    if (req.method === "OPTIONS") { const h = nlCors(req, env); return h ? new Response(null, { status: 204, headers: h }) : new Response(null, { status: 403 }); }
+    if (req.method !== "POST") return nlJson({ ok: false, erreur: "Méthode non permise." }, 405);
+    return nlInscrire(req, env, ctx, o);
+  }
+  if (p === "/infolettre/confirmer") return nlConfirmer(req, env, o);
+  if (p === "/preferences") return nlPreferences(req, env, o);
+  if (p === "/admin/infolettre") {
+    if (req.method !== "GET") return nlJson({ ok: false, erreur: "Méthode non permise." }, 405);
+    if (!(await o.autorise(req, env))) return nlJson({ ok: false, erreur: "Clé invalide." }, 401);
+    await o.assurerTables(env);
+    return nlJson({ ok: true, infolettre: await nlCompteurs(env, o.courriels) });
+  }
+  return null;
+}
+
+/* ---- fin de infolettre.js ---- */
+/* ---- fidelite.js (intégré) ---- */
+/**
+ * LMS Digital — fidélisation des clients : messages automatiques après la mise en ligne, à partir des données déjà en base.
+ * Information juridique, pas un avis (gabarits à faire relire) : Loi canadienne anti-pourriel (LCAP) et Loi 25.
+ *
+ * Chaque message : déclencheur, source des données, classement, canal, fréquence, arrêt (FD_MESSAGES et worker/README.md).
+ *
+ *   type            déclencheur (jours depuis surveillance.en_ligne)      classement              canal                  fréquence
+ *   j30             30 à 45 jours                                         suivi (non essentiel)   ZeptoMail              une fois
+ *   bilan           chaque anniversaire, jusqu'à 30 jours après           suivi (non essentiel)   ZeptoMail              une fois par année
+ *   avis            10 à 30 jours, si AVIS_GOOGLE existe                  promotionnel            fournisseur promo      une fois
+ *   recommandation  45 à 90 jours, si le programme est actif              promotionnel            fournisseur promo      une fois
+ *   forfait         60 à 120 jours, sans forfait actif                    promotionnel            fournisseur promo      une fois
+ *
+ * Déjà faits ailleurs, jamais refaits ici : rapport mensuel des sites hébergés (surveillance.js), rappels avant l'échéance du nom de
+ * domaine (domaines.js : 60 et 45 jours), « votre site est en ligne » avec le lien d'avis (retours.js), échec de paiement d'un
+ * forfait (Stripe et data/courriels.json › echec_paiement). Un forfait mensuel n'a pas d'échéance : il se renouvelle chaque mois.
+ *
+ * Classement. « Suivi » : renseignements factuels sur le site que la personne a acheté ; envoyé par ZeptoMail comme le rapport
+ * mensuel, type « lms_suivi_site » (desabo.js : non essentiel, jamais envoyé à une personne désabonnée). « Promotionnel » : avis,
+ * recommandation, forfait ; ZeptoMail ne les accepte pas : ils partent par le fournisseur d'envoi promotionnel (infolettre.js ›
+ * nlFournisseur) et, tant qu'il n'est pas branché, ils ne partent pas du tout (comptés « attente_fournisseur » dans le bilan).
+ *
+ * Consentement (LCAP, art. 10(9) a) et 10(10) : relation d'affaires en cours). Un message part seulement si le client a un abonnement
+ * actif, ou un paiement depuis moins de CS_FIDELITE_RELATION_JOURS (730) jours, ou s'il est inscrit à l'infolettre (consentement exprès).
+ * Arrêt, pour tous : désabonné de LMS (desabonnements, site « _lms ») ; catégorie décochée au centre de préférences (nl_prefs) ;
+ * dossier qui n'est plus « client » ; site inactif ; contact par téléphone. Jamais plus d'un message par FD_ECART_JOURS (14) jours.
+ * Chaque message est pris une seule fois (fd_envois, clé primaire) AVANT l'envoi : jamais deux fois le même.
+ *
+ * Recommandation (data/fidelite.json › recommandation ; décision de Simon : « actif » et « credit_cents »). Le client reçoit un lien
+ * lmsdigital.ca/soumission/?ref=<code> ; le configurateur joint le code à la demande (projet.parrain). Quand le projet recommandé est
+ * payé au complet (facture « solde » ou « complet » payée), un crédit est porté au solde du client Stripe de celui qui recommande
+ * (customers/<id>/balance_transactions, montant négatif) : Stripe l'applique tout seul à sa prochaine facture. Clé d'idempotence par
+ * projet recommandé : jamais deux crédits. Programme inactif : aucun code, aucune invitation, aucun crédit.
+ *
+ * Tâche horaire (NL_CRON, index.js) : fdTache = numéro de l'infolettre, puis FD_LOT messages, puis une recommandation. De 9 h à 17 h.
+ * Tous les noms de ce module commencent par « fd » ou « FD_ » (le Worker est assemblé en un seul fichier).
+ */
+
+const FD_LOT = 2;                         // messages par passage (4 sous-requêtes chacun par ZeptoMail)
+const FD_EXAMINES = 8;                    // clients dont un message est dû, examinés par passage (préférences et exclusions lues en un lot)
+const FD_ECART_JOURS = 14;                // jamais deux messages de fidélisation au même client en moins de 14 jours
+const FD_HEURES = [9, 17];                // fenêtre d'envoi, heure du Québec
+const FD_ESSAIS_CREDIT = 5;               // essais du crédit Stripe avant « a_regler »
+const FD_ACTIFS = ["active", "trialing", "past_due"];
+const FD_MESSAGES = {
+  j30: { categorie: "site", canal: "zepto", de: 30, a: 45 },
+  bilan: { categorie: "site", canal: "zepto", annuel: 30 },
+  avis: { categorie: "offres", canal: "promo", de: 10, a: 30 },
+  recommandation: { categorie: "offres", canal: "promo", de: 45, a: 90 },
+  forfait: { categorie: "offres", canal: "promo", de: 60, a: 120 }
+};
+const FD_ORDRE = ["j30", "bilan", "avis", "recommandation", "forfait"];
+const FD_COURRIEL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,190}\.[a-z]{2,24}$/i;
+const FD_FUSEAU = "America/Toronto";
+const FD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";       // sans 0, O, 1, I : un code se dicte au téléphone
+const FD_CODE = /^[A-HJ-NP-Z2-9]{8}$/;
+
+const FD_SQL_TABLES = [
+  "CREATE TABLE IF NOT EXISTS fd_envois (cle TEXT PRIMARY KEY, demande TEXT NOT NULL, type TEXT NOT NULL, periode TEXT NOT NULL, quand TEXT NOT NULL, etat TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_fd_envois_demande ON fd_envois (demande, quand)",
+  "CREATE TABLE IF NOT EXISTS fd_parrains (code TEXT PRIMARY KEY, demande TEXT NOT NULL UNIQUE, cree TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS fd_recommandations (filleul TEXT PRIMARY KEY, parrain TEXT NOT NULL, code TEXT NOT NULL, cree TEXT NOT NULL, etat TEXT NOT NULL, credit_cents INTEGER, stripe_id TEXT, essais INTEGER NOT NULL DEFAULT 0, maj TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_fd_recommandations_parrain ON fd_recommandations (parrain, etat)"
+];
+/**
+ * Clients dont le site est en ligne, avec tout ce qu'un message peut dire, en une requête. ?1 : mise en ligne au plus tard (10 jours),
+ * ?2 : il y a 365 jours (jour), ?3 : il y a 90 jours (ISO), ?4 : il y a 365 jours (ISO), ?5 : limite.
+ */
+const FD_SQL_CLIENTS = "SELECT d.id, d.nom, d.entreprise, d.contact, s.id AS site, s.domaines, v.en_ligne, v.domaine_expire, " +
+  "(SELECT group_concat(f.statut) FROM factures f WHERE f.demande = d.id AND f.type = 'abonnement') AS abonnements, " +
+  "(SELECT MAX(f.cree) FROM factures f WHERE f.demande = d.id AND f.statut = 'paid') AS dernier_paiement, " +
+  "(SELECT group_concat(e.cle, ' ') FROM fd_envois e WHERE e.demande = d.id) AS deja, " +
+  "(SELECT MAX(e.quand) FROM fd_envois e WHERE e.demande = d.id AND e.etat IN ('envoye', 'en_cours')) AS dernier_envoi, " +
+  "(SELECT SUM(j.verifs) FROM surveillance_jours j WHERE j.site_id = s.id AND j.jour >= substr(v.en_ligne, 1, 10)) AS verifs, " +
+  "(SELECT SUM(j.reussites) FROM surveillance_jours j WHERE j.site_id = s.id AND j.jour >= substr(v.en_ligne, 1, 10)) AS reussites, " +
+  "(SELECT SUM(j.verifs) FROM surveillance_jours j WHERE j.site_id = s.id AND j.jour >= ?2) AS verifs_an, " +
+  "(SELECT SUM(j.reussites) FROM surveillance_jours j WHERE j.site_id = s.id AND j.jour >= ?2) AS reussites_an, " +
+  "(SELECT COUNT(*) FROM messages m WHERE m.site = s.id AND m.recu >= v.en_ligne) AS messages, " +
+  "(SELECT COUNT(*) FROM messages m WHERE m.site = s.id AND m.recu >= ?3) AS messages_90j, " +
+  "(SELECT COUNT(*) FROM modif_demandes q WHERE q.site_id = s.id AND q.statut = 'faite' AND q.recue >= ?4) AS modifs_an " +
+  "FROM demandes d JOIN sites s ON s.id = lower(d.id) JOIN surveillance v ON v.site_id = s.id " +
+  "WHERE d.statut = 'client' AND s.actif = 1 AND v.en_ligne IS NOT NULL AND v.en_ligne <= ?1 ORDER BY COALESCE((SELECT MAX(e.quand) FROM fd_envois e WHERE e.demande = d.id), ''), v.en_ligne LIMIT ?5";
+// Exclusion, préférences et inscription d'une adresse (par son empreinte), en une ligne.
+const FD_SQL_PERSONNE = "SELECT (SELECT quand FROM desabonnements WHERE site_id = '" + DSB_LMS + "' AND empreinte = ?1) AS exclu, (SELECT site FROM nl_prefs WHERE empreinte = ?1) AS site, " +
+  "(SELECT offres FROM nl_prefs WHERE empreinte = ?1) AS offres, (SELECT statut FROM nl_abonnes WHERE empreinte = ?1) AS abonne";
+const FD_SQL_PRENDRE = "INSERT OR IGNORE INTO fd_envois (cle, demande, type, periode, quand, etat) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+const FD_SQL_NOTER = "UPDATE fd_envois SET etat = ?2, quand = ?3 WHERE cle = ?1";
+const FD_SQL_RELACHER = "DELETE FROM fd_envois WHERE cle = ?1 AND etat = 'en_cours'";
+const FD_SQL_CODE_CREER = "INSERT OR IGNORE INTO fd_parrains (code, demande, cree) VALUES (?1, ?2, ?3)";
+const FD_SQL_CODE = "SELECT code FROM fd_parrains WHERE demande = ?1";
+const FD_SQL_BILAN = "INSERT INTO etat (cle, valeur) VALUES ('fidelite_bilan', ?1) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur";
+// Recommandations : une demande reçue APRÈS la création du code, d'une autre personne que celle qui recommande.
+const FD_SQL_RECO_INSCRIRE = "INSERT OR IGNORE INTO fd_recommandations (filleul, parrain, code, cree, etat, maj) SELECT d.id, p.demande, p.code, ?1, 'inscrite', ?1 FROM demandes d " +
+  "JOIN fd_parrains p ON p.code = upper(CASE WHEN json_valid(d.donnees) THEN json_extract(d.donnees, '$.parrain') END) JOIN demandes pd ON pd.id = p.demande " +
+  "WHERE d.id <> p.demande AND d.recu > p.cree AND lower(trim(d.contact)) <> lower(trim(pd.contact))";
+const FD_SQL_RECO_DUES = "SELECT r.filleul, r.parrain, r.code, r.essais, pd.nom, pd.contact, pd.statut, " +
+  "(SELECT f.client FROM factures f WHERE f.demande = r.parrain AND f.client IS NOT NULL ORDER BY f.cree DESC LIMIT 1) AS client, " +
+  "(SELECT COUNT(*) FROM fd_recommandations y WHERE y.parrain = r.parrain AND y.etat = 'accordee' AND y.maj > ?1) AS cette_annee " +
+  "FROM fd_recommandations r JOIN demandes pd ON pd.id = r.parrain WHERE r.etat = 'inscrite' " +
+  "AND EXISTS (SELECT 1 FROM factures f WHERE f.demande = r.filleul AND f.type IN ('solde', 'complet') AND f.statut = 'paid') ORDER BY r.cree LIMIT ?2";
+const FD_SQL_RECO_PRENDRE = "UPDATE fd_recommandations SET etat = 'en_cours', essais = essais + 1, maj = ?2 WHERE filleul = ?1 AND etat = 'inscrite'";
+const FD_SQL_RECO_ETAT = "UPDATE fd_recommandations SET etat = ?2, credit_cents = ?3, stripe_id = ?4, maj = ?5 WHERE filleul = ?1";
+const FD_SQL_COMPTEURS = [
+  "SELECT type, etat, COUNT(*) AS n FROM fd_envois GROUP BY type, etat ORDER BY type, etat",
+  "SELECT etat, COUNT(*) AS n, COALESCE(SUM(credit_cents), 0) AS cents FROM fd_recommandations GROUP BY etat ORDER BY etat",
+  "SELECT (SELECT COUNT(*) FROM fd_parrains) AS codes, (SELECT valeur FROM etat WHERE cle = 'fidelite_bilan') AS bilan"
+];
+/** Purge quotidienne : traces des dossiers détruits (conservation.js, vieprivee.js), en un aller-retour. */
+const FD_SQL_PURGE = [
+  "DELETE FROM fd_envois WHERE demande NOT IN (SELECT id FROM demandes)",
+  "DELETE FROM fd_parrains WHERE demande NOT IN (SELECT id FROM demandes)",
+  "DELETE FROM fd_recommandations WHERE parrain NOT IN (SELECT id FROM demandes)"
+];
+
+async function fdLot(env, q) {
+  if (typeof env.DB.batch === "function") return env.DB.batch(q);
+  const out = []; for (const x of q) out.push(await x.all()); return out;
+}
+const fdLignes = r => (r && r.results) || [];
+const fdChanges = r => (r && r.meta && r.meta.changes) || 0;
+async function fdTables(env) { await fdLot(env, FD_SQL_TABLES.map(s => env.DB.prepare(s))); }
+async function fdPurger(env) { await fdLot(env, FD_SQL_PURGE.map(s => env.DB.prepare(s))); }
+
+/* ------------------------------------------------------------------ ce qui est dû */
+const fdJours = (de, a) => Math.floor((+a - Date.parse(de)) / 864e5);
+/** Programme de recommandation : actif seulement avec un crédit positif (data/fidelite.json › recommandation). */
+const fdProgramme = cfg => { const r = (cfg && cfg.recommandation) || {}; return r.actif === true && Number.isInteger(r.credit_cents) && r.credit_cents > 0 ? { credit: r.credit_cents, max: Number(r.max_par_an) || 0 } : null; };
+const fdAbonne = x => String(x.abonnements || "").split(",").some(s => FD_ACTIFS.includes(s));
+/** Anniversaires passés depuis la mise en ligne, et jours écoulés depuis le dernier (date du Québec, 29 février compris). */
+function fdAnniversaire(enLigne, maintenant) {
+  const d = new Date(enLigne), m = new Date(maintenant);
+  let ans = m.getUTCFullYear() - d.getUTCFullYear();
+  const anniv = a => Date.UTC(d.getUTCFullYear() + a, d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes());
+  if (anniv(ans) > +m) ans--;
+  return ans < 1 ? { ans: 0, depuis: -1 } : { ans, depuis: Math.floor((+m - anniv(ans)) / 864e5) };
+}
+/**
+ * Messages dus à un client (ligne de FD_SQL_CLIENTS), dans l'ordre FD_ORDRE : [{ type, periode, cle }]. promo : le fournisseur
+ * promotionnel est branché ; sinon les messages promotionnels ne sont pas dus (rendus dans « attente » : ils attendent le fournisseur).
+ */
+function fdDus(x, env, cfg, maintenant, promo) {
+  const j = fdJours(x.en_ligne, maintenant), deja = new Set(String(x.deja || "").split(" ").filter(Boolean)), dus = [], attente = [];
+  if (x.dernier_envoi && fdJours(x.dernier_envoi, maintenant) < FD_ECART_JOURS) return { dus, attente };
+  const voir = (type, periode, ok) => {
+    const cle = `${type}|${x.id}|${periode}`;
+    if (!ok || deja.has(cle)) return;
+    (FD_MESSAGES[type].canal === "promo" && !promo ? attente : dus).push({ type, periode, cle });
+  };
+  const dans = t => j >= FD_MESSAGES[t].de && j <= FD_MESSAGES[t].a, an = fdAnniversaire(x.en_ligne, maintenant);
+  voir("j30", "1", dans("j30"));
+  voir("bilan", String(an.ans), an.ans >= 1 && an.depuis <= FD_MESSAGES.bilan.annuel);
+  voir("avis", "1", dans("avis") && /^https:\/\/\S+$/.test(String(env.AVIS_GOOGLE || "")));
+  voir("recommandation", "1", dans("recommandation") && !!fdProgramme(cfg));
+  voir("forfait", "1", dans("forfait") && !fdAbonne(x));
+  return { dus, attente };
+}
+
+/* ------------------------------------------------------------------ textes */
+const fdPrenom = x => String(x.nom || "").trim().split(/\s+/)[0] || "";
+const fdBonjour = x => (fdPrenom(x) ? `Bonjour ${fdPrenom(x)},` : "Bonjour,");
+const fdDate = iso => new Intl.DateTimeFormat("fr-CA", { dateStyle: "long", timeZone: FD_FUSEAU }).format(new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso + "T12:00:00Z" : iso));
+const fdDomaine = x => { try { return (JSON.parse(x.domaines || "[]")[0] || "").replace(/^www\./, ""); } catch { return ""; } };
+const fdPct = (r, v) => new Intl.NumberFormat("fr-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.floor((r / v) * 10000) / 100) + " %";   // arrondi vers le bas : jamais à notre avantage
+const fdNb = n => new Intl.NumberFormat("fr-CA").format(n);
+const fdDollars = c => new Intl.NumberFormat("fr-CA", { style: "currency", currency: "CAD", minimumFractionDigits: c % 100 ? 2 : 0 }).format(c / 100);
+const fdMsg = n => (n === 0 ? "aucun message reçu" : n === 1 ? "1 message vous a été transmis" : `${fdNb(n)} messages vous ont été transmis`);
+const fdSite = x => fdDomaine(x) || "votre site";
+/** Lignes factuelles communes : seulement ce que les systèmes mesurent (une ligne absente = une donnée que nous n'avons pas). */
+function fdFaits(x, { verifs, reussites, messages, periodeMessages, maintenant }) {
+  const v = Number(verifs) || 0, r = Number(reussites) || 0, exp = x.domaine_expire && Date.parse(x.domaine_expire + "T23:59:59Z") > +maintenant ? x.domaine_expire : null;
+  return [
+    v > 0 ? `Disponibilité : ${fdPct(r, v)} (${fdNb(v)} vérifications automatiques, jour et nuit).` : null,
+    `Formulaire de contact : ${fdMsg(Number(messages) || 0)} ${periodeMessages}.`,
+    exp ? `Nom de domaine : prochain renouvellement le ${fdDate(exp)}.` : null
+  ].filter(Boolean);
+}
+const fdRaison = (x, prefs) => [`Vous recevez ce suivi parce que LMS Digital a livré votre site (dossier ${x.id}).`, prefs ? `Choisir ce que vous recevez : ${prefs}` : null].filter(Boolean).join("\n");
+/** « Votre site a 30 jours » (suivi, ZeptoMail). Le pied légal (identification, désabonnement) est ajouté à l'envoi (sites.js › piedLcap). */
+function fdCourrielJ30(x, maintenant, prefs = "") {
+  const s = fdSite(x);
+  return { objet: `Votre site a 30 jours · ${s}`, corps: [
+    fdBonjour(x), "",
+    `${fdDomaine(x) ? "Votre site " + s : "Votre site"} est en ligne depuis le ${fdDate(x.en_ligne)}. Voici ce que nos systèmes ont mesuré depuis.`, "",
+    ...fdFaits(x, { verifs: x.verifs, reussites: x.reussites, messages: x.messages, periodeMessages: "depuis la mise en ligne", maintenant }), "",
+    "Ce bilan ne compte pas vos visiteurs : il contient seulement ce que nos systèmes vérifient eux-mêmes.", "",
+    "La suite : un bilan vous sera envoyé chaque année, à la date anniversaire de la mise en ligne. Un changement à faire sur votre site ? Répondez à ce courriel.", "",
+    "L'équipe LMS Digital", "", fdRaison(x, prefs)].join("\n") };
+}
+/** Bilan annuel (suivi, ZeptoMail). */
+function fdCourrielBilan(x, ans, maintenant, prefs = "") {
+  const s = fdSite(x), modifs = Number(x.modifs_an) || 0;
+  return { objet: `Bilan annuel de votre site · ${s} · ${ans} an${ans > 1 ? "s" : ""}`, corps: [
+    fdBonjour(x), "",
+    `${fdDomaine(x) ? "Votre site " + s : "Votre site"} est en ligne depuis ${ans} an${ans > 1 ? "s" : ""} (mise en ligne le ${fdDate(x.en_ligne)}). Voici son bilan des 12 derniers mois.`, "",
+    ...fdFaits(x, { verifs: x.verifs_an, reussites: x.reussites_an, messages: x.messages_90j, periodeMessages: "au cours des 90 derniers jours (nous n'en gardons pas de copie plus longtemps)", maintenant }),
+    modifs ? `Demandes de modifications traitées : ${fdNb(modifs)}.` : null,
+    `Forfait : ${fdAbonne(x) ? "actif" : "aucun"}.`, "",
+    "À vérifier une fois par année, en cinq minutes :",
+    "- vos heures d'ouverture, votre téléphone et votre adresse ;",
+    "- vos services et vos prix ;",
+    "- vos photos : montrent-elles encore votre travail d'aujourd'hui ?",
+    "- votre fiche Google : mêmes heures et même téléphone que sur le site.", "",
+    "Un changement à faire ? Répondez à ce courriel en nous disant quoi changer.", "",
+    "L'équipe LMS Digital", "", fdRaison(x, prefs)].filter(l => l !== null).join("\n") };
+}
+/** Messages promotionnels : { objet, lignes } ; le pied et le HTML sont faits par fdPromo. */
+function fdTextePromo(type, x, env, cat, cfg, code = "", maintenant = new Date()) {
+  const s = fdSite(x), depuis = `${fdDomaine(x) ? "Votre site " + s : "Votre site"} est en ligne depuis le ${fdDate(x.en_ligne)}.`;
+  if (type === "avis") return { objet: "Votre avis sur LMS Digital, en une minute", lignes: [fdBonjour(x), "",
+    `${depuis} Votre avis aide d'autres entreprises d'ici à choisir, et il nous dit quoi améliorer.`, "",
+    `Laisser un avis sur Google : ${env.AVIS_GOOGLE}`, "",
+    "Bon ou moins bon, écrivez ce que vous pensez vraiment. Nous ne le demandons qu'une fois, et rien n'est offert en échange.", "", "L'équipe LMS Digital"] };
+  if (type === "recommandation") {
+    const p = fdProgramme(cfg), credit = fdDollars(p.credit);
+    return { objet: `Recommandez LMS Digital : ${credit} de crédit pour vous`, lignes: [fdBonjour(x), "",
+      "Vous connaissez une entreprise qui a besoin d'un site web ? Envoyez-lui votre lien :", `${NL_SITE}/soumission/?ref=${code}`, "",
+      `Quand son projet est payé au complet, un crédit de ${credit} est porté à votre compte chez LMS Digital. Il s'applique tout seul à votre prochaine facture, par exemple celle de votre forfait.`,
+      p.max ? `Au plus ${p.max} crédits par année. Le crédit n'est pas remboursable en argent.` : "Le crédit n'est pas remboursable en argent.", "", "L'équipe LMS Digital"] };
+  }
+  // Les forfaits du catalogue, tels qu'ils y sont (3 au plus) : nom et description, jamais de montant (le prix se lit sur le site).
+  const fs = (cat.forfaits || []).slice(0, 3);
+  return { objet: "Garder votre site en ligne et à jour : nos forfaits", lignes: [fdBonjour(x), "",
+    `${depuis} Vous n'avez pas de forfait. Si vous préférez nous confier la suite, voici ce que nous offrons :`, "",
+    ...fs.map(f => `- ${f.nom} : ${f.texte}`), "",
+    "Sans engagement : vous annulez quand vous voulez.",
+    `Les forfaits et leurs prix : ${NL_SITE}/forfaits/`, "", "L'équipe LMS Digital"] };
+}
+const fdEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fdLiens = t => fdEsc(t).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" style="color:#C2410C">${u}</a>`);
+/**
+ * Message promotionnel complet : { objet, texte, html, entetes }. Pied : identification de l'expéditeur, raison de l'envoi,
+ * centre de préférences et désabonnement (lien signé de desabo.js, en un clic). Aucune image, aucun suivi.
+ */
+async function fdPromo(env, x, m, maintenant = new Date()) {
+  const desabo = await dsbLien(env, DSB_LMS, x.contact, +maintenant), prefs = await nlLienPreferences(env, x.contact, +maintenant);
+  const pied = ["—", LMS_IDENT, `Vous recevez ce courriel parce que vous êtes client de LMS Digital (dossier ${x.id}).`,
+    prefs ? `Choisir ce que vous recevez : ${prefs}` : null, desabo ? `Se désabonner : ${desabo}` : "Pour ne plus recevoir de courriels de notre part, répondez « désabonner ».",
+    `Politique de confidentialité : ${NL_SITE}/confidentialite.html`].filter(Boolean);
+  const par = l => l.map(t => (t === "" ? "" : `<p style="margin:0 0 10px">${fdLiens(t)}</p>`)).join("");
+  const html = `<!doctype html><html lang="fr-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${fdEsc(m.objet)}</title></head>` +
+    `<body style="margin:0;padding:24px 12px;background:#F4F1EA;color:#14161A;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.55">` +
+    `<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;padding:28px">${par(m.lignes)}` +
+    `<div style="margin-top:22px;padding-top:16px;border-top:1px solid #E3DFD5;font-size:13px;color:#5C5C66">${par(pied.slice(1).flatMap(l => l.split("\n")))}</div></div></body></html>`;
+  return { objet: m.objet, texte: [...m.lignes, "", ...pied].join("\n"), html, entetes: desabo ? dsbEntetes(desabo) : {} };
+}
+
+/* ------------------------------------------------------------------ passage : messages aux clients */
+const fdCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => FD_ALPHABET[b % 32]).join("");
+/**
+ * Un passage. o : { envoyerCourriel, catalogue, courriels, fidelite }. Rend { examines, envoyes: { type: n }, exclus, attente_fournisseur… }.
+ * Sous-requêtes : 1 (clients) + 1 (personnes) + par message 1 (prise) + 3 (ZeptoMail : exclusion, plafond, envoi) ou 1 (fournisseur) + 1 (notes).
+ */
+async function fdSuivi(env, o, maintenant = new Date()) {
+  const iso = maintenant.toISOString(), il = j => new Date(+maintenant - j * 864e5), P = s => env.DB.prepare(s);
+  const four = nlFournisseur(env, o.courriels);
+  const clients = fdLignes(await P(FD_SQL_CLIENTS).bind(il(10).toISOString(), il(365).toISOString().slice(0, 10), il(90).toISOString(), il(365).toISOString(), 300).all());
+  const bilan = { clients: clients.length, envoyes: {}, exclus: 0, sans_consentement: 0, echecs: 0, attente_fournisseur: 0 };
+  const file = [];
+  for (const x of clients) {
+    const { dus, attente } = fdDus(x, env, o.fidelite, maintenant, four.branche);
+    bilan.attente_fournisseur += attente.length;
+    if (dus.length && file.length < FD_EXAMINES) file.push({ x, du: dus[0] });
+  }
+  if (!file.length) return bilan;
+  const notes = [], noter = (du, x, etat) => notes.push(P(FD_SQL_PRENDRE).bind(du.cle, x.id, du.type, du.periode, iso, etat));
+  // Contact par téléphone : rien à envoyer, noté pour ne pas y revenir à chaque passage.
+  const joignables = file.filter(({ x, du }) => (FD_COURRIEL.test(String(x.contact || "").trim()) ? true : (noter(du, x, "sans_courriel"), false)));
+  const empreintes = await Promise.all(joignables.map(({ x }) => dsbEmpreinte(x.contact)));
+  const personnes = joignables.length ? await fdLot(env, empreintes.map(e => P(FD_SQL_PERSONNE).bind(e))) : [];
+  let n = 0;
+  for (let i = 0; i < joignables.length && n < FD_LOT; i++) {
+    const { x, du } = joignables[i], p = fdLignes(personnes[i])[0] || {}, def = FD_MESSAGES[du.type];
+    if (p.exclu || (p[def.categorie] != null && Number(p[def.categorie]) === 0)) { noter(du, x, "exclu"); bilan.exclus++; continue; }
+    // Relation d'affaires en cours (abonnement actif ou paiement depuis moins de 2 ans), ou consentement exprès (infolettre confirmée).
+    const relation = fdAbonne(x) || (x.dernier_paiement && fdJours(x.dernier_paiement, maintenant) <= CS_FIDELITE_RELATION_JOURS) || p.abonne === "confirme";
+    if (!relation) { noter(du, x, "sans_consentement"); bilan.sans_consentement++; continue; }
+    const code = fdCode();
+    const pris = await fdLot(env, [P(FD_SQL_PRENDRE).bind(du.cle, x.id, du.type, du.periode, iso, "en_cours"),
+      ...(du.type === "recommandation" ? [P(FD_SQL_CODE_CREER).bind(code, x.id, iso), P(FD_SQL_CODE).bind(x.id)] : [])]);
+    if (!fdChanges(pris[0])) continue;                                                        // déjà pris par un autre passage
+    n++;
+    let r;
+    try {
+      if (def.canal === "zepto") {
+        const prefs = await nlLienPreferences(env, x.contact, +maintenant);
+        const m = du.type === "j30" ? fdCourrielJ30(x, maintenant, prefs) : fdCourrielBilan(x, Number(du.periode), maintenant, prefs);
+        // « bas », jamais mis en file : un message retenu par le plafond du jour est relâché et repart au passage suivant.
+        r = await o.envoyerCourriel(env, { a: String(x.contact).trim(), nom: x.nom, objet: m.objet, corps: m.corps, priorite: "bas", differer: false, desabo: { site: DSB_LMS, type: "lms_suivi_site" } });
+      } else {
+        const m = await fdPromo(env, x, fdTextePromo(du.type, x, env, o.catalogue, o.fidelite, du.type === "recommandation" ? (fdLignes(pris[2])[0] || {}).code || code : "", maintenant), maintenant);
+        r = await four.envoyer({ a: String(x.contact).trim(), objet: m.objet, texte: m.texte, html: m.html, entetes: m.entetes, etiquette: "fidelite-" + du.type, idem: "lms-fidelite-" + du.cle.replace(/[^A-Za-z0-9-]/g, "-") });
+      }
+    } catch (e) { r = { ok: false, detail: String((e && e.message) || e) }; }
+    if (r && r.ok) { notes.push(P(FD_SQL_NOTER).bind(du.cle, "envoye", iso)); bilan.envoyes[du.type] = (bilan.envoyes[du.type] || 0) + 1; }
+    else if (r && r.exclu) { notes.push(P(FD_SQL_NOTER).bind(du.cle, "exclu", iso)); bilan.exclus++; }
+    else if (r && (r.plafond || r.saute || r.non_branche)) { notes.push(P(FD_SQL_RELACHER).bind(du.cle)); bilan.reportes = (bilan.reportes || 0) + 1; n = FD_LOT; }   // plafond du jour ou courriels pas branchés : plus tard
+    else { notes.push(P(FD_SQL_NOTER).bind(du.cle, "echec", iso)); bilan.echecs++; console.log(`Fidélisation : ${du.type} refusé pour ${x.id} (${(r && (r.status || r.detail)) || "erreur"}), non repris.`); }
+  }
+  if (notes.length) await fdLot(env, notes);
+  return bilan;
+}
+
+/* ------------------------------------------------------------------ passage : recommandations */
+function fdCourrielCredit(x, cents, filleul) {
+  return { objet: `Merci : ${fdDollars(cents)} de crédit à votre compte`, corps: [fdBonjour(x), "",
+    `Le projet que vous avez recommandé (${filleul}) est payé au complet. Merci !`, "",
+    `Un crédit de ${fdDollars(cents)} est porté à votre compte chez LMS Digital. Il s'applique tout seul à votre prochaine facture : rien à faire de votre côté.`, "",
+    "L'équipe LMS Digital", "", `Vous recevez cet avis parce qu'un crédit a été porté à votre compte (dossier ${x.id}).`].join("\n") };
+}
+/**
+ * Inscrit les demandes arrivées avec un code, puis accorde UN crédit par passage (projet recommandé payé au complet).
+ * Sous-requêtes : 1 (inscription et lecture) + 1 (prise) + 1 (Stripe) + 1 (état) + 3 (avis au client).
+ */
+async function fdRecommandations(env, o, maintenant = new Date()) {
+  const p = fdProgramme(o.fidelite);
+  if (!p) return { saute: "programme_inactif" };
+  const iso = maintenant.toISOString(), P = s => env.DB.prepare(s);
+  const r0 = await fdLot(env, [P(FD_SQL_RECO_INSCRIRE).bind(iso), P(FD_SQL_RECO_DUES).bind(new Date(+maintenant - 365 * 864e5).toISOString(), 1)]);
+  const bilan = { inscrites: fdChanges(r0[0]), accordees: 0 }, x = fdLignes(r0[1])[0];
+  if (!x) return bilan;
+  if (!fdChanges(await P(FD_SQL_RECO_PRENDRE).bind(x.filleul, iso).run())) return bilan;
+  const etat = (e, cents = null, id = null) => P(FD_SQL_RECO_ETAT).bind(x.filleul, e, cents, id, iso).run();
+  if (p.max && Number(x.cette_annee) >= p.max) { await etat("plafond"); bilan.plafond = 1; return bilan; }
+  if (!x.client || !env.STRIPE_KEY) { await etat("a_regler"); bilan.a_regler = 1; console.log(`Recommandation ${x.filleul} : aucun client Stripe pour ${x.parrain} (ou STRIPE_KEY absente) : crédit à régler à la main.`); return bilan; }
+  let t;
+  try {
+    t = await appel(env, "POST", `customers/${encodeURIComponent(x.client)}/balance_transactions`, { amount: -p.credit, currency: "cad", description: `Recommandation ${x.filleul} : merci` }, { idem: "lms-recommandation-" + x.filleul });
+  } catch (e) {
+    const fini = Number(x.essais) + 1 >= FD_ESSAIS_CREDIT;
+    await etat(fini ? "a_regler" : "inscrite");
+    console.log(`Recommandation ${x.filleul} : crédit Stripe refusé (${String((e && e.message) || e).slice(0, 160)})${fini ? " : à régler à la main." : ", nouvel essai au prochain passage."}`);
+    bilan.echec = 1; return bilan;
+  }
+  await etat("accordee", p.credit, (t && t.id) || null);
+  bilan.accordees = 1;
+  if (FD_COURRIEL.test(String(x.contact || "").trim())) {
+    const m = fdCourrielCredit({ id: x.parrain, nom: x.nom }, p.credit, x.filleul);
+    await o.envoyerCourriel(env, { a: String(x.contact).trim(), nom: x.nom, objet: m.objet, corps: m.corps, priorite: "normal" }).catch(() => null);   // avis sur son compte : essentiel
+  }
+  return bilan;
+}
+
+/* ------------------------------------------------------------------ tâche horaire et compteurs */
+/** Tâche horaire (NL_CRON) : infolettre du mois, suivi des clients, recommandations. Chaque partie est isolée des erreurs des autres. */
+async function fdTache(env, o, maintenant = new Date()) {
+  const bilan = { quand: maintenant.toISOString() }, h = nlQuand(maintenant).h;
+  const essai = async (cle, f) => { try { bilan[cle] = await f(); } catch (e) { bilan[cle] = { erreur: String((e && e.message) || e).slice(0, 200) }; console.log(`Fidélisation (${cle}) :`, e && e.message); } };
+  await essai("infolettre", () => nlMensuel(env, o, maintenant));
+  if (h >= FD_HEURES[0] && h < FD_HEURES[1]) {
+    await essai("suivi", () => fdSuivi(env, o, maintenant));
+    await essai("recommandations", () => fdRecommandations(env, o, maintenant));
+  }
+  try { await env.DB.prepare(FD_SQL_BILAN).bind(JSON.stringify(bilan)).run(); } catch { /* le bilan n'est qu'un témoin */ }
+  return bilan;
+}
+/** Compteurs pour /admin : par type et par état, jamais un nom ni une adresse. Tables pas encore créées : vides. */
+async function fdCompteurs(env, o) {
+  let r = [];
+  try { r = await fdLot(env, FD_SQL_COMPTEURS.map(s => env.DB.prepare(s))); } catch { /* tables pas encore créées */ }
+  const messages = {};
+  for (const x of fdLignes(r[0])) (messages[x.type] = messages[x.type] || {})[x.etat] = Number(x.n) || 0;
+  const reco = Object.fromEntries(fdLignes(r[1]).map(x => [x.etat, { n: Number(x.n) || 0, cents: Number(x.cents) || 0 }])), d = fdLignes(r[2])[0] || {};
+  let dernier = null; try { dernier = d.bilan ? JSON.parse(d.bilan) : null; } catch { dernier = null; }
+  const p = fdProgramme(o.fidelite);
+  return { messages, avis_google: /^https:\/\/\S+$/.test(String(env.AVIS_GOOGLE || "")),
+    recommandation: { actif: !!p, credit_cents: p ? p.credit : 0, codes: Number(d.codes) || 0, etats: reco }, dernier_passage: dernier };
+}
+/** Résumé pour /admin/demandes et GET /admin/fidelite : { infolettre, fidelite }. */
+async function fdResume(env, o) { return { infolettre: await nlCompteurs(env, o.courriels), fidelite: await fdCompteurs(env, o) }; }
+async function fdRouter(req, env, ctx, o) {
+  if (new URL(req.url).pathname !== "/admin/fidelite") return null;
+  const j = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+  if (req.method !== "GET") return j({ ok: false, erreur: "Méthode non permise." }, 405);
+  if (!(await o.autorise(req, env))) return j({ ok: false, erreur: "Clé invalide." }, 401);
+  await o.assurerTables(env);
+  return j({ ok: true, ...(await fdResume(env, o)) });
+}
+
+/* ---- fin de fidelite.js ---- */
 
 const STATUTS = ["nouvelle", "etude", "maquette", "soumission", "client", "fermee"];
 const MAX_OCTETS = 64 * 1024;
@@ -11770,6 +12844,7 @@ async function creerTables(env) {
   await fgTables(env);                                   // prix figés à l'émission de la soumission (figer.js)
   await csTables(env);                                   // conservation (conservation.js) : dossiers fermés, archives comptables, file GitHub
   await dsbTables(env);                                  // désabonnements (desabo.js) : empreintes des adresses exclues, par site
+  await nlTables(env); await fdTables(env);              // infolettre (infolettre.js) et fidélisation (fidelite.js) : un aller-retour chacune
   tablesPretes = true;
 }
 // Statut définitif (facture payée ou annulée, abonnement terminé) : jamais remplacé, même par un événement Stripe plus vieux arrivé
@@ -11827,10 +12902,11 @@ async function liste(req, env) {
   const cv = (et || []).find(x => x.cle === "courriel_verif");
   const courrielsJour = await envoisEtat(env);           // plafond commun : { aujourd_hui, plafond, attente } (envois.js)
   const desabonnements = await dsbParSite(env);          // nombre d'exclusions par site (desabo.js), jamais les adresses
-  return json({ ok: true, courriels: courrielsJour, desabonnements, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
+  const fideliteResume = await fdResume(env, OUTILS_FD); // infolettre et fidélisation : compteurs seulement (infolettre.js, fidelite.js)
+  return json({ ok: true, courriels: courrielsJour, desabonnements, infolettre: fideliteResume.infolettre, fidelite: fideliteResume.fidelite, stripe: !!env.STRIPE_KEY, courriel: !!env.ZEPTO_TOKEN, courriel_verif: cv ? JSON.parse(cv.valeur) : null, production: { branche: !!(env.GITHUB_TOKEN && env.GITHUB_DEPOT), en_attente: (s0.n || 0) - (s0.p || 0) }, sync, demandes: results.map(r => {
     const donnees = JSON.parse(r.donnees || "{}");
     let serveur = null; const fige = fgChoisir(figesDe[r.id] || []);
-    try { serveur = lignesProjet(catalogue, donnees, { prixRegulier: !enSolde(catalogue, r.recu), ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
+    try { serveur = lignesProjet(catalogue, donnees, { ajustements: ajDe[r.id] || [], fige }); } catch (e) { serveur = { erreur: e.message }; }
     return { ...r, donnees, prix_figes: fgResume(fige), etude: paEtude(catalogue, donnees).map(o => o.nom), factures: parDemande[r.id] || [], calcul: serveur, soumission: soumDe[r.id] || null, ajustements: ajDe[r.id] || [], depart: depDe[r.id] ? { ...depDe[r.id], photos: photosDe[r.id] || 0 } : null, en_ligne: enLigneDe[r.id] || null, marque: marqueAdmin(donnees, depDe[r.id], mqDe[r.id] || []) };
   }) });
 }
@@ -11886,18 +12962,21 @@ async function adminFacturer(req, env) {
  * retour mise_en_ligne_faite de la production (retours.js). d : lireDemande (prix figés compris) ; fs : facturesDe.
  * Déjà démarrés (abonnement pas annulé) : { deja }, rien n'est créé. Sinon abonnement Stripe (clé d'idempotence
  * lms-abonnement-<demande> : un nouvel essai dans les 24 h rend le même abonnement) noté dans factures.
- * Rend { abonnement: { id, statut, mensuel_avant_taxes } } ; lance une ErreurStripe (vide, sans_cle, sync…) sinon.
+ * Rend { abonnement: { id, statut, mensuel_avant_taxes, annuel_avant_taxes, ids } } (ids : un abonnement Stripe par périodicité) ; lance une ErreurStripe (vide, sans_cle, sync…) sinon.
  * ensuite(abonnement) : requêtes D1 écrites dans le même lot que la facture (retours.js : l'étape notée, une sous-requête de moins).
  */
 async function demarrerForfaits(env, d, fs, { ensuite } = {}) {
   const deja = fs.find(f => f.type === "abonnement" && !["canceled", "incomplete_expired"].includes(f.statut));
   if (deja) return { deja };
   const r = await abonner(env, catalogue, d, { client: (fs.find(f => f.client) || {}).client });
+  // un abonnement Stripe par périodicité (forfait annuel, forfaits mensuels) : tous créés avant d'en noter un seul, pour qu'un échec
+  // au deuxième se reprenne en entier (clés d'idempotence : le premier n'est pas recréé)
+  const somme = s => (s.items && s.items.data || []).reduce((t, i) => t + ((i.price && i.price.unit_amount) || 0) * (i.quantity || 1), 0) / 100;
+  const de = per => (r.abonnements || []).filter(x => x.periode === per).reduce((t, x) => t + somme(x.abonnement), 0);
   const s = r.abonnement;
-  const mensuel = (s.items && s.items.data || []).reduce((t, i) => t + ((i.price && i.price.unit_amount) || 0) * (i.quantity || 1), 0) / 100;
-  const abonnement = { id: s.id, statut: s.status, mensuel_avant_taxes: mensuel };
-  const f = { id: s.id, demande: d.id, type: "abonnement", statut: s.status || "active", montant: mensuel, client: r.client };
-  if (ensuite) await env.DB.batch([requeteFacture(env, f), ...ensuite(abonnement)]); else await enregistrerFacture(env, f);
+  const abonnement = { id: s.id, statut: s.status, mensuel_avant_taxes: de("mois"), annuel_avant_taxes: de("annee"), ids: (r.abonnements || []).map(x => x.abonnement.id) };
+  const fsN = (r.abonnements || [{ abonnement: s }]).map(x => ({ id: x.abonnement.id, demande: d.id, type: "abonnement", statut: x.abonnement.status || "active", montant: somme(x.abonnement), client: r.client }));
+  if (ensuite) await env.DB.batch([...fsN.map(f => requeteFacture(env, f)), ...ensuite(abonnement)]); else for (const f of fsN) await enregistrerFacture(env, f);
   return { abonnement };
 }
 async function adminAbonner(req, env) {
@@ -11910,16 +12989,16 @@ async function adminAbonner(req, env) {
   const fs = await facturesDe(env, d.id);
   try {
     const r = await demarrerForfaits(env, d, fs);
-    if (r.deja) return json({ ok: false, erreur: "Les forfaits mensuels sont déjà démarrés." }, 409);
+    if (r.deja) return json({ ok: false, erreur: "Les abonnements (forfait annuel, forfaits mensuels) sont déjà démarrés." }, 409);
     return json({ ok: true, abonnement: r.abonnement });
   } catch (e) { return erreur(e); }
 }
 
 /**
  * Synchronisation automatique (tâche planifiée aux 5 minutes) : un lot par passage, seulement si le catalogue
- * a changé (version) ou si la période de prix a changé (lancement → régulier après solde.fin). Sinon, rien.
+ * a changé (version). Sinon, rien. Après le dernier article, un passage de ménage retire les prix que le catalogue ne connaît plus.
  */
-const signatureCatalogue = (maintenant = new Date()) => catalogue.version + "|" + (enSolde(catalogue, maintenant.toISOString()) ? "lancement" : "regulier");
+const signatureCatalogue = () => catalogue.version + "|unique";
 async function syncAuto(env, maintenant = new Date()) {
   if (!env.STRIPE_KEY) return { saute: "sans_cle" };
   await assurerTables(env);
@@ -11929,7 +13008,7 @@ async function syncAuto(env, maintenant = new Date()) {
   if ((await lire("sync_fait")) === signature) return { a_jour: true, signature };
   const depart = Number(await lire("sync_curseur")) || 0;
   const enCours = await lire("sync_signature");
-  const r = await synchroniser(env, catalogue, { depart: enCours === signature ? depart : 0, maintenant });
+  const r = await synchroniser(env, catalogue, { depart: enCours === signature ? depart : 0 });
   await ecrire("sync_signature", signature);
   if (r.suivant === null) { await ecrire("sync_fait", signature); await ecrire("sync_curseur", "0"); }
   else await ecrire("sync_curseur", String(r.suivant));
@@ -11948,7 +13027,7 @@ async function adminAjustements(req, env) {
   if (fs.some(f => f.type !== "abonnement" && f.type !== "mensuel" && f.statut !== "void")) return json({ ok: false, erreur: "Une facture existe déjà : le prix ne peut plus changer (annule-la dans Stripe d'abord)." }, 409);
   const so = await env.DB.prepare("SELECT statut FROM soumissions WHERE demande = ?1 AND statut = 'acceptee' LIMIT 1").bind(d.id).first();
   if (so) return json({ ok: false, erreur: "La soumission est déjà acceptée : le prix ne peut plus changer." }, 409);
-  let calc; try { calc = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: lignes, fige: d.fige }); } catch (e) { return erreur(e); }
+  let calc; try { calc = lignesProjet(catalogue, d.donnees, { ajustements: lignes, fige: d.fige }); } catch (e) { return erreur(e); }
   if (calc.total <= 0) return json({ ok: false, erreur: "Le total après ajustements doit être positif." }, 400);
   await env.DB.prepare("INSERT INTO ajustements (demande, lignes, maj) VALUES (?1, ?2, ?3) ON CONFLICT(demande) DO UPDATE SET lignes = excluded.lignes, maj = excluded.maj")
     .bind(d.id, JSON.stringify(lignes), new Date().toISOString()).run();
@@ -12050,7 +13129,7 @@ async function kitClient(req, env, jeton) {
 /* ------------------------------------------------------------------ questionnaire de démarrage */
 const enFile = (env, chemin, contenuB64, message) => env.DB.prepare(SQL_SORTIE).bind(chemin, contenuB64, message, new Date().toISOString()).run();
 async function fileCommande(env, d, origine) {
-  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { prixRegulier: !enSolde(catalogue, d.recu), ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
+  let calcul = null; try { calcul = lignesProjet(catalogue, d.donnees, { ajustements: d.ajustements || [], fige: d.fige }); } catch { /* calcul indisponible */ }
   const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
   const sa = paSiteActuel(catalogue, d.donnees);
   // L'adresse d'affaires (facture, taxes) ne sert pas à la production : elle reste avec la demande, pas dans le dépôt de production.
@@ -12076,7 +13155,7 @@ async function fileCommande(env, d, origine) {
         JSON.stringify({ id: idSiteDe(d.id), nom: d.entreprise, domaines: [sa.domaine || "<domaine du site actuel>"], courriel: /@/.test(d.contact || "") ? d.contact : "<courriel qui reçoit les messages du formulaire>" }) +
         ` (courriel : celui qui reçoit les messages du formulaire, à confirmer avec le client). L'écrire sous « À faire dans /admin / par Simon » : le formulaire rebranché (https://api.lmsdigital.ca/f/${idSiteDe(d.id)}) et la surveillance l'utilisent, et le retour mise_en_ligne_faite est refusé sans elle.`,
       "Loi 25 (toute mise en ligne, Express comprise) : si le site a un formulaire ou recueille des renseignements, demander au client son responsable des renseignements personnels (nom, titre, courriel), puis ajouter la politique de confidentialité de base et l'avis sous chaque formulaire (annexe A.1 de lms-sites). Rien d'autre ne change.",
-      "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
+      "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre le forfait annuel et les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
     ] } : {}) };
   await enFile(env, cheminClient(d.id) + "/commande.json", texteBase64(JSON.stringify(fiche, null, 2)), "Commande payée · " + d.id);
 }
@@ -12434,6 +13513,9 @@ const OUTILS_ACC = { envoyerCourriel, autorise, assurerTables, lireDemande, fact
 /** Ce dont les retours de la production (retours.js) et les rappels de domaines (domaines.js) ont besoin. */
 const OUTILS_RT = { envoyerCourriel, assurerTables, autorise, hacher, lireDemande, facturesDe, assurerSoumission, enregistrerFacture, demarrerForfaits, catalogue, courriels };
 
+/** Ce dont l'infolettre (infolettre.js) et la fidélisation (fidelite.js) ont besoin. guides : data/infolettre.json, fait par tools/build.py. */
+const OUTILS_FD = { envoyerCourriel, hacher, autorise, assurerTables, catalogue, courriels, fidelite, guides: infolettre.guides };
+
 async function router(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS" && url.pathname === "/demande") {
@@ -12471,6 +13553,8 @@ async function router(req, env, ctx) {
     if (req.method === "GET" && url.pathname === "/sante") return json({ ok: true });
     if (url.pathname === "/admin/conservation") { const cs = await csRouter(req, env, ctx, { autorise, assurerTables, envoyerCourriel }); if (cs) return cs; }
     if (url.pathname === "/desabonnement" || url.pathname === "/admin/desabonnements") { const ds = await dsbRouter(req, env, ctx, { autorise, assurerTables }); if (ds) return ds; }
+    if (url.pathname === "/infolettre" || url.pathname === "/infolettre/confirmer" || url.pathname === "/preferences" || url.pathname === "/admin/infolettre") { const nl = await nlRouter(req, env, ctx, OUTILS_FD); if (nl) return nl; }
+    if (url.pathname === "/admin/fidelite") { const fd = await fdRouter(req, env, ctx, OUTILS_FD); if (fd) return fd; }
     if (url.pathname === "/admin/export" || url.pathname === "/admin/detruire") { const vp = await vpRouter(req, env, ctx, { autorise, assurerTables }); if (vp) return vp; }
     if (url.pathname.startsWith("/r/") || url.pathname.startsWith("/admin/rdv")) { const rv = await rvRouter(req, env, ctx, OUTILS_RDV); if (rv) return rv; }
     if (url.pathname.startsWith("/m/") || url.pathname.startsWith("/admin/modif")) { const mo = await modifRouter(req, env, ctx, { envoyerCourriel, autorise, assurerTables }); if (mo) return mo; }
@@ -12499,8 +13583,14 @@ export default {
   async scheduled(evt, env) {
     // Garde du schéma (fiabilite.js) en premier : après un déploiement, c'est la tâche qui fait la migration, pas une vraie demande.
     // Une migration prend une quarantaine de requêtes : aux 5 minutes, le reste attend le passage suivant (plafond de 50 sous-requêtes).
-    try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *") return; } }
+    try { const sch = await assurerTables(env); if (sch && sch.migre) { console.log("Schéma D1 migré :", (sch.avant || "aucune") + " → " + sch.version); if (evt.cron === "*/5 * * * *" || evt.cron === NL_CRON) return; } }
     catch (e) { console.log("Schéma D1 :", e && e.message); }
+    // Infolettre et fidélisation (infolettre.js, fidelite.js) : leur propre tâche horaire, donc leurs propres 50 sous-requêtes ;
+    // rien d'autre ne tourne dans ce passage (Stripe, la production et la surveillance gardent les leurs).
+    if (evt.cron === NL_CRON) {
+      try { await assurerTables(env); await fdTache(env, OUTILS_FD, new Date(evt.scheduledTime || Date.now())); } catch (e) { console.log("Infolettre et fidélisation :", e && e.message); }
+      return;
+    }
     if (evt.cron === "17 7 * * *") {
       await assurerTables(env);
       // Conservation (conservation.js) : chaque durée de la politique, tables liées et dépôt de production compris, en lots bornés.
@@ -12514,6 +13604,7 @@ export default {
       try { await envoisPurger(env); } catch (e) { console.log("Courriels (purge) :", e && e.message); }   // compteurs du plafond commun, file de plus de 7 jours
       try { await bqPurger(env); } catch (e) { console.log("Boutique (purge) :", e && e.message); }   // paniers de 2 jours, liens expirés, commandes de 13 mois
       try { await fiPurgerEvenements(env, Date.now()); } catch (e) { console.log("Événements Stripe (purge) :", e && e.message); }   // ids des événements déjà traités, 35 jours
+      try { await nlPurger(env, new Date(evt.scheduledTime || Date.now())); await fdPurger(env); } catch (e) { console.log("Infolettre et fidélisation (purge) :", e && e.message); }   // inscriptions jamais confirmées (7 jours), preuves échues, traces des dossiers détruits
       try { await fgPurger(env); } catch (e) { console.log("Prix figés (purge) :", e && e.message); }   // lignes figées des demandes détruites
       // Surveillance des sites : purge, rappels de domaine, rapports mensuels (avant la synchronisation Stripe : une fois par jour seulement).
       try { await svQuotidien(env, { envoyer: envoyerCourriel, maintenant: new Date(evt.scheduledTime || Date.now()) }); } catch (e) { console.log("Surveillance (quotidien) :", e && e.message); }
