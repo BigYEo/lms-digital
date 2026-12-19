@@ -80,6 +80,8 @@ const P = {
   "soumission-message": SO.pageMessage("Lien expiré", "Ce lien n'est plus valide. Demandez-en un nouveau."),
   "questionnaire": DP.pageDepart(CAT, adr, J, null, [], acc),
   "questionnaire-express": DP.pageDepart(CAT, { ...adr, donnees: { ...adr.donnees, depart: "resto-reservation", metier: "Restaurant", options: ["rdv"], mise_en_ligne: "express", forfaits_mensuels: ["hebergement"] } }, J, null, []),
+  // boutique (produits) avec rendez-vous : section « Vente en ligne » (livraison ou cueillette, stock, échanges) et adresse postale exigée, proposée d'avance
+  "questionnaire-boutique": DP.pageDepart(CAT, { ...adr, donnees: { ...adr.donnees, depart: "boutique-locale", metier: "Commerce local", gamme: "minimaliste", options: ["boutique", "rdv"], mise_en_ligne: "boutique", forfaits_mensuels: ["hebergement"] } }, J, null, []),
   "acces": AC.accPage(CAT, adr, J, acc, false),
   "partage": PT.ptPage(l, PT.ptApercu(CAT, l), true),
 };

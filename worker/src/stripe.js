@@ -258,12 +258,18 @@ export function miseEnLigneCoherente(cat, p) {
 
 /** Forfaits qui travaillent sur le site ou les comptes du client chaque mois (accès requis). */
 const FORFAITS_ACCES = ["seo", "reseaux", "croissance"];
+/** Provinces et territoires, pour l'alerte d'un client établi hors du Québec (mêmes noms que soumission.js › ADR_NOMS). */
+const ALERTE_PROVINCES = { QC: "Québec", ON: "Ontario", NL: "Terre-Neuve-et-Labrador", NS: "Nouvelle-Écosse", PE: "Île-du-Prince-Édouard", NB: "Nouveau-Brunswick",
+  MB: "Manitoba", SK: "Saskatchewan", AB: "Alberta", BC: "Colombie-Britannique", NT: "Territoires du Nord-Ouest", NU: "Nunavut", YT: "Yukon" };
 /**
  * Points à vérifier par LMS et la production (avis à NOTIFIER, commande.json et etude.json › alertes) : ce que le serveur a
  * corrigé d'office dans une demande que le configurateur n'aurait pas envoyée, et ce qui n'est pas une erreur mais demande une
- * action (forfait mensuel sans hébergement chez LMS). Liste vide : rien à signaler.
+ * action (forfait mensuel sans hébergement chez LMS ; client établi hors du Québec avec la mise en ligne légale ou boutique, dont les
+ * gabarits légaux sont écrits pour le Québec). region : la province de la demande (demandes.region, qui suit l'adresse d'affaires au
+ * Québec et en Ontario ; à défaut, p.region du configurateur) ; p.adresse_affaires.province compte aussi (une adresse hors QC et ON
+ * garde la région choisie). Liste vide : rien à signaler.
  */
-export function alertesCommande(cat, p) {
+export function alertesCommande(cat, p, region = null) {
   if (!p || typeof p !== "object") return [];
   const A = [], OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
   const MEL = Object.fromEntries(cat.mise_en_ligne.forfaits.map(f => [f.id, f])), PL = Object.fromEntries(cat.forfaits.map(f => [f.id, f]));
@@ -284,6 +290,15 @@ export function alertesCommande(cat, p) {
     if (acces.length) A.push(`Forfait ${acces.map(id => PL[id].nom).join(" et ")} sans forfait qui héberge le site (${hebNoms}) : le site reste chez l'hébergeur du client, ce n'est pas une erreur. Avant le premier mois, demander au client l'accès à son site (publier la page ou l'article du mois, ajouter les liens) et le nom de son hébergeur, ou lui proposer l'Hébergement.`);
     else if (estSite(p)) A.push(`Aucun forfait qui héberge le site (${hebNoms}) : personne ne paie l'hébergement ni le renouvellement du domaine après la première année. Demander au client où le site sera hébergé, ou lui proposer l'Hébergement, avant la mise en ligne.`);
   }
+  // Client établi hors du Québec, mise en ligne légale ou boutique (celle qui est facturée) : les gabarits légaux (lms-sites, annexe A.1 à A.4)
+  // sont écrits pour le Québec (Loi 25, Commission d'accès à l'information, LPC) : décision humaine (PROCEDURES de lms-sites, A.1 « Hors gabarit »).
+  const mel = estSite(p) ? miseEnLigneCoherente(cat, p).mise_en_ligne : p.mise_en_ligne;
+  const code = x => (typeof x === "string" && Object.prototype.hasOwnProperty.call(ALERTE_PROVINCES, x) ? x : null);     // jamais un texte arbitraire de la requête
+  const reg = code(region) || (region == null ? code(p.region) : null);
+  const prov = p.adresse_affaires && typeof p.adresse_affaires === "object" ? code(p.adresse_affaires.province) : null;
+  const hors = [...new Set([prov, reg].filter(x => x && x !== "QC"))];
+  if (hors.length && (mel === "legale" || mel === "boutique"))
+    A.push(`Client établi hors du Québec (${hors.map(x => ALERTE_PROVINCES[x]).join(", ")}${prov && prov !== "QC" ? ", selon son adresse d'affaires" : ""}) avec la ${nomM(mel).replace(/^M/, "m")} : les gabarits légaux (politique de confidentialité, mentions légales${mel === "boutique" ? ", conditions de vente" : ""}) sont écrits pour le Québec (Loi 25${mel === "boutique" ? ", Loi sur la protection du consommateur" : ""}). Décision humaine : hors gabarit (annexe A.1 de lms-sites) ; ne rien rédiger de plus, produire l'aperçu avec les gabarits tels quels et le dire à Simon avant le site_pret. Simon décide (gabarits tels quels, ou texte revu par un juriste).`);
   return A;
 }
 

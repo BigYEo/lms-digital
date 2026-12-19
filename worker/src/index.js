@@ -48,7 +48,7 @@ import { synchroniser, facturer, abonner, verifierSignature, lignesProjet, enSol
 import { PAGE_ADMIN } from "./admin.js";
 import { pageSoumission, pageMessage, chiffrer, nouveauJeton, jetonValide, VALIDITE_JOURS, adrValider, adrRegion, adrDe, adrTexte, ADR_NOMS } from "./soumission.js";
 import { pageKit, cspKit, DESIGN_EXEMPLE } from "./kitpage.js";
-import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, MAX_OCTETS_SVG, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, svgActif, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie, MAX_IMAGES_MARQUE, validerMarque, manquantsMarque, ficheMarque, pageMarque, joursOuvrables, joursDe } from "./depart.js";
+import { SQL_DEPART, SQL_SORTIE, MAX_PHOTOS, MAX_OCTETS_FICHIER, MAX_OCTETS_SVG, TYPES_IMAGES, CONSIGNE_PARTIES, CONSIGNE_QUESTIONNAIRE, validerDepart, manquants, questionsModeleFiche, cheminClient, nomFichier, typeReel, svgActif, texteBase64, morceauxBase64, cheminsParties, retraitsSortie, departColonnes, pageDepart, pousserSortie, MAX_IMAGES_MARQUE, validerMarque, manquantsMarque, ficheMarque, pageMarque, joursOuvrables, joursDe, echeanceDelai, venteDe, venteFiche } from "./depart.js";
 import { SQL_SURVEILLANCE, svVerifier, svQuotidien, svAdmin, svColonnes } from "./surveillance.js";
 import { APERCU, idSiteDe, SITES_DEMO, SQL_SITES, SQL_SITES_COLONNES, adressePostaleValide, piedLcap, MESSAGES_JOURS, LIMITE_MESSAGES, LIMITE_MESSAGES_JOUR, LIMITE_MESSAGES_SITE_JOUR, SQL_LIMITES_MESSAGES, MAX_OCTETS_MESSAGE, ID_SITE, validerSite, originesSite, champsMessage, retourSur, courrielClient, pageMerci } from "./sites.js";
 import { rvRouter, rvRappels, rvPurger, rvTables } from "./rdv.js";
@@ -200,7 +200,7 @@ async function notifier(env, d, lien = null) {
     ...((sa => sa ? [`Site actuel : ${sa.url || "adresse invalide"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`] : [])(paSiteActuel(catalogue, d.projet))),
     `Total avant taxes : ${argent(d.total)} · mensuel ${argent(d.mensuel)}`, "",
     // à vérifier (stripe.js › alertesCommande) : correction d'office du serveur, forfait mensuel sans hébergement chez LMS ; aussi dans commande.json
-    ...((al => al.length ? ["À vérifier :", ...al.map(x => "- " + x), ""] : [])(alertesCommande(catalogue, d.projet))),
+    ...((al => al.length ? ["À vérifier :", ...al.map(x => "- " + x), ""] : [])(alertesCommande(catalogue, d.projet, d.region))),
     `Message : ${d.message || "—"}`, ...(lien ? ["", `Soumission envoyée au client (paiement en ligne) : ${lien.url}`] : [])
   ].join("\n");
   taches.push(envoyerCourriel(env, { a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Nouvelle demande ${d.ref} · ${d.entreprise}`, corps: interne, priorite: "normal", public: true }));
@@ -595,7 +595,7 @@ async function fileCommande(env, d, origine) {
     ...(sa ? { site_actuel: sa } : {}),
     ...((mo => mo ? { modele: mo } : {})(optionsModele(catalogue, d.donnees))),     // options du modèle gardées et retirées : produire sans les sections retirées
     ...((gi => gi ? { gamme: gi } : {})(inclusGamme(catalogue, d.donnees))),        // comprises dans la gamme (Haut de gamme) : gardées, ou retirées (à ne pas produire)
-    alertes: alertesCommande(catalogue, d.donnees),                                  // à vérifier avant de produire (mise en ligne corrigée, site hébergé ailleurs…)
+    alertes: alertesCommande(catalogue, d.donnees, d.region),                        // à vérifier avant de produire (mise en ligne corrigée, site hébergé ailleurs, client hors Québec…)
     ...(projetMarque(d) ? { a_faire: [
       "Attendre clients/" + d.id + "/questionnaire.json : le questionnaire de marque, que le client remplit juste après le paiement (lien dans « questionnaire »). Le délai promis court à partir de sa réception.",
       "Ensuite, suivre sa « consigne » : propositions, corrections et fichiers finaux, livrés par le retour marque_livree (README de lms-production ; jamais de route /admin)."
@@ -603,7 +603,11 @@ async function fileCommande(env, d, origine) {
     ...(sa && sa.mode === "demenager" ? { a_faire: [
       `Écrire au client (${d.contact}) pour l'accès au domaine ${sa.domaine || ""} (code de transfert ou accès au registraire) et aux fichiers du site.`,
       `Vérifier que le site (${sa.url}) est fait de fichiers statiques. Sinon : avant tout travail, proposer de le refaire sur un modèle (Migration) ou rembourser en entier (conditions, art. 14).`,
-      "Copier le site tel quel, l'installer sur l'hébergement LMS (HTTPS), créer la fiche du site (/admin/sites) pour la surveillance, puis brancher le domaine.",
+      "Copier le site tel quel, l'installer sur l'hébergement LMS (HTTPS), puis brancher le domaine.",
+      // Pas de questionnaire, donc pas de fiche du site : ni le serveur ni la production ne la créent ; Simon, dans /admin (PROCEDURES de lms-sites, 0.7 et 1.12).
+      `Fiche du site : elle n'existe pas encore (pas de questionnaire) et la production ne la crée pas. C'est Simon qui la crée, dans /admin › Sites (PROCEDURES.md de lms-sites, 0.7 et 1.12), avec l'identifiant exact « ${idSiteDe(d.id)} » : ` +
+        JSON.stringify({ id: idSiteDe(d.id), nom: d.entreprise, domaines: [sa.domaine || "<domaine du site actuel>"], courriel: /@/.test(d.contact || "") ? d.contact : "<courriel qui reçoit les messages du formulaire>" }) +
+        ` (courriel : celui qui reçoit les messages du formulaire, à confirmer avec le client). L'écrire sous « À faire dans /admin / par Simon » : le formulaire rebranché (https://api.lmsdigital.ca/f/${idSiteDe(d.id)}) et la surveillance l'utilisent, et le retour mise_en_ligne_faite est refusé sans elle.`,
       "Loi 25 (toute mise en ligne, Express comprise) : si le site a un formulaire ou recueille des renseignements, demander au client son responsable des renseignements personnels (nom, titre, courriel), puis ajouter la politique de confidentialité de base et l'avis sous chaque formulaire (annexe A.1 de lms-sites). Rien d'autre ne change.",
       "À la mise en ligne : écrire le retour mise_en_ligne_faite (url, domaine, domaine_expire_le) dans lms-production/retours/ : le serveur démarre les forfaits mensuels et inscrit l'échéance du domaine (README de lms-production ; jamais de route /admin)."
     ] } : {}) };
@@ -679,8 +683,8 @@ async function departClient(req, env, ctx, jeton, action) {
     ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire de marque reçu · ${d.id} · ${d.entreprise}`,
       corps: `${d.nom} (${d.entreprise}) a envoyé son questionnaire de marque (${fm.nom}) : ${photos.length} image(s)${fsx.some(f => f.role === "logo") ? " et son logo actuel" : ""}.\nPropositions promises au client : ${fm.delai}, au plus tard le ${fiche.echeance_propositions || "—"}. Tout est dans la file de production.` }).catch(() => {}));
   } else if (b.final) {
-    const leg = donnees.legendes || {}, qm = questionsModeleFiche(d.donnees, donnees.modele);
-    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, ...(qm ? { questions_modele: qm } : {}), consigne: CONSIGNE_QUESTIONNAIRE,
+    const leg = donnees.legendes || {}, qm = questionsModeleFiche(d.donnees, donnees.modele), vf = venteFiche(venteDe(d), donnees.vente);
+    const fiche = { demande: d.id, entreprise: d.entreprise, soumis: quand, questionnaire: donnees, ...(qm ? { questions_modele: qm } : {}), ...(vf ? { vente: vf } : {}), consigne: CONSIGNE_QUESTIONNAIRE,
       fichiers: fsx.filter(f => f.role !== "retire").map(f => ({ role: f.role, nom: f.nom, chemin: f.chemin, type: f.type, taille: f.taille,
       ...(f.role === "photo" && leg[f.id] ? { legende: leg[f.id] } : {}),
       ...(Number(f.parties) > 1 ? { parties: cheminsParties(f.chemin, Number(f.parties)) } : {}) })) };
@@ -702,12 +706,17 @@ async function departClient(req, env, ctx, jeton, action) {
         .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, quand, site.adresse).first();
       try { const l = JSON.parse((x && x.domaines) || "[]"); if (Array.isArray(l)) doms = l; } catch { /* fiche illisible : les domaines du questionnaire */ }
     }
+    // Aperçu promis : délai de la gamme (catalogue) à partir de la réception du questionnaire (conditions, art. 4), comme echeance_propositions
+    // d'une marque : jours ouvrables sans les fériés du Québec (depart.js › echeanceDelai, joursOuvrables).
+    const gam = (catalogue.gammes || []).find(g => g.id === (d.donnees && d.donnees.gamme)), echA = gam ? echeanceDelai(quand, gam.delai) : null;
     fiche.site = site ? { id: site.id, formulaire: "https://api.lmsdigital.ca/f/" + site.id, apercu: APERCU + "/" + site.id + "/", domaines: doms,
+      delai_apercu: gam ? gam.delai : null, echeance_apercu: echA,
       ...(doms.length ? {} : { sans_domaine: "Aucun domaine dans le questionnaire" + (ecartes ? ` (écrit : « ${ecartes.join(" », « ").slice(0, 120)} », invalide)` : "") + " : la fiche du site existe quand même (formulaire de contact et aperçu). Demander le domaine au client ; Simon l'ajoute dans /admin › Sites avant la mise en ligne (0.7)." }) } : null;
     await enFile(env, base + "/questionnaire.json", texteBase64(JSON.stringify(fiche, null, 2)), "Questionnaire de démarrage · " + d.id);
     const mq = fiche.marque;
     ctx.waitUntil(envoyerCourriel(env, { priorite: "bas", a: env.NOTIFIER || courriels.expediteur.adresse, nom: "LMS Digital", objet: `Questionnaire reçu · ${d.id} · ${d.entreprise}`,
       corps: [`${d.nom} (${d.entreprise}) a envoyé son questionnaire de démarrage : ${photos.length} photo(s)${fsx.some(f => f.role === "logo") ? " et un logo" : ""}.`,
+        echA ? `Aperçu promis au client : ${gam.nom}, ${gam.delai} après ce questionnaire, au plus tard le ${echA} (jours fériés du Québec retirés).` : "",
         mq ? `Marque : ${mq.nom}. Propositions promises au client : ${(forfaitMarque(catalogue, d.donnees, true) || {}).delai || "—"} après ce questionnaire, au plus tard le ${mq.echeance_propositions || "—"} (jours fériés du Québec retirés).` : "",
         fiche.site && !doms.length ? "Aucun domaine valide dans le questionnaire : la fiche du site est créée sans domaine (formulaire et aperçu prêts) ; à ajouter dans /admin › Sites avant la mise en ligne." : "",
         "La production peut commencer : tout est dans la file de production."].filter(Boolean).join("\n") }).catch(() => {}));
@@ -933,9 +942,13 @@ async function adminSites(req, env) {
     const { site, erreur: er } = validerSite(await corpsJson(req));
     if (er) return json({ ok: false, erreur: er }, 400);
     const quand = new Date().toISOString();
-    await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj, adresse) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, actif = excluded.actif, maj = excluded.maj, adresse = COALESCE(excluded.adresse, sites.adresse)")
-      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, site.actif, quand, site.adresse).run();
-    return json({ ok: true, site, formulaire: new URL(req.url).origin + "/f/" + site.id });
+    // La fiche telle qu'enregistrée (RETURNING) : une mise à jour sans adresse garde celle qui est connue (COALESCE), et la réponse la montre.
+    const x = await env.DB.prepare("INSERT INTO sites (id, nom, domaines, courriel, actif, cree, maj, adresse) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7) ON CONFLICT(id) DO UPDATE SET nom = excluded.nom, domaines = excluded.domaines, courriel = excluded.courriel, actif = excluded.actif, maj = excluded.maj, adresse = COALESCE(excluded.adresse, sites.adresse) RETURNING id, nom, domaines, courriel, adresse, actif")
+      .bind(site.id, site.nom, JSON.stringify(site.domaines), site.courriel, site.actif, quand, site.adresse).first();
+    let enreg = site;
+    if (x) { let doms = site.domaines; try { const l = JSON.parse(x.domaines || "[]"); if (Array.isArray(l)) doms = l; } catch { /* illisible : ceux de la requête */ }
+      enreg = { id: x.id, nom: x.nom, domaines: doms, courriel: x.courriel, adresse: x.adresse ?? null, actif: Number(x.actif) }; }
+    return json({ ok: true, site: enreg, formulaire: new URL(req.url).origin + "/f/" + site.id });
   }
   const { results } = await env.DB.prepare("SELECT id, nom, domaines, courriel, adresse, actif, cree FROM sites ORDER BY cree DESC").all();
   const depuis = new Date(Date.now() - 30 * 864e5).toISOString();

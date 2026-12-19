@@ -212,7 +212,7 @@ export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     client: { entreprise: d.entreprise, nom: d.nom, contact: d.contact, region: d.region },
     message: message || "",
     options_etude: etude.map(o => ({ id: o.id, nom: o.nom, prix_depart: o.prix, mensuel_depart: o.mensuel ?? null, description: o.desc })),
-    panier, calcul, alertes: alertesCommande(cat, d.donnees),        // à vérifier (stripe.js), comme dans commande.json
+    panier, calcul, alertes: alertesCommande(cat, d.donnees, d.region),        // à vérifier (stripe.js), comme dans commande.json
     ...(paSiteActuel(cat, d.donnees) ? { site_actuel: paSiteActuel(cat, d.donnees) } : {}),
     ...((gi => gi ? { gamme: gi } : {})(inclusGamme(cat, d.donnees))),   // comprises dans la gamme, gardées ou retirées (comme dans commande.json)
     a_faire: [
