@@ -549,6 +549,33 @@ def cartes_accueil():
     return '<ul class="pg-cartes">' + "".join(out) + "</ul>"
 R["CARTES"] = cartes_accueil()
 
+# Accueil à défilement (src/pages/accueil.html, assets/css/accueil.css, assets/js/accueil.js) : les métiers de la séquence
+# épinglée ({{AV_METIERS}}) et l'index de tous les modèles ({{AV_MODELES}}), tirés du catalogue (noms, accroches, prix « dès »).
+AV_SEQ = ["toiture-soumission", "plomberie-urgence", "resto-reservation", "boutique-locale", "immobilier-propriete", "deneigement-saison"]
+AV_COURT = {"resto-reservation": "Restaurant", "boutique-locale": "Boutique", "immobilier-propriete": "Immobilier"}
+def av_metiers():
+    T = {t["id"]: t for t in cat["templates"]}
+    out = []
+    for i, k in enumerate(AV_SEQ):
+        t = T[k]; p0, _ = tpl_prix(t); a = t["apercu"]
+        typ = t["type"][0].lower() + t["type"][1:]
+        out.append(f'<li class="av-m-i{" on" if i == 0 else ""}" data-id="{k}" data-url="{slug_url(a["marque"])}" data-ac="{a["pal"][2]}">'
+                   f'<h3 class="av-m-n"><button type="button" aria-pressed="{"true" if i == 0 else "false"}">{E(AV_COURT.get(k, t["metier"]))}</button></h3>'
+                   f'<div class="av-m-d"><p class="av-m-a">{E(t["accroche"])}</p><p class="av-m-x">{E(t["texte"])}</p>'
+                   f'<p class="av-m-c"><a class="btn av-btn-s" href="{RR}soumission/?modele={k}">Choisir ce modèle<span class="sr"> : {E(t["metier"])}</span></a>'
+                   f'<span class="av-m-p">Modèle {E(typ)}, <b>{prix(p0, True)}</b></span></p></div></li>')
+    return "".join(out)
+def av_modeles():
+    out = []
+    for c in cat["categories"]:
+        ts = [t for t in cat["templates"] if t["categorie"] == c["id"]]
+        if not ts: continue
+        lignes = "".join(f'<li><a href="{RR}soumission/?modele={t["id"]}"><span class="av-x-n">{E(t["metier"])}</span><span class="av-x-t">{E(t["type"])}</span>'
+                         f'<span class="av-x-p">{prix(tpl_prix(t)[0], True)}</span>{FLECHE}</a></li>' for t in ts)
+        out.append(f'<div class="av-x-g"><h3>{E(c["nom"])}</h3><ul>{lignes}</ul></div>')
+    return "".join(out)
+R["AV_METIERS"], R["AV_MODELES"] = av_metiers(), av_modeles()
+
 # ---------------------------------------------------------------- données structurées (JSON-LD)
 # Construites avec json.dumps (jamais html.escape dans un <script>) à partir du catalogue et de la FAQ affichée.
 BASE = "https://lmsdigital.ca/"
