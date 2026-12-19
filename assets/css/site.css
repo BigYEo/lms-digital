@@ -692,15 +692,9 @@ html.cfg-att #cfgForm>*,html.cfg-att #cfgSum>*{visibility:hidden}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
 
-/* ---------------------------------------------------------------- prix de lancement (solde) */
-s{text-decoration-thickness:1.5px;text-decoration-color:currentColor}
+/* ---------------------------------------------------------------- prix (un seul par chose, jamais barré) */
 .px{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
 .px b{color:inherit}
-.px s{color:var(--mut);font-weight:500}
-/* Prix régulier à venir, toujours avec sa date et jamais barré (tools/build.py › reg_ligne, site.js › regLigne) : sur sa propre ligne,
-   sous le prix de lancement et sa pastille. L'entreprise est nouvelle : c'est un prix futur (Loi sur la concurrence, art. 74.01). */
-/* configurateur : cartes des modèles et des gammes (sous le prix), résumé (sous « Vous économisez ») */
-.sum-eco>span{display:grid;gap:2px}
 .chap-price .px b{font:700 44px/1.05 var(--fd);letter-spacing:-.035em}
 .chap-price .px s{font:500 21px var(--fd)}
 .chap-price b{display:inline}
