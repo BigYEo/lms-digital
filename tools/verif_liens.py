@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vérifie une liste de liens de prospection (aperçu personnalisé, puis configurateur) dans un vrai navigateur.
+"""Vérifie une liste de liens de prospection (aperçu personnalisé, puis assistant de /soumission/) dans un vrai navigateur.
 
     python3 tools/verif_liens.py LIENS.csv DOSSIER --sortie /tmp/verif-liens [--prospects PROSPECTS.csv]
 
@@ -12,10 +12,15 @@ DOSSIER   : le site à servir (racine d'une copie du dépôt). Le script le sert
 Pour chaque lien, sur cellulaire (390 × 844) et sur bureau (1280 × 800), visiteur neuf :
   1. aperçu : bandeau au nom de l'entreprise, fiche du modèle demandé (et seulement elle là où les fiches sont en onglets),
      aperçus au nom et à la ville, aperçu en grand, lien du bouton, aucune erreur dans la console, aucun débordement horizontal ;
-  2. bouton principal du bandeau → configurateur : modèle présélectionné, gamme, options cochées au départ, chaque option
-     cochée décochée d'un clic (le total doit baisser), une option recommandée cochée puis décochée, total et dépôt
-     recalculés à partir de data/catalogue.json (taxes ligne par ligne, dépôt = moitié de chaque ligne, comme le site) ;
-  3. bouton général « Obtenir mon prix » (barre du bas sur cellulaire, en-tête sur bureau) : modèle présélectionné.
+  2. bouton principal du bandeau → assistant (grille 3 : une question à la fois, puis une seule offre) : métier du modèle déjà
+     répondu (LMSAssistant.etat().metier = modèle du lien), l'assistant s'ouvre à « Que doit faire votre site en premier ? » ;
+     réponses données comme un visiteur (besoin conseillé pour le modèle, logo oui, pas de domaine, « conseillez-moi »), puis
+     l'offre : gamme (celle du modèle, sinon avertissement), options cochées au départ (une option payée se décoche d'un clic et le
+     total baisse de son prix ; une fonction comprise se décoche sans changer le total ; une option verrouillée doit dire pourquoi :
+     « Compris » d'office ou « Demandé dans vos réponses »), une option recommandée du modèle cochée puis décochée, total, dépôt
+     (taxes ligne par ligne, dépôt = moitié de chaque ligne, comme le site) et forfait annuel recalculés à partir de
+     data/catalogue.json ; enfin, aux coordonnées, le champ « entreprise » prérempli au nom du lien ;
+  3. bouton général « Obtenir mon prix » (barre du bas sur cellulaire, en-tête sur bureau) : modèle déjà répondu dans l'assistant.
 Visiteur déjà venu (--retour premier : premier lien de chaque modèle ; tous ; aucun) : un projet d'un autre modèle est déjà
 gardé dans le navigateur (localStorage), puis le lien est ouvert et les deux boutons sont suivis : le modèle du lien doit l'emporter.
 Le premier lien de chaque modèle est aussi ouvert avec une ville témoin : un modèle qui n'affiche la ville nulle part échoue
@@ -172,9 +177,10 @@ def init_travail(cfg):
     W["T"] = {t["id"]: t for t in cat["templates"]}
     W["OPT"] = {o["id"]: o for g in cat["options"] for o in g["items"]}
     W["GAM"] = {g["id"]: g for g in cat["gammes"]}
-    W["MEL"] = {m["id"]: m for m in cat["mise_en_ligne"]["forfaits"]}
+    W["PL"] = {f["id"]: f for f in cat["forfaits"]}
     W["FM"] = {f["id"]: f for f in cat["createur_marque"]["forfaits"]}
     W["TAXES"] = cat["taxes"]
+    W["CAT"] = cat
 
 def local(url):
     u = urlsplit(url)
@@ -209,62 +215,65 @@ JS_MODAL = """([nom, ville]) => {
     debord: document.documentElement.scrollWidth > innerWidth + 1 };
 }"""
 
-JS_CONFIG = """() => {
+# état de l'assistant de /soumission/ (site.js › AS) : réponses (LMSAssistant.etat()), question à l'écran et, à l'offre, prix et options
+JS_ASSISTANT = """() => {
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const t = s => { const x = $(s); return x ? x.textContent.replace(/\\s+/g, ' ').trim() : null; };
-  const on = x => x.getAttribute('aria-pressed') === 'true';
-  const opts = $$('#cfgOpts .oc[data-o]').map(x => ({ id: x.dataset.o, on: on(x), verrou: x.classList.contains('lock') || x.getAttribute('aria-disabled') === 'true' || x.disabled,
-    nom: (x.querySelector('.ot b') || x).textContent.trim(), prix: (x.querySelector('.op') || x).textContent.replace(/\\s+/g, ' ').trim(),
-    recommandee: !!x.closest('.og-rec') }));
-  const pay = $('#cfgSum .sum-pay');
-  return { chemin: location.pathname, modeles: $$('#cfgTpls .tc[aria-pressed="true"]').map(x => x.dataset.id), etape: t('#cfgProg'),
-    volet: ($('.cfg-pane.on') || { dataset: {} }).dataset.k || null, reco: t('#cfgGamReco'), recoOptions: t('#cfgOpts .og-rec h4'),
-    gamme: ($('#cfgGammes [data-g][aria-pressed="true"]') || { dataset: {} }).dataset.g || null,
-    mel: ($('#cfgMel [data-m][aria-pressed="true"]') || { dataset: {} }).dataset.m || null,
-    marque: $$('#cfgOpts .oc[data-fm][aria-pressed="true"], #cfgGammes [data-fm][aria-pressed="true"]').map(x => x.dataset.fm),
-    region: ($('#cfgForm [name="region"]') || {}).value || 'QC', entreprise: ($('#cfgForm input[name="entreprise"]') || {}).value ?? null,
-    opts, mini: t('#cfgMini'), miniTotal: t('#cfgMini b'), lignes: $$('#cfgSum .sum-l li').map(li => [...li.children].map(s => s.textContent.replace(/\\s+/g, ' ').trim())),
-    depot: pay && !pay.classList.contains('is-etude') ? t('#cfgSum .sum-pay b') : null, etude: !!(pay && pay.classList.contains('is-etude')),
-    taxes: t('#cfgSum .sum-n'), debord: document.documentElement.scrollWidth > innerWidth + 1, largeur: document.documentElement.scrollWidth };
+  const e = window.LMSAssistant ? window.LMSAssistant.etat() : {};
+  const opts = $$('#asQ .as-plus input[data-o]').map(x => { const l = x.closest('.as-opt');
+    return { id: x.dataset.o, on: x.checked, verrou: x.disabled, nom: (l.querySelector('span') || l).firstChild.textContent.trim(),
+      prix: (l.querySelector('b') || l).textContent.replace(/\\s+/g, ' ').trim(), note: (l.querySelector('small') || {}).textContent || '' }; });
+  const ent = $('#asQ input[name="entreprise"]');
+  return { chemin: location.pathname, recherche: location.search, metier: e.metier || null, branche: e.branche || null, etape: e.etape || null,
+    question: t('#asQ h2'), fil: t('#asFil'), conseil: ($('#asQ .as-c-rec[data-q="besoin"]') || { dataset: {} }).dataset.v || null,
+    marque: e.marque && e.marque.forfait || null, region: e.region || 'QC', annuelCoche: ($('#asAnnuel') || {}).checked ?? null,
+    titre: t('#asOffre h3'), opts, total: t('#asTotal'), depot: t('#asDepot'), annuel: t('#asAn'),
+    entreprise: ent ? ent.value : null, debord: document.documentElement.scrollWidth > innerWidth + 1, largeur: document.documentElement.scrollWidth };
 }"""
 
+def gamme_offre(st):
+    """Gamme de l'offre d'après son titre (« Site Minimaliste », « Boutique en ligne · Haut de gamme », « Boutique en ligne »)."""
+    titre = st["titre"] or ""
+    for g in sorted(W["GAM"].values(), key=lambda g: -len(g["nom"])):
+        if titre.endswith(g["nom"]): return g["id"]
+    if titre.startswith("Boutique en ligne"): return W["CAT"]["boutique"]["gamme"]
+    return None
+
 def attendu(st):
-    """Total avant taxes et dépôt (taxes incluses) recalculés à partir du catalogue, comme site.js › totaux()."""
-    G, OPT, MEL, FM = W["GAM"], W["OPT"], W["MEL"], W["FM"]
-    lignes = []
-    if st["gamme"] in G: lignes.append(G[st["gamme"]]["prix"])
-    # une option cochée à 0 $ (« Comprise dans le Haut de gamme · 0 $ ») ou sans montant est comprise dans la gamme : pas facturée à part
-    coches = [o["id"] for o in st["opts"] if o["on"] and argent(o["prix"])]
-    lignes += [OPT[o]["prix"] for o in coches if o in OPT]
-    if st["mel"] in MEL: lignes.append(MEL[st["mel"]]["prix"])
-    lignes += [FM[f]["prix"] for f in st["marque"] if f in FM]
+    """Prix du site avant taxes et dépôt (taxes incluses) recalculés à partir du catalogue, comme site.js › AS.panier() et montants() :
+    la gamme, chaque option cochée affichée avec un prix (« Compris » : dans la gamme, pas facturée), l'option Boutique d'une boutique
+    (ligne technique, jamais montrée dans les options), le forfait de marque choisi."""
+    G, OPT, FM = W["GAM"], W["OPT"], W["FM"]
+    lignes, g = [], gamme_offre(st)
+    if g in G: lignes.append(G[g]["prix"])
+    if (st["titre"] or "").startswith("Boutique en ligne"): lignes.append(OPT[W["CAT"]["boutique"]["option"]]["prix"])
+    lignes += [OPT[o["id"]]["prix"] for o in st["opts"] if o["on"] and argent(o["prix"]) and o["id"] in OPT]
+    if st["marque"] in FM: lignes.append(FM[st["marque"]]["prix"])
     taux = W["TAXES"].get(st["region"]) or W["TAXES"]["QC"]
     taxer = lambda cs: sum(sum(js_round(c * p / 100) for c in cs) for _, p in taux)
     parts = [js_round(js_round(p * 100) / 2) for p in lignes]
-    etude = any(W["OPT"].get(o, {}).get("etude") for o in coches)
-    return {"total": sum(lignes), "depot": None if etude else (sum(parts) + taxer(parts)) / 100, "etude": etude}
+    return {"gamme": g, "total": sum(lignes), "depot": (sum(parts) + taxer(parts)) / 100,
+            "annuel": W["PL"]["annuel"]["prix"] if "annuel" in W["PL"] and st["annuelCoche"] else None}
 
 def controle_total(st):
-    """Liste de problèmes : total affiché ≠ éléments cochés, lignes du résumé ≠ total, dépôt ≠ calcul."""
+    """Liste de problèmes : prix du site affiché ≠ éléments cochés, dépôt ≠ calcul, forfait annuel ≠ catalogue."""
     a, pb = attendu(st), []
-    tot = argent(st["miniTotal"])
-    if tot is None: return [f"total absent ({st['mini']!r})"], a
-    if abs(tot - a["total"]) > 0.5: pb.append(f"total affiché {tot:g} $ ≠ éléments cochés {a['total']:g} $")
-    somme = sum(v for v in (argent(l[-1]) for l in st["lignes"] if l) if v is not None)
-    if st["lignes"] and abs(somme - tot) > 0.5: pb.append(f"lignes du résumé {somme:g} $ ≠ total affiché {tot:g} $")
-    if a["etude"]:
-        if not st["etude"]: pb.append("option sur étude cochée, mais un dépôt est demandé")
-    else:
-        d = argent(st["depot"])
-        if d is None: pb.append("dépôt absent")
-        elif abs(d - a["depot"]) > 0.011: pb.append(f"dépôt affiché {d:.2f} $ ≠ calcul {a['depot']:.2f} $")
+    if a["gamme"] is None: return [f"gamme de l'offre introuvable ({st['titre']!r})"], a
+    tot = argent(st["total"])
+    if tot is None: return [f"prix du site absent ({st['total']!r})"], a
+    if abs(tot - a["total"]) > 0.5: pb.append(f"prix du site affiché {tot:g} $ ≠ éléments cochés {a['total']:g} $")
+    d = argent(st["depot"])
+    if d is None: pb.append("dépôt absent")
+    elif abs(d - a["depot"]) > 0.011: pb.append(f"dépôt affiché {d:.2f} $ ≠ calcul {a['depot']:.2f} $")
+    an = argent(st["annuel"])
+    if a["annuel"] is not None and an != a["annuel"]: pb.append(f"forfait annuel affiché {st['annuel']!r} ≠ catalogue {a['annuel']:g} $/an")
     return pb, a
 
-def resume_config(st):
-    return {"chemin": st["chemin"], "modeles": st["modeles"], "etape": st["etape"], "volet": st["volet"], "reco": st["reco"],
-            "reco_options": st["recoOptions"], "gamme": st["gamme"], "mel": st["mel"], "entreprise": st["entreprise"],
+def resume_assistant(st):
+    return {"chemin": st["chemin"], "metier": st["metier"], "etape": st["etape"], "question": st["question"], "besoin_conseille": st["conseil"],
+            "offre": st["titre"], "gamme": gamme_offre(st) if st["titre"] else None, "marque": st["marque"], "entreprise": st["entreprise"],
             "options_cochees": [{"id": o["id"], "nom": o["nom"], "prix": o["prix"], "verrouillee": o["verrou"], "comprise_sans_frais": argent(o["prix"]) is None} for o in st["opts"] if o["on"]],
-            "total": st["miniTotal"], "depot": st["depot"], "sur_etude": st["etude"], "taxes": st["taxes"], "debord": st["debord"]}
+            "total": st["total"], "depot": st["depot"], "annuel": st["annuel"], "debord": st["debord"]}
 
 def verifier_lien(tache):
     att, vw, retour = tache["attendu"], tache["vw"], tache["retour"]
@@ -304,9 +313,9 @@ def verifier_lien(tache):
     def suivre(pg, sel):
         loc = pg.locator(sel).first
         with pg.expect_navigation(timeout=8000): loc.click(timeout=5000)
-        pg.wait_for_selector("#cfgTpls .tc", state="attached", timeout=5000)
+        pg.wait_for_selector("#asQ h2", state="attached", timeout=5000)
         pg.wait_for_timeout(600)
-        return pg.evaluate(JS_CONFIG)
+        return pg.evaluate(JS_ASSISTANT)
     def cta_general(pg):
         for sel in CTA_GENERAUX:
             l = pg.locator(sel)
@@ -314,13 +323,20 @@ def verifier_lien(tache):
                 if l.nth(i).is_visible(): return f"{sel} >> nth={i}"
         return None
     def modele_choisi(st, quoi, pg):
-        R.setdefault("parcours", {})[quoi] = resume_config(st)
-        if st["modeles"] != [att["modele"]]:
-            t = T.get(st["modeles"][0]) if st["modeles"] else None
-            echec("mauvais_modele", f"{quoi} : modèle présélectionné {st['modeles'] or 'aucun'} (attendu {att['modele']})"
-                  + (f" ; « {st['reco']} » ; options cochées : {', '.join(o['nom'] + ' (' + o['prix'] + ')' for o in st['opts'] if o['on'])}" if t else ""), pg)
+        R.setdefault("parcours", {})[quoi] = resume_assistant(st)
+        if st["metier"] != att["modele"]:
+            echec("mauvais_modele", f"{quoi} : métier déjà répondu dans l'assistant : {st['metier'] or 'aucun'} (attendu {att['modele']}) ; à l'écran : « {st['question']} » ; réponses : {st['fil']!r}", pg)
             return False
+        if t and t["metier"] not in (st["fil"] or ""): echec("mauvais_modele", f"{quoi} : métier « {t['metier']} » absent des réponses affichées : {st['fil']!r}", pg)
         return True
+    def repondre(pg, id, v):
+        pg.locator(f'#asQ [data-q="{id}"][data-v="{v}"]').first.click(timeout=4000); pg.wait_for_timeout(300)
+        return pg.evaluate(JS_ASSISTANT)
+    def opt_clic(pg, o):
+        """Coche ou décoche une option de « Ajuster mon offre » (le volet est ouvert d'abord) ; état de l'assistant après le clic."""
+        if not pg.evaluate("(document.querySelector('#asQ .as-plus') || {}).open"): pg.locator("#asQ .as-plus summary").click(timeout=3000); pg.wait_for_timeout(200)
+        pg.locator(f'#asQ .as-plus input[data-o="{o}"]').first.click(timeout=3000); pg.wait_for_timeout(300)
+        return pg.evaluate(JS_ASSISTANT)
 
     t = T.get(att["modele"])
     mise = t["apercu"]["mise"] if t else None
@@ -368,63 +384,73 @@ def verifier_lien(tache):
         elif t: echec("apercu_grand", "bouton « Voir le site en grand » absent du bandeau", pg)
         if att["ville"] and not ville_vue:
             echec("ville_absente", f"ville « {att['ville']} » affichée nulle part dans les aperçus (mise en page {mise})")
-        # ------------------------------------------------------------ 2. bouton du bandeau → configurateur
-        etat["etape"] = "configurateur"
+        # ------------------------------------------------------------ 2. bouton du bandeau → assistant de /soumission/
+        etat["etape"] = "assistant"
         if not a["ctaHref"]: echec("bouton_absent", "bouton « Obtenir mon prix pour … » absent", pg); raise Arret
         st = suivre(pg, "#apercuPour .pr-cta")
-        if not st["chemin"].rstrip("/").endswith("/soumission"): echec("configurateur", f"adresse après le bouton : {st['chemin']}", pg)
-        R["configurateur"] = resume_config(st)
-        bon = modele_choisi(st, "bouton du bandeau", pg)
-        if bon and t:
-            if t["metier"].lower() not in (st["reco"] or "").lower() and t["metier"].lower() not in (st["recoOptions"] or "").lower():
-                avert("recommandation", f"recommandation sans le métier « {t['metier']} » : {st['reco']!r}")
-            if st["gamme"] != t["gamme"]: avert("gamme", f"gamme {st['gamme']} (gamme du modèle : {t['gamme']})")
-        if st["entreprise"] != att["nom"]: echec("nom_configurateur", f"champ entreprise : {st['entreprise']!r} (attendu {att['nom']!r})", pg)
-        if st["debord"]: echec("debordement", f"configurateur : largeur {st['largeur']} px > {vw} px", pg)
+        if not st["chemin"].rstrip("/").endswith("/soumission"): echec("assistant", f"adresse après le bouton : {st['chemin']}", pg)
+        if st["recherche"]: echec("assistant", f"adresse pas nettoyée après lecture : {st['chemin']}{st['recherche']}", pg)
+        R["assistant"] = {"arrivee": resume_assistant(st)}
+        if not modele_choisi(st, "bouton du bandeau", pg): raise Arret
+        if st["etape"] != "besoin": echec("assistant", f"l'assistant ne s'ouvre pas à la question qui suit le métier : « {st['question']} » ({st['etape']})", pg)
+        if t and not st["conseil"]: avert("besoin_conseille", f"aucun besoin conseillé pour {att['modele']} à « {st['question']} »")
+        # répondre comme un visiteur jusqu'à l'offre : le besoin conseillé pour le modèle, logo oui, pas de domaine, « conseillez-moi »
+        reponses = {"besoin": st["conseil"] or "appels", "logo": "oui", "domaine": "non", "budget": "conseil"}
+        for _ in range(len(reponses) + 1):
+            if st["etape"] not in reponses: break
+            st = repondre(pg, st["etape"], reponses[st["etape"]])
+        if st["etape"] != "offre": echec("assistant", f"pas d'offre après les réponses : « {st['question']} » ({st['etape']})", pg); raise Arret
+        R["assistant"]["offre"] = resume_assistant(st)
+        if t and gamme_offre(st) != t["gamme"]: avert("gamme", f"offre {st['titre']!r} (gamme du modèle : {t['gamme']})")
+        if st["debord"]: echec("debordement", f"assistant : largeur {st['largeur']} px > {vw} px", pg)
         pb, a0 = controle_total(st)
-        R["configurateur"]["calcul"] = a0
+        R["assistant"]["calcul"] = a0
         for p in pb: echec("total", "au départ : " + p, pg)
-        # chaque option cochée se décoche d'un clic, et le total baisse ; puis on la recoche
+        # options cochées au départ : une option payée se décoche (le prix baisse d'autant), une fonction comprise aussi (prix inchangé) ;
+        # une option verrouillée dit pourquoi (comprise d'office, ou demandée par une réponse) ; puis une option recommandée du modèle
         essais = []
-        coches = [o for o in st["opts"] if o["on"] and argent(o["prix"])]
-        # comprises dans la gamme (Haut de gamme, « … · 0 $ ») : le client peut les retirer, le total ne bouge pas
-        comprises = [o for o in st["opts"] if o["on"] and argent(o["prix"]) == 0]
-        libres = [o for o in st["opts"] if not o["on"] and o["recommandee"] and not o["verrou"]][:1]
-        for o, sens in [(o, "decocher") for o in coches] + [(o, "retirer") for o in comprises] + [(o, "cocher") for o in libres]:
-            sel = f'#cfgOpts .oc[data-o="{o["id"]}"]'
-            e = {"id": o["id"], "nom": o["nom"], "prix": o["prix"], "verrouillee": o["verrou"], "essai": sens}
-            avant = pg.evaluate(JS_CONFIG)
-            cible = pg.locator(sel).first
-            try: cible.click(timeout=1500)
-            except Exception as ex:
-                # aria-disabled : Playwright refuse de cliquer, mais un vrai doigt touche quand même la rangée
-                e["clic"] = f"refusé ({str(ex).splitlines()[0][:80]}), clic forcé"
-                try: cible.scroll_into_view_if_needed(timeout=1500); cible.click(timeout=1500, force=True)
-                except Exception as ex2: e["clic"] = f"impossible : {str(ex2).splitlines()[0][:120]}"
-            pg.wait_for_timeout(250)
-            apres = pg.evaluate(JS_CONFIG)
+        for o in st["opts"]:
+            if o["on"] and o["verrou"] and not (o["prix"] == "Compris" or "Demandé dans vos réponses" in o["note"]):
+                echec("option_non_decochable", f"« {o['nom']} » ({o['prix']}) cochée et verrouillée, sans dire pourquoi", pg)
+        payees = [o for o in st["opts"] if o["on"] and not o["verrou"] and argent(o["prix"])]
+        comprises = [o for o in st["opts"] if o["on"] and not o["verrou"] and argent(o["prix"]) is None]
+        reco = (t or {}).get("recommandees") or []
+        libres = [o for o in st["opts"] if not o["on"] and not o["verrou"] and o["id"] in reco][:1]
+        for o, sens in [(o, "decocher") for o in payees] + [(o, "retirer") for o in comprises] + [(o, "cocher") for o in libres]:
+            e = {"id": o["id"], "nom": o["nom"], "prix": o["prix"], "essai": sens}
+            avant = pg.evaluate(JS_ASSISTANT)
+            try: apres = opt_clic(pg, o["id"])
+            except Exception as ex: echec("option", f"« {o['nom']} » : clic impossible ({str(ex).splitlines()[0][:120]})", pg); continue
             oa = next((x for x in apres["opts"] if x["id"] == o["id"]), None)
-            ta, tb = argent(avant["miniTotal"]), argent(apres["miniTotal"])
+            ta, tb = argent(avant["total"]), argent(apres["total"])
             e.update(total_avant=ta, total_apres=tb, cochee_apres=oa["on"] if oa else None)
             change = oa is not None and oa["on"] != o["on"]
+            px = argent(o["prix"]) or 0
             if sens == "decocher":
-                e["ok"] = change and tb is not None and ta is not None and tb < ta
-                if not e["ok"]:
-                    pourquoi = "verrouillée, le clic ne fait rien" if o["verrou"] and not change else "reste cochée" if not change else f"total {ta} → {tb}"
-                    echec("option_non_decochable", f"« {o['nom']} » ({o['prix']}) cochée au départ, ne se décoche pas : {pourquoi}", pg)
+                e["ok"] = change and None not in (ta, tb) and abs((ta - tb) - px) < 0.5
+                if not e["ok"]: echec("option_non_decochable", f"« {o['nom']} » ({o['prix']}) cochée au départ : " + ("reste cochée" if not change else f"prix du site {ta} → {tb} (attendu −{px:g} $)"), pg)
             elif sens == "retirer":
                 e["ok"] = change and tb is not None and tb == ta
-                if not e["ok"]: echec("option_comprise", f"« {o['nom']} » ({o['prix']}) comprise dans la gamme : " + ("ne se décoche pas" if not change else f"total {ta} → {tb}, devait rester le même"), pg)
+                if not e["ok"]: echec("option_comprise", f"« {o['nom']} » ({o['prix']}) comprise dans la gamme : " + ("ne se décoche pas" if not change else f"prix du site {ta} → {tb}, devait rester le même"), pg)
             else:
-                e["ok"] = change and tb is not None and ta is not None and tb > ta
-                if not e["ok"]: echec("option_non_cochable", f"« {o['nom']} » ({o['prix']}) ne se coche pas, ou le total ne monte pas ({ta} → {tb})", pg)
+                e["ok"] = change and None not in (ta, tb) and abs((tb - ta) - px) < 0.5
+                if not e["ok"]:
+                    pourquoi = "ne se coche pas" if not change else (f"comprise : le prix du site devait rester {ta:g} $, il passe à {tb:g} $ (offre {apres['titre']!r})" if not px
+                               else f"le prix du site ne monte pas de {px:g} $ ({ta} → {tb})")
+                    echec("option_non_cochable", f"« {o['nom']} » ({o['prix']}), recommandée avec le modèle : {pourquoi}", pg)
             for p in controle_total(apres)[0]: echec("total", f"après « {o['nom']} » ({sens}) : {p}", pg)
             if change:                                     # retour à l'état de départ
-                pg.locator(sel).first.click(timeout=4000); pg.wait_for_timeout(250)
-                fin = pg.evaluate(JS_CONFIG)
-                if argent(fin["miniTotal"]) != ta: echec("total", f"« {o['nom']} » recochée : total {fin['miniTotal']} (avant : {ta:g} $)", pg)
+                fin = opt_clic(pg, o["id"])
+                if argent(fin["total"]) != ta: echec("total", f"« {o['nom']} » remise : prix du site {fin['total']} (avant : {ta:g} $)", pg)
             essais.append(e)
-        R["configurateur"]["essais_options"] = essais
+        R["assistant"]["essais_options"] = essais
+        # « Continuer avec cette offre » : coordonnées, nom de l'entreprise déjà rempli (texte du lien)
+        pg.locator("#asQ .as-suite button[type=submit]").first.click(timeout=4000); pg.wait_for_timeout(400)
+        st = pg.evaluate(JS_ASSISTANT)
+        R["assistant"]["coordonnees"] = {"etape": st["etape"], "entreprise": st["entreprise"]}
+        if st["etape"] != "coords": echec("assistant", f"« Continuer avec cette offre » mène à « {st['question']} » ({st['etape']})", pg)
+        elif st["entreprise"] != att["nom"]: echec("nom_assistant", f"champ entreprise : {st['entreprise']!r} (attendu {att['nom']!r})", pg)
+        if st["debord"]: echec("debordement", f"assistant (coordonnées) : largeur {st['largeur']} px > {vw} px", pg)
     except Arret: pass
     except Exception as ex:
         echec("exception", f"{type(ex).__name__} : {str(ex).splitlines()[0][:200]}", pg)

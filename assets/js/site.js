@@ -131,8 +131,6 @@
     $$(".show-stage .url, .hero-frame .url, .shop-stage .url, .chap-mob .url").forEach(u => { u.dataset.def = u.dataset.def || u.textContent; u.textContent = dom || u.dataset.def; });
     $(".perso") && $(".perso").classList.toggle("live", !!NOM);
     const pn = $(".perso-n"); if (pn) pn.textContent = NOM ? `Aperçus personnalisés pour ${NOM}.` : "Tous les aperçus s'affichent à votre nom.";
-    const fe = $('#cfgForm [name="entreprise"]');
-    if (fe && (!fe.value || fe.dataset.auto === "1")) { fe.value = NOM; fe.dataset.auto = "1"; }
     const di = $("#domIn"); if (di && (!di.value || di.dataset.auto === "1")) { di.value = NOM ? (DOMS.candidats(NOM)[0] || "").replace(/\.ca$/, "") : ""; di.dataset.auto = "1"; }
     document.dispatchEvent(new CustomEvent("lms:nom", { detail: NOM }));
   }
