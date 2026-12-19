@@ -3063,6 +3063,28 @@ const crVider = () => { const B = crBD(); B.jours.clear(); B.attente = []; B.seq
   assert.deepEqual(PAm.paEtude(CAT, { ...part, options: [], sur_mesure: { besoins: ["autre"], description: "Un calculateur" } }).map(o => [o.id, o.nom]), [["particulier", "Projet sur mesure"]]);
   assert.equal(S.lignesProjet(CAT, { ...part, options: [] }, { ajustements: [{ nom: "Calculateur de devis", montant: 900 }] }).total, 900, "sans option : le prix vient des lignes de l'étude");
   assert.deepEqual(S.alertesCommande(CAT, part), [], "sur mesure sans gamme : ni mise en ligne ni forfait annuel attendus");
+  // le besoin structuré : validé et mis en clair avec le catalogue ; rien d'inconnu n'est repris
+  assert.deepEqual(PAm.paSurMesure(CAT, { ...part, sur_mesure: { besoins: ["portail", "portail", "pirate", "autre"], description: "  Factures\u0000 pour 40 clients  ", budget: "2000-5000", echeance: "Avant mars", site_actuel: "monsite.ca", prix: 1 } }),
+    { besoins: ["portail", "autre"], besoins_noms: ["Portail client", "Autre chose"], description: "Factures  pour 40 clients", budget: "2000-5000", budget_nom: "De 2 000 $ à 5 000 $", echeance: "Avant mars", site_actuel: "https://monsite.ca/" });
+  assert.equal(PAm.paSurMesure(CAT, { ...part, sur_mesure: { besoins: "x", description: 5, budget: "gratuit", site_actuel: "javascript:alert(1)" } }).site_actuel, null);
+  assert.equal(PAm.paSurMesure(CAT, { depart: "toiture-soumission", sur_mesure: { besoins: ["portail"] } }), null, "seulement pour « J'ai un besoin particulier »");
+  { // bout en bout : la demande passe à l'étude (aucun prix montré, aucune soumission), LMS et la production reçoivent le besoin structuré
+    await Promise.all(waits); sent.length = 0; waits.length = 0;
+    const corps = { ...bonne, entreprise: "Transport Exemple", nom: "Rémi Exemple", contact: "remi@exemple.ca", metier: "Besoin particulier : Portail client", message: "On veut que nos clients voient leurs factures.",
+      projet: { ref: "LMS-261219-SM01", ...part, sur_mesure: { besoins: ["portail"], description: "Factures et documents pour 40 clients", budget: "2000-5000", echeance: "Avant mars", site_actuel: "transportexemple.ca" }, region: "QC", totaux: { avant_taxes: 0 } } };
+    const rS = await W.fetch(req(corps, { h: { "CF-Connecting-IP": "4.6.6.1" } }), { ...envS, ZEPTO_TOKEN: "Zoho-enczapikey test" }, ctx), jS = await rS.json(); await Promise.all(waits);
+    assert.equal(rS.status, 201); assert.deepEqual([jS.etude, jS.soumission], [true, undefined], "besoin particulier : à l'étude, jamais de paiement immédiat");
+    assert.equal(rows.find(x => x.id === "LMS-261219-SM01").statut, "etude");
+    const fS = JSON.parse(Buffer.from(sortieT.find(x => x.chemin === "clients/LMS-261219-SM01/etude.json").contenu, "base64").toString());
+    assert.deepEqual([fS.sur_mesure.besoins_noms, fS.sur_mesure.budget_nom, fS.sur_mesure.site_actuel, fS.options_etude.map(o => o.id)], [["Portail client"], "De 2 000 $ à 5 000 $", "https://transportexemple.ca/", ["portail"]]);
+    assert.ok(fS.a_faire.some(x => /Projet sur mesure \(« J'ai un besoin particulier »\)/.test(x) && /Aucun prix n'a été montré au client/.test(x)), "la production sait que rien n'a été chiffré devant le client");
+    const cS = sent.find(m => m.to[0].email_address.address === "remi@exemple.ca"); assert.ok(cS && /Votre besoin : Portail client\./.test(cS.textbody) && /D'ici 24 h/.test(cS.textbody) && !/questionnaire de démarrage|\d \$/.test(cS.textbody), "accusé au client : ni prix ni questionnaire de site");
+    const aS = sent.find(m => m.to[0].email_address.address === "info@lmsdigital.ca"); assert.ok(aS && aS.textbody.includes("Besoin : Portail client") && aS.textbody.includes("Budget : De 2 000 $ à 5 000 $ · Échéance souhaitée : Avant mars · Site actuel : https://transportexemple.ca/"), "avis à LMS : le besoin structuré");
+    // la production répond sans gamme : lignes du catalogue (prix de départ) et lignes sur mesure ; le schéma le permet pour ce départ seulement
+    const RTm = await import(new URL("./src/retours.js", import.meta.url).href);
+    assert.ok(RTm.rtValider({ type: "etude_soumission", demande: "LMS-261219-SM01", lignes: [{ article: "opt_portail" }, { description: "Portail : espace documents", montant: 300 }] }, CAT, "2026-12-20-etude_soumission-LMS-261219-SM01.json").v, "étude sans gamme, avec une ligne sur mesure : permise");
+    assert.match((RTm.rtValider({ type: "etude_soumission", demande: "LMS-261219-SM01", lignes: [{ article: "opt_portail" }] }, CAT, "2026-12-20-etude_soumission-LMS-261219-SM01.json").erreurs || []).join(" "), /exactement une gamme/, "sans gamme ni mise en ligne ni ligne sur mesure : refusée");
+  }
 
   // 3. Demande d'avant la grille 3 (sans projet.grille) : ses règles d'alors tiennent (option avancée au choix, mise en ligne demandée),
   //    pour les commandes en cours ; les prix sont ceux du catalogue du jour, sauf prix figés (figer.js).

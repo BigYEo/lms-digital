@@ -46,6 +46,22 @@ export function paEtude(cat, p) {
   if (modeExistant(p) === "etude") L.unshift({ id: PA_EXISTANT, nom: "Étude de votre site actuel", prix: null, mensuel: null, desc: (cat.existant || {}).etude || "" });
   return L;
 }
+/**
+ * Le besoin structuré d'un projet sur mesure (assistant du site, « J'ai un besoin particulier » : projet.sur_mesure), validé et mis en
+ * clair avec les textes du catalogue (sur_mesure.besoins, sur_mesure.budgets), ou null. Rien de ce que le navigateur envoie n'est repris
+ * tel quel sauf la description (texte, 1 500 caractères), l'échéance (80) et l'adresse du site actuel (validée).
+ */
+export function paSurMesure(cat, p) {
+  const x = p && estParticulier(p) && p.sur_mesure && typeof p.sur_mesure === "object" && !Array.isArray(p.sur_mesure) ? p.sur_mesure : null;
+  if (!x) return null;
+  const sm = cat.sur_mesure || {}, txt = (v, n) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim().slice(0, n) : "");
+  const besoins = [...new Set(Array.isArray(x.besoins) ? x.besoins : [])].map(id => (sm.besoins || []).find(b => b.id === id)).filter(Boolean).slice(0, 10);
+  const budget = (sm.budgets || []).find(b => b.id === x.budget) || null;
+  return { besoins: besoins.map(b => b.id), besoins_noms: besoins.map(b => b.nom), description: txt(x.description, 1500), budget: budget ? budget.id : null, budget_nom: budget ? budget.nom : null,
+    echeance: txt(x.echeance, 80) || null, site_actuel: urlExistant(x.site_actuel) };
+}
+/** Le besoin sur mesure en lignes de texte (avis à LMS). */
+const paSurMesureTexte = sm => (sm ? [`Besoin : ${sm.besoins_noms.join(", ") || "—"}`, `Description : ${sm.description || "—"}`, `Budget : ${sm.budget_nom || "—"} · Échéance souhaitée : ${sm.echeance || "—"} · Site actuel : ${sm.site_actuel || "—"}`] : []);
 /** Le site actuel d'une demande « J'ai déjà un site » (adresse, but, plateforme, en clair), ou null. */
 export function paSiteActuel(cat, p) {
   if (!p || p.depart !== "existant" || !p.existant) return null;
@@ -108,7 +124,8 @@ export function paCourrielSoumission(cat, d, url, so, c, quand = "nouvelle") {
 /** Accusé de réception d'un panier sur mesure : délai de 24 h, ce qui se passe ensuite. */
 export function paCourrielEtude(cat, d, etude) {
   const sa = etude.some(o => o.id === PA_EXISTANT) ? paSiteActuel(cat, d.donnees) : null;
-  const noms = etude.filter(o => o.id !== PA_EXISTANT).map(o => o.nom);
+  const noms = etude.filter(o => o.id !== PA_EXISTANT && o.id !== PA_PARTICULIER).map(o => o.nom);
+  const part = paSurMesure(cat, d.donnees);          // « J'ai un besoin particulier » : ni panier, ni questionnaire de site
   const pourquoi = sa ? [`Votre demande : ${sa.but_nom || "votre site actuel"} (${sa.url || "adresse à confirmer"}). Avant de vous donner un prix ferme, nous examinons votre site : comment il est fait, ce qu'on peut reprendre et la meilleure façon d'avancer. Rien à payer d'ici là.`] : [];
   return {
     objet: `Demande ${d.id} reçue : votre soumission d'ici ${PA_ETUDE_H} h`,
@@ -116,12 +133,13 @@ export function paCourrielEtude(cat, d, etude) {
       `Bonjour ${paPrenom(d)},`, "",
       `Merci ! Nous avons bien reçu le projet de ${d.entreprise} (code ${d.id}).`, "",
       ...(sa ? [...pourquoi, ""] : []),
-      ...(noms.length ? [`Votre panier comprend du sur mesure : ${noms.join(", ")}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, ""] : []),
+      ...(part ? [`Votre besoin : ${part.besoins_noms.join(", ") || "un projet sur mesure"}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, ""]
+        : noms.length ? [`Votre panier comprend du sur mesure : ${noms.join(", ")}. Pour vous donner un prix ferme, nous étudions d'abord ce qu'il faut bâtir pour vous. Rien à payer d'ici là.`, ""] : []),
       "La suite :",
       `1. D'ici ${PA_ETUDE_H} h, vous recevez votre soumission par courriel, avec le prix exact et un seul lien.`,
       "2. Vous la vérifiez et l'acceptez en ligne.",
       sa ? "3. Vous payez en ligne par carte, sur la page sécurisée de Stripe (le dépôt de 50 % si on refait votre site)." : "3. Vous payez le dépôt de 50 % par carte, sur la page sécurisée de Stripe.",
-      sa ? "4. On s'occupe du reste et on vous écrit à chaque étape." : "4. Vous remplissez le questionnaire de démarrage (textes, photos, domaine), et la production commence.", "",
+      sa || part ? "4. On s'occupe du reste et on vous écrit à chaque étape." : "4. Vous remplissez le questionnaire de démarrage (textes, photos, domaine), et la production commence.", "",
       "Un détail utile pour l'étude (logiciels que vous utilisez, nombre d'utilisateurs, exemples que vous aimez) ? Répondez simplement à ce courriel.", "",
       "L'équipe LMS Digital"
     ].join("\n")
@@ -219,6 +237,7 @@ export function paFicheEtude(cat, d, etude, maintenant = new Date()) {
     options_etude: etude.map(o => ({ id: o.id, nom: o.nom, prix_depart: o.prix, mensuel_depart: o.mensuel ?? null, description: o.desc })),
     panier, calcul, alertes: alertesCommande(cat, d.donnees, d.region),        // à vérifier (stripe.js), comme dans commande.json
     ...(paSiteActuel(cat, d.donnees) ? { site_actuel: paSiteActuel(cat, d.donnees) } : {}),
+    ...(paSurMesure(cat, d.donnees) ? { sur_mesure: paSurMesure(cat, d.donnees) } : {}),      // besoin structuré de l'assistant (validé)
     ...((gi => gi ? { gamme: gi } : {})(inclusGamme(cat, d.donnees))),   // comprises dans la gamme, gardées ou retirées (comme dans commande.json)
     a_faire: [
       ...(etude.some(o => o.id === PA_EXISTANT) ? [`Examiner le site actuel (${(paSiteActuel(cat, d.donnees) || {}).url || "adresse dans panier.existant"}) : plateforme, hébergeur, nombre de pages. Fichiers statiques (HTML) : le déménager tel quel, lignes mel_express (comprise) et forfait_annuel (forfait_seo en plus pour le but « google »), plus une ligne sur mesure pour le déménagement, sans gamme. Sinon : le refaire, lignes gamme_…, opt_migration, mel_… et les forfaits voulus. Une conversion sur mesure (ex. WordPress exporté en fichiers statiques) : une ligne sur mesure, avec la mise en ligne et un forfait qui l'héberge.`] : []),
@@ -253,6 +272,7 @@ export async function paMettreAlEtude(env, d, etude, o, ctx) {
     ...((L => (L.length ? [...L, ""] : []))([ligneInclusGardes(fiche.gamme), ligneInclusRetires(fiche.gamme)].filter(Boolean))),
     ...(paSiteActuel(o.catalogue, p) ? (sa => [`Site actuel : ${sa.url || "—"} · ${sa.plateforme_nom || "plateforme non précisée"} · but : ${sa.but_nom || sa.but || "—"}`, ""])(paSiteActuel(o.catalogue, p)) : []),
     `Entreprise : ${d.entreprise}`, `Nom : ${d.nom}`, `Contact : ${d.contact}`, `Région : ${d.region}`,
+    ...paSurMesureTexte(paSurMesure(o.catalogue, p)),
     `Point de départ : ${p.metier || "—"}`, `Total estimé (prix de départ) : ${fiche.calcul ? fiche.calcul.total + " $ avant taxes" : "—"}`, "",
     `Message : ${p.message || "—"}`, "",
     `Le panier et le message sont dans la file de production : ${cheminClient(d.id)}/etude.json.`,
