@@ -7,7 +7,7 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 | `/` | Accueil : héros court, « Que voulez-vous faire ? », 2 réalisations, appel final | Création de sites web à Gatineau |
 | `/sites/` | Modèles par métier (une fiche à la fois), modèle ou sur mesure, 3 gammes | Sites web pour les entreprises d'ici |
 | `/boutique/` | Les 2 boutiques en exemple, ce qui est inclus | Boutiques en ligne pour les commerces d'ici |
-| `/marque/` | Créateur de logo et forfaits (Trousse autonome) | Logo et image de marque |
+| `/marque/` | Studio de marque (propositions de logos par métier, maquettes, futur site) et les 3 forfaits de marque | Logo et image de marque |
 | `/mise-en-ligne/` | Vérification du domaine, 3 forfaits | Mise en ligne de votre site |
 | `/forfaits/` | Forfaits mensuels | Forfaits mensuels, sans engagement |
 | `/realisations/` | Jessiclean, Scellant XTRA, LMStrack | Nos réalisations |
@@ -25,9 +25,16 @@ Site statique (GitHub Pages). Les pages sont générées par `tools/build.py` à
 - `data/catalogue.json` : source unique des modèles, gammes, options, forfaits et du créateur de marque.
 - `assets/css/site.css`, `apercus.css` : styles des sections ; `assets/css/pages.css` : navigation, têtes de page, cartes, transitions entre pages.
 - `assets/js/nav.js` (toutes les pages) : menu cellulaire, mémoire de l'onglet (nom de l'entreprise, logo créé, domaine vérifié), aperçu de l'accueil.
-- `assets/js/site.js` (pages avec aperçus ou configurateur) : vitrine, boutiques, configurateur, envoi des demandes. `marque.js` : créateur de marque. `apercus.js` : mini-sites des modèles.
+- `assets/js/site.js` (pages avec aperçus ou configurateur) : vitrine, boutiques, configurateur, envoi des demandes. `marque.js` : moteur des logos (symboles par métier, palettes, propositions, variations, mélanges, lien de brouillon ; aussi chargé par `/soumission/` et par la page de la Trousse) ; `studio.js` et `assets/css/marque.css` : l'interface du studio de marque, sur `/marque/` seulement. `apercus.js` : mini-sites des modèles.
 - Chaque page ne charge que ses scripts ; le catalogue n'est intégré que là où il sert.
 - Typographie québécoise (OQLF) : une seule liste de règles, `data/typo.json` (espace insécable U+00A0 avant « : ; ? ! » et « » », après « « », entre un nombre et « $ », « % », « h » ou « min », dans les milliers et dans « 9 h 30 »). `tools/typo.py` l'applique aux pages (`build.py`, texte seulement : balises, attributs, scripts, styles et `<textarea>` intacts) ; `assets/js/typo.js` (chargé avant `apercus.js`, `marque.js` et `site.js`) au texte que les scripts ajoutent à la page, à son arrivée ; `worker/src/typo.js` aux pages et aux courriels du serveur. `build.py` recopie la liste dans les deux fichiers JavaScript ; `node worker/test.mjs` vérifie que les trois donnent le même résultat. Exemples et cas à ne pas toucher : `python3 tools/typo.py`.
+
+## Studio de marque (`/marque/`)
+- Parcours : nom de l'entreprise et métier (deviné d'après le nom) → 12 propositions dessinées en code → ajustements (symbole, cadre, police, couleurs, disposition, mot mis en valeur, slogan) avec trois tests en direct (en petit, en une seule couleur, lisibilité des couleurs selon les rapports de contraste WCAG) → variations autour du logo, 3 favoris comparés côte à côte et mélangés → six maquettes (enseigne, camionnette, carte d'affaires, casquette et chandail, publication, onglet et écran d'accueil) et le futur site (modèle du métier, lien `/soumission/?modele=…&marque=kit`) → les trois forfaits.
+- Un logo est un petit objet (`nom, slogan, perso, sym, ico, pal, ac, lay, metier, cad, mo, inv`) : gardé dans l'onglet (`lms-marque`, favoris dans `lms-favoris`), joint à la commande, redessiné par `kit.js` pour la Trousse. Les logos créés avant le studio (sans `metier`, `cad`, `mo`, `inv`) se dessinent comme avant. Ne jamais déplacer les 6 premières palettes de `PALS` ni renommer un symbole (`MOTIFS`, `ICONES`) : des clients ont payé pour ces logos et peuvent les retélécharger.
+- Ajouter un métier ou un symbole : `assets/js/marque.js` › `METIERS` (mots qui le trahissent dans un nom, symboles, personnalités, palettes, modèle de site) et `MOTIFS` (formes pleines sur une grille de 64, `%A` ton principal, `%B` second ton, au plus un `<text>` par symbole pour `kit.js`).
+- Lien de brouillon : `/marque/#b=<réglages>` (après le `#` : jamais envoyé au serveur ; nom de l'entreprise et réglages seulement, validés à la lecture par `LMSMarque.decoder`).
+- Prix et contenu des forfaits : jamais écrits à la main (`{{FORFAITS_MARQUE}}`, `{{KIT_MIN}}`, et le catalogue intégré lu par `studio.js`). Le studio ne promet ni logo unique ni marque de commerce enregistrable (note sous les forfaits).
 
 ## Navigation
 - Ordinateur : barre du haut (6 liens, page courante soulignée, bouton « Obtenir mon prix »).

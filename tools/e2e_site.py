@@ -361,6 +361,13 @@ def liens(b):
     ok(pg.input_value('#cfgForm input[name="entreprise"]') == "Toitures Gagnon", "nom de l'entreprise pas repris dans le configurateur")
     pg.goto(BASE + "marque/"); pg.wait_for_timeout(700)
     ok(pg.input_value("#bcNom") == "Toitures Gagnon", "nom pas repris dans le créateur de marque : " + pg.input_value("#bcNom"))
+    # studio de marque : métier deviné d'après le nom, 12 propositions, brouillon qui se partage par l'adresse, lien vers le site du métier
+    ok(pg.input_value("#stMetier") == "toiture", "studio : métier pas deviné d'après « Toitures Gagnon » : " + pg.input_value("#stMetier"))
+    ok(pg.locator("#stProps .lg-b").count() == 12, f"studio : {pg.locator('#stProps .lg-b').count()} propositions au lieu de 12")
+    pg.locator("#stProps .lg-b").nth(3).click(); pg.wait_for_timeout(500)
+    ok(pg.evaluate("(() => { const e = LMSMarque.nu(LMSMarque.etat()); return e.nom === 'Toitures Gagnon' && JSON.stringify(LMSMarque.decoder(LMSMarque.coder(e))) === JSON.stringify(e); })()"), "studio : le lien de brouillon ne redonne pas le même logo")
+    ok(pg.locator("#stVie .maq").count() == 6 and "modele=toiture-soumission&marque=kit" in (pg.get_attribute("#stSite", "href") or ""), "studio : maquettes ou lien « Ajouter ce logo à mon site » : " + str(pg.get_attribute("#stSite", "href")))
+    ok(pg.locator('#bcBuy a[data-marque]').count() == 3 and pg.locator("#stDetails .sor-f").count() == 3, "studio : les trois forfaits et leur détail ne sont pas tous affichés")
     # 3. domaine vérifié sur /mise-en-ligne/ : suit dans /soumission/
     pg.goto(BASE + "mise-en-ligne/"); pg.wait_for_timeout(500)
     pg.fill("#domIn", "toituresverif"); pg.click("#domBtn"); pg.wait_for_timeout(1200)

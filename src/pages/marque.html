@@ -7,50 +7,146 @@ menu: Créez votre logo à l'écran, fichiers dès {{KIT_MIN}}.
 carte: Créer mon logo à l'écran, gratuitement.
 titre: Créateur de logo en ligne : votre logo dès {{KIT_MIN}} | LMS Digital
 og_titre: Créez votre logo en deux minutes, les fichiers dès {{KIT_MIN}}
-description: Créez votre logo gratuitement à l'écran : nom, style, symbole, couleurs. Les fichiers dès {{KIT_MIN}}, à télécharger tout de suite après le paiement.
+description: Tapez le nom de votre entreprise : des logos propres à votre métier s'affichent, sur une enseigne, une camionnette et votre futur site. Fichiers dès {{KIT_MIN}}, prix affichés d'avance.
 h1: Logo et image de marque
-sous: Créez votre logo à l'écran, gratuitement. Quand il vous plaît, choisissez vos fichiers : dès {{KIT_MIN}}, à télécharger tout de suite après le paiement.
-sujets: createur=Le créateur de logo ; fichiers=Les forfaits ; questions=Questions
+sous: Tapez votre nom, choisissez votre métier : vos logos s'affichent, gratuitement. Les fichiers coûtent {{KIT_MIN}} ou plus, et le prix est écrit avant que vous commenciez.
+sujets: createur=Le studio ; vie=Dans la vraie vie ; fichiers=Les forfaits ; questions=Questions
 suite: sites
 faq_titre: Questions sur le logo
-scripts: apercus marque site
-css: apercus
+scripts: apercus marque site studio
+css: apercus marque
 -->
-<!-- CRÉATEUR DE MARQUE -->
-<section class="bc" id="createur" aria-labelledby="createur-t">
-  <header class="pg-sh wrap"><h2 class="pg-h2" id="createur-t">Créez votre logo en deux minutes</h2><p class="pg-sh-n">Nom, style, symbole, couleurs : votre marque s'affiche sur une carte d'affaires, une publication et votre futur site.</p></header>
-  <noscript><p class="nojs wrap">Le créateur de marque a besoin de JavaScript pour fonctionner.</p></noscript>
-  <div class="bc-grid wrap">
-    <form class="bc-ctrl" id="bcForm" autocomplete="off">
-      <div class="bc-f"><label for="bcNom">Nom de l'entreprise</label><input id="bcNom" name="nom" maxlength="30" autocomplete="organization" value="Polaire Déneigement"></div>
-      <div class="bc-f"><label for="bcSlogan">Slogan <span>(facultatif)</span></label><input id="bcSlogan" name="slogan" maxlength="42" placeholder="Ex. : Déneigement résidentiel depuis 2009"></div>
-      <fieldset class="bc-f"><legend>Personnalité</legend><div class="seg" id="bcPerso"></div></fieldset>
-      <fieldset class="bc-f"><legend>Symbole</legend><div class="seg seg-4" id="bcSym"></div></fieldset>
-      <fieldset class="bc-f" id="bcIcoF"><legend>Icône</legend><div class="icos" id="bcIco"></div></fieldset>
-      <fieldset class="bc-f"><legend>Couleurs</legend><div class="pals" id="bcPal"></div><label class="custom-c"><input type="color" id="bcAc" value="#FF6A1F"> Couleur d'accent sur mesure</label></fieldset>
-      <fieldset class="bc-f"><legend>Disposition</legend><div class="seg seg-3" id="bcLay"></div></fieldset>
-      <button type="button" class="btn btn-o btn-sm" id="bcRandom">Surprenez-moi</button>
+<!-- STUDIO DE MARQUE -->
+<section class="stu" id="createur" aria-labelledby="stu-t">
+  <div class="wrap stu-dep">
+    <div class="stu-dep-t">
+      <h2 class="pg-h2" id="stu-t">Douze logos pour votre entreprise, dès que vous tapez son nom</h2>
+      <p class="stu-sous">Dessinés pour votre métier, pas tirés d'une banque d'icônes. Essayez autant que vous voulez : rien à payer et aucun compte à créer pour voir, comparer et partager.</p>
+    </div>
+    <form class="stu-form" id="bcForm" autocomplete="off">
+      <div class="stu-ch stu-ch-nom"><label for="bcNom">Nom de l'entreprise</label><input id="bcNom" name="nom" maxlength="30" autocomplete="organization" enterkeyhint="done" value="Polaire Déneigement"></div>
+      <div class="stu-ch"><label for="stMetier">Métier</label><select id="stMetier" name="metier"></select></div>
     </form>
-    <div class="bc-out" data-nosnippet>
-      <div class="bc-tiles">
-        <div class="tile t-main wm" id="bcMain" role="img"></div>
-        <div class="tile t-dark wm" id="bcDark" role="img"></div>
-        <div class="tile t-acc wm" id="bcAcc" role="img"></div>
+    <p class="stu-prix" id="stPrix"></p>
+  </div>
+  <noscript><p class="nojs wrap">Le studio de marque a besoin de JavaScript pour dessiner vos logos.</p></noscript>
+  <p class="sr" id="stLive" role="status" aria-live="polite"></p>
+
+  <div class="wrap stu-prop" id="propositions">
+    <div class="stu-bar">
+      <h3 class="stu-h3" id="stPropT">Vos propositions</h3>
+      <button type="button" class="stu-b" id="stAutres">Autres propositions</button>
+    </div>
+    <ul class="stu-props" id="stProps" aria-labelledby="stPropT"></ul>
+    <p class="stu-aide">Touchez un logo pour l'ajuster. Le cœur le garde en favori pour le comparer.</p>
+  </div>
+
+  <div class="wrap stu-at" id="atelier" data-nosnippet>
+    <div class="stu-scene-c">
+      <div class="stu-bar">
+        <h3 class="stu-h3" id="stAtT" tabindex="-1">Ajustez-le</h3>
+        <div class="stu-fonds" role="group" aria-label="Fond de l'aperçu" id="stFonds"></div>
       </div>
-      <div class="bc-specs">
-        <div class="tile t-pal" id="bcSw"></div>
-        <div class="tile t-type" id="bcType"></div>
+      <div class="stu-scene wm" id="stScene" role="img" aria-label="Aperçu du logo"></div>
+      <div class="stu-act">
+        <button type="button" class="stu-b stu-b-coeur" id="stFav" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500S3.500 15 3.500 8.800A4.700 4.700 0 0 1 12 6a4.700 4.700 0 0 1 8.500 2.800C20.500 15 12 20.500 12 20.500z"/></svg><span>Garder en favori</span></button>
+        <button type="button" class="stu-b" id="bcRandom">Surprenez-moi</button>
+        <button type="button" class="stu-b" id="stLien">Copier le lien du brouillon</button>
       </div>
-      <div class="bc-apps">
-        <div class="tile t-card wm" id="bcCard" role="img"></div>
-        <div class="tile t-post wm" id="bcPost" role="img"></div>
-      </div>
-      <div class="bc-site">
-        <div class="bc-site-h"><span class="kicker">Votre marque sur votre site</span><label class="sel"><span class="sr">Modèle</span><select id="bcTpl"></select></label></div>
-        <div class="frame frame-d wm" aria-hidden="true"><div class="bar"><i></i><i></i><i></i><span class="url" id="bcUrl"></span></div><div class="vp" id="bcVp"></div></div>
-      </div>
+      <div class="stu-tests" id="stTests"></div>
+    </div>
+
+    <div class="stu-ctrl" id="stCtrl">
+      <details class="stu-p" open>
+        <summary><span>Symbole</span><small id="stResSym"></small></summary>
+        <div class="stu-p-c">
+          <div class="stu-seg stu-seg-2" role="group" aria-label="Type de symbole" id="bcSym"></div>
+          <div id="stIcoF">
+            <p class="stu-l" id="stIcoL">Symboles de votre métier</p>
+            <div class="stu-icos" role="group" aria-labelledby="stIcoL" id="bcIco"></div>
+            <button type="button" class="stu-lien" id="stIcoPlus" aria-expanded="false">Voir les symboles des autres métiers</button>
+          </div>
+          <div id="stCadF">
+            <p class="stu-l" id="stCadL">Cadre</p>
+            <div class="stu-seg stu-seg-cad" role="group" aria-labelledby="stCadL" id="stCad"></div>
+          </div>
+          <label class="stu-coche" id="stDuoF"><input type="checkbox" id="stDuo"><span>Ajouter le symbole du métier au-dessus de l'initiale</span></label>
+        </div>
+      </details>
+      <details class="stu-p">
+        <summary><span>Police</span><small id="stResPol"></small></summary>
+        <div class="stu-p-c">
+          <div class="stu-seg stu-seg-2" role="group" aria-label="Style de la police" id="bcPerso"></div>
+          <p class="stu-mot" id="stPolMot" aria-live="polite"></p>
+        </div>
+      </details>
+      <details class="stu-p">
+        <summary><span>Couleurs</span><small id="stResPal"></small></summary>
+        <div class="stu-p-c">
+          <p class="stu-l" id="stPalL">Palettes pour votre métier</p>
+          <div class="stu-pals" role="group" aria-labelledby="stPalL" id="bcPal"></div>
+          <button type="button" class="stu-lien" id="stPalPlus" aria-expanded="false">Voir toutes les palettes</button>
+          <label class="stu-couleur"><input type="color" id="bcAc" value="#FF6A1F"><span>Couleur d'accent sur mesure</span></label>
+          <p class="stu-lis" id="stLis" aria-live="polite"></p>
+        </div>
+      </details>
+      <details class="stu-p">
+        <summary><span>Disposition et slogan</span><small id="stResLay"></small></summary>
+        <div class="stu-p-c">
+          <div class="stu-seg stu-seg-3" role="group" aria-label="Disposition" id="bcLay"></div>
+          <div id="stInvF">
+            <p class="stu-l" id="stInvL">Mot mis en valeur</p>
+            <div class="stu-seg stu-seg-2" role="group" aria-labelledby="stInvL" id="stInv"></div>
+          </div>
+          <div class="stu-ch"><label for="bcSlogan">Slogan <span>(facultatif)</span></label><input id="bcSlogan" name="slogan" maxlength="42" form="bcForm" placeholder="Ex. : Entrées dégagées avant 7 h"></div>
+        </div>
+      </details>
+      <div class="stu-sortie" id="stSortie"></div>
     </div>
   </div>
-  <header class="pg-sh wrap" id="fichiers"><h2 class="pg-h2">Choisissez vos fichiers</h2><p class="pg-sh-n">Votre création vous suit : elle est reprise telle quelle dans votre commande.</p></header>
+
+  <div class="wrap stu-var" data-nosnippet>
+    <div class="stu-bar">
+      <h3 class="stu-h3" id="stVarT">Variations autour de ce logo</h3>
+      <button type="button" class="stu-b" id="stVarPlus">D'autres variations</button>
+    </div>
+    <ul class="stu-props stu-props-v" id="stVars" aria-labelledby="stVarT"></ul>
+  </div>
+
+  <div class="wrap stu-cmp" id="comparer" data-nosnippet hidden>
+    <div class="stu-bar">
+      <h3 class="stu-h3" id="stCmpT">Vos favoris, côte à côte</h3>
+      <button type="button" class="stu-b" id="stMel" hidden>Mélanger deux favoris</button>
+    </div>
+    <ul class="stu-favs" id="stFavs" aria-labelledby="stCmpT"></ul>
+    <div class="stu-mel" id="stMelZ" hidden>
+      <p class="stu-l" id="stMelL">Mélanges des deux premiers favoris</p>
+      <ul class="stu-props stu-props-v" id="stMels" aria-labelledby="stMelL"></ul>
+    </div>
+  </div>
+</section>
+
+<!-- LA MARQUE DANS LA VRAIE VIE -->
+<section class="vie" id="vie" aria-labelledby="vie-t" data-nosnippet>
+  <header class="pg-sh wrap"><h2 class="pg-h2" id="vie-t">Votre logo dans la vraie vie</h2><p class="pg-sh-n">Avant de payer quoi que ce soit, voyez-le là où vos clients le verront. Chaque maquette suit vos réglages en direct.</p></header>
+  <div class="wrap vie-g" id="stVie"></div>
+  <div class="wrap vie-site">
+    <div class="vie-site-t">
+      <h3 class="stu-h3">Et sur votre futur site</h3>
+      <p>Un modèle LMS de votre métier, habillé de votre logo, de vos couleurs et de votre police. Le logo et le site, faits ensemble : c'est ce qu'un créateur de logos seul ne vous donne pas.</p>
+      <label class="sel vie-sel"><span>Modèle de site</span><select id="bcTpl"></select></label>
+      <a class="btn" id="stSite" href="{{R}}soumission/?marque=kit">Ajouter ce logo à mon site</a>
+      <p class="vie-site-n" id="stSiteN"></p>
+    </div>
+    <div class="frame frame-d wm" aria-hidden="true"><div class="bar"><i></i><i></i><i></i><span class="url" id="bcUrl"></span></div><div class="vp" id="bcVp"></div></div>
+  </div>
+</section>
+
+<!-- LES TROIS SORTIES -->
+<section class="sor" id="fichiers" aria-labelledby="sor-t">
+  <header class="pg-sh wrap"><h2 class="pg-h2" id="sor-t">Trois façons de repartir avec votre marque</h2><p class="pg-sh-n">Les prix sont ceux-ci, avant taxes : rien ne s'ajoute à la fin. Votre brouillon est joint à la commande tel que vous le voyez.</p></header>
+  <div class="wrap sor-moi" id="stRecap"></div>
   <div class="bc-buy wrap" id="bcBuy">{{FORFAITS_MARQUE}}</div>
+  <div class="wrap sor-det" id="stDetails"></div>
+  <p class="wrap sor-note">Un logo créé ici est une proposition de design. Nous ne vérifions pas si votre nom ou votre logo sont déjà utilisés par une autre entreprise, ni s'ils peuvent être enregistrés comme marque de commerce : cette vérification vous revient, avant d'imprimer ou de lettrer.</p>
 </section>
