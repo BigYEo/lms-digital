@@ -36,8 +36,8 @@
     "province_code": "QC",
     "code_postal": "J8Y 1B5",
     "responsable_rp": "Simon Martel",
-    "legal_maj": "2026-12-18",
-    "legal_maj_texte": "18 décembre 2026"
+    "legal_maj": "2026-12-19",
+    "legal_maj_texte": "19 décembre 2026"
   },
   "gammes": [
     {
@@ -396,7 +396,7 @@
           "Guide de marque (couleurs, polices, usages)",
           "Cartes d'affaires et papeterie",
           "Gabarits de publications pour les réseaux sociaux",
-          "Lettrage de véhicule (fichier prêt à imprimer)",
+          "Lettrage de véhicule : maquette et fichier à l'échelle pour votre lettreur",
           "Fichiers livrés par lien de téléchargement privé (SVG, PNG, PDF)"
         ],
         "propositions": 3,
@@ -409,7 +409,7 @@
           "guide de marque en PDF",
           "cartes d'affaires et en-tête de lettre en PDF prêts à imprimer",
           "gabarits de publications en PNG et SVG, carrés et verticaux, pour Facebook et Instagram",
-          "lettrage de véhicule en PDF vectoriel prêt à imprimer"
+          "lettrage de véhicule : maquette et fichier vectoriel à l'échelle 1:1 en PDF, dimensions à confirmer avec votre lettreur avant l'impression"
         ],
         "regulier": 699
       }
