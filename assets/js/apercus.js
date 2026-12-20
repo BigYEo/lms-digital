@@ -97,7 +97,7 @@
         <div class="row">${btn("Voir nos projets", "", "arrow")}${btn("Demander une soumission", "o light")}</div>
         <div class="stats"><div><b>320+</b><span>projets livrés</span></div><div><b>18 ans</b><span>d'expérience</span></div><div><b>RBQ</b><span>licence 0000-0000-00</span></div><div><b>4,9 ★</b><span>142 avis Google</span></div></div>
       </div></section>
-      <section class="w"><div class="sec-h"><div><span class="eb">Réalisations</span><h2>Nos derniers chantiers</h2></div>${chips(["Tous", "Maisons neuves", "Agrandissements", "Terrasses", "Toitures"])}</div>
+      <section class="w"><div class="sec-h"><div><span class="eb">Réalisations</span><h2>Nos derniers chantiers</h2></div></div>
         <div class="mason">
           <figure>${img(p[1], 800)}<figcaption><b>Maison neuve à Chelsea</b><span>Charpente complète · 2025</span></figcaption></figure>
           <figure>${img(p[3], 800)}<figcaption><b>Projet résidentiel, Aylmer</b><span>12 unités · 2025</span></figcaption></figure>
@@ -105,8 +105,8 @@
           <figure>${img(p[4], 800)}<figcaption><b>Terrasse en cèdre</b><span>Gatineau · 2024</span></figcaption></figure>
         </div></section>
       <section class="soft"><div class="w split">
-        <div class="ba">${img(p[5], 900)}<div class="ba-after">${img(p[0], 900)}</div><span class="ba-h"><i></i></span><span class="tag l">Avant</span><span class="tag r">Après</span></div>
-        <div><span class="eb">Fiche projet</span><h2>Avant / après : agrandissement à Hull</h2><p class="lead">Ajout de 640 pi² et d'une mezzanine, en 7 semaines. Toutes les étapes en photos.</p>
+        <div class="grid2">${[[p[5], "Avant"], [p[0], "Après"]].map(([x, l]) => `<figure class="mtile">${img(x, 600)}<figcaption>${l}</figcaption></figure>`).join("")}</div>
+        <div><span class="eb">Avant et après</span><h2>Agrandissement à Hull</h2><p class="lead">Ajout de 640 pi² et d'une mezzanine, en 7 semaines. Toutes les étapes en photos.</p>
           <ul class="ticks"><li>${ico("check")}Plans et permis inclus</li><li>${ico("check")}Équipe certifiée CCQ</li><li>${ico("check")}Garantie 5 ans</li></ul></div>
       </div></section>
       <section class="w"><span class="eb">Processus</span><h2>Quatre étapes, aucune surprise.</h2>
@@ -158,7 +158,7 @@
       return `<div class="topbar alert">${ico("drop", 16)} Fuite ? Refoulement ? On répond 24 h/24, 7 j/7, même les jours fériés.</div>
       ${nav(c, ["Services", "Prix", "Secteurs"], "", btn("819 555-0177", "sm", "phone"))}
       <section class="w split hero-split">
-        <div><span class="live"><i></i>Plombier disponible dans votre secteur : <b>42 min</b></span>
+        <div><span class="live"><i></i>Ouvert jour et nuit, <b>même les jours fériés</b></span>
           <h1>Plombier d'urgence, chez vous en 60 minutes.</h1>
           <p class="lead">Un vrai plombier répond, jour et nuit. Prix du déplacement affiché d'avance.</p>
           <span class="mbtn big">${ico("phone", 22)}Appeler le 819 555-0177</span>
@@ -167,7 +167,7 @@
       <section class="w price-strip"><span>${ico("truck")}Déplacement <b>89 $</b></span><span>${ico("shield")}Garantie <b>1 an</b></span><span>${ico("clock")}Moyenne d'arrivée <b>47 min</b></span><span>${ico("check")}Aucun frais caché</span></section>
       <section class="w"><h2>On règle ça ce soir.</h2><div class="grid3">${[["drop", "Fuite d'eau", p[1]], ["bolt", "Chauffe-eau", p[2]], ["home", "Drain bouché", p[0]]].map(([i, h, x]) => `<div class="card prob">${img(x, 600)}<div><h4>${ico(i)}${h}</h4><p>Intervention le jour même, pièces dans le camion.</p></div></div>`).join("")}</div></section>
       <section class="soft"><div class="w split"><div><span class="eb">Zone desservie</span><h2>${c.ville ? `${esc(c.ville)} et les environs.` : "Gatineau, Ottawa et les environs."}</h2>${chips(zone(c), -1)}</div>
-        <div class="card bot"><div class="bot-h"><b>${esc(c.nom)}</b><span>Assistant · répond en 5 s</span></div><p class="msg in">Bonjour ! Décrivez votre problème, je vous trouve un plombier.</p><p class="msg out">Il y a de l'eau sous mon évier.</p><p class="msg in">Fermez la valve sous l'évier. Un plombier peut être chez vous à 22 h 40. Je confirme ?</p></div></div></section>
+        <div class="card"><h4>On vous rappelle</h4><p>Laissez votre numéro, même la nuit : un plombier vous rappelle.</p><div class="form">${["Nom", "Téléphone", "Le problème, en quelques mots"].map(f => `<span class="field">${f}</span>`).join("")}${btn("Me faire rappeler", "full", "phone")}</div></div></div></section>
       <div class="callbar">${btn("Appeler maintenant", "full", "phone")}</div>
       ${pied(c, ["819 555-0177", "Licence RBQ · CMMTQ", "24 h sur 24"])}`;
     },
@@ -181,19 +181,19 @@
         <div class="hero-img tall">${img(p[0], 900, "", true)}</div></section>
       <section class="soft"><div class="w"><span class="eb">Forfaits</span><h2>Le prix est écrit d'avance.</h2>
         <div class="grid3 prices">${[["Peinture d'une pièce", "450 $", ["Murs et plafond", "2 couches", "Protection des planchers"]], ["Gypse et tirage de joints", "2,40 $/pi²", ["Pose et tirage", "Coins métalliques", "Prêt à peindre"], 1], ["Sous-sol clé en main", "29 900 $", ["Plans et permis", "Gypse, peinture, plancher", "Garantie 5 ans"]]].map(([h, pr, li, pop]) => `<div class="card price${pop ? " pop" : ""}">${pop ? '<span class="pill">Le plus choisi</span>' : ""}<h4>${h}</h4><b class="pp">${pr}</b><ul class="ticks">${li.map(x => `<li>${ico("check")}${x}</li>`).join("")}</ul>${btn("Réserver avec un dépôt", pop ? "full" : "o full")}</div>`).join("")}</div></div></section>
-      <section class="w split"><div class="ba">${img(p[2], 900)}<div class="ba-after">${img(p[3], 900)}</div><span class="ba-h"><i></i></span><span class="tag l">Avant</span><span class="tag r">Après</span></div>
+      <section class="w split"><div class="grid2">${[[p[2], "Avant"], [p[3], "Après"]].map(([x, l]) => `<figure class="mtile">${img(x, 600)}<figcaption>${l}</figcaption></figure>`).join("")}</div>
         <div><span class="eb">Étapes</span><h2>Comment se passe votre chantier</h2><ol class="timeline">${["Visite et mesures", "Dépôt de 500 $ en ligne", "Chantier en 3 semaines", "Inspection et garantie"].map(s => `<li>${s}</li>`).join("")}</ol></div></section>
       <section class="w"><div class="card pay"><div><b>Dépôt de réservation</b><span>Sous-sol clé en main · Début : 12 janvier</span></div><b class="pp">500 $</b><div class="cards-pay"><i></i><i></i><i></i></div>${btn("Payer le dépôt", "", "shield")}</div></section>
       ${pied(c, ["819 555-0153", "Garantie écrite 5 ans", ici(c, "Gatineau, QC")])}`;
     },
 
     luxe(t, c, p) {
-      return `<header class="nav w center">${logo(c)}<nav class="links"><span>Projets</span><span>Approche</span><span>Visite 3D</span><span>Contact</span></nav><div class="nav-r">${btn("Consultation", "o sm")}<span class="mburger">${ico("menu", 22)}</span></div></header>
+      return `<header class="nav w center">${logo(c)}<nav class="links"><span>Projets</span><span>Approche</span><span>Ambiances</span><span>Contact</span></nav><div class="nav-r">${btn("Consultation", "o sm")}<span class="mburger">${ico("menu", 22)}</span></div></header>
       <section class="w ed-hero"><span class="eb">Studio de design intérieur · ${ici(c, "Outaouais")}</span><h1>Des intérieurs qui vous <em>ressemblent</em>.</h1></section>
       <section class="w">${img(p[0], 1600, "wide", true)}<div class="caption"><span>Résidence du lac, Chelsea</span><span>Salon et salle à manger · 2025</span></div></section>
       <section class="w ed-grid"><div>${img(p[1], 900, "tall")}<p class="caption"><span>Condo, Vieux-Hull</span></p></div><div class="ed-txt"><span class="eb">Approche</span><h2>Chaque projet commence par une conversation.</h2><p class="lead">Matières naturelles, lumière, rangement intelligent. Nous dessinons, nous coordonnons, vous emménagez.</p>${btn("Réserver une consultation", "o")}</div></section>
       <section class="soft"><div class="w split"><div><span class="eb">Planche d'ambiance</span><h2>Chêne, lin et argile.</h2><div class="swatches">${["#E7DED2", "#C9B79F", "#8A6A4E", "#4B4038", "#1D1A17"].map(x => `<i style="background:${x}"></i>`).join("")}</div></div><div class="mood">${img(p[2], 600)}${img(p[3], 600)}${img(p[4], 600)}</div></div></section>
-      <section class="w"><div class="v3d">${img(p[3], 1400)}<div class="v3d-in"><span class="pill dark">${ico("cube", 16)} Visite 3D</span><h2>Promenez-vous dans la pièce.</h2>${btn("Explorer en 3D", "", "arrow")}</div></div></section>
+      <section class="w"><div class="v3d">${img(p[3], 1400)}<div class="v3d-in"><span class="pill dark">Visite en images</span><h2>Entrez dans la pièce.</h2>${btn("Voir toutes les photos", "", "arrow")}</div></div></section>
       <section class="w split book"><div><span class="eb">Consultation</span><h2>Réservez 60 minutes avec une designer.</h2></div><div class="card mini-cal"><b>Janvier 2027</b><div class="cal">${Array.from({ length: 21 }, (_, i) => `<i class="${[3, 7, 9, 14, 16].includes(i) ? "ok" : ""}${i === 9 ? " sel" : ""}">${i + 4}</i>`).join("")}</div>${btn("Confirmer le 13 janvier, 10 h", "full")}</div></section>
       ${pied(c, ["Sur rendez-vous", ici(c, "Chelsea et Gatineau"), "bonjour@studioalma.ca"])}`;
     },
@@ -208,8 +208,8 @@
           ${chips(["8 h 00", "10 h 30", "13 h 00", "15 h 30"], 1)}
           <div class="result"><span>Dépôt à la réservation</span><b>100 $</b></div>${btn("Réserver le 10 avril, 10 h 30", "full")}</div>
       </div></section>
-      <section class="w"><div class="sec-h"><div><span class="eb">Réalisations</span><h2>Saison par saison.</h2></div>${chips(["Printemps", "Été", "Automne"])}</div>
-        <div class="grid3">${[p[1], p[2], p[3]].map((x, i) => `<figure class="mtile">${img(x, 700)}<figcaption>${["Cour arrière, Aylmer", "Haies et allée, Chelsea", "Plates-bandes, Hull"][i]}</figcaption></figure>`).join("")}</div></section>
+      <section class="w"><div class="sec-h"><div><span class="eb">Réalisations</span><h2>Saison par saison.</h2></div></div>
+        <div class="grid3">${[p[1], p[2], p[3]].map((x, i) => `<figure class="mtile">${img(x, 700)}<figcaption>${["Printemps · cour arrière, Aylmer", "Été · haies et allée, Chelsea", "Automne · plates-bandes, Hull"][i]}</figcaption></figure>`).join("")}</div></section>
       <section class="soft"><div class="w"><span class="eb">Entretien</span><h2>Forfaits de saison</h2><div class="grid3 prices">${[["Tonte", "39 $", "par visite"], ["Entretien complet", "189 $", "par mois", 1], ["Ouverture et fermeture", "249 $", "2 visites"]].map(([h, pr, s, pop]) => `<div class="card price${pop ? " pop" : ""}"><h4>${h}</h4><b class="pp">${pr}</b><span class="muted">${s}</span>${btn("Choisir", pop ? "full" : "o full")}</div>`).join("")}</div></div></section>
       <section class="w grid3">${avis("Isabelle V.", "Réservé en ligne en février, notre cour était prête pour la Saint-Jean.")}${avis("David O.", "Super équipe, très bon goût.")}${avis("Rachel N.", "Ponctuels et soigneux.")}</section>
       ${pied(c, ["819 555-0188", "Avril à novembre", ici(c, "Outaouais")])}`;
@@ -222,18 +222,18 @@
         <div><span class="pill">À vendre · ${ici(c, "Chelsea")}</span><h1>Contemporaine avec vue sur la vallée</h1><b class="pp">849 000 $</b>
           <div class="specs">${[["home", "4 chambres"], ["drop", "3 salles de bain"], ["cube", "2 850 pi²"], ["leaf", "Terrain 1,2 acre"]].map(([i, s]) => `<span>${ico(i)}${s}</span>`).join("")}</div>
           <p class="lead">Fenestration généreuse, cuisine ouverte et sous-sol aménagé, à 12 minutes du centre-ville.</p>
-          <div class="row">${btn("Réserver une visite", "", "cal")}${btn("Visite 3D", "o", "cube")}</div></div>
+          <div class="row">${btn("Réserver une visite", "", "cal")}${btn("Visite virtuelle", "o", "arrow")}</div></div>
         <div class="card calc mort"><h4>Calculatrice hypothécaire</h4>${[["Prix", "849 000 $"], ["Mise de fonds (20 %)", "169 800 $"], ["Taux", "4,89 %"], ["Amortissement", "25 ans"]].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join("")}<div class="result"><span>Paiement mensuel estimé</span><b>3 910 $</b></div></div>
       </section>
-      <section class="soft"><div class="w split"><div class="map"><svg viewBox="0 0 400 260" aria-hidden="true"><rect width="400" height="260" fill="var(--soft2)"/><path d="M0 80h400M0 190h400M90 0v260M260 0v260" stroke="var(--bg)" stroke-width="12"/><path d="M0 130C120 110 220 170 400 120" stroke="var(--ac)" stroke-opacity=".3" stroke-width="18" fill="none"/>${[[90, 80, "École"], [260, 190, "Parc"], [170, 120, ""], [320, 80, "Épicerie"]].map(([x, y, l]) => `<circle cx="${x}" cy="${y}" r="${l ? 7 : 11}" fill="${l ? "var(--ink)" : "var(--ac)"}"/>${l ? `<text x="${x + 12}" y="${y + 4}" font-size="13" fill="var(--ink)">${l}</text>` : ""}`).join("")}</svg></div>
-        <div><span class="eb">Le quartier</span><h2>École, parc et épicerie à pied.</h2><p class="lead">Carte interactive des services, temps de trajet et évaluation municipale.</p></div></div></section>
+      <section class="soft"><div class="w split"><div class="card"><h4>À proximité</h4>${[["École primaire", "6 min à pied"], ["Parc et sentiers", "3 min à pied"], ["Épicerie", "8 min à pied"], ["Centre-ville", "12 min en voiture"]].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join("")}</div>
+        <div><span class="eb">Le quartier</span><h2>École, parc et épicerie à pied.</h2><p class="lead">Les services à proximité, et un lien vers la carte pour voir le trajet.</p></div></div></section>
       <section class="cta-band"><div class="w split"><h2>Combien vaut votre maison ?</h2><div class="form">${["Adresse de la propriété", "Courriel"].map(f => `<span class="field">${f}</span>`).join("")}${btn("Évaluation gratuite en 24 h", "", "arrow")}</div></div></section>
       ${pied(c, ["Courtier immobilier résidentiel", "Agence immobilière", "819 555-0199"])}`;
     },
 
     saison(t, c, p) {
-      return `<div class="topbar alert">${ico("snow", 16)} Saison 2026-2027 · <b>38 places restantes à ${ici(c, "Aylmer")}</b></div>
-      ${nav(c, ["Prix", "Secteurs", "Suivi", "FAQ"], "Signer mon contrat")}
+      return `<div class="topbar alert">${ico("snow", 16)} Saison 2026-2027 · <b>places limitées à ${ici(c, "Aylmer")}</b></div>
+      ${nav(c, ["Prix", "Secteurs", "Contrat", "FAQ"], "Signer mon contrat")}
       <section class="hero-calc">${img(p[0], 1600, "bg", true)}<div class="w split">
         <div><span class="eb light">Résidentiel et commercial</span><h1>Votre entrée déneigée tout l'hiver. Prix fixe.</h1><p class="lead light">Contrat signé en ligne en 2 minutes. Payez en 1, 2 ou 3 versements.</p></div>
         <div class="calc card"><h4>Prix de votre saison</h4><label>Taille de l'entrée</label>${chips(["1 auto", "2 autos", "3-4 autos", "Commercial"], 1)}
@@ -241,41 +241,39 @@
           <div class="result"><span>Saison complète</span><b>449 $</b><small>ou 3 versements de 149,67 $</small></div>${btn("Signer et payer en ligne", "full", "arrow")}</div>
       </div></section>
       <section class="w"><span class="eb">Comment ça marche</span><div class="steps">${["Choisissez votre entrée", "Signez en ligne", "Dormez tranquille"].map((s, i) => `<div class="step"><b>0${i + 1}</b><h4>${s}</h4><p>${["Prix affiché selon la taille.", "Contrat et paiement en 2 minutes.", "On passe dès 5 cm, jour et nuit."][i]}</p></div>`).join("")}</div></section>
-      <section class="soft"><div class="w split"><div><span class="eb">Suivi en temps réel</span><h2>Sachez quand on est passé.</h2><p class="lead">Nos opérateurs suivent leur route sur l'application. Vous recevez un avis à chaque passage.</p></div>
-        <div class="card track"><div class="track-map"><svg viewBox="0 0 300 160" aria-hidden="true"><path d="M10 140C60 120 70 60 130 70s90 50 160-50" stroke="var(--ac)" stroke-width="4" fill="none" stroke-dasharray="7 7"/>${[[10, 140], [130, 70], [210, 90], [290, 20]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6" fill="var(--ink)"/>`).join("")}</svg></div><div class="kv"><span>${ico("check", 16)} Passé chez vous</span><b>5 h 42</b></div><div class="kv"><span>Accumulation</span><b>12 cm</b></div></div></div></section>
-      <section class="w"><h3>Places par secteur</h3><div class="bars">${zone(c, ["Aylmer", "Hull", "Gatineau", "Chelsea"]).map((v, i) => [v, [62, 81, 47, 90][i]]).map(([v, n]) => `<div class="mbar"><span>${v}</span><i><b style="width:${n}%"></b></i><em>${n} %</em></div>`).join("")}</div></section>
-      ${pied(c, ["819 555-0164", "Novembre à avril", "Opérateurs suivis par GPS"])}`;
+      <section class="soft"><div class="w split"><div><span class="eb">Secteurs desservis</span><h2>Des places limitées dans chaque secteur.</h2><p class="lead">Nos routes se remplissent vite : réservez votre place avant la première neige.</p></div>
+        <div>${chips(zone(c, ["Aylmer", "Hull", "Gatineau", "Chelsea"]), -1)}</div></div></section>
+      ${pied(c, ["819 555-0164", "Novembre à avril", "Passage dès 5 cm"])}`;
     },
 
     resto(t, c, p) {
-      return `<header class="nav w center">${logo(c)}<nav class="links"><span>Menu</span><span>Réserver</span><span>Cartes-cadeaux</span><span>Événements</span></nav><div class="nav-r">${btn("Réserver", "sm")}<span class="mburger">${ico("menu", 22)}</span></div></header>
+      return `<header class="nav w center">${logo(c)}<nav class="links"><span>Menu</span><span>Réserver</span><span>Groupes</span><span>Horaires</span></nav><div class="nav-r">${btn("Réserver", "sm")}<span class="mburger">${ico("menu", 22)}</span></div></header>
       <section class="hero-full resto-h">${img(p[0], 1600, "bg", true)}<div class="w hero-full-in"><span class="eb light">Bistro · ${ici(c, "Vieux-Hull")}</span><h1>Cuisine de saison, braise et vin nature.</h1>
         <div class="resa">${[["cal", "Samedi 18 janv."], ["clock", "19 h 30"], ["user", "2 personnes"]].map(([i, v]) => `<span>${ico(i, 18)}${v}</span>`).join("")}${btn("Trouver une table")}</div></div></section>
       <section class="w menu"><div class="sec-h"><div><span class="eb">Menu</span><h2>Ce soir</h2></div>${chips(["Souper", "Brunch", "Vins"])}</div>
         <div class="grid2">${[["Entrées", [["Tartare de bœuf, jaune confit", "19"], ["Burrata, betteraves rôties", "17"], ["Pétoncles poêlés, beurre noisette", "22"]]], ["Plats", [["Côte de porc à la braise", "34"], ["Omble chevalier, poireaux", "36"], ["Risotto aux champignons sauvages", "29"]]]].map(([h, li]) => `<div><h4>${h}</h4>${li.map(([n, pr]) => `<div class="mi"><span>${n}</span><i></i><b>${pr}</b></div>`).join("")}</div>`).join("")}</div></section>
       <section class="w grid3 gal3">${[p[1], p[2], p[3]].map(x => img(x, 700)).join("")}</section>
-      <section class="w split"><div class="card gift"><span class="eb">${ico("gift", 16)} Cartes-cadeaux</span><h2>Offrez une soirée.</h2>${chips(["50 $", "100 $", "150 $", "Autre"], 1)}${btn("Acheter en ligne", "full")}</div>
-        <div><span class="eb">Horaires</span><div class="kv"><span>Mercredi à dimanche</span><b>17 h – 23 h</b></div><div class="kv"><span>Brunch samedi et dimanche</span><b>9 h – 14 h</b></div><div class="kv"><span>Adresse</span><b>${ici(c, "Vieux-Hull, Gatineau")}</b></div><div class="insta">${[p[3], p[1], p[2], p[0]].map(x => img(x, 300)).join("")}</div></div></section>
+      <section class="w split"><div class="card gift"><span class="eb">${ico("user", 16)} Groupes</span><h2>Une soirée pour votre groupe.</h2><p>Jusqu'à 40 personnes, menu du chef. Écrivez-nous : on vous répond le jour même.</p>${btn("Demander une date", "full")}</div>
+        <div><span class="eb">Horaires</span><div class="kv"><span>Mercredi à dimanche</span><b>17 h – 23 h</b></div><div class="kv"><span>Brunch samedi et dimanche</span><b>9 h – 14 h</b></div><div class="kv"><span>Adresse</span><b>${ici(c, "Vieux-Hull, Gatineau")}</b></div><div class="row">${btn("Suivez-nous sur Instagram", "o sm", "arrow")}</div></div></section>
       ${pied(c, ["Réservations en ligne", ici(c, "Vieux-Hull, Gatineau"), "@seletbraise"])}`;
     },
 
     portail(t, c, p) {
-      return `${nav(c, ["Services", "Prix", "Avis"], "Réserver", `<span class="muted">${ico("user", 18)} Mon compte</span>`)}
+      return `${nav(c, ["Services", "Prix", "Avis"], "Réserver")}
       <section class="w split hero-split">
-        <div><span class="eb">Ménage résidentiel · ${ici(c)}</span><h1>Une maison propre, sans y penser.</h1><p class="lead">Réservez en 60 secondes, payez en ligne, retrouvez vos factures dans votre portail.</p>
+        <div><span class="eb">Ménage résidentiel · ${ici(c)}</span><h1>Une maison propre, sans y penser.</h1><p class="lead">Réservez en 60 secondes, payez en ligne, recevez votre rappel la veille.</p>
           <div class="card booking slim"><label>Service</label>${chips(["Ménage régulier", "Grand ménage", "Après déménagement"])}<label>Fréquence</label>${chips(["Chaque semaine −15 %", "Aux 2 semaines −10 %", "Une fois"], 1)}<div class="result"><span>Par visite</span><b>134 $</b></div>${btn("Réserver et payer", "full", "arrow")}</div></div>
         <div class="hero-img tall">${img(p[0], 900, "", true)}</div></section>
-      <section class="soft"><div class="w split"><div><span class="eb">Portail client</span><h2>Tout est dans votre compte.</h2><p class="lead">Prochaine visite, factures, historique et préférences, au même endroit.</p></div>
-        <div class="card dash"><div class="dash-h"><b>Bonjour Julie</b><span class="pill">Prochaine visite : jeudi 9 h</span></div>
-          <table><tbody>${[["#1042", "Ménage régulier", "134 $", "Payée"], ["#1031", "Ménage régulier", "134 $", "Payée"], ["#1019", "Grand ménage", "289 $", "Payée"]].map(r => `<tr>${r.map((x, i) => `<td${i === 3 ? ' class="ok"' : ""}>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div></section>
+      <section class="soft"><div class="w split"><div><span class="eb">Confirmation et rappel</span><h2>Tout arrive par courriel.</h2><p class="lead">Confirmation tout de suite, rappel la veille, reçu après le paiement.</p></div>
+        <div class="card"><h4>Rendez-vous confirmé</h4>${[["Ménage régulier", "Jeudi, 9 h"], ["Rappel par courriel", "La veille"], ["Paiement", "134 $ · payé"]].map(([a, b]) => `<div class="kv"><span>${a}</span><b>${b}</b></div>`).join("")}</div></div></section>
       <section class="w"><div class="grid3 prices">${[["Régulier", "134 $", "aux 2 semaines"], ["Grand ménage", "289 $", "une fois", 1], ["Déménagement", "349 $", "logement vide"]].map(([h, pr, s, pop]) => `<div class="card price${pop ? " pop" : ""}"><h4>${h}</h4><b class="pp">${pr}</b><span class="muted">${s}</span>${btn("Réserver", pop ? "full" : "o full")}</div>`).join("")}</div></section>
-      <section class="w grid3">${avis("Julie R.", "Je réserve et je paie sur mon téléphone. Les factures sont toujours là.", "Cliente vérifiée")}${avis("Marc D.", "Équipe fiable, maison impeccable.", "Client vérifié")}${avis("Élodie S.", "Le portail est super pratique.", "Cliente vérifiée")}</section>
+      <section class="w grid3">${avis("Julie R.", "Je réserve et je paie sur mon téléphone. Le reçu arrive tout de suite.", "Cliente vérifiée")}${avis("Marc D.", "Équipe fiable, maison impeccable.", "Client vérifié")}${avis("Élodie S.", "Le rappel la veille, c'est parfait.", "Cliente vérifiée")}</section>
       ${pied(c, ["819 555-0135", "Assurés et cautionnés", "Gatineau et Ottawa"])}`;
     },
 
     dropship(t, c, p) {
       return `<div class="topbar">${ico("truck", 16)} Livraison gratuite au Canada · Retours 30 jours</div>
-      ${nav(c, ["Produit", "Avis", "FAQ", "Suivi de commande"], "", `<span class="cart">${ico("cart", 22)}<b>1</b></span>`)}
+      ${nav(c, ["Produit", "Avis", "FAQ", "Livraison"], "", `<span class="cart">${ico("cart", 22)}<b>1</b></span>`)}
       <section class="w split pdp">
         <div class="pdp-gal">${img(p[0], 1000, "main", true)}<div class="thumbs">${[p[0], p[1], p[2]].map(x => img(x, 300)).join("")}</div></div>
         <div class="pdp-info"><span class="rating">${stars()} 4,8 · 2 314 avis</span><h1>${esc(c.nom)} Pro, casque sans fil à réduction de bruit</h1>
@@ -289,19 +287,19 @@
       <section class="w">${img(p[1], 1600, "wide")}</section>
       <section class="w"><div class="sec-h"><div><span class="eb">Avis clients</span><h2>${stars()} 4,8 sur 5</h2></div></div><div class="grid3 ugc">${[["Émilie", p[2]], ["Jonathan", p[0]], ["Sarah", p[1]]].map(([n, x]) => `<figure class="card">${img(x, 500)}${stars()}<blockquote>« Son incroyable pour le prix. Livré en 4 jours. »</blockquote><figcaption><b>${n}</b><span>Achat vérifié</span></figcaption></figure>`).join("")}</div></section>
       <div class="callbar">${btn("Ajouter au panier · 129 $", "full")}</div>
-      ${pied(c, ["Suivi de commande", "Retours 30 jours", "Service client 7 jours sur 7"])}`;
+      ${pied(c, ["Reçu par courriel", "Retours 30 jours", "Service client 7 jours sur 7"])}`;
     },
 
     boutique(t, c, p) {
       const prods = [[p[1], "Tasses Grès, duo", "48 $"], [p[2], "Tasse émaillée rose", "32 $"], [p[3], "Service vert sauge", "86 $"], [p[4], "Bols de la côte", "28 $"], [p[5], "Bougie Argile", "26 $"], [p[0], "Vase lin", "64 $"]];
       return `<div class="topbar">${ico("bag", 16)} Cueillette gratuite en boutique · Livraison locale 7 $</div>
-      <header class="nav w center">${logo(c)}<nav class="links"><span>Boutique</span><span>Ateliers</span><span>Cartes-cadeaux</span><span>Notre histoire</span></nav><div class="nav-r"><span class="muted">${ico("search", 20)}</span><span class="cart">${ico("bag", 22)}<b>2</b></span><span class="mburger">${ico("menu", 22)}</span></div></header>
+      <header class="nav w center">${logo(c)}<nav class="links"><span>Boutique</span><span>Ateliers</span><span>Nous visiter</span><span>Notre histoire</span></nav><div class="nav-r"><span class="muted">${ico("search", 20)}</span><span class="cart">${ico("bag", 22)}<b>2</b></span><span class="mburger">${ico("menu", 22)}</span></div></header>
       <section class="w split shop-hero"><div class="hero-img tall">${img(p[0], 1000, "", true)}</div><div><span class="eb">Boutique et atelier · ${ici(c)}</span><h1>Céramique faite à la main, à deux pas de chez vous.</h1><p class="lead">Commandez en ligne, passez la chercher en boutique dès aujourd'hui.</p><div class="row">${btn("Magasiner", "", "arrow")}${btn("Nos ateliers", "o")}</div></div></section>
       <section class="w"><div class="sec-h"><div><span class="eb">Boutique</span><h2>Nouveautés de la semaine</h2></div>${chips(["Tout", "Tasses", "Bols", "Vases", "Bougies"])}</div>
         <div class="prods">${prods.map(([x, n, pr], i) => `<div class="prod">${img(x, 600)}${i < 3 ? '<span class="pill">Cueillette aujourd\'hui</span>' : ""}<div class="prod-i"><span>${n}</span><b>${pr}</b></div><span class="add">${ico("bag", 16)} Ajouter</span></div>`).join("")}</div></section>
       <section class="soft"><div class="w split"><div class="hero-img">${img(p[6], 900)}</div><div><span class="eb">Ateliers</span><h2>Apprenez le tournage, un jeudi soir.</h2><p class="lead">6 places par atelier. Réservez et payez en ligne.</p>${btn("Réserver ma place", "", "cal")}</div></div></section>
-      <section class="w split"><div class="card gift"><span class="eb">${ico("gift", 16)} Carte-cadeau</span><h2>Le cadeau qui plaît toujours.</h2>${chips(["25 $", "50 $", "100 $"], 1)}${btn("Offrir", "full")}</div>
-        <div><span class="eb">Infolettre</span><h3>10 % sur votre première commande.</h3><div class="form">${'<span class="field">Votre courriel</span>'}${btn("Je m'inscris")}</div><div class="kv"><span>Mardi au samedi</span><b>10 h – 18 h</b></div><div class="kv"><span>Boutique</span><b>${ici(c, "Gatineau, QC")}</b></div></div></section>
+      <section class="w split"><div class="card gift"><span class="eb">${ico("bag", 16)} Cueillette</span><h2>Commandez en ligne, passez la chercher.</h2><p>Prête le jour même, à la boutique.</p>${btn("Magasiner", "full")}</div>
+        <div><span class="eb">Nous visiter</span><h3>La boutique et l'atelier</h3><div class="kv"><span>Mardi au samedi</span><b>10 h – 18 h</b></div><div class="kv"><span>Boutique</span><b>${ici(c, "Gatineau, QC")}</b></div></div></section>
       ${pied(c, ["Boutique et atelier", "Cueillette et livraison locale", "@maisongres"])}`;
     }
   };

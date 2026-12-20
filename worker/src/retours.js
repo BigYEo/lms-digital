@@ -4,8 +4,8 @@
  * La production (Claude, tâche planifiée quotidienne) n'a pas l'ADMIN_KEY : elle écrit un fichier JSON par événement
  * dans retours/ du dépôt privé lms-production, nommé <date>-<type>-<id>.json. Le Worker lit ce dossier par l'API GitHub
  * (secret GITHUB_TOKEN, comme la file de production), valide chaque fichier strictement, l'applique, puis le supprime
- * du dépôt. Types : modif_statut, etude_soumission, site_pret, livraison_mensuelle, mise_en_ligne_faite, acces_recu, marque_livree
- * (formats : README de lms-production). Les deux derniers font ce que seul /admin faisait : site en ligne (forfaits mensuels
+ * du dépôt. Types : modif_statut, etude_soumission, site_pret, livraison_mensuelle, mise_en_ligne_faite, acces_recu, marque_livree,
+ * fichiers_remis (formats : README de lms-production). Les deux derniers font ce que seul /admin faisait : site en ligne (forfaits mensuels
  * démarrés comme le bouton de /admin, échéance du domaine inscrite comme « Domaine expire le ») et accès aux comptes reçu.
  *
  * Tâche aux 5 minutes (rtTraiter) : 1 requête GitHub (liste du dossier) ; s'il y a des fichiers, au plus RT_LOT nouveaux
@@ -26,7 +26,9 @@
  * page de confirmation) et « Mes corrections » (une série : texte, images) ; trace marque_reponse, fiche
  * clients/<demande>/marque/reponses/<AAAA-MM-JJTHHMM>-<corrections-n|approbation>.json dans la file de production, avis à LMS.
  * Approbation : clients/<demande>/approbation.json dans la file de production ; solde payé (vérifié aux heures) :
- * clients/<demande>/mise_en_ligne.json, le feu vert de la mise en ligne.
+ * clients/<demande>/mise_en_ligne.json, le feu vert de la mise en ligne ; grille 3 sans forfait annuel : clients/<demande>/remise.json
+ * (rien ne se met en ligne), puis le retour fichiers_remis : l'archive du site sur la page de suivi (GET /s/<jeton>/remise/<nom>,
+ * lue dans clients/<demande>/remise/ du dépôt privé), courriel de remise au client, forfaits mensuels démarrés.
  * Admin : GET /admin/retours (fichiers traités ou rejetés, traces), POST /admin/retours { "traiter": true } (un passage tout de suite).
  * Tâche quotidienne (rtPurger) : fichiers traités après 90 jours, traces après 400 jours, réponses déjà poussées.
  *
@@ -34,7 +36,7 @@
  * assurerSoumission, enregistrerFacture, demarrerForfaits, catalogue, courriels.
  * Tout finit dans un seul fichier (assembler.mjs) : noms de niveau module préfixés rt / RT_.
  */
-import { lignesProjet, articlesCatalogue, estParticulier, facturer, modeExistant, forfaitMarque } from "./stripe.js";
+import { lignesProjet, articlesCatalogue, estParticulier, facturer, modeExistant, forfaitMarque, remiseDesFichiers, fonctionsServeur } from "./stripe.js";
 import { chiffrer, enDollars, jetonValide } from "./soumission.js";
 import { paCourrielSoumission, paPied } from "./parcours.js";
 import { MODIF_STATUTS, MODIF_MAX_NOTE, MODIF_MAX_MINUTES_APPEL, modifMois, modifCourrielSuivi, modifTypeReel, modifNomFichier } from "./modif.js";
@@ -45,7 +47,7 @@ import { ACC_TYPES, accMarquer } from "./acces.js";
 import { svSqlEcheance, svDomaineRacine, svJour } from "./surveillance.js";
 
 export const RT_DOSSIER = "retours";
-export const RT_TYPES = ["modif_statut", "etude_soumission", "site_pret", "livraison_mensuelle", "mise_en_ligne_faite", "acces_recu", "marque_livree"];
+export const RT_TYPES = ["modif_statut", "etude_soumission", "site_pret", "livraison_mensuelle", "mise_en_ligne_faite", "acces_recu", "marque_livree", "fichiers_remis"];
 /** <date>-<type>-<id>.json ; date AAAA-MM-JJ, ou AAAA-MM-JJTHHMM pour ordonner plusieurs événements du même jour. */
 export const RT_NOM = new RegExp("^(\\d{4}-\\d{2}-\\d{2})(?:T\\d{4})?-(" + RT_TYPES.join("|") + ")-([A-Za-z0-9][\\w.-]{0,79})\\.json$");
 export const RT_LOT = 1;                    // nouveaux fichiers par passage (variable RETOURS_LOT, de 1 à 3)
@@ -78,6 +80,9 @@ export const RT_MARQUE_MAX_FICHIERS = 20;
 export const RT_MARQUE_FICHIER = /^[a-z0-9][a-z0-9._-]{0,79}\.(svg|png|jpg|pdf|zip)$/;
 const RT_MARQUE_TYPES = { svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", pdf: "application/pdf", zip: "application/zip" };
 export const RT_MARQUE_DOSSIER = "livraison";
+/** fichiers_remis (grille 3 sans forfait annuel) : l'archive du site, déposée dans clients/<demande>/remise/, téléchargée par le client. */
+export const RT_REMISE_DOSSIER = "remise";
+export const RT_REMISE_FICHIER = /^[a-z0-9][a-z0-9._-]{0,79}\.zip$/;
 export const RT_MARQUE_HORS_FORFAIT = 5;     // séries au-delà de celles comprises que le serveur accepte (chacune : un prix confirmé par Simon avant tout travail)
 /** Réponses du client sur sa page de suivi (« Mes corrections », « J'approuve ») : clients/<demande>/marque/reponses/ dans la file de production. */
 export const RT_REPONSES_DOSSIER = "marque/reponses";
@@ -110,7 +115,7 @@ const RT_SQL_TRACE_ETAT = "UPDATE rt_traces SET etat = ?2, maj = ?3 WHERE id = ?
 const RT_SQL_TRACES_DEMANDE = "SELECT id, type, service, mois, donnees, etat, cree, maj FROM rt_traces WHERE demande = ?1 ORDER BY maj DESC LIMIT 40";
 const RT_SQL_SORTIE = "INSERT INTO sortie (chemin, contenu, message, cree) VALUES (?1, ?2, ?3, ?4)";       // la même file que depart.js
 // Feu vert de la mise en ligne : site approuvé et solde payé. L'insertion et le changement d'état partent dans le même lot.
-const RT_SQL_FEU_VERT = "SELECT t.id, t.demande, t.donnees FROM rt_traces t WHERE t.type = 'approbation' AND t.etat = 'attente_solde' " +
+const RT_SQL_FEU_VERT = "SELECT t.id, t.demande, t.donnees, (SELECT d.donnees FROM demandes d WHERE d.id = t.demande) AS projet FROM rt_traces t WHERE t.type = 'approbation' AND t.etat = 'attente_solde' " +
   "AND EXISTS (SELECT 1 FROM factures f WHERE f.demande = t.demande AND f.type = 'solde' AND f.statut = 'paid') ORDER BY t.cree LIMIT 5";
 const RT_SQL_SORTIE_SI = "INSERT INTO sortie (chemin, contenu, message, cree) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM rt_traces WHERE id = ?5 AND etat = 'attente_solde')";
 const RT_SQL_FEU_VERT_FAIT = "UPDATE rt_traces SET etat = 'feu_vert', maj = ?2 WHERE id = ?1 AND etat = 'attente_solde'";
@@ -135,7 +140,7 @@ const RT_SQL_AJUSTEMENTS = "INSERT INTO ajustements (demande, lignes, maj) VALUE
 const RT_SQL_PURGE = [
   "DELETE FROM rt_fichiers WHERE maj < ?1",
   "DELETE FROM rt_traces WHERE maj < ?1",
-  "DELETE FROM sortie WHERE (chemin LIKE 'retours/rejets/%' OR chemin LIKE 'clients/%/approbation.json' OR chemin LIKE 'clients/%/mise_en_ligne.json' OR chemin LIKE 'clients/%/marque/reponses/%') AND (pousse = 1 OR cree < ?1)"
+  "DELETE FROM sortie WHERE (chemin LIKE 'retours/rejets/%' OR chemin LIKE 'clients/%/approbation.json' OR chemin LIKE 'clients/%/mise_en_ligne.json' OR chemin LIKE 'clients/%/remise.json' OR chemin LIKE 'clients/%/marque/reponses/%') AND (pousse = 1 OR cree < ?1)"
 ];
 // Réponse du client (page de suivi) : ses fichiers partent dans la file seulement si la trace n'existe pas encore (même lot, trace en dernier) :
 // un double envoi (double clic, retour arrière) ne pousse jamais deux fois la même série ni la même approbation.
@@ -274,6 +279,12 @@ export function rtValider(o, cat, nom = "", maintenant = new Date()) {
     else if (domOk && hote !== dom && !hote.endsWith("." + dom)) erreurs.push(`« url » : le site en ligne doit être sur le domaine ${dom} (ici ${hote})`);
     rtEcheance(o.domaine_expire_le, maintenant, erreurs);
     Object.assign(v, { demande: o.demande, url: u, domaine: dom, domaine_expire_le: o.domaine_expire_le, message: rtChaine(o.message, "message", 1, RT_MAX_TEXTE, erreurs) });
+    ident = String(o.demande || "");
+  } else if (o.type === "fichiers_remis") {
+    rtCles(o, ["type", "demande", "archive", "message"], ["demande", "archive"], erreurs);
+    if (typeof o.demande !== "string" || !RT_DEMANDE.test(o.demande)) erreurs.push("« demande » : code LMS-AAMMJJ-XXXX");
+    if (typeof o.archive !== "string" || !RT_REMISE_FICHIER.test(o.archive)) erreurs.push(`« archive » : nom du .zip déposé dans clients/<demande>/${RT_REMISE_DOSSIER}/, en minuscules, chiffres, « . », « _ » ou « - » (ex. site-lms-261221-abcd.zip), sans le dossier`);
+    Object.assign(v, { demande: o.demande, archive: typeof o.archive === "string" ? o.archive : "", message: rtChaine(o.message, "message", 1, RT_MAX_TEXTE, erreurs) });
     ident = String(o.demande || "");
   } else if (o.type === "marque_livree") {
     rtCles(o, ["type", "demande", "etape", "ronde", "fichiers", "message"], ["demande", "etape", "fichiers"], erreurs);
@@ -455,8 +466,12 @@ function rtSuite(cat, d, fs, ronde) {
   }
   return { reste, solde, soldeF: sf || null };
 }
+/** Ce qui suit l'approbation et le solde : la mise en ligne, ou (grille 3 sans forfait annuel) la remise des fichiers. */
+const rtApres = (cat, d) => (remiseDesFichiers(cat, d && d.donnees)
+  ? { remise: true, suite: "vous recevez les fichiers de votre site, à télécharger sur votre page de suivi (sans le forfait annuel, nous ne le mettons pas en ligne)", avant: "avant la remise de ses fichiers" }
+  : { remise: false, suite: "nous mettons votre site en ligne", avant: "avant sa mise en ligne" });
 export function rtCourrielApercu(cat, d, v, fs, lien) {
-  const { reste, solde } = rtSuite(cat, d, fs, v.ronde);
+  const { reste, solde } = rtSuite(cat, d, fs, v.ronde), ap = rtApres(cat, d);
   const corr = reste == null ? "- Des changements ? Répondez simplement à ce courriel avec votre liste, en une seule fois."
     : reste > 0 ? `- Des changements ? Répondez simplement à ce courriel avec votre liste, en une seule fois : c'est une série de corrections (il vous en reste ${reste} incluse${reste > 1 ? "s" : ""}).`
       : "- Des changements ? Répondez à ce courriel avec votre liste : vos séries de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail (rien sans votre accord).";
@@ -469,8 +484,8 @@ export function rtCourrielApercu(cat, d, v, fs, lien) {
       ...(v.message ? ["Un mot de notre équipe :", v.message, ""] : []),
       "Prochaine étape :", corr,
       lien ? `- Tout vous convient ? Approuvez votre site ici : ${lien}` : "- Tout vous convient ? Répondez « J'approuve » à ce courriel.",
-      solde > 0 ? `  Ensuite, vous payez le solde (${enDollars(solde)} taxes incluses) par carte, sur la page sécurisée de Stripe, et nous mettons votre site en ligne.` : "  Ensuite, nous mettons votre site en ligne.", "",
-      "L'aperçu n'est pas encore public : il sert seulement à vérifier votre site avant sa mise en ligne.", "",
+      solde > 0 ? `  Ensuite, vous payez le solde (${enDollars(solde)} taxes incluses) par carte, sur la page sécurisée de Stripe, et ${ap.suite}.` : `  Ensuite, ${ap.suite}.`, "",
+      `L'aperçu n'est pas encore public : il sert seulement à vérifier votre site ${ap.avant}.`, "",
       "Une question ? Répondez à ce courriel ou appelez-nous au 819 921-2085.", "", ...RT_SIGNATURE
     ].join("\n")
   };
@@ -578,32 +593,10 @@ const rtTexteForfaits = (fo, d) => !fo ? "" :
   : `Abonnements NON démarrés : ${fo.detail || "erreur Stripe"}. Corrige, puis /admin › « Démarrer les forfaits mensuels » de ${d.id}.`;
 
 /**
- * mise_en_ligne_faite : site marqué en ligne (trace « en_ligne » : /admin et page de suivi), échéance du domaine inscrite
- * comme dans /admin (surveillance.js : rappels de domaines.js), forfaits mensuels démarrés par la fonction du bouton de /admin
- * (index.js › demarrerForfaits ; jamais deux abonnements), courriel « site en ligne » au client (une seule fois par demande),
- * avis à LMS. Refusé sans feu vert de la mise en ligne, ou si le domaine n'est pas celui de la fiche du site.
+ * Forfaits de la commande (forfait annuel, forfaits mensuels) démarrés une seule fois par un retour (mise_en_ligne_faite,
+ * fichiers_remis), par la fonction du bouton de /admin (index.js › demarrerForfaits). Étape « forfaits » du fichier.
  */
-async function rtEnLigne(env, o, v, f) {
-  const cat = o.catalogue, d = await o.lireDemande(env, v.demande);
-  if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
-  if (!rtProjetSite(d)) return { rejet: ["cette demande n'est pas un projet de site"] };
-  const site = idSiteDe(d.id), idt = "en_ligne|" + d.id, quand = new Date().toISOString();
-  const x = (await env.DB.prepare(RT_SQL_EN_LIGNE_ETAT).bind(d.id, site).first()) || {};
-  let fs = []; try { fs = JSON.parse(x.factures || "[]"); } catch { /* illisible : aucune */ }
-  if (!Array.isArray(fs)) fs = [];
-  if (!f.etapes.maj) {
-    if (d.statut === "fermee") return { rejet: ["la demande est fermée : rien n'est mis à jour"] };
-    if (!rtFeuVertDonne(d, x.approbation, fs)) return { rejet: [`pas de feu vert de mise en ligne pour ${d.id} : le site doit être approuvé et le solde payé (clients/${d.id}/mise_en_ligne.json). Un site ne se met jamais en ligne sans ce fichier.`] };
-    let ds = []; try { ds = JSON.parse(x.domaines || "[]"); } catch { /* fiche abîmée */ }
-    const principal = (Array.isArray(ds) ? ds : []).find(z => typeof z === "string" && z && !/(^|\.)lmsdigital\.ca$/.test(z)) || "";
-    if (!principal) return { rejet: [`fiche du site ${site} introuvable ou sans domaine : Simon la corrige dans /admin › Sites (PROCEDURES.md de lms-sites, 0.7), puis écris un nouveau retour`] };
-    if (svDomaineRacine(principal) !== v.domaine) return { rejet: [`« domaine » ${v.domaine} : la fiche du site ${site} a ${principal} (formulaire, surveillance, rappels de renouvellement). Domaine changé : Simon corrige la fiche dans /admin › Sites (0.7), puis écris un nouveau retour`] };
-    const avant = rtLire(x.en_ligne);
-    const donnees = { url: v.url, domaine: v.domaine, domaine_expire_le: v.domaine_expire_le, en_ligne_le: avant.en_ligne_le || quand, ...(v.message ? { message: v.message } : {}) };
-    await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_DONNEES).bind(idt, "en_ligne", d.id, site, null, null, JSON.stringify(donnees), null, quand),
-      ...svSqlEcheance(env, site, v.domaine_expire_le, x.domaine_expire || null, quand),
-      f.noter({ maj: { premier: !x.en_ligne, echeance_avant: x.domaine_expire || null } })]);
-  }
+async function rtForfaits(env, o, d, fs, f) {
   if (f.etapes.forfaits === undefined) {
     // Démarrés une seule fois : un abonnement déjà noté (même annulé depuis) est laissé tel quel ; la création passe par le bouton de /admin.
     const ab = fs.find(z => z.type === "abonnement");
@@ -624,6 +617,37 @@ async function rtEnLigne(env, o, v, f) {
     }
     if (forfaits) await f.noter({ forfaits }).run();
   }
+}
+
+/**
+ * mise_en_ligne_faite : site marqué en ligne (trace « en_ligne » : /admin et page de suivi), échéance du domaine inscrite
+ * comme dans /admin (surveillance.js : rappels de domaines.js), forfaits mensuels démarrés par la fonction du bouton de /admin
+ * (index.js › demarrerForfaits ; jamais deux abonnements), courriel « site en ligne » au client (une seule fois par demande),
+ * avis à LMS. Refusé sans feu vert de la mise en ligne, ou si le domaine n'est pas celui de la fiche du site.
+ */
+async function rtEnLigne(env, o, v, f) {
+  const cat = o.catalogue, d = await o.lireDemande(env, v.demande);
+  if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
+  if (!rtProjetSite(d)) return { rejet: ["cette demande n'est pas un projet de site"] };
+  const site = idSiteDe(d.id), idt = "en_ligne|" + d.id, quand = new Date().toISOString();
+  const x = (await env.DB.prepare(RT_SQL_EN_LIGNE_ETAT).bind(d.id, site).first()) || {};
+  let fs = []; try { fs = JSON.parse(x.factures || "[]"); } catch { /* illisible : aucune */ }
+  if (!Array.isArray(fs)) fs = [];
+  if (!f.etapes.maj) {
+    if (d.statut === "fermee") return { rejet: ["la demande est fermée : rien n'est mis à jour"] };
+    if (remiseDesFichiers(cat, d.donnees)) return { rejet: [`la commande ${d.id} n'a pas le forfait annuel : rien ne se met en ligne chez LMS (PROCEDURES de lms-sites, 1.13). Dépose l'archive du site dans clients/${d.id}/${RT_REMISE_DOSSIER}/ et écris le retour fichiers_remis. Si le client prend le forfait annuel, Simon l'ajoute d'abord à la commande.`] };
+    if (!rtFeuVertDonne(d, x.approbation, fs)) return { rejet: [`pas de feu vert de mise en ligne pour ${d.id} : le site doit être approuvé et le solde payé (clients/${d.id}/mise_en_ligne.json). Un site ne se met jamais en ligne sans ce fichier.`] };
+    let ds = []; try { ds = JSON.parse(x.domaines || "[]"); } catch { /* fiche abîmée */ }
+    const principal = (Array.isArray(ds) ? ds : []).find(z => typeof z === "string" && z && !/(^|\.)lmsdigital\.ca$/.test(z)) || "";
+    if (!principal) return { rejet: [`fiche du site ${site} introuvable ou sans domaine : Simon la corrige dans /admin › Sites (PROCEDURES.md de lms-sites, 0.7), puis écris un nouveau retour`] };
+    if (svDomaineRacine(principal) !== v.domaine) return { rejet: [`« domaine » ${v.domaine} : la fiche du site ${site} a ${principal} (formulaire, surveillance, rappels de renouvellement). Domaine changé : Simon corrige la fiche dans /admin › Sites (0.7), puis écris un nouveau retour`] };
+    const avant = rtLire(x.en_ligne);
+    const donnees = { url: v.url, domaine: v.domaine, domaine_expire_le: v.domaine_expire_le, en_ligne_le: avant.en_ligne_le || quand, ...(v.message ? { message: v.message } : {}) };
+    await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_DONNEES).bind(idt, "en_ligne", d.id, site, null, null, JSON.stringify(donnees), null, quand),
+      ...svSqlEcheance(env, site, v.domaine_expire_le, x.domaine_expire || null, quand),
+      f.noter({ maj: { premier: !x.en_ligne, echeance_avant: x.domaine_expire || null } })]);
+  }
+  await rtForfaits(env, o, d, fs, f);
   const premier = !!(f.etapes.maj && f.etapes.maj.premier);
   if (f.etapes.courriel === undefined) {
     let courriel = "deja", m = null;                  // un seul courriel « site en ligne » par demande : au premier retour
@@ -643,6 +667,73 @@ async function rtEnLigne(env, o, v, f) {
       : c === "deja" ? "Le client avait déjà reçu le courriel de mise en ligne : pas de nouveau courriel." : `Courriel au client NON envoyé (${c}) : voir « À transmettre au client ».`,
     v.message ? "\nMot de la production au client :\n" + v.message : ""].join("\n") }).catch(() => {});
   return { resume: `en ligne ${v.url} · échéance ${v.domaine_expire_le} · forfaits ${fo && fo.etat} · courriel ${c}` };
+}
+
+/** Courriel de remise des fichiers au client : modèle fichiers_remis de data/courriels.json, mot de la production après le premier paragraphe. */
+export function rtCourrielRemise(cat, courriels, d, v, forfaits, lien) {
+  const m = ((courriels && courriels.modeles) || []).find(x => x.id === "fichiers_remis");
+  if (!m) return null;
+  let mens = []; try { mens = chiffrer(cat, d).mensuels; } catch { /* commande illisible : pas de liste des abonnements */ }
+  const f = forfaits && forfaits.etat, demarres = f === "demarres" || f === "deja", an = (cat.forfaits || []).find(x => x.periode === "annee");
+  const fonctions = fonctionsServeur(cat, d.donnees), liste = fonctions.length > 1 ? fonctions.slice(0, -1).join(", ") + " et " + fonctions.at(-1) : fonctions[0] || "";
+  const r = rtModele(m, { prenom: rtPrenom(d.nom), entreprise: d.entreprise, lien_suivi: /^https:\/\//.test(lien || "") ? lien : "(lien de votre page de suivi : écrivez-nous)",
+    fonctions: liste, prix_annuel: an ? enDollars(Math.round(an.prix * 100)) : "",
+    abonnements: mens.length ? mens.map(x => `${x.nom} (${enDollars(x.cents)} par mois avant taxes)`).join(", ") + (demarres ? " : la facture arrive chaque mois par courriel" : "") : "" });
+  if (v.message) r.paras.splice(Math.min(2, r.paras.length), 0, "Un mot de notre équipe :\n" + v.message);
+  return { objet: r.objet, corps: r.paras.join("\n\n") };
+}
+
+/**
+ * fichiers_remis (grille 3 sans forfait annuel ; PROCEDURES de lms-sites, 1.13) : l'archive du site est dans clients/<demande>/remise/.
+ * Vérifie la commande (remise des fichiers, jamais avec le forfait annuel), le feu vert (approuvé et solde payé : remise.json) et
+ * l'archive (une liste GitHub). Puis : trace « remis » (page de suivi : bouton de téléchargement), forfaits mensuels démarrés comme par
+ * mise_en_ligne_faite (rtForfaits : le Réseaux sociaux ne dépend pas du site), courriel de remise au client (une seule fois par demande),
+ * avis à LMS. Un nouveau retour (archive refaite) remplace l'archive de la page, sans nouveau courriel. La commande est alors livrée :
+ * plus aucune étape de mise en ligne.
+ */
+async function rtRemise(env, o, v, f) {
+  const cat = o.catalogue, d = await o.lireDemande(env, v.demande);
+  if (!d) return { rejet: [`demande introuvable : ${v.demande}`] };
+  if (!rtProjetSite(d)) return { rejet: ["cette demande n'est pas un projet de site"] };
+  const site = idSiteDe(d.id), idt = "remis|" + d.id, quand = new Date().toISOString(), dossier = cheminClient(d.id) + "/" + RT_REMISE_DOSSIER;
+  const x = (await env.DB.prepare(RT_SQL_EN_LIGNE_ETAT).bind(d.id, site).first()) || {};
+  let fs = []; try { fs = JSON.parse(x.factures || "[]"); } catch { /* illisible : aucune */ }
+  if (!Array.isArray(fs)) fs = [];
+  if (!f.etapes.maj) {
+    if (d.statut === "fermee") return { rejet: ["la demande est fermée : rien n'est mis à jour"] };
+    if (!remiseDesFichiers(cat, d.donnees)) return { rejet: [`la commande ${d.id} a le forfait annuel (ou n'est pas de la grille 3) : le site se met en ligne chez LMS, puis le retour mise_en_ligne_faite ; jamais de remise des fichiers`] };
+    if (!rtFeuVertDonne(d, x.approbation, fs)) return { rejet: [`pas encore de feu vert pour ${d.id} : le site doit être approuvé et le solde payé (clients/${d.id}/remise.json). Les fichiers ne se remettent jamais avant.`] };
+    const r = await rtGh(env, "GET", "contents/" + dossier);
+    if (r.status === 404) return { rejet: [`dossier ${dossier}/ introuvable dans le dépôt : y déposer l'archive (outils/mise_en_ligne.py --remise) et pousser avant le retour`] };
+    if (!r.ok) throw new Error("liste GitHub " + r.status);
+    const l = await r.json().catch(() => null), a = (Array.isArray(l) ? l : []).find(z => z && z.type === "file" && z.name === v.archive);
+    if (!a) return { rejet: [`archive absente du dépôt : ${dossier}/${v.archive} (dépose-la et pousse-la avant le retour)`] };
+    const avant = ((await env.DB.prepare(RT_SQL_TRACES_DEMANDE).bind(d.id).all()).results || []).find(t => t.id === idt) || null;
+    const ancien = avant ? rtLire(avant.donnees) : {};
+    const donnees = { archive: v.archive, taille: Number(a.size) || null, remis_le: ancien.remis_le || quand, ...(v.message ? { message: v.message } : {}) };
+    await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_DONNEES).bind(idt, "remis", d.id, site, null, null, JSON.stringify(donnees), null, quand), f.noter({ maj: { premier: !avant } })]);
+  }
+  await rtForfaits(env, o, d, fs, f);
+  const premier = !!(f.etapes.maj && f.etapes.maj.premier);
+  if (f.etapes.courriel === undefined) {
+    let courriel = "deja", m = null;                  // un seul courriel de remise par demande : au premier retour
+    if (premier) {
+      const so = await env.DB.prepare("SELECT jeton FROM soumissions WHERE demande = ?1 ORDER BY cree DESC LIMIT 1").bind(d.id).first();
+      m = rtCourrielRemise(cat, o.courriels, d, v, f.etapes.forfaits, so ? RT_ORIGINE + "/s/" + so.jeton + "/suivi" : "");
+      courriel = !m ? "sans_modele" : so && RT_COURRIEL.test(d.contact || "") ? await rtCourriel(env, o, { a: d.contact, nom: d.nom, objet: m.objet, corps: m.corps + paPied(o.courriels, d.id), priorite: "normal" }) : "sans_courriel";
+    }
+    await rtLot(env, [premier ? env.DB.prepare(RT_SQL_TRACE_ETAT).bind(idt, courriel, quand) : null, f.noter({ courriel })]);
+    if (m && !rtParti(courriel)) await rtAvisNonParti(env, o, d, courriel, m.objet, m.corps);
+  }
+  const c = f.etapes.courriel, fo = f.etapes.forfaits;
+  await o.envoyerCourriel(env, { priorite: "bas", a: rtNotifier(env), nom: "LMS Digital", objet: `${premier ? "Fichiers remis" : "Archive remplacée"} · ${d.id} · ${d.entreprise}`, corps: [
+    `La production a ${premier ? "remis les fichiers du site" : "remplacé l'archive du site"} de ${d.entreprise} (${d.id}), sans forfait annuel : ${dossier}/${v.archive}. Le client la télécharge sur sa page de suivi.`, "",
+    rtTexteForfaits(fo, d),
+    c === "envoye" ? `Courriel « Les fichiers de votre site » envoyé au client (${d.contact}).` : c === "en_file" ? "Courriel au client en file (plafond du jour) : il part demain."
+      : c === "deja" ? "Le client avait déjà reçu le courriel de remise : pas de nouveau courriel." : `Courriel au client NON envoyé (${c}) : voir « À transmettre au client ».`,
+    "À décider par Simon : retirer ou non l'aperçu de sites.json (LMS n'héberge pas ce site).",
+    v.message ? "\nMot de la production au client :\n" + v.message : ""].join("\n") }).catch(() => {});
+  return { resume: `fichiers remis ${v.archive} · forfaits ${fo && fo.etat} · courriel ${c}` };
 }
 
 /**
@@ -761,7 +852,7 @@ async function rtMarque(env, o, v, f) {
     if (v.etape === "finale" && rtProjetSite(d)) {
       const x = (await env.DB.prepare(RT_SQL_EN_LIGNE_ETAT).bind(d.id, idSiteDe(d.id)).first()) || {};
       let fsx = []; try { fsx = JSON.parse(x.factures || "[]"); } catch { /* illisible : aucune */ }
-      if (!rtFeuVertDonne(d, x.approbation, Array.isArray(fsx) ? fsx : [])) return { rejet: [`fichiers finaux de la marque de ${d.id} : commandée avec un site, elle se livre seulement après le paiement du solde (quand clients/${d.id}/mise_en_ligne.json existe). Prépare les fichiers, puis écris ce retour de nouveau à ce moment-là.`] };
+      if (!rtFeuVertDonne(d, x.approbation, Array.isArray(fsx) ? fsx : [])) return { rejet: [`fichiers finaux de la marque de ${d.id} : commandée avec un site, elle se livre seulement après le paiement du solde (quand clients/${d.id}/mise_en_ligne.json, ou remise.json sans forfait annuel, existe). Prépare les fichiers, puis écris ce retour de nouveau à ce moment-là.`] };
     }
     const ordre = rtOrdreMarque(rtEtatMarque(fm, (await env.DB.prepare(RT_SQL_TRACES_DEMANDE).bind(d.id).all()).results || []).liv, v);
     if (ordre) return { rejet: [ordre] };
@@ -784,7 +875,7 @@ async function rtMarque(env, o, v, f) {
   return { resume: `${fm.nom} : ${v.etape}${v.etape === "corrections" ? " " + v.ronde : ""} · ${v.fichiers.length} fichier(s) · courriel ${f.etapes.courriel}` };
 }
 
-const RT_APPLIQUER = { modif_statut: rtModif, etude_soumission: rtEtude, site_pret: rtSitePret, livraison_mensuelle: rtLivraison, mise_en_ligne_faite: rtEnLigne, acces_recu: rtAcces, marque_livree: rtMarque };
+const RT_APPLIQUER = { modif_statut: rtModif, etude_soumission: rtEtude, site_pret: rtSitePret, livraison_mensuelle: rtLivraison, mise_en_ligne_faite: rtEnLigne, acces_recu: rtAcces, marque_livree: rtMarque, fichiers_remis: rtRemise };
 
 /* ------------------------------------------------------------------ passage (tâche aux 5 minutes) */
 /** Réponse à la production pour un fichier rejeté : retours/rejets/<nom>, poussé par la file « sortie ». */
@@ -847,7 +938,7 @@ async function rtFichier(env, o, x, maintenant, bilan) {
  */
 export async function rtTraiter(env, o, { maintenant = new Date(), lot, feuVert } = {}) {
   const bilan = { fichiers: 0, traites: 0, rejetes: 0, erreurs: 0, reprises: 0, supprimes: 0, attente: 0 };
-  if (feuVert ?? maintenant.getUTCMinutes() < 5) bilan.feu_vert = (await rtFeuVert(env, maintenant).catch(e => { console.log("Retours (feu vert) :", e && e.message); return { n: 0 }; })).n;
+  if (feuVert ?? maintenant.getUTCMinutes() < 5) bilan.feu_vert = (await rtFeuVert(env, maintenant, o.catalogue).catch(e => { console.log("Retours (feu vert) :", e && e.message); return { n: 0 }; })).n;
   if (!env.GITHUB_TOKEN || !env.GITHUB_DEPOT) return { ...bilan, saute: "sans_github" };
   if (!RT_DEPOT.test(env.GITHUB_DEPOT)) return { ...bilan, erreur: "GITHUB_DEPOT invalide" };
   const n = rtEntier(lot ?? env.RETOURS_LOT, RT_LOT, 1, RT_LOT_MAX);
@@ -883,18 +974,33 @@ export async function rtTraiter(env, o, { maintenant = new Date(), lot, feuVert 
   return bilan;
 }
 
-/** Site approuvé et solde payé : clients/<demande>/mise_en_ligne.json, une seule fois (5 par passage). */
-export async function rtFeuVert(env, maintenant = new Date()) {
+/**
+ * Site approuvé et solde payé : clients/<demande>/mise_en_ligne.json, une seule fois (5 par passage). Grille 3 sans forfait annuel
+ * (stripe.js › remiseDesFichiers, d'après la commande telle qu'elle est à ce moment) : clients/<demande>/remise.json à la place.
+ */
+export async function rtFeuVert(env, maintenant = new Date(), cat = null) {
   const { results } = await env.DB.prepare(RT_SQL_FEU_VERT).all();
   if (!results || !results.length) return { n: 0 };
   const quand = maintenant.toISOString(), q = [];
   for (const t of results) {
-    const fiche = rtFicheMiseEnLigne(t.demande, rtLire(t.donnees), "paye");
-    q.push(env.DB.prepare(RT_SQL_SORTIE_SI).bind(cheminClient(t.demande) + "/mise_en_ligne.json", texteBase64(JSON.stringify(fiche, null, 2)), "Feu vert : mise en ligne · " + t.demande, quand, t.id));
+    const fv = rtFeuVertFichier(cat, t.demande, rtLire(t.projet), rtLire(t.donnees), "paye");
+    q.push(env.DB.prepare(RT_SQL_SORTIE_SI).bind(fv.chemin, texteBase64(JSON.stringify(fv.fiche, null, 2)), fv.message, quand, t.id));
     q.push(env.DB.prepare(RT_SQL_FEU_VERT_FAIT).bind(t.id, quand));
   }
   await rtLot(env, q);
   return { n: results.length };
+}
+/** Le fichier du feu vert : mise_en_ligne.json, ou remise.json (grille 3 sans forfait annuel). projet : la commande (demandes.donnees). */
+function rtFeuVertFichier(cat, demande, projet, a, solde) {
+  if (cat && remiseDesFichiers(cat, projet)) return { chemin: cheminClient(demande) + "/remise.json", message: "Feu vert : remise des fichiers · " + demande, fiche: rtFicheRemise(cat, demande, projet, a, solde) };
+  return { chemin: cheminClient(demande) + "/mise_en_ligne.json", message: "Feu vert : mise en ligne · " + demande, fiche: rtFicheMiseEnLigne(demande, a, solde) };
+}
+function rtFicheRemise(cat, demande, projet, a, solde) {
+  return { type: "remise_des_fichiers", demande, approuve_le: a.approuve_le || null, apercu: a.apercu || null, ronde: a.ronde ?? null, solde,
+    ne_fonctionnera_pas_ailleurs: fonctionsServeur(cat, projet),
+    consigne: "Le client a approuvé son site" + (solde === "paye" ? " et payé le solde" : "") + ", SANS forfait annuel : ne mets RIEN en ligne (PROCEDURES de lms-sites, 1.13). " +
+      `Fais l'archive du site (outils/mise_en_ligne.py --remise) dans clients/${demande}/${RT_REMISE_DOSSIER}/, pousse-la, écris production.json avec « statut »: « fichiers_remis », ` +
+      "puis le retour fichiers_remis (demande, archive) : le serveur met l'archive sur la page de suivi du client, lui envoie le courriel de remise et démarre ses forfaits mensuels (README de lms-production ; jamais de route /admin)." };
 }
 function rtFicheMiseEnLigne(demande, a, solde) {
   return { type: "mise_en_ligne", demande, approuve_le: a.approuve_le || null, apercu: a.apercu || null, ronde: a.ronde ?? null, solde,
@@ -1052,9 +1158,17 @@ export function rtPageSuivi(cat, d, e) {
 <p class="small mut" style="margin-top:22px">Ce lien est personnel : ne le partagez pas. Une question ? Répondez à nos courriels ou appelez au 819 921-2085.</p></div>`, script);
   const ap = e.traces.filter(t => t.type === "apercu").sort((a, b) => b.maj.localeCompare(a.maj))[0] || null;
   const a = ap ? rtLire(ap.donnees) : null, appr = e.traces.find(t => t.type === "approbation"), el = e.traces.find(t => t.type === "en_ligne");
+  const rm = e.traces.find(t => t.type === "remis"), apr = rtApres(cat, d);
   const { reste, solde, soldeF } = rtSuite(cat, d, e.fs, a ? a.ronde : 0);
   let bloc;
-  if (el) {                                                                    // retour mise_en_ligne_faite de la production
+  if (rm) {                                                                    // retour fichiers_remis de la production (sans forfait annuel)
+    const x = rtLire(rm.donnees), nom = RT_REMISE_FICHIER.test(x.archive || "") ? x.archive : "", fn = fonctionsServeur(cat, d.donnees);
+    bloc = `<h2>Les fichiers de votre site</h2><div class="etat">Remis le ${rtEsc(rtDate(x.remis_le || rm.cree))}.</div>` +
+      (nom ? `<p><a class="btn" href="${RT_REMISE_DOSSIER}/${rtEsc(encodeURIComponent(nom))}" download>Télécharger les fichiers de votre site (.zip${Number(x.taille) > 0 ? ", " + rtEsc(Math.max(1, Math.round(Number(x.taille) / 1048576))) + " Mo" : ""})</a></p>` : "") +
+      `<p>Déposez-les tels quels chez l'hébergeur de votre choix. Gardez-en une copie : ce lien est personnel, ne le partagez pas.</p>` +
+      (fn.length ? `<p class="mut small">Ce qui passe par notre serveur ne fonctionnera pas ailleurs : ${rtEsc(fn.length > 1 ? fn.slice(0, -1).join(", ") + " et " + fn.at(-1) : fn[0])}. Votre hébergeur ou votre programmeur pourra les remplacer.</p>` : "") +
+      (x.message ? `<p class="note small">${rtEsc(x.message)}</p>` : "");
+  } else if (el) {                                                                    // retour mise_en_ligne_faite de la production
     const x = rtLire(el.donnees), url = rtUrl(x.url);
     bloc = `<h2>Votre site est en ligne</h2><div class="etat">En ligne depuis le ${rtEsc(rtDate(x.en_ligne_le || el.cree))}.</div>` +
       (url ? `<p><a class="btn2" href="${rtEsc(url)}" target="_blank" rel="noopener">Voir votre site · ${rtEsc(x.domaine || new URL(url).hostname)}</a></p>` : "") +
@@ -1066,14 +1180,15 @@ export function rtPageSuivi(cat, d, e) {
     if (appr) {
       const ad = rtLire(appr.donnees), ouvert = soldeF && soldeF.url && soldeF.statut !== "paid";
       bloc += `<div class="etat">Site approuvé le ${rtEsc(rtDate(ad.approuve_le || appr.cree))}. Merci !</div>` +
-        (ouvert ? `<p>Dernière étape : le solde, puis nous mettons votre site en ligne.</p><a class="btn" href="${rtEsc(soldeF.url)}">Payer le solde · ${rtEsc(enDollars(Math.round((soldeF.montant || 0) * 100)))}</a>`
-          : solde > 0 ? `<p>Votre facture du solde vous est envoyée par courriel sous peu ; nous mettons ensuite votre site en ligne.</p>` : `<p>Nous mettons votre site en ligne et vous écrivons dès que c'est fait.</p>`);
+        (ouvert ? `<p>Dernière étape : le solde, puis ${apr.remise ? "vous recevez les fichiers de votre site, ici même" : "nous mettons votre site en ligne"}.</p><a class="btn" href="${rtEsc(soldeF.url)}">Payer le solde · ${rtEsc(enDollars(Math.round((soldeF.montant || 0) * 100)))}</a>`
+          : solde > 0 ? `<p>Votre facture du solde vous est envoyée par courriel sous peu ; ${apr.remise ? "vous recevez ensuite les fichiers de votre site, ici même" : "nous mettons ensuite votre site en ligne"}.</p>`
+            : apr.remise ? `<p>Nous préparons les fichiers de votre site : vous les téléchargez ici, et nous vous écrivons dès qu'ils sont prêts.</p>` : `<p>Nous mettons votre site en ligne et vous écrivons dès que c'est fait.</p>`);
     } else {
       bloc += `<h2>Approuver votre site</h2>
 <p>${reste == null || reste > 0 ? `Des changements ? Répondez au courriel de l'aperçu avec votre liste, en une seule fois${reste ? ` (il vous reste ${rtEsc(reste)} série${reste > 1 ? "s" : ""} de corrections incluse${reste > 1 ? "s" : ""})` : ""}.` : "Des changements ? Répondez au courriel de l'aperçu : vos séries de corrections incluses sont utilisées, nous vous proposons un prix avant tout travail."}</p>
-<form method="post">${e.erreur ? `<div class="err" role="alert">${rtEsc(e.erreur)}</div>` : ""}<label class="ok"><input type="checkbox" name="approuve" value="1" required> <span>J'ai vérifié l'aperçu et j'approuve mon site pour la mise en ligne.</span></label>
+<form method="post">${e.erreur ? `<div class="err" role="alert">${rtEsc(e.erreur)}</div>` : ""}<label class="ok"><input type="checkbox" name="approuve" value="1" required> <span>${apr.remise ? "J'ai vérifié l'aperçu et j'approuve mon site : je recevrai ses fichiers." : "J'ai vérifié l'aperçu et j'approuve mon site pour la mise en ligne."}</span></label>
 <button class="btn">${solde > 0 ? `Approuver et payer le solde · ${rtEsc(enDollars(solde))}` : "Approuver mon site"}</button></form>
-<p class="small mut">${solde > 0 ? `Après l'approbation, vous payez le solde (${rtEsc(enDollars(solde))} taxes incluses) par carte, sur la page sécurisée de Stripe ; nous mettons ensuite votre site en ligne.` : "Après l'approbation, nous mettons votre site en ligne."}</p>`;
+<p class="small mut">${solde > 0 ? `Après l'approbation, vous payez le solde (${rtEsc(enDollars(solde))} taxes incluses) par carte, sur la page sécurisée de Stripe ; ${apr.suite}.` : `Après l'approbation, ${apr.suite}.`}</p>`;
     }
   }
   const liv = e.traces.filter(t => t.type === "livraison").sort((x, y) => (y.mois || "").localeCompare(x.mois || ""));
@@ -1216,11 +1331,12 @@ async function rtSuivi(req, env, ctx, o, jeton) {
     const quand = new Date().toISOString(), etat = solde > 0 ? "attente_solde" : "feu_vert";
     const ipHash = o.hacher ? await o.hacher(req.headers.get("CF-Connecting-IP") || "inconnue", env.SEL_IP) : null;
     const donnees = { apercu: a.apercu, ronde: a.ronde || 0, approuve_le: quand, ip_hash: ipHash, solde: solde > 0 ? "a_payer" : soldeF ? "paye" : "sans_solde" };
+    const fv = rtFeuVertFichier(cat, d.id, d.donnees, donnees, donnees.solde), nomFv = fv.chemin.split("/").pop(), remise = nomFv === "remise.json";
     const fiche = { type: "approbation", demande: d.id, approuve_le: quand, apercu: a.apercu, ronde: a.ronde || 0, solde: donnees.solde,
-      consigne: solde > 0 ? "Le client a approuvé son site. Attends clients/" + d.id + "/mise_en_ligne.json (solde payé) avant de le mettre en ligne." : "Le client a approuvé son site : voir mise_en_ligne.json." };
+      consigne: solde > 0 ? `Le client a approuvé son site. Attends clients/${d.id}/${nomFv} (solde payé) avant de ${remise ? "lui remettre ses fichiers (sans forfait annuel : rien ne se met en ligne)" : "le mettre en ligne"}.` : `Le client a approuvé son site : voir ${nomFv}.` };
     const r = await rtLot(env, [env.DB.prepare(RT_SQL_TRACE_NOUVELLE).bind("approbation|" + d.id, "approbation", d.id, idSiteDe(d.id), null, null, JSON.stringify(donnees), etat, quand),
       env.DB.prepare(RT_SQL_SORTIE).bind(cheminClient(d.id) + "/approbation.json", texteBase64(JSON.stringify(fiche, null, 2)), "Site approuvé · " + d.id, quand),
-      etat === "feu_vert" ? env.DB.prepare(RT_SQL_SORTIE).bind(cheminClient(d.id) + "/mise_en_ligne.json", texteBase64(JSON.stringify(rtFicheMiseEnLigne(d.id, donnees, donnees.solde), null, 2)), "Feu vert : mise en ligne · " + d.id, quand) : null]);
+      etat === "feu_vert" ? env.DB.prepare(RT_SQL_SORTIE).bind(fv.chemin, texteBase64(JSON.stringify(fv.fiche, null, 2)), fv.message, quand) : null]);
     if (r && r[0] && r[0].meta && r[0].meta.changes === 0) console.log("Approbation déjà notée (envoi simultané) : " + d.id);
     traces.push({ type: "approbation", donnees: JSON.stringify(donnees), cree: quand, maj: quand });
     let note = "";
@@ -1235,8 +1351,8 @@ async function rtSuivi(req, env, ctx, o, jeton) {
       } catch (e) { note = `Facture du solde NON créée (${e && e.message}) : /admin › Facturer le solde.`; console.log("Approbation " + d.id + " : facture du solde :", e && e.message); }
     } else if (solde > 0 && !soldeF) note = "Stripe n'est pas branché : crée la facture du solde dans /admin.";
     ctx.waitUntil(o.envoyerCourriel(env, { priorite: "bas", a: rtNotifier(env), nom: "LMS Digital", objet: `Site approuvé · ${d.id} · ${d.entreprise}`,
-      corps: [`${d.nom} (${d.entreprise}) a approuvé son site (aperçu : ${a.apercu}).`, solde > 0 ? `Solde : ${enDollars(solde)} taxes incluses. ${note}` : "Aucun solde à payer : feu vert de la mise en ligne envoyé à la production.",
-        `La production reçoit clients/${d.id}/approbation.json${solde > 0 ? " ; mise_en_ligne.json suivra dès que le solde est payé." : " et mise_en_ligne.json."}`].join("\n") }).catch(() => {}));
+      corps: [`${d.nom} (${d.entreprise}) a approuvé son site (aperçu : ${a.apercu}).`, solde > 0 ? `Solde : ${enDollars(solde)} taxes incluses. ${note}` : `Aucun solde à payer : feu vert ${remise ? "de la remise des fichiers" : "de la mise en ligne"} envoyé à la production.`,
+        `La production reçoit clients/${d.id}/approbation.json${solde > 0 ? ` ; ${nomFv} suivra dès que le solde est payé.` : ` et ${nomFv}.`}`, remise ? "Sans forfait annuel : rien ne se met en ligne ; les fichiers sont remis au client (retour fichiers_remis)." : ""].filter(Boolean).join("\n") }).catch(() => {}));
   }
   if (soldeF && soldeF.url && soldeF.statut !== "paid") return Response.redirect(soldeF.url, 303);
   return rtHtml(rtPageSuivi(cat, d, { fs, traces, marque: { formulaire: !!(E && E.peutCorriger) } }));
@@ -1266,6 +1382,28 @@ async function rtFichierMarque(req, env, o, jeton, nom) {
     "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" } });
 }
 
+/**
+ * GET /s/<jeton>/remise/<nom> : l'archive du site remise au client (retour fichiers_remis, grille 3 sans forfait annuel), lue dans le dépôt
+ * privé de production (contents/clients/<demande>/remise/<nom>, contenu brut, une sous-requête) et transmise telle quelle, toujours
+ * enregistrée. Seulement l'archive notée dans la trace « remis » de cette demande, commande payée. Lien privé : le jeton de la soumission.
+ */
+async function rtFichierRemise(req, env, o, jeton, nom) {
+  const introuvable = () => rtMessage("Fichier introuvable", "Ce lien n'est pas valide, ou le fichier n'est plus disponible. Écrivez-nous : on vous le renvoie.", 404);
+  if (!jetonValide(jeton) || !RT_REMISE_FICHIER.test(nom)) return introuvable();
+  await o.assurerTables(env);
+  const so = await env.DB.prepare("SELECT jeton, demande, statut FROM soumissions WHERE jeton = ?1").bind(jeton).first();
+  const d = so && await o.lireDemande(env, so.demande);
+  if (!d || !rtProjetSite(d)) return introuvable();
+  if (!rtPaye(await o.facturesDe(env, d.id))) return introuvable();
+  const traces = (await env.DB.prepare(RT_SQL_TRACES_DEMANDE).bind(d.id).all()).results || [];
+  if (!traces.some(t => t.type === "remis" && rtLire(t.donnees).archive === nom)) return introuvable();
+  if (!env.GITHUB_TOKEN || !RT_DEPOT.test(env.GITHUB_DEPOT || "")) return introuvable();
+  const r = await rtGh(env, "GET", "contents/" + cheminClient(d.id) + "/" + RT_REMISE_DOSSIER + "/" + encodeURIComponent(nom), { brut: true });
+  if (!r.ok) { if (r.body) try { await r.body.cancel(); } catch { /* déjà lu */ } return introuvable(); }
+  return new Response(r.body, { headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${nom}"`,
+    "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; sandbox" } });
+}
+
 /* ------------------------------------------------------------------ administration */
 async function rtAdmin(req, env, o) {
   if (!(await o.autorise(req, env))) return rtJson({ ok: false, erreur: "Clé invalide." }, 401);
@@ -1289,5 +1427,7 @@ export async function rtRouter(req, env, ctx, o) {
   if (s && (m === "GET" || m === "POST")) return rtSuivi(req, env, ctx, o, s[1]);
   const fi = p.match(/^\/s\/([^/]+)\/fichiers\/([^/]{1,100})$/);
   if (fi && m === "GET") return rtFichierMarque(req, env, o, fi[1], fi[2]);
+  const re = p.match(/^\/s\/([^/]+)\/remise\/([^/]{1,100})$/);
+  if (re && m === "GET") return rtFichierRemise(req, env, o, re[1], re[2]);
   return null;
 }

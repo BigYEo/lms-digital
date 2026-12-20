@@ -776,7 +776,9 @@
       return L.filter((g, i) => !b.slice(i + 1).some(x => x <= b[i])).map(g => g.id);
     },
     utile(g, s = this.st) { const U = this.gammesUtiles(s); return U.includes(g) ? g : U.find(u => RANG[u] >= RANG[g]) || U[U.length - 1]; },
-    gammeConseil(s = this.st) { const t = this.modele(s), m = this.gammeMin(s), c = this.voulues(s).size ? "minimaliste" : t ? t.gamme : s.metier === "sur-mesure" ? "minimaliste" : "essentiel"; return RANG[c] < RANG[m] ? m : c; },
+    // une fonction voulue demande au moins le Minimaliste, jamais moins que la gamme du modèle (Haut de gamme : design-luxe)
+    gammeConseil(s = this.st) { const t = this.modele(s), m = this.gammeMin(s), b = t ? t.gamme : s.metier === "sur-mesure" ? "minimaliste" : "essentiel";
+      const c = this.voulues(s).size && RANG[b] < RANG.minimaliste ? "minimaliste" : b; return RANG[c] < RANG[m] ? m : c; },
     gamme(s = this.st) {
       if (s.gamme && RANG[s.gamme] >= RANG[this.gammeMin(s)]) return this.utile(s.gamme, s);
       const b = s.budget && s.budget !== "conseil" ? s.budget : this.gammeConseil(s), m = this.gammeMin(s);
@@ -791,7 +793,7 @@
       const vend = vente || W.has("paiements"), mel = s.annuel ? (vend && MEL.boutique ? "boutique" : "legale") : null;
       const lignes = [[`Site ${g.nom}`, g.prix], ...payees.map(o => [OPT[o].nom, OPT[o].prix])];
       if (s.marque && FM[s.marque.forfait]) lignes.push([`Marque : ${FM[s.marque.forfait].nom}`, FM[s.marque.forfait].prix]);
-      return { g, payees, gardees, retirees, mel, refaire, ...this.montants(lignes, true, s), plans: s.plans.filter(p => PL[p]), annuel: s.annuel ? PL.annuel.prix : 0 };
+      return { g, payees, gardees, retirees, mel, refaire, ...this.montants(lignes, true, s), plans: s.plans.filter(p => PL[p] && (s.annuel || !PL[p].exige_annuel)), annuel: s.annuel ? PL.annuel.prix : 0 };
     },
     montants(lignes, site, s = this.st) {
       const taux = (CAT.taxes && CAT.taxes[s.region]) || CAT.taxes.QC, taxer = cs => taux.reduce((t, [, p]) => t + cs.reduce((a, c) => a + Math.round(c * p / 100), 0), 0);
@@ -871,7 +873,9 @@
       // verrouillée : comprise d'office dans la gamme (rédaction, version anglaise), ou demandée par une réponse plus haut (elle s'enlève en changeant la réponse)
       const opt = o => { const c = comp.includes(o), on = c ? (!FONCTIONS.includes(o) || W.has(o)) : (s.opts.includes(o) || W.has(o)), verrou = (c && !FONCTIONS.includes(o)) || D.has(o);
         return `<label class="as-opt"><input type="checkbox" data-o="${o}"${on ? " checked" : ""}${verrou ? " disabled" : ""}><span>${esc(OPT[o].nom)}<small>${esc(D.has(o) ? "Demandé dans vos réponses : pour l'enlever, changez « Que doit faire votre site en premier ? »." : OPT[o].desc)}</small></span><b>${c ? "Compris" : fmt(OPT[o].prix)}</b></label>`; };
-      const plan = id => `<label class="as-opt"><input type="checkbox" data-p="${id}"${s.plans.includes(id) ? " checked" : ""}><span>${esc(PL[id].nom)}<small>${esc(PL[id].texte)} Sans engagement.</small></span><b>${fmt(PL[id].prix)}/mois</b></label>`;
+      // Référencement local (exige_annuel) : il publie dans le site ; sans forfait annuel, le site n'est pas chez nous (fichiers remis) : pas offert
+      const plan = id => { const non = !s.annuel && PL[id].exige_annuel;
+        return `<label class="as-opt"><input type="checkbox" data-p="${id}"${s.plans.includes(id) && !non ? " checked" : ""}${non ? " disabled" : ""}><span>${esc(PL[id].nom)}<small>${esc(non ? PL[id].sans_annuel || "Offert avec le forfait annuel seulement." : PL[id].texte + " Sans engagement.")}</small></span><b>${fmt(PL[id].prix)}/mois</b></label>`; };
       const mens = p.plans.reduce((a, id) => a + PL[id].prix, 0);
       return `<p class="as-b as-b-l">Voici ce que je vous propose${t ? ` pour ${esc(t.metier.toLowerCase())}` : ""}.</p><h2 tabindex="-1">Votre offre</h2>
 <div class="as-offre" id="asOffre"><h3>${esc(titre)}</h3><p class="as-offre-p">${esc(p.g.pour)}</p>

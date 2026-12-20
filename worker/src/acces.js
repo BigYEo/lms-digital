@@ -47,14 +47,18 @@ const accTexte = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").tri
 const accEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /**
- * Ce que la commande exige. d = la demande ({ donnees, region }). legal : pages légales (Légale, Boutique, vente) ;
+ * Ce que la commande exige. d = la demande ({ donnees, region }). legal : pages légales (Légale, Boutique, vente ; grille 3 : tout site
+ * produit, avec ou sans forfait annuel) ;
  * vente : vente ou paiement en ligne ; responsable : la politique de confidentialité du site nomme son responsable (toute
  * commande de site, Express comprise ; pas une marque seule, ni un appel sans la demande).
  */
 export function accLegalBesoin(d) {
   const p = (d && d.donnees) || {}, opt = Array.isArray(p.options) ? p.options : [];
   const vente = p.mise_en_ligne === "boutique" || opt.some(o => ACC_OPTIONS_VENTE.includes(o));
-  const legal = vente || ACC_MEL_LEGAL.includes(p.mise_en_ligne);
+  // Grille 3 : tout site produit (une gamme) a ses pages légales complètes, forfait annuel ou non (sans lui, elles vont dans les
+  // fichiers remis : lms-sites, 1.13) ; nom légal, NEQ et le reste sont donc demandés ici, jamais après coup.
+  const g3 = p.grille === 3 && typeof p.gamme === "string" && !!p.gamme && typeof p.depart === "string" && p.depart !== "marque";
+  const legal = vente || g3 || ACC_MEL_LEGAL.includes(p.mise_en_ligne);
   return { legal, vente, on: !!d && d.region === "ON", responsable: legal || (typeof p.depart === "string" && !!p.depart && p.depart !== "marque") };
 }
 /** Valeurs proposées pour le responsable : le nom et le courriel de la commande, titre « Propriétaire ». Le client les corrige. */
@@ -142,7 +146,7 @@ export function accLegalSection(d, x, n) {
 ${rp}
 <label>Nom légal de l'entreprise<span>Facultatif. Ex. : 9999-9999 Québec inc. Laissez vide s'il est le même que le nom affiché.</span><input type="text" data-legal="nom_legal" maxlength="160" autocomplete="organization" value="${v("nom_legal")}"></label>`;
   return `<h2>${n}. Renseignements légaux</h2>
-<p class="mut small">Votre ${b.vente ? "commande comprend la vente ou le paiement en ligne" : "mise en ligne légale comprend vos pages légales"}. Ces renseignements y paraissent (politique de confidentialité, mentions légales${b.vente ? ", conditions de vente" : ""}), ainsi que sur votre fiche Google${b.vente ? " et vos reçus" : ""}. Écrivez-les exactement comme au Registraire des entreprises. Un doute ? Dites-le dans les remarques : nous ne devinons rien.</p>
+<p class="mut small">Votre ${b.vente ? "commande comprend la vente ou le paiement en ligne" : "site comprend ses pages légales"}. Ces renseignements y paraissent (politique de confidentialité, mentions légales${b.vente ? ", conditions de vente" : ""}), ainsi que sur votre fiche Google${b.vente ? " et vos reçus" : ""}. Écrivez-les exactement comme au Registraire des entreprises. Un doute ? Dites-le dans les remarques : nous ne devinons rien.</p>
 <div class="row2"><label>Nom légal de l'entreprise *<span>Ex. : 9999-9999 Québec inc., ou votre nom si vous êtes travailleur autonome</span><input type="text" data-legal="nom_legal" maxlength="160" value="${v("nom_legal")}"></label>
 <label>NEQ *<span>Numéro d'entreprise du Québec : 10 chiffres</span><input type="text" data-legal="neq" inputmode="numeric" maxlength="20" autocomplete="off" value="${v("neq")}"></label></div>
 <div class="choix"><label><input type="checkbox" data-legal="sans_neq"${L.sans_neq ? " checked" : ""}> Je n'ai pas de NEQ (travailleur autonome sous mon propre nom)</label></div>

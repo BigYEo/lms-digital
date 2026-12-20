@@ -81,6 +81,14 @@ for _g in cat["gammes"]:
         if _o not in OPT or _o not in (_g.get("sans_inclus") or {}) or not isinstance(_txt, str) or not _txt.strip():
             raise SystemExit(f"Catalogue : gamme {_g['id']} › desc_inclus › {_o} : option inconnue ou non comprise dans la gamme (sans_inclus), ou texte vide")
 
+# Reste de l'ancienne offre (demandes d'avant la grille 3 seulement : stripe.js › textesGamme) : à part, jamais montré aux nouveaux clients.
+for _gid, _x in (((cat.get("avant_grille3") or {}).get("gammes")) or {}).items():
+    if _gid not in GAM: raise SystemExit(f"Catalogue : avant_grille3 › gammes › {_gid} : gamme inconnue")
+    for _cle in ("sans_inclus", "desc_inclus"):
+        for _o, _txt in (_x.get(_cle) or {}).items():
+            if _o not in OPT or not isinstance(_txt, str) or not _txt.strip(): raise SystemExit(f"Catalogue : avant_grille3 › {_gid} › {_cle} › {_o} : option inconnue, ou texte vide")
+            if _o in (GAM[_gid].get("comprend") or []): raise SystemExit(f"Catalogue : avant_grille3 › {_gid} › {_o} : comprise aujourd'hui, son texte va dans gammes[]")
+
 def tpl_prix(t):
     """Prix du modèle tel que présenté : sa gamme, plus ses options que la gamme ne comprend pas (la Boutique)."""
     g = GAM[t["gamme"]]
@@ -221,6 +229,7 @@ def forfaits_cartes():
 # dans data/catalogue.json). Le reste est identique : le site et le serveur calculent avec les mêmes prix.
 def catalogue_public(c):
     c = json.loads(json.dumps(c))
+    c.pop("avant_grille3", None)                 # textes des demandes d'avant la grille 3 : serveur seulement
     for g in c["options"]:
         for o in g["items"]:
             if o.get("sur_mesure"):

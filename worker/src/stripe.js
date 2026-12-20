@@ -265,6 +265,29 @@ const estSite = p => { const ex = modeExistant(p); return !!(p && p.depart && p.
 /** Forfaits qui hébergent le site (catalogue : existant.hebergent ; le forfait annuel). */
 const hebergent = cat => (cat.existant || {}).hebergent || ["annuel"];
 const plansDe = p => (Array.isArray(p && p.forfaits_mensuels) ? p.forfaits_mensuels : []);
+/** La demande a un forfait qui héberge le site (le forfait annuel ; avant : Hébergement ou Tranquillité, catalogue : existant.hebergent). */
+const avecHebergement = (cat, p) => plansDe(p).some(id => hebergent(cat).includes(id));
+/**
+ * Grille 3, site produit par LMS sans le forfait annuel : rien n'est mis en ligne. Après l'approbation et le solde, la production
+ * reçoit clients/<demande>/remise.json (jamais mise_en_ligne.json), fait l'archive du site, puis écrit le retour fichiers_remis : le
+ * client la télécharge sur sa page de suivi (retours.js). Promesse : catalogue, forfaits[annuel].sans ; conditions, art. 6.
+ */
+export const remiseDesFichiers = (cat, p) => grille3(p) && estSite(p) && typeof p.gamme === "string" && !!p.gamme && !avecHebergement(cat, p);
+/** Forfaits mensuels qui travaillent dans le site lui-même (catalogue : forfaits[].exige_annuel, le Référencement local) : jamais sans le forfait annuel. */
+export const forfaitsExigeantAnnuel = (cat, p) => [...new Set(plansDe(p))].filter(id => ((cat.forfaits || []).find(f => f.id === id) || {}).exige_annuel === true);
+/**
+ * Ce qui passe par le serveur de LMS dans le site commandé, et ne fonctionne donc pas ailleurs (remise des fichiers, fin du forfait
+ * annuel) : l'envoi des formulaires (tout site en a un : contact, demande de soumission, de rendez-vous…), les rendez-vous en ligne,
+ * les paiements et la boutique. Le calcul de soumission est fait en code dans la page (lms-sites, D.3) : il fonctionne partout.
+ * Options payées, ou comprises dans la gamme et gardées par le client. Rend des libellés, dans cet ordre.
+ */
+export function fonctionsServeur(cat, p) {
+  if (!estSite(p)) return [];
+  const gardees = optionsDeGamme(p.gamme, p).filter(id => !inclusRetires(p).includes(id));
+  const L = new Set([...optionsEffectives(cat, p).opts, ...gardees]);
+  return ["l'envoi des formulaires (contact, demande de soumission)", ...(L.has("rdv") ? ["les rendez-vous en ligne"] : []),
+    ...(L.has("boutique") ? ["la boutique et ses paiements"] : L.has("paiements") ? ["les paiements en ligne"] : [])];
+}
 
 /**
  * Options facturées d'une demande : exactement celles que le client a gardées, sans doublon. Celles d'un modèle (inclus) sont des
@@ -344,10 +367,15 @@ export function alertesCommande(cat, p, region = null) {
   const plans = [...new Set(Array.isArray(p.forfaits_mensuels) ? p.forfaits_mensuels : [])].filter(id => typeof id === "string" && Object.prototype.hasOwnProperty.call(PL, id));
   const heb = hebergent(cat), hebNoms = heb.filter(id => PL[id]).map(id => PL[id].nom).join(" ou ");
   const acces = plans.filter(id => FORFAITS_ACCES.includes(id));
-  if (!plans.some(id => heb.includes(id))) {
-    if (acces.length) A.push(`Forfait ${acces.map(id => PL[id].nom).join(" et ")} sans forfait qui héberge le site (${hebNoms}) : le site reste chez l'hébergeur du client, ce n'est pas une erreur. Avant le premier mois, demander au client l'accès à son site (publier la page ou l'article du mois, ajouter les liens) et le nom de son hébergeur, ou lui proposer le forfait annuel.`);
-    else if (estSite(p) && grille3(p)) A.push(`Sans le ${(hebNoms || "forfait annuel").toLowerCase()} : le client a choisi de ne pas le prendre. Aucune mise en ligne par LMS, aucun nom de domaine, aucune surveillance : après l'approbation et le solde, lui remettre les fichiers de son site (archive de sites/<id>/) et lui rappeler que les fonctions qui passent par notre serveur (formulaire, rendez-vous, soumission, paiements) ne fonctionnent pas ailleurs. Lui proposer une dernière fois le forfait annuel avant.`);
-    else if (estSite(p)) A.push(`Aucun forfait qui héberge le site (${hebNoms}) : personne ne paie l'hébergement ni le renouvellement du domaine après la première année. Demander au client où le site sera hébergé, ou lui proposer l'Hébergement, avant la mise en ligne.`);
+  if (remiseDesFichiers(cat, p)) {
+    // grille 3 sans forfait annuel : remise des fichiers (le Référencement local est refusé à la commande : lignesProjet)
+    A.push(`Sans le ${(hebNoms || "forfait annuel").toLowerCase()} : le client a choisi de ne pas le prendre. Aucune mise en ligne par LMS, aucun nom de domaine, aucune surveillance, aucune statistique. ` +
+      `Après l'approbation et le solde, le serveur écrit clients/<demande>/remise.json (jamais mise_en_ligne.json) : faire l'archive du site dans clients/<demande>/remise/, puis écrire le retour fichiers_remis ; ` +
+      `le client la télécharge sur sa page de suivi et reçoit le courriel de remise (ce qui ne fonctionnera pas ailleurs : ${comprisListe(fonctionsServeur(cat, p))}).` +
+      (plans.length ? ` Forfaits mensuels (${plans.map(id => PL[id].nom).join(", ")}) : démarrés par le retour fichiers_remis.` : ""));
+  } else if (!plans.some(id => heb.includes(id))) {
+    if (acces.length) A.push(`Forfait ${acces.map(id => PL[id] ? PL[id].nom : id).join(" et ")} sans forfait qui héberge le site (${hebNoms}) : le site reste chez l'hébergeur du client, ce n'est pas une erreur. Avant le premier mois, demander au client l'accès à son site (publier la page ou l'article du mois, ajouter les liens) et le nom de son hébergeur, ou lui proposer le forfait annuel.`);
+    else if (estSite(p) && !grille3(p)) A.push(`Aucun forfait qui héberge le site (${hebNoms}) : personne ne paie l'hébergement ni le renouvellement du domaine après la première année. Demander au client où le site sera hébergé, ou lui proposer l'Hébergement, avant la mise en ligne.`);
   }
   // Client établi hors du Québec, mise en ligne légale ou boutique (celle qui est facturée) : les gabarits légaux (lms-sites, annexe A.1 à A.4)
   // sont écrits pour le Québec (Loi 25, Commission d'accès à l'information, LPC) : décision humaine (PROCEDURES de lms-sites, A.1 « Hors gabarit »).
@@ -386,12 +414,21 @@ export function optionsModele(cat, p) {
  * fournit ses textes, on les met en page) ; sans_inclus = la phrase que le client a lue dans le configurateur (catalogue gammes[].sans_inclus).
  * Le prix ne change jamais : ni gardées ni retirées, elles ne sont facturées (optionsEffectives).
  */
+/**
+ * Textes d'une gamme sur ses options comprises (gammes[].sans_inclus, desc_inclus). Demande d'avant la grille 3 : plus ceux de l'offre
+ * d'alors, gardés à part dans le catalogue (avant_grille3.gammes : le modèle 3D de base, option avancée du Haut de gamme d'alors).
+ */
+export function textesGamme(cat, g, p, cle) {
+  const o = x => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+  const avant = grille3(p) ? {} : o(o(o(o(cat.avant_grille3).gammes)[g && g.id])[cle]);
+  return { ...avant, ...o(g && g[cle]) };
+}
 export function inclusGamme(cat, p) {
   if (!p || typeof p !== "object" || !estSite(p)) return null;
   const OPT = Object.create(null); cat.options.forEach(g => g.items.forEach(o => { OPT[o.id] = o; }));
   const g = (cat.gammes || []).find(x => x.id === p.gamme), inc = optionsDeGamme(p.gamme, p).filter(id => OPT[id]);
   if (!g || !inc.length) return null;
-  const ret = inclusRetires(p).filter(id => inc.includes(id)), sans = g.sans_inclus && typeof g.sans_inclus === "object" ? g.sans_inclus : {};
+  const ret = inclusRetires(p).filter(id => inc.includes(id)), sans = textesGamme(cat, g, p, "sans_inclus");
   return { id: g.id, nom: g.nom, ...(avanceeDe(p) ? { avancee: avanceeDe(p) } : {}), inclus: inc, inclus_gardes: inc.filter(id => !ret.includes(id)), inclus_retires: ret, inclus_retires_noms: ret.map(id => OPT[id].nom),
     sans_inclus: Object.fromEntries(ret.filter(id => typeof sans[id] === "string").map(id => [id, sans[id]])) };
 }
@@ -459,7 +496,8 @@ export function descriptionLigne(cat, cle, p) {
     // d'une option retirée. Grille 3 : les fonctions du modèle dont il n'a pas besoin ne sont pas nommées (il ne les a jamais demandées).
     const maj = x => x.charAt(0).toUpperCase() + x.slice(1), gardees = gi ? gi.inclus_gardes : [], muettes = grille3(p) ? FONCTIONS : [];
     // demande d'avant la grille 3 : l'option avancée choisie, avec ce qu'elle comprend (gammes[].desc_inclus, le texte lu dans le configurateur)
-    const avDesc = x => { const di = g.desc_inclus && typeof g.desc_inclus[x] === "string" ? g.desc_inclus[x].replace(/\.$/, "") : ""; return di ? " : " + di.charAt(0).toLowerCase() + di.slice(1) : ""; };
+    const descs = textesGamme(cat, g, p, "desc_inclus");
+    const avDesc = x => { const di = typeof descs[x] === "string" ? descs[x].replace(/\.$/, "") : ""; return di ? " : " + di.charAt(0).toLowerCase() + di.slice(1) : ""; };
     return [...(g.base || g.inclus || []), ...gardees.map(x => `${maj(nomCompris(x))} compris${comprisFem(x) ? "e" : ""}${x === (gi && gi.avancee) ? " (option avancée choisie)" + avDesc(x) : ""}`),
       ...ret.filter(x => !muettes.includes(x)).map(r => (gi.sans_inclus[r] || "").replace(/\.$/, "")).filter(Boolean)].join(" · ");
   }
@@ -543,6 +581,9 @@ export function lignesProjet(cat, projet, { ajustements = [], fige = null } = {}
   if (particulier) { options(); forfaits(); }
   else if (site) {
     const g = GAM[p.gamme] || inconnu("gamme " + p.gamme);
+    // grille 3 : le Référencement local publie chaque mois dans le site ; sans le forfait annuel, le site n'est pas chez LMS (remise des fichiers)
+    const exige = grille3(p) && !avecHebergement(cat, p) ? forfaitsExigeantAnnuel(cat, p) : [];
+    if (exige.length) throw new ErreurStripe(`${exige.map(id => PL[id].nom).join(", ")} : offert avec le forfait annuel seulement (il publie dans le site, hébergé chez LMS).`, 400, "forfait_sans_annuel");
     lignes.push({ cle: "gamme_" + g.id, nom: nomLigneGamme(cat, g, p), montant: px(g) });      // ce que la gamme comprend, selon les choix du client
     options(); miseEnLigne(); forfaits();
   } else if (ex === "demenager") {
