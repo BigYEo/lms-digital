@@ -1,0 +1,109 @@
+/* LMS Digital — effets d'interface communs, chargés sur toutes les pages, après pages.css (assets/js/effets.js pour les pages
+   avec script). Là où ils aident seulement :
+   - cartes inclinées au survol (souris seulement) : gammes, forfaits de marque, propositions de logos, maquettes, réalisations ;
+   - apparitions au défilement là où les sections arrivaient encore « à plat » (classe ef-rv posée par effets.js : sans script,
+     en mouvement réduit et à l'impression, tout est visible) ;
+   - sommaire collant (« Sur cette page ») en grand écran : guides, FAQ (effets.js), pages légales (CSS seulement) ;
+   - défilement doux pour les liens d'ancre de la page (classe ef-doux, posée au clic) ;
+   - bouton « Retour en haut ».
+   Mouvement : transform, translate et opacity seulement (aucun décalage de mise en page) ; rien en mouvement réduit (classe rm). */
+:root{--ef-out:cubic-bezier(.16,1,.3,1)}
+
+/* ---------------------------------------------------------------- défilement doux : clic sur un lien d'ancre de la page seulement
+   (le rétablissement de la position au rechargement et au retour, nav.js, reste instantané : il force scroll-behavior en ligne) */
+html.ef-doux{scroll-behavior:smooth}
+html.rm.ef-doux{scroll-behavior:auto}
+@media (prefers-reduced-motion:reduce){html.ef-doux{scroll-behavior:auto}}
+
+/* ancres : jamais sous l'en-tête (html : scroll-padding-top de pages.css, 92 px en grand écran). Les titres des pages légales
+   ajoutaient 90 px de plus (ancien en-tête) : l'ancre s'arrêtait à 182 px du haut. */
+div.lg>h2{scroll-margin-top:16px}
+/* « Retour en haut » : un élément qui reçoit le focus au clavier ne s'arrête pas dessous */
+@media (min-width:1100px){html{scroll-padding-bottom:88px}}
+@media (max-width:1099px){html{scroll-padding-bottom:calc(var(--pg-dock) + 30px + 60px + env(safe-area-inset-bottom))}}
+
+/* ---------------------------------------------------------------- cartes inclinées (effets.js › inclinaison)
+   ef-t : carte qui s'incline (posée au survol seulement, souris fine) ; --ef-rx, --ef-ry : angles ; --ef-gx, --ef-gy : reflet. */
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  html:not(.rm) .ef-t{transform:perspective(1000px) rotateX(var(--ef-rx,0deg)) rotateY(var(--ef-ry,0deg)) translateY(-3px);
+    transition:transform .16s ease-out,box-shadow .3s;will-change:transform}
+  html:not(.rm) .ef-t:active{transform:perspective(1000px) rotateX(var(--ef-rx,0deg)) rotateY(var(--ef-ry,0deg)) scale(.985)}
+  /* retour doux à plat (classe retirée au départ du pointeur : la transition propre à la carte reprend, plus longue) */
+  html:not(.rm) .ef-r{transition:transform .7s var(--ef-out),box-shadow .3s}
+  /* reflet discret (cartes déjà positionnées, sans ::after à elles) */
+  .ef-g::after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .5s;
+    background:radial-gradient(circle at var(--ef-gx,50%) var(--ef-gy,50%),rgba(255,255,255,.2),rgba(255,255,255,0) 58%)}
+  html:not(.rm) .ef-t.ef-g::after{opacity:1}
+}
+
+/* ---------------------------------------------------------------- apparitions au défilement (effets.js › apparitions)
+   Seulement les blocs sous la ligne de flottaison au chargement ; une fois ; décalage en cascade (--ef-d) pour les grilles. */
+html.js:not(.rm) .ef-rv:not(.ef-in){opacity:0;translate:0 14px}
+html.js:not(.rm) .ef-rv.ef-in{opacity:1;translate:none;transition:opacity .7s var(--ef-out) var(--ef-d,0s),translate .9s var(--ef-out) var(--ef-d,0s)}
+@media (prefers-reduced-motion:reduce){.ef-rv{opacity:1!important;translate:none!important}}
+@media print{.ef-rv{opacity:1!important;translate:none!important;transition:none!important}}
+
+/* ---------------------------------------------------------------- sommaire collant « Sur cette page » (grand écran)
+   Guides (≥ 1100 px) : en tête de la colonne de droite, déjà collante ; le sommaire de la tête de page s'efface (mêmes liens ;
+   caché dès le premier affichage, classe js : aucun décalage quand effets.js ajoute la copie).
+   FAQ (≥ 1280 px) : une colonne à gauche des questions. Lien de la section à l'écran : aria-current. */
+.ef-som{display:none}
+.ef-som-t{margin:0 0 8px;font:600 13.5px var(--pg-fs);color:var(--pg-mut)}
+.ef-som ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.ef-som a{position:relative;display:block;padding:7px 10px 7px 14px;border-radius:10px;color:var(--pg-ink2)!important;text-decoration:none;font:500 15px/1.3 var(--pg-fs);transition:background-color .2s,color .2s}
+.ef-som a::before{content:"";position:absolute;left:3px;top:9px;bottom:9px;width:3px;border-radius:3px;background:var(--pg-sig);transform:scaleY(0);transition:transform .35s var(--ef-out)}
+.ef-som a:hover{background:rgba(18,20,23,.06);color:var(--pg-ink)!important}
+.ef-som a[aria-current]{color:var(--pg-ink)!important;font-weight:600}
+.ef-som a[aria-current]::before{transform:none}
+.ef-som a:focus-visible{outline:2px solid var(--pg-sigd);outline-offset:0}
+html.rm .ef-som a::before{transition:none}
+@media (min-width:1100px){
+  .gd-cote>.ef-som{display:block;flex:none;padding:16px 14px 14px;border-radius:22px;background:var(--pg-card);box-shadow:inset 0 0 0 1px var(--pg-line)}
+  .gd-cote>.ef-som .ef-som-t{padding-left:6px}
+  html.js .gd-tp .pg-sujets{display:none}
+}
+@media (min-width:1280px){
+  html.js.pg-faq .pg-faq-tout{display:grid;grid-template-columns:220px minmax(0,1fr);column-gap:clamp(40px,4vw,72px);max-width:var(--pg-maxw);margin-inline:auto;padding-inline:var(--pg-gut)}
+  html.js.pg-faq .pg-faq-tout>section{grid-column:2;min-width:0}
+  html.js.pg-faq .pg-faq-tout>section>.wrap{padding-inline:0}
+  .pg-faq-tout>.ef-som{display:block;grid-column:1;grid-row:1/span 40;align-self:start;position:sticky;top:96px;margin-top:clamp(32px,4vw,56px);max-height:calc(100vh - 120px);overflow:auto}
+  html.js.pg-faq .pg-tp .pg-sujets{display:none}
+}
+/* pages légales (aucun script) : la table des matières passe dans la marge de gauche et y reste. Flottante, sans largeur dans
+   la ligne (marges négatives) : le texte ne bouge pas ; collante dans le bloc .lg (div.lg : le studio a aussi des .lg, ses logos). */
+@media (min-width:1280px){
+  div.lg:has(>.lg-toc){max-width:1096px;padding-left:368px}
+  div.lg>.lg-toc{float:left;position:sticky;top:96px;width:256px;margin:0 80px 0 -336px;padding:16px 14px 14px;max-height:calc(100vh - 120px);overflow:auto;border-radius:22px}
+  div.lg>.lg-toc ol{columns:1;padding-left:20px}
+  div.lg>.lg-toc li{font-size:14.5px;line-height:1.35}
+}
+
+/* ---------------------------------------------------------------- « Retour en haut »
+   Après 1,5 écran de défilement. Ordinateur : en bas à droite. Cellulaire et tablette : au-dessus de la barre du bas, jamais
+   dessus. Caché sur /soumission/ pendant l'assistant, quand le clavier de l'écran est ouvert, et à l'impression. */
+.ef-haut{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(var(--pg-bas) + var(--pg-dock) + 12px);z-index:65;
+  display:grid;place-items:center;width:48px;height:48px;padding:0;border:0;border-radius:14px;background:var(--pg-ink);color:var(--pg-paper);cursor:pointer;
+  box-shadow:0 14px 30px -14px rgba(10,12,16,.55),0 0 0 1px rgba(255,255,255,.22) inset;-webkit-tap-highlight-color:transparent;
+  opacity:0;visibility:hidden;translate:0 10px;transition:opacity .25s,translate .45s var(--ef-out),visibility 0s .45s,background-color .2s,color .2s}
+.ef-haut svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:translate .45s var(--ef-out)}
+.ef-haut.ef-vu{opacity:1;visibility:visible;translate:none;transition-delay:0s}
+.ef-haut:hover{background:var(--pg-sig);color:var(--pg-ink)}
+.ef-haut:hover svg{translate:0 -2px}
+.ef-haut:active{scale:.94}
+/* focus : anneau clair puis contour foncé, lisibles sur fond clair comme sur fond sombre */
+.ef-haut:focus-visible{outline:2px solid var(--pg-ink);outline-offset:2px;box-shadow:0 0 0 2px var(--pg-paper),0 0 0 6px var(--pg-sig)}
+html.rm .ef-haut,html.rm .ef-haut svg{translate:none;transition:opacity .01s,visibility 0s,background-color .2s,color .2s}
+/* ordinateur : dans la marge de droite (gouttière de 56 à 64 px), hors de la colonne de contenu */
+@media (min-width:1100px){.ef-haut{right:14px;bottom:20px}}
+/* guides : la colonne de droite collante s'arrête au-dessus du bouton */
+@media (min-width:1100px){.gd-cote{max-height:calc(100vh - 184px)}}
+@media print{.ef-haut{display:none!important}}
+/* pages légales (sans script) : montré par une animation liée au défilement ; sans elle (navigateur qui ne la connaît pas), absent */
+.ef-haut-l{display:none;text-decoration:none}
+@supports (animation-timeline:scroll()){
+  .ef-haut-l{display:grid;transition:background-color .2s,color .2s;animation:efHautL linear both;animation-timeline:scroll(root);animation-range:120vh 150vh}
+  /* au clavier : visible dès qu'il a le focus, même en haut de la page */
+  .ef-haut-l:focus-visible{animation:none;opacity:1;visibility:visible;translate:none}
+}
+@keyframes efHautL{from{opacity:0;visibility:hidden;translate:0 10px}to{opacity:1;visibility:visible;translate:none}}
+@media (prefers-reduced-motion:reduce){@keyframes efHautL{from{opacity:0;visibility:hidden}to{opacity:1;visibility:visible}}}
